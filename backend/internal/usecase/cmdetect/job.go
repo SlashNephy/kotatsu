@@ -18,7 +18,6 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -45,9 +44,9 @@ const (
 	// 遅い機械でも打ち切られないよう、録画の長さと同じだけ許す。
 	timeLimitPerRecording = 1.0
 	// MaxTimeLimit は、CM の区間を見分けるジョブの時間の上限の上限。River が実行中のまま止まったとみなす時間 (3 時間) より短くし、
-	// 動いているジョブを、ほかの nekonote に二重に動かさせない (#515)。
+	// nekonote が落ちて止まったジョブを、3 時間で救出させる (#515、#3028)。
 	MaxTimeLimit = 150 * time.Minute
-	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
+	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。置き換えはすぐ終わるので、短くする (#1719)。
 	finalizingSnooze = time.Minute
@@ -191,7 +190,7 @@ func NewEnqueuer(inserter Inserter, clk clock.Clock) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if !event.RecordingKept() {
 		return nil
 	}
 	recordingID, ok := recordingIDOf(event.Payload)
@@ -752,7 +751,7 @@ type segment struct {
 	size int64
 }
 
-// segments は、録画のファイルから TS のセグメントを、始まりの順に選ぶ。
+// segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。
 // 一部のセグメントだけで見分けると、残りの CM が抜けたまま記録されるので、マウントされていないプールのセグメントがあれば、取りやめる。
 func (w *DetectWorker) segments(files []sqlc.RecordingFile) ([]segment, error) {
 	segments := []segment{}

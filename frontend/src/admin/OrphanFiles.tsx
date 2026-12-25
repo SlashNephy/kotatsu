@@ -57,11 +57,11 @@ const dateTimeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// keyOf は、選んだファイルを保持しておくためのキー。プール (データディレクトリなら null) とパスと、生成物のディレクトリかどうかで決まる。
+// keyOf は、選んだファイルを保持しておくためのキー。プール (データディレクトリなら null) とパスと、生成ファイルのディレクトリかどうかで決まる。
 const keyOf = (orphan: Orphan) => JSON.stringify([orphan.poolId, orphan.path, orphan.segmentDir]);
 
 // OrphanFiles は、プールとデータディレクトリにあるのに DB に記録のないファイルを探し、確認してから消す (設計書 5.6)。
-// 録画を消すのに失敗したときや、取り込みをやり直したときに残るので、管理者が片付ける。
+// 録画を消すのに失敗したときや、インポートをやり直したときに残るので、管理者が片付ける。
 export function OrphanFiles() {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();

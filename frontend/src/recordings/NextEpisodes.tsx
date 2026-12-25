@@ -101,7 +101,7 @@ export function useReserveNextEpisode() {
 export type NextEpisodeReserve = ReturnType<typeof useReserveNextEpisode>;
 
 // NextEpisodeItem は、続きの放送の 1 行。番組名、日時、局と、「予約」のボタン (予約したら「予約済み」) を出す。
-// actions は、「予約」の後ろに並べる操作。視聴者には、予約できないので、ボタンを出さない (設計書 9.7)。
+// actions は、「予約」の後ろに並べる操作。視聴者ロールのユーザーには、予約できないので、ボタンを出さない (設計書 9.7)。
 export function NextEpisodeItem({
   episode,
   reservation,
@@ -177,7 +177,7 @@ export function NextEpisodesFailure({ reservation }: { reservation: NextEpisodeR
 }
 
 // NextEpisodes は、録画の詳細に出す、録画のシリーズの続きの放送 (設計書 4.4、#1564)。放送ごとの「予約」と、
-// シリーズの「このシリーズのルールを作る」を置く。続きの放送がなければ何も出さない。視聴者には、予約もルールも作れないので、
+// シリーズの「このシリーズのルールを作る」を置く。続きの放送がなければ何も出さない。視聴者ロールのユーザーには、予約もルールも作れないので、
 // ボタンを出さない (設計書 9.7)。
 export function NextEpisodes({
   episodes,

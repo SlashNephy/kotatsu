@@ -59,8 +59,9 @@ export type Pending = {
   // total は、配信が返した映像の全体の長さ (Content-Length)。続きから読むときに、録画が変わっていないかの確認に使う。
   // 分からなければ null。
   total: number | null;
-  // files は、映像の大きさを見積もるのに使う、録画のファイルの大きさ。
+  // files は、映像の大きさを見積もるのに使う、録画ファイルの大きさ。
   files: { kind: string; size: number | string }[];
+  // startedAt は、受け取り始めた時刻。続きから保存するときは、続きを受け取り始めた時刻に書き直す (expired が使う)。
   startedAt: string;
 };
 
@@ -96,7 +97,8 @@ export function parsePending(text: string): Pending | null {
   return pending as Pending;
 }
 
-// expired は、保存の途中の記録 pending が、今 now から見て放っておかれすぎたかを返す。
+// expired は、保存の途中の記録 pending が、今 now から見て放っておかれすぎたかを返す。最後に受け取り始めた時刻から数えるので、
+// 何日かに分けて続きから保存しているものは、最初に始めてから pendingMaxAge を過ぎても消さない。
 export function expired(pending: Pending, now: number): boolean {
   return now - Date.parse(pending.startedAt) > pendingMaxAge;
 }

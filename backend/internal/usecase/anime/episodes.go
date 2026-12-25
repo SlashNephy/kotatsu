@@ -9,7 +9,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
-// LinkedEpisode は、番組や録画に結びついた話と、その作品 (設計書 3.8)。
+// LinkedEpisode は、番組や録画に結びついたエピソードと、その作品 (設計書 3.8)。
 type LinkedEpisode struct {
 	*Episode
 
@@ -17,7 +17,7 @@ type LinkedEpisode struct {
 	Works []*Work
 }
 
-// ProgramEpisodes は、番組 (serviceID, startAt) に結びついた話を、放送の順に返す。
+// ProgramEpisodes は、番組 (serviceID, startAt) に結びついたエピソードを、放送の順に返す。
 func ProgramEpisodes(ctx context.Context, db sqlc.DBTX, serviceID int64, startAt time.Time) ([]*LinkedEpisode, error) {
 	rows, err := sqlc.New(db).ListProgramAnimeEpisodes(ctx, sqlc.ListProgramAnimeEpisodesParams{
 		ServiceIds: []int64{serviceID}, StartAts: []time.Time{startAt},
@@ -36,15 +36,15 @@ func ProgramEpisodes(ctx context.Context, db sqlc.DBTX, serviceID int64, startAt
 	return linked(ctx, db, episodes)
 }
 
-// ProgramStart は、番組を指す、サービスと開始時刻の組。番組に結びついた話は、この組で探す (設計書 3.8)。
+// ProgramStart は、番組を指す、サービスと開始時刻の組。番組に結びついたエピソードは、この組で探す (設計書 3.8)。
 type ProgramStart struct {
 	ServiceID int64
 	StartAt   time.Time
 }
 
-// ListProgramEpisodes は、programs の番組ごとに、結びついた話を放送の順に返す。
-// 番組表の番組ごとに問い合わせず、話と作品を 1 回ずつまとめて問い合わせる。
-// 結果は programs と同じ順に、同じ数だけ返す。結びついた話がない番組では空にする。
+// ListProgramEpisodes は、programs の番組ごとに、結びついたエピソードを放送の順に返す。
+// 番組表の番組ごとに問い合わせず、エピソードと作品を 1 回ずつまとめて問い合わせる。
+// 結果は programs と同じ順に、同じ数だけ返す。結びついたエピソードがない番組では空にする。
 func ListProgramEpisodes(ctx context.Context, db sqlc.DBTX, programs []ProgramStart) ([][]*LinkedEpisode, error) {
 	result := make([][]*LinkedEpisode, 0, len(programs))
 	if len(programs) == 0 {
@@ -69,7 +69,7 @@ func ListProgramEpisodes(ctx context.Context, db sqlc.DBTX, programs []ProgramSt
 			Subtitle: row.Subtitle, First: row.IsFirst, Last: row.IsLast, Rerun: row.IsRerun,
 		})
 	}
-	// 作品は、すべての番組の TID をまとめて 1 回で問い合わせる。linked は、話と同じ順に返す。
+	// 作品は、すべての番組の TID をまとめて 1 回で問い合わせる。linked は、エピソードと同じ順に返す。
 	all, err := linked(ctx, db, episodes)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func ListProgramEpisodes(ctx context.Context, db sqlc.DBTX, programs []ProgramSt
 	return result, nil
 }
 
-// RecordingEpisodes は、録画 recordingID に結びついた話を、放送の順に返す。
+// RecordingEpisodes は、録画 recordingID に結びついたエピソードを、放送の順に返す。
 func RecordingEpisodes(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) ([]*LinkedEpisode, error) {
 	rows, err := sqlc.New(db).ListRecordingAnimeEpisodes(ctx, recordingID)
 	if err != nil {
@@ -112,7 +112,7 @@ func RecordingEpisodes(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID)
 	return linked(ctx, db, episodes)
 }
 
-// linked は、話に、TID に対応する作品を添える。作品は、使うときに作品 ID の対応から引く。
+// linked は、エピソードに、TID に対応する作品を添える。作品は、使うときに作品 ID の対応から引く。
 func linked(ctx context.Context, db sqlc.DBTX, episodes []*Episode) ([]*LinkedEpisode, error) {
 	tids := []int32{}
 	for _, episode := range episodes {

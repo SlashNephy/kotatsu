@@ -1,16 +1,17 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { createDemoEnvironment, renderRoute } from '../test/route';
+import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../test/route';
 import { Route } from './captures';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 // searchInput は、キャプチャを探す欄。
 function searchInput(): HTMLInputElement {
-  return screen.getByRole('textbox', { name: '番組名、サービス名、字幕で探す' });
+  return screen.getByRole('textbox', { name: '番組名、放送局名、字幕で探す' });
 }
 
 describe('CapturesPage', () => {
@@ -45,5 +46,31 @@ describe('CapturesPage', () => {
     await act(() => router.navigate({ to: '/captures', search: {} }));
 
     expect(searchInput().value).toBe('');
+  });
+
+  test('探すのに失敗したら、再試行を出し、語を変えたら読み直す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let failing = true;
+    const environment = createTestEnvironment((_, variables) =>
+      failing && variables.keyword === 'a'
+        ? new Error('failed')
+        : {
+            data: {
+              capturesAvailable: true,
+              captures: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
+            },
+          },
+    );
+    await renderRoute(Route, '/captures', '/captures?q=a', environment);
+    await screen.findByText('キャプチャを読めませんでした');
+
+    fireEvent.change(searchInput(), { target: { value: 'b' } });
+    await waitFor(() => expect(screen.queryByText('キャプチャを読めませんでした')).toBeNull());
+
+    fireEvent.change(searchInput(), { target: { value: 'a' } });
+    await screen.findByText('キャプチャを読めませんでした');
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    await waitFor(() => expect(screen.queryByText('キャプチャを読めませんでした')).toBeNull());
   });
 });

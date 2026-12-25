@@ -51,10 +51,9 @@ func newEmptyDB(t *testing.T) *pgxpool.Pool {
 func newDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	pool := newEmptyDB(t)
-	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
-	require.NoError(t, jobs.Migrate(t.Context(), logger, pool))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
 
 	return pool
 }

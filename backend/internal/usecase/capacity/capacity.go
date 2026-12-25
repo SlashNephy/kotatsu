@@ -36,7 +36,7 @@ const (
 	auditRole = "nekonote"
 	// segmentKind は、録画ファイル (セグメント) の種類。
 	segmentKind = "segment"
-	// otherKind は、録画ファイルのうち、取り込んだ MP4 のような TS 以外のファイルの種類。
+	// otherKind は、録画ファイルのうち、インポートした MP4 のような TS 以外のファイルの種類。
 	otherKind = "other"
 )
 
@@ -135,7 +135,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 		return nil, err
 	}
 	result := &PoolResult{PoolID: row.ID, FreeBytes: free, Deleted: 0, Low: false}
-	// skipped は、録画ファイルが見つからずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
+	// skipped は、録画ファイルが見つからないか、消せずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
 	skipped := int32(0)
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
 	for attempts := 0; free < threshold && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
@@ -151,9 +151,17 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 		// このプールに録画ファイルが 1 つも見つからない録画は、消してもこのプールの空きが増えない。プールの実体がマウントされず、
 		// 空のディレクトリを計測しているときに、録画の記録を消し続けないよう、消さない (#513)。
 		// ほかのプールのファイルは数えない。数えると、セグメントがプールにまたがる録画を、ほかのプールのファイルごと消してしまう (#2307)。
-		// 取り込んだファイル (external) も、録画を消しても残すので数えない。
+		// インポートしたファイル (external) も、録画を消しても残すので数えない。
 		// 続けて上限まで見つからなければ、マウントされていないとみなして、この回はやめる。
+		// 録画ファイルを消せない録画も、記録だけを消すことになるので、同じく飛ばす。
 		found, err := m.hasFiles(ctx, candidates[0].ID, row.ID)
+		if errors.Is(err, errNotRemovable) {
+			m.logger.WarnContext(ctx, "skipped a recording whose files cannot be removed; check the permissions and the mount options of the storage pool",
+				slog.String("recording_id", candidates[0].ID.String()), slog.String("pool_id", row.ID), slog.Any("error", err))
+			skipped++
+
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -276,13 +284,17 @@ func CheckPeriodicJob() *river.PeriodicJob {
 	)
 }
 
+// errNotRemovable は、録画ファイルを消せないことを表す。
+var errNotRemovable = errors.New("the recording files cannot be removed")
+
 // hasFiles は、録画の録画ファイル (セグメントと、TS 以外のファイル) のうち、プール poolID に見つかるものがあるかを返す。
-// 録画を消しても残す取り込んだファイル (external) は数えない。
+// 録画を消しても残すインポートしたファイル (external) は数えない。見つかったファイルのうち、消せないものがあれば errNotRemovable を返す。
 func (m *Manager) hasFiles(ctx context.Context, recordingID uuid.UUID, poolID string) (bool, error) {
 	files, err := sqlc.New(m.pool).ListRecordingFiles(ctx, recordingID)
 	if err != nil {
 		return false, fmt.Errorf("failed to list the recording files: %w", err)
 	}
+	found := false
 	for i := range files {
 		if files[i].PoolID != poolID || files[i].External || (files[i].Kind != segmentKind && files[i].Kind != otherKind) {
 			continue
@@ -291,10 +303,19 @@ func (m *Manager) hasFiles(ctx context.Context, recordingID uuid.UUID, poolID st
 		if err != nil {
 			continue
 		}
-		if _, err := os.Stat(path); err == nil {
-			return true, nil
+		_, err = os.Stat(path)
+		if errors.Is(err, os.ErrPermission) {
+			// ディレクトリに入る権限がなければ、あるかどうかも分からず、消せもしない。
+			return true, fmt.Errorf("%w: %w", errNotRemovable, err)
+		}
+		if err != nil {
+			continue
+		}
+		found = true
+		if err := m.store.CheckRemovable(files[i].PoolID, files[i].Path); err != nil {
+			return true, fmt.Errorf("%w: %w", errNotRemovable, err)
 		}
 	}
 
-	return false, nil
+	return found, nil
 }

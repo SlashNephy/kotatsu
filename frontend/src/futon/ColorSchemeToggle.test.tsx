@@ -23,6 +23,7 @@ describe('ColorSchemeToggle', () => {
     async ({ choice, want, stored }) => {
       render(
         <MantineProvider
+          env="test"
           theme={theme}
           defaultColorScheme="auto"
           colorSchemeManager={localStorageColorSchemeManager({ key: 'test-color-scheme' })}

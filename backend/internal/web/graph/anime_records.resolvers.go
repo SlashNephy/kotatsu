@@ -119,7 +119,7 @@ func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *s
 	if err != nil {
 		return false, err
 	}
-	// 同じ区間から、見たドラマの話も決める (#1652、設計書 3.9)。アニメとドラマのどちらかが対象なら、プレイヤーは送り続ける。
+	// 同じ区間から、見たドラマのエピソードも決める (#1652、設計書 3.9)。アニメとドラマのどちらかが対象なら、プレイヤーは送り続ける。
 	// この端末で記録しないと決めたほう (#1283、#1649) は、記録しない。
 	dramaTracked := false
 	if drama {

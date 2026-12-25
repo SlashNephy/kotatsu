@@ -140,7 +140,7 @@ async function renderWork(patch: object, streaming: string[] = []) {
   await screen.findByText('こたつの作品');
 }
 
-// recordedEpisode は、まだ見ていない話 count の録画。
+// recordedEpisode は、まだ見ていない第 count 話の録画。
 function recordedEpisode(count: number) {
   return {
     countStart: count,
@@ -162,7 +162,7 @@ function recording(id: string, service: string) {
   };
 }
 
-// broadcast は、話 count の放送。startAt に始まる。
+// broadcast は、第 count 話の放送。startAt に始まる。
 function broadcast(count: number, startAt: string) {
   return {
     countStart: count,
@@ -188,7 +188,7 @@ function broadcast(count: number, startAt: string) {
 }
 
 describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
-  test('まだ見ていない録画は、最も古い話の 1 件だけを出し、残りは数で示す (#2631)', async () => {
+  test('まだ見ていない録画は、最も古いエピソードの 1 件だけを出し、残りは数で示す (#2631)', async () => {
     await renderWork({ recordedEpisodes: [3, 1, 2].map(recordedEpisode) });
 
     expect(screen.getByRole('link', { name: /第1話/ })).toBeTruthy();
@@ -197,13 +197,13 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.getByText('ほか2話')).toBeTruthy();
   });
 
-  test('1 局で複数回録った話は、1 つのボタンに数を添える', async () => {
+  test('1 局で複数回録ったエピソードは、1 つのボタンに数を添える', async () => {
     await renderWork({ recordedEpisodes: [{ ...recordedEpisode(1), recordingCount: 2 }] });
 
     expect(screen.getByRole('link', { name: '第1話（2件）' })).toBeTruthy();
   });
 
-  test('2 局で録った話は、局ごとに再生のボタンを出す', async () => {
+  test('2 局で録ったエピソードは、局ごとに再生のボタンを出す', async () => {
     await renderWork({
       recordedEpisodes: [
         {
@@ -226,10 +226,10 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.queryByText(/3件/)).toBeNull();
   });
 
-  // hours は次の話の放送の始まりまでの時間 (null なら放送がない)、range は放送の話数の範囲、recent はこの 1 週間に始まった放送の話数のうち最も大きいもの。
+  // hours は次のエピソードの放送の始まりまでの時間 (null なら放送がない)、range は放送の話数の範囲、recent はこの 1 週間に始まった放送の話数のうち最も大きいもの。
   test.each([
     {
-      name: '次の話の放送がこれからなら出さない',
+      name: '次のエピソードの放送がこれからなら出さない',
       hours: 3,
       range: [5, 5],
       recent: null,
@@ -237,7 +237,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
       want: false,
     },
     {
-      name: '次の話の放送が始まっていれば出す',
+      name: '次のエピソードの放送が始まっていれば出す',
       hours: -1,
       range: [5, 5],
       recent: null,
@@ -245,7 +245,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
       want: true,
     },
     {
-      name: '次の話の録画があれば出す',
+      name: '次のエピソードの録画があれば出す',
       hours: 3,
       range: [5, 5],
       recent: null,
@@ -253,7 +253,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
       want: true,
     },
     {
-      name: '次の話を含む放送が始まっていれば出す',
+      name: '次のエピソードを含む放送が始まっていれば出す',
       hours: -1,
       range: [4, 5],
       recent: null,
@@ -261,7 +261,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
       want: true,
     },
     {
-      name: '次の話の放送が番組表になければ出す',
+      name: '次のエピソードの放送が番組表になければ出す',
       hours: null,
       range: [5, 5],
       recent: null,
@@ -269,7 +269,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
       want: true,
     },
     {
-      name: '次の話がほかの局で放送済みなら、これからの放送があっても出す',
+      name: '次のエピソードがほかの局で放送済みなら、これからの放送があっても出す',
       hours: 3,
       range: [5, 5],
       recent: 5,
@@ -277,7 +277,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
       want: true,
     },
     {
-      name: '放送済みなのが前の話だけなら出さない',
+      name: '放送済みなのが前のエピソードだけなら出さない',
       hours: 3,
       range: [5, 5],
       recent: 4,

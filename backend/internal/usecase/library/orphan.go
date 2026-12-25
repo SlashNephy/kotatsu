@@ -17,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/infra/power"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
@@ -33,7 +34,7 @@ const (
 // ErrNotOrphan は、消そうとしたファイルが、DB にあるか、録画やつなぐ処理で使っているか、書いたばかりであることを表す。
 var ErrNotOrphan = errors.New("the file is in use or recently written")
 
-// OrphanFile は、プールにあるのに DB に記録のないファイルか、持ち主の録画ファイルが DB にない生成物のディレクトリ (設計書 5.6)。
+// OrphanFile は、プールにあるのに DB に記録のないファイルか、持ち主の録画ファイルが DB にない生成ファイルのディレクトリ (設計書 5.6)。
 type OrphanFile struct {
 	PoolID string
 	Entry  *kago.Entry
@@ -65,7 +66,7 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 	return result, nil
 }
 
-// OrphanTarget は、消す、DB にないファイルか生成物のディレクトリ。FindOrphans が返したものを渡す。
+// OrphanTarget は、消す、DB にないファイルか生成ファイルのディレクトリ。FindOrphans が返したものを渡す。
 type OrphanTarget struct {
 	PoolID     string
 	Path       string
@@ -80,7 +81,7 @@ type DeleteOrphansResult struct {
 	Skipped int
 }
 
-// DeleteOrphans は、FindOrphans が返したファイルか生成物のディレクトリを、確認し直して消し、1 つずつ監査ログに残す。
+// DeleteOrphans は、FindOrphans が返したファイルか生成ファイルのディレクトリを、確認し直して消し、1 つずつ監査ログに残す。
 func (l *Library) DeleteOrphans(ctx context.Context, db Database, actor *audit.Actor, targets []*OrphanTarget) (*DeleteOrphansResult, error) {
 	result := &DeleteOrphansResult{Deleted: 0, Skipped: 0}
 	used, err := l.usedFiles(ctx, db)
@@ -146,7 +147,7 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 }
 
 // usedFiles は、DB にある録画ファイルと、つなぐ処理が使っているファイルのパスと ID。
-// ID は、生成物のディレクトリの持ち主を確認するのに使う。
+// ID は、生成ファイルのディレクトリの持ち主を確認するのに使う。
 type usedFiles struct {
 	locations map[kago.Location]struct{}
 	// folded は、パスを foldPath で揃えた場所から、DB の場所を検索する。走査した名前が DB と一致しないときに、同じファイルの候補を探すのに使う。
@@ -155,10 +156,13 @@ type usedFiles struct {
 }
 
 func (u *usedFiles) add(id uuid.UUID, poolID, path string) {
-	location := kago.Location{PoolID: poolID, Path: path}
-	u.locations[location] = struct{}{}
-	key := kago.Location{PoolID: poolID, Path: foldPath(path)}
-	u.folded[key] = append(u.folded[key], location)
+	// つないでいる途中のファイルは、つないだ後のファイル (最初のセグメント) の隣に置く。
+	for _, used := range []string{path, segjoin.JoiningPath(path)} {
+		location := kago.Location{PoolID: poolID, Path: used}
+		u.locations[location] = struct{}{}
+		key := kago.Location{PoolID: poolID, Path: foldPath(used)}
+		u.folded[key] = append(u.folded[key], location)
+	}
 	if id != uuid.Nil() {
 		u.ids[id] = struct{}{}
 	}
@@ -217,10 +221,17 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 		used.add(uuid.Nil(), location.PoolID, location.Path)
 	}
 	// 字幕の自動生成のモデルは、データディレクトリの既定の場所 (whisper/) に置く (#1682)。管理者が画面から置いたものも、手で置いたものも、
-	// 使っているとみなす。ダウンロードの途中で止まった .part は、DB にないファイルとして出す。
-	for _, path := range []string{autocaption.DefaultModelPath, autocaption.DefaultVADModelPath} {
+	// 使っているとみなす。設定でデータディレクトリの下に置いた whisper.cpp のコマンドとモデルも、同じく扱う。
+	// ダウンロードの途中で止まった .part は、DB にないファイルとして出す。データディレクトリがマウントされていなければ、走査もしないので、パスは空でよい。
+	dataDir, err := l.store.Path(kago.DataPoolID, ".")
+	if err != nil && !errors.Is(err, kago.ErrPoolNotMounted) {
+		return nil, err
+	}
+	for _, path := range autocaption.DataFiles(l.captions, dataDir) {
 		used.add(uuid.Nil(), kago.DataPoolID, path)
 	}
+	// macOS でスリープから起こす予約を置いた時刻のファイル。消すと、置いた予約を取り消せなくなる (設計書 11.7)。
+	used.add(uuid.Nil(), kago.DataPoolID, power.WakeFileName)
 	// つないだ後は、DB の記録はつないだファイルに置き換わるが、つなぐ元のファイルは、置き換えるジョブが消すまで残る。
 	// ジョブは、マウントが戻るまで何日もやり直すことがあるので、終わっていないジョブのファイルは使っているとみなす。
 	jobs, err := db.Query(ctx, `SELECT args FROM river_job WHERE kind = $1 AND state NOT IN ('completed', 'cancelled', 'discarded')`,
@@ -251,7 +262,7 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 }
 
 // orphan は、プール poolID の entry が、DB にも、つなぐ処理にもなく、書くか名前を変えてから orphanGrace が過ぎたかを返す。
-// 録画のファイル名を付け直すときは、ファイルを移してから記録を書き換えるので、移したばかりのファイルは DB にないことがある。
+// 録画ファイルの名前を付け直すときは、ファイルを移してから記録を書き換えるので、移したばかりのファイルは DB にないことがある。
 func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Entry, now time.Time) bool {
 	if now.Sub(entry.ChangedAt) < orphanGrace {
 		return false
@@ -270,14 +281,6 @@ func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Ent
 
 		return !ok
 	}
-	owner := &kago.Location{PoolID: poolID, Path: entry.Path}
-	candidates := []kago.Location{*owner}
-	// つないでいる途中のファイルは、つないだ後のファイル (最初のセグメント) の名前に接尾辞を付けたもの。
-	if trimmed, ok := strings.CutSuffix(owner.Path, joiningSuffix); ok {
-		candidates = append(candidates, kago.Location{PoolID: owner.PoolID, Path: trimmed})
-	}
 
-	return !slices.ContainsFunc(candidates, func(location kago.Location) bool {
-		return u.uses(checker, location)
-	})
+	return !u.uses(checker, kago.Location{PoolID: poolID, Path: entry.Path})
 }

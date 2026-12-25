@@ -1,0 +1,23 @@
+{
+  "builtin": [
+    {
+      "reason": "MPEG-1 は対象外とする",
+      "allow": {
+        "maxDifference": 0,
+        "minPsnr": 80,
+        "frames": 0
+      },
+      "streams": [
+        "ccm1",
+        "MEI.stream16.long",
+        "MEI.stream16v2",
+        "tcela-16-matrices",
+        "tcela-18-d-pict",
+        "tcela-19-wide",
+        "anonymous",
+        "tcela-11v2",
+        "tcela-12"
+      ]
+    }
+  ]
+}

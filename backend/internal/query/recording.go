@@ -106,7 +106,7 @@ func (q *Queries) SearchRecordingsOldest(ctx context.Context, arg SearchRecordin
 	return out, nil
 }
 
-// ListRecordingFiles は、録画のファイルを返す。
+// ListRecordingFiles は、録画ファイルを返す。
 func (q *Queries) ListRecordingFiles(ctx context.Context, recordingID uuid.UUID) ([]domain.RecordingFile, error) {
 	result, err := sqlc.New(q.pool).ListRecordingFiles(ctx, recordingID)
 	if err != nil {
@@ -332,7 +332,7 @@ func (q *Queries) GetCommentSettingsJSON(ctx context.Context, userID uuid.UUID) 
 	return raw, err
 }
 
-// ListOtherAnimeBroadcasts は、録画と同じ話の、now までに終わった別の放送を返す (#1361)。放送の古い順に並べる。
+// ListOtherAnimeBroadcasts は、録画と同じエピソードの、now までに終わった別の放送を返す (#1361)。放送の古い順に並べる。
 // 1 話だけに結びついた録画だけを対象にする。ほかの録画では空を返す。
 func (q *Queries) ListOtherAnimeBroadcasts(ctx context.Context, recordingID uuid.UUID, now time.Time) ([]*domain.OtherAnimeBroadcast, error) {
 	queries := sqlc.New(q.pool)

@@ -73,7 +73,7 @@ type Reservation = {
   end: number;
   name: string;
   enabled: boolean;
-  // disabledReason と disabledService は、Kotatsu が予約を無効にした理由と、先に同じ回を録った局 (#1500)。
+  // disabledReason と disabledService は、Kotatsu が予約を無効にした理由と、先に同じエピソードを録った局 (#1500)。
   // 人が無効にした予約と、有効な予約では null。有効に戻すと消す。
   disabledReason: 'RECORDED_EPISODE' | null;
   disabledService: DemoService | null;
@@ -84,7 +84,7 @@ type Reservation = {
 };
 
 // tuners は、放送波ごとのチューナーの台数。番号は放送波をまたいで通しで振る。
-const tuners: Record<string, number[]> = { GR: [0, 1], BS: [2, 3] };
+const tuners: Record<string, number[]> = { GR: [0, 1], BS: [2, 3], BS4K: [4] };
 
 export type Scheduler = ReturnType<typeof createScheduler>;
 
@@ -443,9 +443,9 @@ export function createScheduler(options: {
       throw new Error('the program is not found');
     }
     const existing = reservationOf(programId);
-    // ルール予約は、本物のサーバー (PromoteRuleReservation) と同じく、手動の番組予約に切り替え、
-    // 無効にしてあっても有効に戻す (#1432)。番組予約は、そのまま返す。
-    if (existing?.kind === 'RULE') {
+    // ルール予約と無効にした予約は、本物のサーバー (PromoteReservation) と同じく、有効な手動の番組予約にする (#1432)。
+    // 有効な番組予約は、そのまま返す。
+    if (existing !== undefined && (existing.kind === 'RULE' || !existing.enabled)) {
       existing.kind = 'PROGRAM';
       setEnabled(existing, true);
       existing.followEventRelay = followEventRelay;
@@ -492,7 +492,7 @@ export function createScheduler(options: {
       channelTypes: ['GR'],
     },
   });
-  // 地上波の「こたつ探偵」の 2 つ目の予約は、BS で先に録った同じ回と分かって、録り始めにやめたものとして見せる (#1500)。
+  // 地上波の「こたつ探偵」の 2 つ目の予約は、BS で先に録ったものと同じエピソードと分かって、録り始めにやめたものとして見せる (#1500)。
   // 一覧の先頭の行は、ほかの画面の検証で無効にして使うので、避ける。
   const recordedOn = services.find((service) => service.serviceId === 181) ?? null;
   const stopped = [...reservations.values()]
@@ -529,7 +529,12 @@ export function createScheduler(options: {
   };
 
   // deleteOne は、予約を消す。ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする。
+  // ルールにも一致する手動の番組予約は、同じ理由で、無効にしたルール予約に戻す。
   const deleteOne = (reservation: Reservation) => {
+    if (reservation.kind === 'PROGRAM' && matchingRules(reservation).length > 0) {
+      reservation.kind = 'RULE';
+      reservation.settings = {};
+    }
     if (reservation.kind === 'RULE') {
       reservation.enabled = false;
       reservation.updatedAt = now;

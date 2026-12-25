@@ -13,7 +13,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"math/big"
 	"strings"
 	"sync"
@@ -27,7 +26,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/secretbox"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
@@ -46,10 +44,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	service, err := webpush.NewService(clk, appKeyMaterial)
 	require.NoError(t, err)
@@ -205,6 +202,57 @@ func TestKeys(t *testing.T) {
 	require.NoError(t, err)
 	_, err = otherBox.Open(sealed)
 	require.ErrorIs(t, err, secretbox.ErrDecrypt)
+}
+
+// TestReset は、アプリの秘密キーを変えて復号できなくなった公開鍵と秘密鍵を購読と一緒に消し、作り直せるようにすることと、
+// 復号できるなら何も消さないことを確認する。
+func TestReset(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// created は、秘密キーを変える前に、公開鍵と秘密鍵を作って購読したかどうか。
+		created           bool
+		secret            string
+		wantErr           error
+		wantDeleted       int64
+		wantSubscriptions int
+	}{
+		{name: "秘密キーを変えた", created: true, secret: appKeyMaterial + "-changed", wantErr: nil, wantDeleted: 1, wantSubscriptions: 0},
+		{name: "秘密キーを変えていない", created: true, secret: appKeyMaterial, wantErr: webpush.ErrKeysReadable, wantDeleted: 0, wantSubscriptions: 1},
+		{name: "まだ作っていない", created: false, secret: appKeyMaterial, wantErr: nil, wantDeleted: 0, wantSubscriptions: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			userID := f.user(t, "kotatsu")
+			var before []byte
+			if tt.created {
+				keys, err := f.service.Keys(t.Context(), f.pool)
+				require.NoError(t, err)
+				before = keys.PublicKey()
+				require.NoError(t, f.service.Subscribe(t.Context(), f.pool, userID, newBrowser(t).subscription("https://push.example/send/abc")))
+			}
+			service, err := webpush.NewService(f.clock, tt.secret)
+			require.NoError(t, err)
+
+			deleted, err := service.Reset(t.Context(), f.pool)
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.wantDeleted, deleted)
+			subscriptions, err := service.List(t.Context(), f.pool, userID)
+			require.NoError(t, err)
+			assert.Len(t, subscriptions, tt.wantSubscriptions)
+			keys, err := service.Keys(t.Context(), f.pool)
+			require.NoError(t, err)
+			if tt.wantErr != nil {
+				assert.Equal(t, before, keys.PublicKey())
+			} else {
+				assert.NotEqual(t, before, keys.PublicKey())
+			}
+		})
+	}
 }
 
 // TestSubscribe は、購読を保存し、正しくない購読を拒み、同じ端末を別のユーザーが購読し直したら移すことを確認する。

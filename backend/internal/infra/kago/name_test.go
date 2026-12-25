@@ -383,7 +383,40 @@ func TestRemoveDoesNotFollowSymlinksOutOfThePool(t *testing.T) {
 	}
 }
 
-// TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成物のディレクトリを消すことを確認する。
+// TestCheckRemovable は、Remove で消せないファイルを、消す前に見分けることを確認する。
+func TestCheckRemovable(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() <= 0 {
+		t.Skip("the permissions of a directory do not restrict root, and Windows does not have them")
+	}
+	mount := t.TempDir()
+	for name, mode := range map[string]os.FileMode{"writable": 0o755, "read-only": 0o555, "not-searchable": 0o600} {
+		dir := filepath.Join(mount, name)
+		require.NoError(t, os.Mkdir(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "x.m2ts"), []byte("x"), 0o600))
+		require.NoError(t, os.Chmod(dir, mode))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	}
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(mount, "outside")))
+	store := kago.New(map[string]string{poolMain: mount}, nil)
+
+	tests := []struct {
+		dir     string
+		wantErr bool
+	}{
+		{dir: "writable", wantErr: false},
+		{dir: "read-only", wantErr: true},
+		{dir: "not-searchable", wantErr: true},
+		{dir: "outside", wantErr: true},
+	}
+	for _, tt := range tests {
+		err := store.CheckRemovable(poolMain, tt.dir+"/x.m2ts")
+		assert.Equal(t, tt.wantErr, err != nil, "%s: %v", tt.dir, err)
+	}
+}
+
+// TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成ファイルのディレクトリを消すことを確認する。
 func TestRemoveWithoutPoolDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -398,8 +431,8 @@ func TestRemoveWithoutPoolDirectory(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
-// TestRemoveKeepsDirectoriesInTheSegmentDir は、生成物のディレクトリの中にディレクトリがあれば、
-// 生成物のディレクトリではないとみなし、内容ごと消さないことを確認する。
+// TestRemoveKeepsDirectoriesInTheSegmentDir は、生成ファイルのディレクトリの中にディレクトリがあれば、
+// 生成ファイルのディレクトリではないとみなし、内容ごと消さないことを確認する。
 func TestRemoveKeepsDirectoriesInTheSegmentDir(t *testing.T) {
 	t.Parallel()
 
@@ -418,7 +451,7 @@ func TestRemoveKeepsDirectoriesInTheSegmentDir(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// TestRemoveDoesNotFollowSymlinksInTheSegmentDir は、生成物のディレクトリの中のシンボリックリンクをたどらず、リンクだけを消すことを確認する。
+// TestRemoveDoesNotFollowSymlinksInTheSegmentDir は、生成ファイルのディレクトリの中のシンボリックリンクをたどらず、リンクだけを消すことを確認する。
 func TestRemoveDoesNotFollowSymlinksInTheSegmentDir(t *testing.T) {
 	t.Parallel()
 
@@ -441,8 +474,8 @@ func TestRemoveDoesNotFollowSymlinksInTheSegmentDir(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
-// TestRename は、録画ファイルを移し、移す先に同じ名前があれば連番を付け、元のディレクトリが空になれば消すことを確認する。
-func TestRename(t *testing.T) {
+// TestBeginRename は、録画ファイルを移し、移す先に同じ名前があれば連番を付け、元のディレクトリが空になれば消すことを確認する。
+func TestBeginRename(t *testing.T) {
 	t.Parallel()
 
 	mount := t.TempDir()
@@ -457,21 +490,25 @@ func TestRename(t *testing.T) {
 	from := create("old", fileName)
 	create("GR", "新しい名前.m2ts")
 
-	got, err := store.Rename(poolMain, from, "GR", "新しい名前.m2ts", 1)
+	move, err := store.BeginRename(poolMain, from, "GR", "新しい名前.m2ts", 1)
 	require.NoError(t, err)
+	got := move.To()
 	assert.Equal(t, "GR/新しい名前 (2).m2ts", got)
+	require.NoError(t, move.Finish())
 	_, err = os.Stat(filepath.Join(mount, "old"))
 	require.ErrorIs(t, err, os.ErrNotExist, "the emptied directory is removed")
 
-	same, err := store.Rename(poolMain, got, "GR", "新しい名前.m2ts", 2)
+	same, err := store.BeginRename(poolMain, got, "GR", "新しい名前.m2ts", 2)
 	require.NoError(t, err)
-	assert.Equal(t, got, same, "renaming to the same name keeps the file")
+	assert.Equal(t, got, same.To())
+	require.NoError(t, same.Finish())
+	assert.FileExists(t, filepath.Join(mount, got), "renaming to the same name keeps the file")
 
-	_, err = store.Rename(poolMain, got, "../outside", fileName, 1)
+	_, err = store.BeginRename(poolMain, got, "../outside", fileName, 1)
 	require.ErrorIs(t, err, kago.ErrInvalidPath)
 }
 
-// TestRestore は、Rename で移したファイルを、元のパスへ戻すことを確認する (#917)。
+// TestRestore は、付け直しで移したファイルを、元のパスへ戻すことを確認する (#917)。
 // 元の名前は、今の整え方で使えない文字を含むことがあるので、整え直さずに戻す。
 func TestRestore(t *testing.T) {
 	t.Parallel()
@@ -707,8 +744,8 @@ func TestSettle(t *testing.T) {
 	}
 }
 
-// TestRenameSkipsANameBeingWritten は、移す先の名前で、ほかの録画が .part を付けて書いている途中なら、次の連番に移すことを確認する (#2449)。
-func TestRenameSkipsANameBeingWritten(t *testing.T) {
+// TestBeginRenameSkipsANameBeingWritten は、移す先の名前で、ほかの録画が .part を付けて書いている途中なら、次の連番に移すことを確認する (#2449)。
+func TestBeginRenameSkipsANameBeingWritten(t *testing.T) {
 	t.Parallel()
 
 	mount := t.TempDir()
@@ -716,7 +753,7 @@ func TestRenameSkipsANameBeingWritten(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(mount, "新しい名前.m2ts.part"), nil, 0o600))
 	store := kago.New(map[string]string{poolMain: mount}, nil)
 
-	got, err := store.Rename(poolMain, "古い名前.m2ts", "", "新しい名前.m2ts", 1)
+	move, err := store.BeginRename(poolMain, "古い名前.m2ts", "", "新しい名前.m2ts", 1)
 	require.NoError(t, err)
-	assert.Equal(t, "新しい名前 (2).m2ts", got)
+	assert.Equal(t, "新しい名前 (2).m2ts", move.To())
 }

@@ -206,7 +206,7 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-// TestCreateSegmentDir は、生成物のディレクトリを、データディレクトリの中に、セグメントのファイルの ID で作ることを確認する。
+// TestCreateSegmentDir は、生成ファイルのディレクトリを、データディレクトリの中に、セグメントのファイルの ID で作ることを確認する。
 func TestCreateSegmentDir(t *testing.T) {
 	t.Parallel()
 
@@ -258,8 +258,8 @@ func TestCreateSegmentDirRejectsFile(t *testing.T) {
 	require.ErrorIs(t, err, kago.ErrInvalidPath)
 }
 
-// TestRemoveWithDataDir は、録画ファイルを消すと、そのファイルの ID の生成物のディレクトリも消し、
-// ほかのファイルの生成物のディレクトリは残すことを確認する。
+// TestRemoveWithDataDir は、録画ファイルを消すと、そのファイルの ID の生成ファイルのディレクトリも消し、
+// ほかのファイルの生成ファイルのディレクトリは残すことを確認する。
 func TestRemoveWithDataDir(t *testing.T) {
 	t.Parallel()
 
@@ -349,7 +349,7 @@ func TestSelectPrefersConfiguredOrder(t *testing.T) {
 	}
 }
 
-// TestRenameKeepsSegmentDir は、録画ファイルの名前を変えても、ID で置いた生成物のディレクトリは動かさないことを確認する。
+// TestRenameKeepsSegmentDir は、録画ファイルの名前を変えても、ID で置いた生成ファイルのディレクトリは動かさないことを確認する。
 func TestRenameKeepsSegmentDir(t *testing.T) {
 	t.Parallel()
 
@@ -363,9 +363,10 @@ func TestRenameKeepsSegmentDir(t *testing.T) {
 	index := filepath.Join(dataRoot, dir.Path, kago.IndexFileName)
 	require.NoError(t, os.WriteFile(index, []byte("i"), 0o600))
 
-	got, err := store.Rename(poolMain, rel, "new", fileName, 1)
+	move, err := store.BeginRename(poolMain, rel, "new", fileName, 1)
 	require.NoError(t, err)
-	assert.Equal(t, "new/番組.m2ts", got)
+	require.NoError(t, move.Finish())
+	assert.Equal(t, "new/番組.m2ts", move.To())
 	_, err = os.Stat(index)
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(mount, "old"))

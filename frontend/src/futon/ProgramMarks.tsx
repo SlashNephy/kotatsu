@@ -6,7 +6,7 @@ import { highlightRanges, type HighlightKeyword } from './highlight';
 import classes from './ProgramMarks.module.css';
 import { splitProgramMarks } from './programMarks';
 
-// ProgramMark は、番組や話に付ける短いマーク (字、新、終など) を、色を付けない枠で描く。
+// ProgramMark は、番組やエピソードに付ける短いマーク (字、新、終など) を、色を付けない枠で描く。
 // 意味は文字で伝えるので、色は付けない。
 export function ProgramMark({ children }: { children: ReactNode }) {
   return (

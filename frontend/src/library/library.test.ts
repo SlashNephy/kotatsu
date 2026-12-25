@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   breadcrumbs,
   clampSeek,
+  libraryOpening,
   libraryResumePosition,
   parentPath,
   parseLibrarySearch,
@@ -125,5 +126,54 @@ describe('libraryResumePosition', () => {
     { name: '索引がまだなければ頭から', savedMs: 600_000, index: notYet, want: 0 },
   ])('$name', ({ savedMs, index, want }) => {
     expect(libraryResumePosition(savedMs, index)).toBe(want);
+  });
+});
+
+describe('libraryOpening', () => {
+  test.each([
+    {
+      name: '保存した位置がなければ、先頭から始める',
+      savedMs: null,
+      want: { at: 0, skipped: false, resumed: false },
+    },
+    {
+      name: '保存した位置があれば、続きから始める',
+      savedMs: 600_000,
+      want: { at: 595, skipped: false, resumed: true },
+    },
+    {
+      name: '先頭の CM は、CM の終わりから始める',
+      savedMs: null,
+      cmSpans: [{ from: 0, to: 60 }],
+      want: { at: 60, skipped: true, resumed: false },
+    },
+    // 先頭から開いて CM を飛ばしたので、飛ばしたことを通知する (設計書 7.5)。
+    {
+      name: '保存した位置が始まりの近くなら、続きから開いたとはみなさない',
+      savedMs: 3_000,
+      cmSpans: [{ from: 0, to: 60 }],
+      want: { at: 60, skipped: true, resumed: false },
+    },
+    {
+      name: '終わりの近くまで見ていたら、続きから開いたとはみなさない',
+      savedMs: 1_795_000,
+      cmSpans: [{ from: 0, to: 60 }],
+      want: { at: 60, skipped: true, resumed: false },
+    },
+    {
+      name: '続きの位置が CM の中なら、CM の終わりから始める',
+      savedMs: 600_000,
+      cmSpans: [{ from: 590, to: 650 }],
+      want: { at: 650, skipped: true, resumed: true },
+    },
+    {
+      name: 'URL で渡された位置は、CM の中でもそのまま使う',
+      start: 30,
+      savedMs: 600_000,
+      cmSpans: [{ from: 0, to: 60 }],
+      want: { at: 30, skipped: false, resumed: false },
+    },
+  ])('$name', ({ start, savedMs, cmSpans = [], want }) => {
+    expect(libraryOpening(start, savedMs, complete, cmSpans)).toEqual(want);
   });
 });

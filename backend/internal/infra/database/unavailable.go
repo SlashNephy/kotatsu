@@ -24,7 +24,9 @@ func IsUnavailable(err error) bool {
 		return true
 	}
 
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.Timeout(err) || pgconn.SafeToRetry(err)
+	// pgconn.ErrConnClosed は、使っている途中で切れた接続を閉じた後に、その接続を使おうとしたときのエラー (#2968)。
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, pgconn.ErrConnClosed) ||
+		pgconn.Timeout(err) || pgconn.SafeToRetry(err)
 }
 
 // IsServerDown は、err が、DB に接続できないか、DB が止まりかけているか起動しているところであることによるエラーかどうかを返す (#2814)。

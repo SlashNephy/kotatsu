@@ -1,4 +1,4 @@
-// モックのチューナーサーバーと Kotatsu を立てて、主な流れを順に確認する (#508、設計書 11.6)。scripts/e2e-stack.sh から流す。
+// モックのチューナーサーバーと Kotatsu を立てて、主な流れを順に確認する (#508、docs/testing.md)。scripts/e2e-stack.sh から流す。
 // 初回セットアップで作った管理者でログインしたまま、1 つのページで順に進める。
 import { devices, expect, test, type Page } from '@playwright/test';
 
@@ -95,6 +95,21 @@ test('ライブ視聴を始めると、偽のチューナーサーバーの映�
       timeout: 30_000,
     })
     .toBeGreaterThan(1);
+
+  // マウスで押したボタンにフォーカスが残ったままキーを押しても、マウスを映像の上へ戻したら、操作バーは隠れる (#3058)。
+  // CSS の :focus-visible も関わるので、ブラウザで確認する。
+  const player = page.locator('[data-controls-visible]');
+  const bar = player.locator('[data-player-controls][data-visible]');
+  await player.hover({ position: { x: 200, y: 60 } });
+  const captions = bar.getByRole('button', { name: '字幕', exact: true });
+  // 後のテストに字幕の表示を持ち越さないよう、2 回押して元に戻す。
+  await captions.click();
+  await captions.click();
+  await page.keyboard.press('Shift');
+  await expect(captions).toBeFocused();
+  await player.hover({ position: { x: 220, y: 70 } });
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 });
 });
 
 test('ライブ視聴の画質の「自動」では、デコードできるブラウザで、デコードの経路の映像が流れる (#2164)', async () => {
@@ -198,10 +213,11 @@ test('スマートフォンで、ユーザーのメニューを何度でも開�
   }
 });
 
-test('スマートフォンの幅で、ヘッダーと画面が横にはみ出さない (#1879)', async ({
-  browser,
-}, testInfo) => {
-  for (const width of [360, 390, 412]) {
+// 幅ごとに分ける。1 つのテストですべての幅の画面を開くと、遅い CI ではテストの時間の上限に達する。
+for (const width of [360, 390, 412]) {
+  test(`スマートフォンの幅 (${width}px) で、ヘッダーと画面が横にはみ出さない (#1879)`, async ({
+    browser,
+  }, testInfo) => {
     // スマートフォンのブラウザは、ページが横にはみ出すとレイアウトの幅を広げる。この振る舞いは isMobile で真似る。
     const context = await browser.newContext({
       ...devices['Pixel 7'],
@@ -244,16 +260,18 @@ test('スマートフォンの幅で、ヘッダーと画面が横にはみ出�
     } finally {
       await context.close();
     }
-  }
-});
+  });
+}
 
 // ipv4 は、IPv4 アドレスの形。
 const ipv4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/;
 
 test('ログの画面で、IP アドレスを伏せた不具合の報告を作る (#1521)', async () => {
+  // 前のテストは、映像を再生したまま終わる。デコードを手伝う worker は、待つ間 Playwright に応答しないので、
+  // その画面で page.route を呼ぶと戻らない。先に別の画面へ移る。
+  await page.goto('/admin/logs');
   // 報告のフォームは開かない。誤って開いても GitHub に届かないよう、止めておく。
   await page.route('https://github.com/**', (route) => route.abort());
-  await page.goto('/admin/logs');
 
   // 画面では、ホスト名や IP アドレスをそのまま出す。モックのチューナーサーバーのログには、Kotatsu の 127.0.0.1 が入る。
   await expect(page.getByTestId('log-lines')).toContainText('127.0.0.1');

@@ -2,7 +2,10 @@ package google_test
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,8 +23,9 @@ const (
 	sharedDriveID = "shared"
 	// backupName は、共有ドライブの名前。
 	backupName = "Backup"
-	// videosLibrary は、videos のライブラリの名前。
-	videosLibrary = "videos"
+	// videosLibrary と archiveLibrary は、videos と archive のライブラリの名前。
+	videosLibrary  = "videos"
+	archiveLibrary = "archive"
 )
 
 // connectedFixture は、モックの Drive にフォルダを置き、クライアントを登録して接続した fixture を返す。
@@ -172,4 +176,37 @@ func TestDriveLibraryNames(t *testing.T) {
 	var summary string
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT summary::text FROM audit_events WHERE action = 'google_drive.folder.rename'`).Scan(&summary))
 	assert.Contains(t, summary, `"to": "backup"`)
+}
+
+// TestRenameDriveLibraryKeepsFiles は、ライブラリの名前を変えたら、そのライブラリのファイルの再生位置とキャプチャに残したライブラリの名前も
+// 変えることを確認する (設計書 5.8)。ホームの「続きから見る」とキャプチャの一覧は、その名前でファイルを開き直す。
+func TestRenameDriveLibraryKeepsFiles(t *testing.T) {
+	t.Parallel()
+
+	const renamedLibrary = "renamed"
+	f := connectedFixture(t)
+	actor := audit.User(f.admin.UserID)
+	require.NoError(t, f.service.AddDriveFolder(t.Context(), f.pool, actor, videosID, videosLibrary))
+	require.NoError(t, f.service.AddDriveFolder(t.Context(), f.pool, actor, archiveID, archiveLibrary))
+	for i, library := range []string{archiveLibrary, videosLibrary} {
+		fileID := strings.Repeat(strconv.Itoa(i), 32)
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO library_watch_progress (user_id, file_id, position_ms, updated_at, library, path, name)
+			VALUES ($1, $2, 1000, now(), $3, 'a.ts', 'a.ts')`, f.admin.UserID, fileID, library)
+		require.NoError(t, err)
+		_, err = f.pool.Exec(t.Context(), `INSERT INTO captures (id, user_id, position_ms, service_name, service_name_normalized, program_name_normalized,
+			broadcast_at, size, taken_at, library_name, created_at, library_path, library_file_id)
+			VALUES ($1, $2, 1000, '局A', '局A', '', now(), 1, now(), $3, now(), 'a.ts', $4)`, uuid.New(), f.admin.UserID, library, fileID)
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, f.service.RenameDriveFolder(t.Context(), f.pool, actor, archiveID, renamedLibrary))
+
+	for _, query := range []string{
+		`SELECT array_agg(library ORDER BY file_id) FROM library_watch_progress`,
+		`SELECT array_agg(library_name ORDER BY library_file_id) FROM captures`,
+	} {
+		var libraries []string
+		require.NoError(t, f.pool.QueryRow(t.Context(), query).Scan(&libraries))
+		assert.Equal(t, []string{renamedLibrary, videosLibrary}, libraries, query)
+	}
 }

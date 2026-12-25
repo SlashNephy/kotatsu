@@ -92,10 +92,16 @@ func (w *WatchlistWorker) Work(ctx context.Context, job *river.Job[WatchlistArgs
 	return w.service.ImportWatchlist(ctx, w.db, job.Args.UserID, job.Args.Destination)
 }
 
-// EnqueueWatchlistImport は、ユーザー userID の記録先 name のウォッチリストを取り込むジョブを tx で入れる。inserter が nil なら何もしない。
-func EnqueueWatchlistImport(ctx context.Context, tx pgx.Tx, inserter anime.Inserter, userID uuid.UUID, name string) error {
+// EnqueueWatchlistImport は、ユーザー userID の記録先 name のウォッチリストを取り込むジョブを tx で入れ、now に問い合わせたものとして
+// 連携に残す。画面を開いたときに、前に問い合わせてから 30 分たったかを、この日時から数える。inserter が nil なら何もしない。
+func EnqueueWatchlistImport(ctx context.Context, tx pgx.Tx, inserter anime.Inserter, userID uuid.UUID, name string, now time.Time) error {
 	if inserter == nil {
 		return nil
+	}
+	if _, err := sqlc.New(tx).ClaimDramaWatchlistImport(ctx, sqlc.ClaimDramaWatchlistImportParams{
+		Now: &now, UserID: userID, Destination: name,
+	}); err != nil {
+		return fmt.Errorf("failed to claim the drama watchlist import: %w", err)
 	}
 	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{
 		{Args: WatchlistArgs{UserID: userID, Destination: name}, InsertOpts: nil},
@@ -121,8 +127,7 @@ func (s *Service) RequestWatchlistImport(ctx context.Context, db Database, inser
 	}
 	enqueued := false
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		q := sqlc.New(tx)
-		rows, err := q.ListDramaRecordConnections(ctx, userID)
+		rows, err := sqlc.New(tx).ListDramaRecordConnections(ctx, userID)
 		if err != nil {
 			return fmt.Errorf("failed to list the drama record connections: %w", err)
 		}
@@ -131,12 +136,7 @@ func (s *Service) RequestWatchlistImport(ctx context.Context, db Database, inser
 			if !watchlistDue(&rows[i], now, force) {
 				continue
 			}
-			if _, err := q.ClaimDramaWatchlistImport(ctx, sqlc.ClaimDramaWatchlistImportParams{
-				Now: &now, UserID: userID, Destination: rows[i].Destination,
-			}); err != nil {
-				return fmt.Errorf("failed to claim the drama watchlist import: %w", err)
-			}
-			if err := EnqueueWatchlistImport(ctx, tx, inserter, userID, rows[i].Destination); err != nil {
+			if err := EnqueueWatchlistImport(ctx, tx, inserter, userID, rows[i].Destination, now); err != nil {
 				return err
 			}
 			enqueued = true
@@ -272,6 +272,10 @@ func (s *Service) importWatchlist(ctx context.Context, db Database, row *sqlc.Dr
 // current が nil でなければ、ウォッチリストにある作品の ID のすべてで、ない作品はウォッチリストから外したものとする。
 // 見ている作品に足すのは、applyWatchlist に任せる。見ている作品を変えた数を返す。
 func (s *Service) mergeWatchlist(ctx context.Context, tx pgx.Tx, row *sqlc.DramaRecordConnection, items []*WatchlistItem, current []int64) (int, error) {
+	if current != nil {
+		// 作品を取得してから ID を取得するまでの間に外された作品は、状態をコピーせず、外したものとして扱う。
+		items = slices.DeleteFunc(slices.Clone(items), func(item *WatchlistItem) bool { return !slices.Contains(current, item.SimklID) })
+	}
 	changes, err := s.mergeItems(ctx, tx, row, items)
 	if err != nil || current == nil {
 		return changes, err
@@ -281,7 +285,8 @@ func (s *Service) mergeWatchlist(ctx context.Context, tx pgx.Tx, row *sqlc.Drama
 	return changes + removed, err
 }
 
-// mergeItems は、引いた作品 items の状態を、取り込んだ状態にコピーする。変わった作品の、前にコピーした見ている作品を外し、外した数を返す。
+// mergeItems は、引いた作品 items の状態を、取り込んだ状態にコピーする。「見ている」「見たい」から外れた作品の、
+// 前にコピーした見ている作品を外し、外した数を返す。
 func (s *Service) mergeItems(ctx context.Context, tx pgx.Tx, row *sqlc.DramaRecordConnection, items []*WatchlistItem) (int, error) {
 	q := sqlc.New(tx)
 	now := s.clock.Now()
@@ -309,7 +314,8 @@ func (s *Service) mergeItems(ctx context.Context, tx pgx.Tx, row *sqlc.DramaReco
 
 			continue
 		}
-		if exists {
+		// 「見ている」と「見たい」の間で変わった作品は外さず、applyWatchlist で状態だけを変える。
+		if exists && entryStatus(item.Status) == "" {
 			n, err := s.releaseEntry(ctx, q, row.UserID, &previous)
 			if err != nil {
 				return 0, err
@@ -361,8 +367,9 @@ func (s *Service) mergeRemovals(ctx context.Context, tx pgx.Tx, row *sqlc.DramaR
 	return changes, nil
 }
 
-// releaseEntry は、取り込んだ状態 previous からコピーした見ている作品を、Simkl で状態が変わったか外したので、外す。
-// コピーした後に Kotatsu で状態を変えた作品と、Kotatsu で先に足していた作品 (コピーしていない作品) は外さない。外した数を返す。
+// releaseEntry は、取り込んだ状態 previous からコピーした見ている作品を、Simkl で「見ている」「見たい」から外したので、外す。
+// ウォッチリストは Simkl を正とするので、Kotatsu で先に足していた作品も、Simkl の状態をコピーした後は外す。
+// コピーした後に Kotatsu で状態を変えた作品と、まだコピーしていない作品は外さない。外した数を返す。
 func (s *Service) releaseEntry(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, previous *sqlc.DramaWatchlistImport) (int, error) {
 	status := entryStatus(previous.Status)
 	if !previous.Applied || status == "" {
@@ -379,7 +386,8 @@ func (s *Service) releaseEntry(ctx context.Context, q *sqlc.Queries, userID uuid
 }
 
 // applyWatchlist は、まだコピーしていない作品のうち、番組か録画に結びついた作品を、見ている作品に足すか、状態を変える。
-// 結びつきのない作品は、名前が分からず、放送も録画も並べられないので、結びつくまでコピーしない (次の取り込みで確認し直す)。
+// 結びつきのない作品は、名前が分からず、放送も録画も並べられないので、結びつくまで足さない (次の取り込みで確認し直す)。
+// 既に見ている作品にあるものは、結びつきがなくなっていても、状態を変える。
 // 見ている作品にしない状態 (中断、見た、やめた) の作品は、コピーしたことにする。足すか変えた数を返す。
 func (s *Service) applyWatchlist(ctx context.Context, tx pgx.Tx, userID uuid.UUID, name string) (int, error) {
 	q := sqlc.New(tx)
@@ -392,7 +400,7 @@ func (s *Service) applyWatchlist(ctx context.Context, tx pgx.Tx, userID uuid.UUI
 	for _, item := range pending {
 		status := entryStatus(item.Status)
 		if status != "" {
-			if !item.Linked {
+			if !item.Linked && !item.Listed {
 				continue
 			}
 			if err := q.UpsertDramaWatchlistEntry(ctx, sqlc.UpsertDramaWatchlistEntryParams{

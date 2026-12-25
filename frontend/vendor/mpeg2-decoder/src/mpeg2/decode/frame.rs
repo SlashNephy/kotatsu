@@ -59,6 +59,18 @@ impl FrameBuffer {
         }
     }
 
+    /// Take over the field of `parity` from `source`, a frame of the same size.
+    pub fn copy_field(&mut self, source: &Self, parity: usize) {
+        for component in 0..3 {
+            let stride = self.stride(component);
+            let lines = self.planes[component].chunks_exact_mut(stride);
+            let from = source.planes[component].chunks_exact(stride);
+            for (line, from) in lines.zip(from).skip(parity).step_by(2) {
+                line.copy_from_slice(from);
+            }
+        }
+    }
+
     /// Line length of plane `component` (0 = Y, 1 = Cb, 2 = Cr).
     #[inline]
     pub fn stride(&self, component: usize) -> usize {
@@ -69,31 +81,57 @@ impl FrameBuffer {
         }
     }
 
+    /// The macroblock rows of the frame, or of its field of `parity`.
+    pub fn bands(&mut self, parity: Option<usize>) -> impl Iterator<Item = Band<'_>> {
+        let fields = if parity.is_some() { 2 } else { 1 };
+        let strides = [self.width, self.width / 2, self.width / 2];
+        let [luma, cb, cr] = &mut self.planes;
+        let luma = luma.chunks_exact_mut(strides[0] * 16 * fields);
+        let cb = cb.chunks_exact_mut(strides[1] * 8 * fields);
+        let cr = cr.chunks_exact_mut(strides[2] * 8 * fields);
+        luma.zip(cb).zip(cr).map(move |((luma, cb), cr)| Band {
+            planes: [luma, cb, cr],
+            offset: strides.map(|stride| parity.unwrap_or(0) * stride),
+            stride: strides.map(|stride| stride * fields),
+        })
+    }
+
     /// Plane `component` as a frame, or as the field of `parity` (0 = top).
-    #[inline]
-    pub fn view(&self, component: usize, parity: Option<usize>) -> View<'_> {
-        let stride = self.stride(component);
-        let height = if component == 0 {
-            self.height
-        } else {
-            self.height / 2
-        };
-        match parity {
-            None => View {
-                data: &self.planes[component],
-                offset: 0,
-                stride,
-                width: stride as i32,
-                height: height as i32,
-            },
-            Some(parity) => View {
-                data: &self.planes[component],
-                offset: parity * stride,
-                stride: stride * 2,
-                width: stride as i32,
-                height: (height / 2) as i32,
-            },
-        }
+    #[inline(always)]
+    pub fn view(&self, component: usize, parity: Option<usize>) -> View<'_, 1> {
+        let halved = usize::from(component != 0);
+        View::new(
+            [&self.planes[component]],
+            self.width >> halved,
+            self.height >> halved,
+            parity,
+        )
+    }
+
+    /// Both chroma planes at once, as [`Self::view`].
+    #[inline(always)]
+    pub fn chroma(&self, parity: Option<usize>) -> View<'_, 2> {
+        let planes = [&self.planes[1][..], &self.planes[2]];
+        View::new(planes, self.width / 2, self.height / 2, parity)
+    }
+}
+
+/// The samples of one macroblock row of a picture, for whoever decodes that
+/// row to write. No two bands of a picture share a sample.
+pub(crate) struct Band<'a> {
+    pub planes: [&'a mut [u8]; 3],
+    /// Where the first line of the row starts in each plane, and how far
+    /// apart its lines are. In a field picture the lines between are the
+    /// other field's.
+    pub offset: [usize; 3],
+    pub stride: [usize; 3],
+}
+
+impl Band<'_> {
+    /// Where macroblock `column` starts in plane `component`.
+    #[inline(always)]
+    pub fn origin(&self, component: usize, column: usize) -> usize {
+        self.offset[component] + column * if component == 0 { 16 } else { 8 }
     }
 }
 
@@ -162,5 +200,62 @@ impl DecodedFrame {
             width,
             height,
         }
+    }
+}
+
+/// Frames for the tests of the modules around this one.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    pub const WIDTH: usize = 64;
+    pub const HEIGHT: usize = 64;
+
+    pub struct Random(pub u32);
+
+    impl Random {
+        pub fn next(&mut self) -> u32 {
+            self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            self.0 >> 8
+        }
+
+        pub fn range(&mut self, low: i32, high: i32) -> i32 {
+            low + (self.next() % (high - low + 1) as u32) as i32
+        }
+    }
+
+    pub fn blank() -> FrameBuffer {
+        let info = FrameInfo {
+            width: WIDTH,
+            height: HEIGHT,
+            picture_type: PictureType::I,
+            picture_structure: PictureStructure::Frame,
+            temporal_reference: 0,
+            progressive_sequence: false,
+            progressive_frame: false,
+            top_field_first: true,
+            repeat_first_field: false,
+            concealed_macroblocks: 0,
+            macroblocks: 0,
+            missing_reference: false,
+            missing_field: false,
+        };
+        FrameBuffer::new(WIDTH, HEIGHT, info)
+    }
+
+    /// A frame with `sample(component, x, y)` at every place.
+    pub fn frame(mut sample: impl FnMut(usize, usize, usize) -> u8) -> FrameBuffer {
+        let mut frame = blank();
+        for component in 0..3 {
+            let stride = frame.stride(component);
+            for (at, value) in frame.planes[component].iter_mut().enumerate() {
+                *value = sample(component, at % stride, at / stride);
+            }
+        }
+        frame
+    }
+
+    pub fn noise(random: &mut Random) -> FrameBuffer {
+        frame(|_, _, _| random.next() as u8)
     }
 }

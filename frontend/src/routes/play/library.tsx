@@ -12,7 +12,7 @@ import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment'
 import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
-import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
+import { cmMergeGap, mergeCmSections } from '../../yunomi/cmSkip';
 import { useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
@@ -33,7 +33,7 @@ import { WatchPage } from '../../yunomi/WatchLayout';
 import {
   clampSeek,
   fileDuration,
-  libraryResumePosition,
+  libraryOpening,
   parentPath,
   seekLimit,
 } from '../../library/library';
@@ -256,11 +256,12 @@ function Player({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const variables = { library, path };
+  // 再生を始める位置は、開いたときに一度だけ決める。ほかの端末で進めた位置から始めるよう、必ずサーバーから読む。
   const {
     libraryFile: file,
     transcoding,
     viewer,
-  } = useLazyLoadQuery<libraryPlayFileQuery>(playQuery, variables);
+  } = useLazyLoadQuery<libraryPlayFileQuery>(playQuery, variables, { fetchPolicy: 'network-only' });
   const autoCaptions = file.autoCaptions.map((caption) => ({
     from: caption.startSeconds,
     to: caption.endSeconds,
@@ -336,25 +337,14 @@ function Player({
   // opening は、再生を始める位置 (秒)。URL で位置を渡されたらそこから、なければ前回の続きから (設計書 7.5)。
   // CM を自動で飛ばす設定で、URL で位置を渡されずに開いた位置が CM の中なら、録画と同じく、最初から CM の終わりを求める (#1512)。
   // Int64 は Relay の型では any になるので、数に直す。
-  const [opening] = useState(() => {
-    const savedMs = file.watchPositionMs == null ? null : Number(file.watchPositionMs);
-    let at =
-      start === undefined
-        ? libraryResumePosition(savedMs, file.index)
-        : clampSeek(start, file.index);
-    const span =
-      start === undefined && loadCmAutoSkip(browserStorage()) ? cmSectionAt(cmSpans, at) : null;
-    if (span !== null) {
-      at = clampSeek(span.to, file.index);
-    }
-
-    // 終わりの直前から読むと、映像のフレームが届かずに失敗するので、映像が入るだけ手前から始める (#1576)。
-    return {
-      at: file.index.complete ? playableStart(at, duration) : at,
-      skipped: span !== null,
-      resumed: savedMs !== null,
-    };
-  });
+  const [opening] = useState(() =>
+    libraryOpening(
+      start,
+      file.watchPositionMs == null ? null : Number(file.watchPositionMs),
+      file.index,
+      loadCmAutoSkip(browserStorage()) ? cmSpans : [],
+    ),
+  );
   const initialPosition = opening.at;
   // broadcast は、TS の中の SDT、EIT[p/f]、TOT から読んだ放送の情報 (設計書 5.8)。再生の 0 秒を、録り始め (recordedFrom) の放送時刻とみなす。
   // ファイルは 1 本なので、途切れた区間は数えない。
@@ -472,7 +462,7 @@ function Player({
         </Text>
       )}
       <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-        {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
+        {/* Google Drive では、ファイルの名前だけを出す (#1902)。 */}
         {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} · {formatBytes(Number(file.size))}
       </Text>
       {offline.supported && offline.storedSize !== null && (
@@ -483,7 +473,7 @@ function Player({
     </>
   );
   // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作 (設計書 5.8)。
-  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。視聴者には、生成を頼ませない。
+  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。視聴者ロールのユーザーには、生成を頼ませない。
   const autoCaptionsControl: AutoCaptionsControl | null =
     broadcast === null
       ? null
@@ -542,6 +532,9 @@ function Player({
         // シークできる所 (インデックスのできた所) より先へは移らない。インデックスを作っている途中は、長さが見込みなので、
         // 途中で切れたかを見分けない。
         clampSeek: (seconds) => clampSeek(seconds, file.index),
+        // 録画と同じく、終わりの直前からは読まない。CM の区間が終わりまで続くと、CM を飛ばした先が終わりになる (#1576)。
+        restartFrom: (seconds) =>
+          file.index.complete ? playableStart(seconds, duration) : seconds,
         endKnown: !indexing,
         growing: false,
         clockAt,

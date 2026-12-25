@@ -38,7 +38,7 @@ import (
 
 const (
 	waitTimeout = 10 * time.Second
-	// testTick は、テストの Recorder が時計と割り振りを確認する間隔。
+	// testTick は、テストの Recorder が時計と担当の行を確認する間隔。
 	testTick = 5 * time.Millisecond
 	// grSID は、地上波の 0 番目のサービスの、EIT[p/f] の service_id。
 	grSID = 0x0400
@@ -278,14 +278,14 @@ func (c *openerClient) OpenServiceStream(ctx context.Context, serviceID int64, o
 	return c.opener.OpenServiceStream(ctx, serviceID, opts)
 }
 
-// assign は、地上波の 0 番目のサービスの、常に録るタイムシフトの割り振りを書き、取ったものとして返す。
+// assign は、地上波の 0 番目のサービスの、常に録るタイムシフトの担当の行を書き、取ったものとして返す。
 func (e *recorderEnv) assign(t *testing.T, handedOver bool) *recording.Assignment {
 	t.Helper()
 
 	return e.assignWithPriority(t, handedOver, timeshift.Priority)
 }
 
-// assignWithPriority は、地上波の 0 番目のサービスの、優先度 priority の割り振りを書き、取ったものとして返す。
+// assignWithPriority は、地上波の 0 番目のサービスの、優先度 priority の担当の行を書き、取ったものとして返す。
 func (e *recorderEnv) assignWithPriority(t *testing.T, handedOver bool, priority int32) *recording.Assignment {
 	t.Helper()
 
@@ -300,7 +300,7 @@ func (e *recorderEnv) assignWithPriority(t *testing.T, handedOver bool, priority
 	}
 }
 
-// session は、Recorder の Session を、割り振り assignment を取ったものとして、別の goroutine で動かす。
+// session は、Recorder の Session を、担当 assignment を取ったものとして、別の goroutine で動かす。
 func session(t *testing.T, recorder *timeshift.Recorder, assignment *recording.Assignment) (context.CancelCauseFunc, <-chan error) {
 	t.Helper()
 
@@ -507,6 +507,28 @@ func TestTimeshiftRecorderRotatesChunksWhileDatabaseIsUnreachable(t *testing.T) 
 	}
 }
 
+// TestTimeshiftRecorderReadsWhileMarkingHangs は、ストリームを開いたことの記録が、DB の応答のないまま詰まっても、
+// 開いたストリームを読み始め、チャンクに書くことを確認する (設計書 5.7、#1073)。
+func TestTimeshiftRecorderReadsWhileMarkingHangs(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	db := databasetest.NewSwitch(t, e.pool)
+	tuner := newFakeTuner(e.clk, false)
+	// 録り始める前の DB の読み書きを済ませるため、1 回目はストリームを開かせない。
+	tuner.down.Store(true)
+	session(t, e.newRecorderOn(db.Pool, tuner, nil), e.assign(t, false))
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 1 }, waitTimeout, time.Millisecond)
+
+	db.Hang()
+	tuner.down.Store(false)
+	e.clk.Advance(5 * time.Second)
+
+	tuner.next(t, nullPackets(10))
+	assert.Len(t, chunkFiles(t, e), 1)
+	db.Up()
+}
+
 // TestTimeshiftRecorderReconnectBackoff は、開いてすぐ切れ続けると、開き直す間隔を、Backoff の間隔で延ばしていくことを確認する。
 func TestTimeshiftRecorderReconnectBackoff(t *testing.T) {
 	t.Parallel()
@@ -536,7 +558,7 @@ func TestTimeshiftRecorderReconnectBackoff(t *testing.T) {
 	assert.Empty(t, chunks(t, e))
 }
 
-// setPriority は、neko がするように、地上波の 0 番目のサービスの割り振りの優先度を変える。
+// setPriority は、neko がするように、地上波の 0 番目のサービスの担当の優先度を変える。
 func (e *recorderEnv) setPriority(t *testing.T, priority int32) {
 	t.Helper()
 
@@ -547,7 +569,7 @@ func (e *recorderEnv) setPriority(t *testing.T, priority int32) {
 	require.EqualValues(t, 1, n)
 }
 
-// TestTimeshiftRecorderReopensWhenPriorityChangesWhileWaiting は、ストリームを開き直すのを待っている間に neko が割り振りの優先度を変えたら、
+// TestTimeshiftRecorderReopensWhenPriorityChangesWhileWaiting は、ストリームを開き直すのを待っている間に neko が担当の優先度を変えたら、
 // 待つのをやめて、新しい優先度で開き直すことを確認する (設計書 5.7、#2664)。新しい優先度なら、チューナーを確保できるかもしれない。
 // 開き直す間隔も、最初に戻す。
 func TestTimeshiftRecorderReopensWhenPriorityChangesWhileWaiting(t *testing.T) {
@@ -680,7 +702,7 @@ func TestTimeshiftRecorderTunerTakeover(t *testing.T) {
 	tests := []struct {
 		name      string
 		timeshift int32
-		// left は、ストリームを開いた後に、配信を流し終えて、neko が割り振りの優先度を常に録るものに下げるかどうか。
+		// left は、ストリームを開いた後に、配信を流し終えて、neko が担当の優先度を常に録るものに下げるかどうか。
 		left      bool
 		contender int
 		wantTaken bool
@@ -818,7 +840,7 @@ func TestTimeshiftRecorderRecordsPrograms(t *testing.T) {
 }
 
 // TestTimeshiftRecorderDiscardsDeferredRecordsAfterTakeover は、DB に届かない間に持っていた記録を、DB が戻ったときに
-// ほかの mikan が割り振りを取っていたら書かないことを確認する (#1073)。新しい mikan の記録を、古い記録で上書きしない。
+// ほかの mikan が担当を取っていたら書かないことを確認する (#1073)。新しい mikan の記録を、古い記録で上書きしない。
 func TestTimeshiftRecorderDiscardsDeferredRecordsAfterTakeover(t *testing.T) {
 	t.Parallel()
 
@@ -833,7 +855,7 @@ func TestTimeshiftRecorderDiscardsDeferredRecordsAfterTakeover(t *testing.T) {
 	db.Down()
 	e.clk.Advance(time.Minute)
 	tuner.next(t, eitPFPackets(&cc, 4, 5))
-	// DB に届かない間に、ほかの mikan が割り振りを取った。
+	// DB に届かない間に、ほかの mikan が担当を取った。
 	_, err := e.pool.Exec(t.Context(), "UPDATE timeshift_assignments SET generation = generation + 1 WHERE id = $1", assignment.ID)
 	require.NoError(t, err)
 	db.Up()
@@ -846,7 +868,7 @@ func TestTimeshiftRecorderDiscardsDeferredRecordsAfterTakeover(t *testing.T) {
 }
 
 // TestTimeshiftRecorderRemovesChunksWhoseRecordsAreDiscarded は、DB に届かない間に作ったチャンクの記録を、
-// DB が戻ったときに割り振りが消えていたので破棄したら、そのチャンクのファイルも消すことを確認する (#1722)。
+// DB が戻ったときに担当の行が消えていたので破棄したら、そのチャンクのファイルも消すことを確認する (#1722)。
 // DB に記録のないチャンクは、破棄のジョブも、DB にないファイルの探索も見ないので、残すと誰にも消されない。
 func TestTimeshiftRecorderRemovesChunksWhoseRecordsAreDiscarded(t *testing.T) {
 	t.Parallel()
@@ -952,7 +974,7 @@ func chunkFiles(t *testing.T, e *recorderEnv) []string {
 	return files
 }
 
-// TestTimeshiftRecorderLogsUnreachableOnce は、DB に届かない間、割り振りを確認できないことを、毎回ではなく 1 度だけログに残すことを確認する (#1073)。
+// TestTimeshiftRecorderLogsUnreachableOnce は、DB に届かない間、担当の行を確認できないことを、毎回ではなく 1 度だけログに残すことを確認する (#1073)。
 func TestTimeshiftRecorderLogsUnreachableOnce(t *testing.T) {
 	t.Parallel()
 
@@ -1032,7 +1054,7 @@ func TestTimeshiftRecorderClosesChunkOnStop(t *testing.T) {
 	assert.Nil(t, gotPrograms[0].endedAt)
 }
 
-// TestTimeshiftRecorderStopsWhenAssignmentDeleted は、neko が割り振りを消したら (チューナーを予約に渡すとき)、
+// TestTimeshiftRecorderStopsWhenAssignmentDeleted は、neko が担当の行を消したら (チューナーを予約に渡すとき)、
 // ストリームを閉じ、チャンクと番組を閉じて返ることを確認する (設計書 5.7)。
 func TestTimeshiftRecorderStopsWhenAssignmentDeleted(t *testing.T) {
 	t.Parallel()
@@ -1059,7 +1081,7 @@ func TestTimeshiftRecorderStopsWhenAssignmentDeleted(t *testing.T) {
 	assert.True(t, start.Add(time.Minute).Equal(*gotPrograms[0].endedAt))
 }
 
-// TestTimeshiftRecorderStopsWhenAssignmentDeletedWhileCut は、ストリームが切れて開き直せない間に割り振りが消えたら、
+// TestTimeshiftRecorderStopsWhenAssignmentDeletedWhileCut は、ストリームが切れて開き直せない間に担当の行が消えたら、
 // 放送中の番組を、今ではなく、録れていた最後の時刻 (最後のチャンクの終わり) で閉じることを確認する (#1414)。
 // 今で閉じると、録れていない時間まで番組に含め、再生の長さが延びる。
 func TestTimeshiftRecorderStopsWhenAssignmentDeletedWhileCut(t *testing.T) {
@@ -1091,7 +1113,7 @@ func TestTimeshiftRecorderStopsWhenAssignmentDeletedWhileCut(t *testing.T) {
 	assert.True(t, start.Add(time.Minute).Equal(*gotPrograms[0].endedAt), "the program ended at %s", *gotPrograms[0].endedAt)
 }
 
-// TestTimeshiftRecorderStopsWithoutChunks は、引き継いでからチャンクを書かないまま割り振りが消えたら、
+// TestTimeshiftRecorderStopsWithoutChunks は、引き継いでからチャンクを書かないまま担当の行が消えたら、
 // 放送中の番組を、サービスのチャンクの最後の終わりで閉じることを確認する (#1414)。
 func TestTimeshiftRecorderStopsWithoutChunks(t *testing.T) {
 	t.Parallel()
@@ -1121,7 +1143,7 @@ func TestTimeshiftRecorderStopsWithoutChunks(t *testing.T) {
 	assert.True(t, now.Add(-2*time.Minute).Equal(*gotPrograms[0].endedAt), "the program ended at %s", *gotPrograms[0].endedAt)
 }
 
-// TestTimeshiftRecorderClosesStaleChunks は、割り振りを取ったときに、落ちた mikan が残した書きかけのチャンクを、ファイルの大きさと
+// TestTimeshiftRecorderClosesStaleChunks は、担当を取ったときに、落ちた mikan が残した書きかけのチャンクを、ファイルの大きさと
 // 最後に書き込んだ時刻で閉じ、放送中のままの番組を、チャンクの最後の終わりで閉じることを確認する。落ちてから今までは、バッファの穴になる。
 // 止まる mikan から引き継いだときは、古い mikan がまだ書いているので、閉じない。
 func TestTimeshiftRecorderClosesStaleChunks(t *testing.T) {
@@ -1201,7 +1223,7 @@ func TestTimeshiftRecorderClosesStaleChunks(t *testing.T) {
 }
 
 // TestTimeshiftRecorderReleasesWhenUnwritable は、タイムシフトのディレクトリにチャンクを作れないとき、ほかに mikan がいれば、
-// 割り振りを手放すために ErrRecorderUnavailable を返し、いなければ、開き直してやり直すことを確認する (#524)。
+// 担当を手放すために ErrRecorderUnavailable を返し、いなければ、開き直してやり直すことを確認する (#524)。
 func TestTimeshiftRecorderReleasesWhenUnwritable(t *testing.T) {
 	t.Parallel()
 

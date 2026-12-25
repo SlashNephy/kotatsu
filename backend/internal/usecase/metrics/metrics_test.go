@@ -14,24 +14,20 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/metrics"
 )
 
-// TestDBCollector は、DB の録画、予約、割り振り、チューナー、保存先プール、ジョブの状態を、メトリクスとして返すことを確認する (設計書 11.3)。
+// TestDBCollector は、DB の録画、予約、担当、チューナー、保存先プール、ジョブの状態を、メトリクスとして返すことを確認する (設計書 11.3)。
 func TestDBCollector(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
-	require.NoError(t, jobs.Migrate(t.Context(), logger, pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	now := clk.Now()
 
@@ -247,11 +243,10 @@ kotatsu_metrics_collection_errors 0
 func TestLeaderCollector(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	now := clk.Now()
 	instanceID, other := id.New(), id.New()

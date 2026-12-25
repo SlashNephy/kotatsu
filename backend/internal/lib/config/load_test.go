@@ -49,10 +49,10 @@ const (
 	// leakedWord は、エラーに漏れてはいけない、URL に含めた資格情報の一部。
 	leakedWord = "hunter2"
 
-	// Default の既定値。127.0.0.1:9090 は設計書の付録 A で定めている。
+	// Default の既定値。127.0.0.1:9090 は設計書 付録 A で定めている。
 	defaultServerListen  = ":8080"
 	defaultMetricsListen = "127.0.0.1:9090"
-	// 設計書の付録 A の初期値。
+	// 設計書 付録 A の初期値。
 	defaultOTLPMetricsIntervalSeconds = 60
 
 	testIssuer    = "https://idp.example.com"

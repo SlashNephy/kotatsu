@@ -46,7 +46,7 @@ const lighthouse = suggestion(
   'Service:こたつ BS',
   '2026-11-20T12:00:00Z',
 );
-// harborNext は、#42 を予約した後に、サーバーが同じシリーズの次の回として返す放送。
+// harborNext は、#42 を予約した後に、サーバーが同じシリーズの次のエピソードとして返す放送。
 const harborNext = suggestion(
   'Recording:1',
   'Program:43',
@@ -95,7 +95,7 @@ describe('ホームの続きの放送 (#1564)', () => {
     expect(rowNames()).toEqual(['灯台の地図 #7', '霧笛の港 #42']);
   });
 
-  test('予約すると、読み直して同じシリーズの次の回に変わっても、予約した放送を予約済みとして出し続ける', async () => {
+  test('予約すると、読み直して同じシリーズの次のエピソードに変わっても、予約した放送を予約済みとして出し続ける', async () => {
     const requested: unknown[] = [];
     const environment = createTestEnvironment((request, variables) => {
       requested.push({ name: request.name, variables });
@@ -139,7 +139,7 @@ describe('ホームの続きの放送 (#1564)', () => {
     expect(conditions.services).toEqual(['Service:こたつ BS']);
   });
 
-  test('視聴者には、予約とルールのボタンを出さない', async () => {
+  test('視聴者ロールのユーザーには、予約とルールのボタンを出さない', async () => {
     await renderWithRouter(
       <NextEpisodesPanel suggestions={[harbor, lighthouse]} canEdit={false} />,
       createTestEnvironment(() => undefined),

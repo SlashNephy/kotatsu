@@ -31,10 +31,12 @@ const (
 	writeMaxAttempts = 3
 	// writeTimeout は、チャプターのファイルを書くジョブの時間の上限。小さなファイルを書くだけなので、短くする。
 	writeTimeout = time.Minute
+	// settlingSnooze は、セグメントの名前が確定していないときに、やり直すまで待つ時間。
+	settlingSnooze = time.Minute
 	// chaptersDir は、チャプターのファイルを置くフォルダーの名前。TvtPlay は、TS のあるフォルダーにこの名前のフォルダーがあれば、
 	// そこの .chapter を最初に読む。参考にした comskip-tvtplay も、ここに書く。
 	chaptersDir = "chapters"
-	// otherKind は、録画のファイルのうち、その他のファイルの種類。
+	// otherKind は、録画ファイルのうち、その他のファイルの種類。
 	otherKind = "other"
 )
 
@@ -73,7 +75,7 @@ func (WriteArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
-// Enqueuer は、CM の区間を見分け終えたとき、セグメントをつないだとき、録画のファイルの名前を付け直したときに、管理者が有効にしていれば、
+// Enqueuer は、CM の区間を見分け終えたとき、セグメントをつないだとき、録画ファイルの名前を付け直したときに、管理者が有効にしていれば、
 // チャプターのファイルを書くジョブを投入する。どれも、録画ごとのロックを持ったトランザクションの中で呼ばれるので、
 // 動いているジョブが古い記録を読んで書き終えた後に、このジョブが重複として破棄されることはない。
 type Enqueuer struct {
@@ -119,7 +121,7 @@ func (e *Enqueuer) OnRenamed(ctx context.Context, tx pgx.Tx, recordingID uuid.UU
 // WriteWorker は、CM の区間から、録画の TS のセグメントごとに、TvtPlay のチャプターのファイルを書く (#1737)。
 // ファイルは、セグメントと同じプールの、セグメントのあるフォルダーの chapters フォルダーに、セグメントの拡張子を .chapter に替えた名前で置き、
 // その他のファイルとして記録する。記録するので、録画を消すと一緒に消える。CM の区間のないセグメントのファイルと、
-// 名前を付け直す前の名前のファイルは消す。ほかの録画のファイルや、記録のないファイル (comskip-tvtplay が書いたものなど) が
+// 名前を付け直す前の名前のファイルは消す。ほかの録画の録画ファイルや、記録のないファイル (comskip-tvtplay が書いたものなど) が
 // 同じ名前であれば、上書きしない。管理者が無効にしたら、書かない (書いたファイルは消さない)。
 type WriteWorker struct {
 	river.WorkerDefaults[WriteArgs]
@@ -166,6 +168,12 @@ func (w *WriteWorker) work(ctx context.Context, recordingID uuid.UUID) error {
 	files, err := q.ListRecordingFiles(ctx, recordingID)
 	if err != nil {
 		return fmt.Errorf("failed to list the recording files: %w", err)
+	}
+	// ファイルの名前はセグメントの名前から作り、TvtPlay もセグメントの名前で探すので、名前が確定するまで待つ (設計書 5.2)。
+	if pending, err := segjoin.SettlePending(ctx, w.db, w.store, files); err != nil {
+		return err
+	} else if pending {
+		return river.JobSnooze(settlingSnooze)
 	}
 	sections, err := cmdetect.RecordingSections(ctx, w.db, recordingID)
 	if err != nil {
@@ -216,7 +224,7 @@ func (w *WriteWorker) write(ctx context.Context, recordingID uuid.UUID, segment 
 			return false, fmt.Errorf("failed to check the chapter file: %w", err)
 		}
 		if exists {
-			// 記録のないファイル (comskip-tvtplay が書いたものなど) や、ほかの録画のファイルは上書きしない。
+			// 記録のないファイル (comskip-tvtplay が書いたものなど) や、ほかの録画の録画ファイルは上書きしない。
 			return false, nil
 		}
 	}
@@ -229,7 +237,7 @@ func (w *WriteWorker) write(ctx context.Context, recordingID uuid.UUID, segment 
 		return false, fmt.Errorf("failed to record the chapter file: %w", err)
 	}
 	if n == 0 {
-		// ほかの録画のファイルが、その名前を記録している。
+		// ほかの録画の録画ファイルが、その名前を記録している。
 		return false, nil
 	}
 	if err := w.store.WriteFile(segment.PoolID, rel, content); errors.Is(err, kago.ErrPoolNotMounted) {

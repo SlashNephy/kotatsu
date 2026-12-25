@@ -4,7 +4,7 @@ import { userEvent, within } from 'storybook/test';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
 
 // 保存先 (/admin/storage) の画面 (#2056)。保存先プールの容量と、録画とファイルの片付け (ファイルの見つからない録画、
-// DB にないファイル、ライブラリの生成物、ファイル名の付け直し) の、探した結果と操作の途中を並べる。
+// DB にないファイル、ライブラリの生成ファイル、ファイル名の付け直し) の、探した結果と操作の途中を並べる。
 const meta = {
   title: 'ページ/管理/保存先',
   component: PageStory,
@@ -99,7 +99,7 @@ const missing = {
   cleanUpMissingRecordings: () => ({ deletedRecordings: 1, prunedSegments: 1, skipped: 0 }),
 };
 
-// orphans は、DB にないファイル。プールのファイルと、データディレクトリの生成物のディレクトリを並べる。
+// orphans は、DB にないファイル。プールのファイルと、データディレクトリの生成ファイルのディレクトリを並べる。
 const orphans = {
   orphanFiles: () => [
     {
@@ -138,7 +138,7 @@ const renames = {
   renameRecordingFiles: () => ({ renamed: 2, skipped: 0, failed: 0 }),
 };
 
-// artifacts は、ライブラリの生成物がある状態。
+// artifacts は、ライブラリの生成ファイルがある状態。
 const artifacts = {
   libraryArtifacts: () => ({ size: 250_000_000, files: 1200 }),
   clearLibraryArtifacts: () => ({ size: 250_000_000, files: 1200 }),
@@ -320,19 +320,19 @@ export const OrphansDeleteFailed: Story = {
   play: OrphansDeleted.play,
 };
 
-// ライブラリの生成物を数え、消す前に確認するとき。
+// ライブラリの生成ファイルを数え、消す前に確認するとき。
 export const ArtifactsConfirm: Story = {
   args: { overrides: { ...pools, ...artifacts } },
   play: async ({ canvas }) => measureArtifacts(canvas),
 };
 
-// ライブラリの生成物がなく、消すボタンを押せないとき。
+// ライブラリの生成ファイルがなく、消すボタンを押せないとき。
 export const ArtifactsNothing: Story = {
   args: { overrides: pools },
   play: async ({ canvas }) => measureArtifacts(canvas),
 };
 
-// ライブラリの生成物を数えられなかったとき。
+// ライブラリの生成ファイルを数えられなかったとき。
 export const ArtifactsMeasureFailed: Story = {
   args: { overrides: { ...pools, libraryArtifacts: failing() } },
   play: async ({ canvas }) => measureArtifacts(canvas),
@@ -344,7 +344,7 @@ export const ArtifactsNoDataDir: Story = {
   play: async ({ canvas }) => measureArtifacts(canvas),
 };
 
-// ライブラリの生成物を消し、結果を出したとき。
+// ライブラリの生成ファイルを消し、結果を出したとき。
 export const ArtifactsCleared: Story = {
   args: { overrides: { ...pools, ...artifacts } },
   play: async ({ canvas }) => {
@@ -353,7 +353,7 @@ export const ArtifactsCleared: Story = {
   },
 };
 
-// 数えた後に、ほかで片付けが済み、消す生成物がなかったとき。
+// 数えた後に、ほかで片付けが済み、消す生成ファイルがなかったとき。
 export const ArtifactsClearedNothing: Story = {
   args: {
     overrides: { ...pools, ...artifacts, clearLibraryArtifacts: () => ({ size: 0, files: 0 }) },
@@ -369,7 +369,7 @@ export const ArtifactsBusy: Story = {
   play: ArtifactsCleared.play,
 };
 
-// ライブラリの生成物を消せなかったとき。
+// ライブラリの生成ファイルを消せなかったとき。
 export const ArtifactsClearFailed: Story = {
   args: { overrides: { ...pools, ...artifacts, clearLibraryArtifacts: failing() } },
   play: ArtifactsCleared.play,

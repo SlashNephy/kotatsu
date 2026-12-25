@@ -62,6 +62,7 @@ export function decodeReading({
             notUpscaled: picture.notUpscaled,
             hdr: picture.hdr,
           },
+    decoder: stats.decoder,
     mediaOrigin,
   };
 }

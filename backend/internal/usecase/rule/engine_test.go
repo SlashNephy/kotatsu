@@ -315,11 +315,11 @@ func TestManualReservationOverridesRuleReservation(t *testing.T) {
 			assert.False(t, got.FollowEventRelay)
 			assert.Equal(t, &domain.RecordingOverrides{EndMarginSeconds: new(120)}, got.Overrides)
 
-			// ルールに一致したまま照合しても、手動の予約のまま変えない。
+			// ルールに一致したまま照合しても、手動予約のまま変えない。
 			assert.Equal(t, &rule.Result{Created: 0, Deleted: 0, Linked: 0, Unlinked: 0, Skipped: map[uuid.UUID]error{}, WatchCreated: 0, WatchDeleted: 0, WatchSkipped: map[uuid.UUID]error{}, DismissalsPruned: 0}, f.run(t))
 			assert.Equal(t, domain.ReservationKindProgram, f.reservationOf(t, 5).Kind)
 
-			// ルールに一致しなくなっても、手動の予約は残る。
+			// ルールに一致しなくなっても、手動予約は残る。
 			in := unmatchedInput(r)
 			_, err = f.rules.Update(t.Context(), f.pool, f.user, r.ID, in)
 			require.NoError(t, err)
@@ -346,6 +346,93 @@ func TestEngineDoesNotRecreateDisabledReservations(t *testing.T) {
 	// ルールを消すと、無効にした予約も消える。
 	require.NoError(t, f.rules.Delete(t.Context(), f.pool, f.user, r.ID))
 	assert.Equal(t, 1, f.run(t).Deleted)
+	assert.Empty(t, f.reserved(t))
+}
+
+// TestEngineDoesNotRecreateDeletedManualReservations は、ルールにも一致する手動予約をユーザーが消したら、無効にしたルール予約に戻し、
+// 次の照合で予約し直さないことを確認する。
+func TestEngineDoesNotRecreateDeletedManualReservations(t *testing.T) {
+	t.Parallel()
+
+	for name, ruleFirst := range map[string]bool{"ルール予約を手動で予約し直した": true, "手動で予約した後にルールを作った": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t)
+			reserveProgram := func() {
+				_, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, &reserve.ProgramInput{
+					ServiceID: serviceID(), EventID: 5, FollowEventRelay: false, Overrides: &domain.RecordingOverrides{EndMarginSeconds: new(120)},
+				})
+				require.NoError(t, err)
+			}
+			if !ruleFirst {
+				reserveProgram()
+			}
+			r := f.createRule(t, `テスト番組 5$`, nil)
+			f.run(t)
+			if ruleFirst {
+				reserveProgram()
+			}
+
+			require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, f.reservationOf(t, 5).ID))
+			assert.Zero(t, f.run(t).Created)
+			got := f.reservationOf(t, 5)
+			assert.False(t, got.Enabled)
+			assert.Equal(t, domain.ReservationKindRule, got.Kind)
+			assert.Equal(t, new(domain.RecordingOverrides), got.Overrides)
+
+			// ルールを消すと、無効にした予約も消える。
+			require.NoError(t, f.rules.Delete(t.Context(), f.pool, f.user, r.ID))
+			assert.Equal(t, 1, f.run(t).Deleted)
+			assert.Empty(t, f.reserved(t))
+		})
+	}
+}
+
+// TestEngineKeepsReservationsPromotedWhileMatching は、照合がルール予約を消す前に、ユーザーが手動で予約し直したら、
+// 手動予約を消さないことを確認する。
+func TestEngineKeepsReservationsPromotedWhileMatching(t *testing.T) {
+	t.Parallel()
+
+	f := newEngineFixture(t)
+	r := f.createRule(t, `テスト番組 5$`, nil)
+	f.run(t)
+	_, err := f.rules.Update(t.Context(), f.pool, f.user, r.ID, unmatchedInput(r))
+	require.NoError(t, err)
+
+	// 手動の予約を確定する前に照合を始め、消そうとして行のロックを待つところまで進めてから確定する。
+	tx, err := f.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, _, err = f.reservations.CreateProgram(t.Context(), tx, f.user, &reserve.ProgramInput{
+		ServiceID: serviceID(), EventID: 5, FollowEventRelay: false, Overrides: nil,
+	})
+	require.NoError(t, err)
+	type outcome struct {
+		result *rule.Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := f.engine.Run(t.Context())
+		done <- outcome{result: result, err: err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := f.pool.QueryRow(t.Context(),
+			"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')").Scan(&waiting)
+
+		return err == nil && waiting
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(t.Context()))
+
+	got := <-done
+	require.NoError(t, got.err)
+	assert.Zero(t, got.result.Deleted)
+	assert.Equal(t, map[int64]bool{5: true}, f.reserved(t))
+
+	// ルールにはもう一致しないので、ユーザーが消したら、無効にしたルール予約に戻さずに消す。
+	require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, f.reservationOf(t, 5).ID))
 	assert.Empty(t, f.reserved(t))
 }
 
@@ -402,7 +489,7 @@ func TestEngineAvoidsDuplicates(t *testing.T) {
 }
 
 // TestEngineKeepsOneReservationForMultipleRules は、複数のルールに一致した番組の予約を 1 件にまとめ、
-// 一致したルールを reservation_rules に残すことを確認する。手動の予約は、手動のまま関係だけを持つ。
+// 一致したルールを reservation_rules に残すことを確認する。手動予約は、手動のまま関係だけを持つ。
 func TestEngineKeepsOneReservationForMultipleRules(t *testing.T) {
 	t.Parallel()
 
@@ -420,13 +507,13 @@ func TestEngineKeepsOneReservationForMultipleRules(t *testing.T) {
 	assert.Len(t, f.reserved(t), 2)
 	assert.ElementsMatch(t, []uuid.UUID{first.ID, second.ID}, f.linkedRules(t, 5))
 	assert.Equal(t, []uuid.UUID{first.ID}, f.linkedRules(t, 6))
-	// 手動の予約は、手動の設定のまま残る。
+	// 手動予約は、手動の設定のまま残る。
 	got := f.reservationOf(t, 6)
 	assert.Equal(t, manual.ID, got.ID)
 	assert.Equal(t, domain.ReservationKindProgram, got.Kind)
 	assert.Equal(t, new(5), got.Overrides.Priority)
 
-	// ルールが一致しなくなっても、手動の予約は消さず、関係だけを除く。
+	// ルールが一致しなくなっても、手動予約は消さず、関係だけを除く。
 	require.NoError(t, f.rules.Delete(t.Context(), f.pool, f.user, first.ID))
 	result = f.run(t)
 	assert.Equal(t, 0, result.Deleted)
@@ -591,7 +678,7 @@ func TestEngineKeepsReservationsOfStartedPrograms(t *testing.T) {
 		manual bool
 	}{
 		{name: "ルール予約", manual: false},
-		{name: "ルールにも一致した手動の予約", manual: true},
+		{name: "ルールにも一致した手動予約", manual: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1009,14 +1096,14 @@ func resentProgram(serviceID, eventID int, offset time.Duration) *faketuner.Prog
 	}
 }
 
-// TestEngineDoesNotReserveCancelledBroadcasts は、人が取り消した予約と同じ放送が、別のイベント ID で送り直されても、
+// TestEngineDoesNotReserveCancelledBroadcasts は、人が無効にした予約と同じ放送が、別のイベント ID で送り直されても、
 // 予約し直さないことを確認する (#1504)。同じ放送とは、物理チャンネルが同じで、番組名が一致し、開始の差が許容幅の内の番組である。
 func TestEngineDoesNotReserveCancelledBroadcasts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// resent は、取り消した後に番組表に入る番組。
+		// resent は、予約を無効にした後に番組表に入る番組。
 		resent       *faketuner.Program
 		wantReserved bool
 	}{
@@ -1047,7 +1134,7 @@ func TestEngineDoesNotReserveCancelledBroadcasts(t *testing.T) {
 			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM reservations WHERE service_id = $1 AND event_id = $2 AND enabled)",
 				faketuner.ServiceItemID(grNetworkID, tt.resent.ServiceID), tt.resent.EventID).Scan(&reserved))
 			assert.Equal(t, tt.wantReserved, reserved)
-			// 取り消した予約は、無効のまま残る。
+			// 無効にした予約は、無効のまま残る。
 			assert.False(t, f.reservationOf(t, 300).Enabled)
 		})
 	}
@@ -1075,7 +1162,7 @@ func TestEngineDeletesReservationsOfReplacedPrograms(t *testing.T) {
 		replacement *faketuner.Program
 		// otherRule は、空でなければ、番組名がこれに一致する別のルールも作る。
 		otherRule string
-		// disableOld は、古い予約を人が取り消しておくかどうか。
+		// disableOld は、古い予約を人が無効にしておくかどうか。
 		disableOld bool
 		// recorded は、空でなければ、この番組名を録画済みにし、ルールに重複の回避を入れる。
 		recorded string
@@ -1107,12 +1194,12 @@ func TestEngineDeletesReservationsOfReplacedPrograms(t *testing.T) {
 			want:        map[int64]bool{300: true},
 		},
 		{
-			name:        "すぐ後に次の回がある",
+			name:        "すぐ後に次のエピソードがある",
 			replacement: slotProgram(301, replacedName+" 次の回", time.Hour),
 			want:        map[int64]bool{300: true, 301: true},
 		},
 		{
-			name:        "次の回が少しだけ重なる",
+			name:        "次のエピソードが少しだけ重なる",
 			replacement: slotProgram(301, replacedName+" 次の回", 50*time.Minute),
 			want:        map[int64]bool{300: true, 301: true},
 		},
@@ -1124,8 +1211,8 @@ func TestEngineDeletesReservationsOfReplacedPrograms(t *testing.T) {
 			want:        map[int64]bool{},
 		},
 		{
-			// 取り消した予約は録らず、同じ放送を取り消した記録 (#1504) にもなるので、残す。
-			name:        "古い予約を人が取り消していた",
+			// 無効にした予約は録らず、同じ放送を取り消した記録 (#1504) にもなるので、残す。
+			name:        "古い予約を人が無効にしていた",
 			replacement: slotProgram(301, replacedName+" 総集編", 0),
 			disableOld:  true,
 			want:        map[int64]bool{300: false, 301: true},
@@ -1179,8 +1266,8 @@ func resized(p *faketuner.Program, duration time.Duration) *faketuner.Program {
 }
 
 // TestEngineSkipsSlotsOfReplacedManualReservations は、局が番組を別のイベント ID で出し直して差し替えたとき、EPG から消えた古い番組の
-// 手動の予約の時刻 (マージンを含めない) に収まる番組には、ルール予約を作らず、同じ放送を 2 本録らないことを確認する (#1903)。
-// はみ出す番組は、手動の予約では録り逃すので、ルール予約を作る。手動の予約は、手動を優先して消さない。
+// 手動予約の時刻 (マージンを含めない) に収まる番組には、ルール予約を作らず、同じ放送を 2 本録らないことを確認する (#1903)。
+// はみ出す番組は、手動予約では録り逃すので、ルール予約を作る。手動予約は、手動を優先して消さない。
 func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 	t.Parallel()
 
@@ -1190,15 +1277,15 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 		replacement *faketuner.Program
 		// moveTo は、0 でなければ、差し替え先を一度照合した後に、testNow から moveTo 後に始まるよう動かす。
 		moveTo time.Duration
-		// disableReplacement は、動かす前に、差し替え先のルール予約を人が取り消しておくかどうか。
+		// disableReplacement は、動かす前に、差し替え先のルール予約を人が無効にしておくかどうか。
 		disableReplacement bool
 		// keepOld は、古い番組を EPG に残すかどうか。
 		keepOld bool
-		// disableManual は、手動の予約を無効にしておくかどうか。
+		// disableManual は、手動予約を無効にしておくかどうか。
 		disableManual bool
-		// deleteManual は、照合の後に手動の予約を消し、もう一度照合するかどうか。
+		// deleteManual は、照合の後に手動予約を消し、もう一度照合するかどうか。
 		deleteManual bool
-		// manualEndMargin は、0 でなければ、手動の予約の終わりのマージンをこの秒数で上書きする。
+		// manualEndMargin は、0 でなければ、手動予約の終わりのマージンをこの秒数で上書きする。
 		manualEndMargin int
 		// advance は、0 でなければ、差し替え先を照合した後に時計をこれだけ進めて、もう一度照合する。
 		advance time.Duration
@@ -1223,14 +1310,14 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			want:        map[int64]bool{300: true, 301: true},
 		},
 		{
-			// 手動の予約のマージンを延ばしていても、予約の時刻で見る。
-			name:            "手動の予約の終わりのマージンの内で遅れる",
+			// 手動予約のマージンを延ばしていても、予約の時刻で見る。
+			name:            "手動予約の終わりのマージンの内で遅れる",
 			replacement:     slotProgram(301, replacedName+" 総集編", 5*time.Minute),
 			manualEndMargin: 10 * 60,
 			want:            map[int64]bool{300: true, 301: true},
 		},
 		{
-			// 手動の予約では最後の 5 分を録り逃すので、2 本録るほうを選ぶ。
+			// 手動予約では最後の 5 分を録り逃すので、2 本録るほうを選ぶ。
 			name:        "遅れて枠からはみ出す",
 			replacement: slotProgram(301, replacedName+" 総集編", 5*time.Minute),
 			want:        map[int64]bool{300: true, 301: true},
@@ -1246,12 +1333,12 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			want:        map[int64]bool{300: true, 301: true},
 		},
 		{
-			name:        "すぐ後に次の回がある",
+			name:        "すぐ後に次のエピソードがある",
 			replacement: slotProgram(301, replacedName+" 次の回", time.Hour),
 			want:        map[int64]bool{300: true, 301: true},
 		},
 		{
-			name:        "次の回が少しだけ重なる",
+			name:        "次のエピソードが少しだけ重なる",
 			replacement: slotProgram(301, replacedName+" 次の回", 50*time.Minute),
 			want:        map[int64]bool{300: true, 301: true},
 		},
@@ -1263,15 +1350,15 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			want:        map[int64]bool{300: true, 301: true},
 		},
 		{
-			// 無効の手動の予約は録らないので、その枠はルール予約で録る。
-			name:          "手動の予約を無効にしていた",
+			// 無効の手動予約は録らないので、その枠はルール予約で録る。
+			name:          "手動予約を無効にしていた",
 			replacement:   slotProgram(301, replacedName+" 総集編", 0),
 			disableManual: true,
 			want:          map[int64]bool{300: false, 301: true},
 		},
 		{
-			// 手動の予約を消せば、その枠はルール予約で録る。
-			name:         "手動の予約を消した",
+			// 手動予約を消せば、その枠はルール予約で録る。
+			name:         "手動予約を消した",
 			replacement:  slotProgram(301, replacedName+" 総集編", 0),
 			deleteManual: true,
 			want:         map[int64]bool{301: true},
@@ -1284,22 +1371,22 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			want:        map[int64]bool{300: true},
 		},
 		{
-			// 取り消したルール予約は録らず、取り消しの記録 (#1504) にもなるので、残す。
-			name:               "差し替え先のルール予約を人が取り消していた",
+			// 無効にしたルール予約は録らず、無効にした記録 (#1504) にもなるので、残す。
+			name:               "差し替え先のルール予約を人が無効にしていた",
 			replacement:        slotProgram(301, replacedName+" 総集編", 31*time.Minute),
 			moveTo:             5 * time.Hour,
 			disableReplacement: true,
 			want:               map[int64]bool{300: true, 301: false},
 		},
 		{
-			// 手動の予約は録り始めても予定の終わりまで録るので、差し替え先が始まる前でも、その枠はルール予約で録らない。
-			name:        "手動の予約が録り始めた後に照合する",
+			// 手動予約は録り始めても予定の終わりまで録るので、差し替え先が始まる前でも、その枠はルール予約で録らない。
+			name:        "手動予約が録り始めた後に照合する",
 			replacement: resized(slotProgram(301, replacedName+" 総集編", 20*time.Minute), 40*time.Minute),
 			advance:     5*time.Hour + 10*time.Minute,
 			want:        map[int64]bool{300: true},
 		},
 		{
-			// 放送中に消えた番組は、消えた時刻で終わらせて行を残すが (設計書 3.3)、手動の予約は予定の終わりまで録るので、
+			// 放送中に消えた番組は、消えた時刻で終わらせて行を残すが (設計書 3.3)、手動予約は予定の終わりまで録るので、
 			// 行の無い番組と同じく、その枠はルール予約で録らない。
 			name:        "古い番組が放送中に消えた",
 			replacement: resized(slotProgram(301, replacedName+" 総集編", 20*time.Minute), 40*time.Minute),
@@ -1359,7 +1446,7 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.want, f.reserved(t))
-			// 手動の予約は、手動のまま残る。
+			// 手動予約は、手動のまま残る。
 			if _, ok := tt.want[300]; ok {
 				assert.Equal(t, domain.ReservationKindProgram, f.reservationOf(t, 300).Kind)
 			}

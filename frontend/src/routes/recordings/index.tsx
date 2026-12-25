@@ -570,13 +570,14 @@ function RecordingGrid({
 
       return next;
     });
-  const remove = (ids: string[]) =>
+  const remove = (ids: string[]) => {
+    setError(null);
     deleteMany({
       variables: { ids },
       onCompleted: (response, errors) => {
         setConfirming(false);
         if (errors != null && errors.length > 0) {
-          setError(true);
+          setError('delete');
 
           return;
         }
@@ -586,9 +587,10 @@ function RecordingGrid({
       },
       onError: () => {
         setConfirming(false);
-        setError(true);
+        setError('delete');
       },
     });
+  };
   // 録画を始めた、終えた、消したなど、録画が変わったら、最初のページを読み直す (#868)。
   const changes = useDataChanges(recordingChannels);
   const data = useLazyLoadQuery<recordingsListQuery>(
@@ -644,7 +646,8 @@ function RecordingGrid({
   });
   useEffect(() => restoreFocus(), []);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // error は、最後に失敗した操作。続きの読み込みか、まとめての削除。
+  const [error, setError] = useState<'load' | 'delete' | null>(null);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
   // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
   // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
@@ -669,7 +672,7 @@ function RecordingGrid({
 
   const loadMore = async () => {
     setLoading(true);
-    setError(false);
+    setError(null);
     try {
       const page = await fetchQuery<recordingsListQuery>(environment, query, {
         first: pageSize,
@@ -678,17 +681,26 @@ function RecordingGrid({
         order,
       }).toPromise();
       if (page !== undefined) {
-        setMore({
-          key,
-          changes,
-          recordings: [...(more?.recordings ?? []), ...page.recordings.edges],
-          next: page.recordings.pageInfo.hasNextPage
-            ? (page.recordings.pageInfo.endCursor ?? null)
-            : null,
+        // 読み込む間に切り替えた視聴済みを戻さないよう、押したときの続きではなく、今の続きに足す。
+        // 読み込む間に続きを破棄していたら、間の録画が抜けるので足さない。
+        setMore((current) => {
+          const shown = current?.key === key && current.changes === changes ? current : null;
+          if (shown?.next !== more?.next) {
+            return current;
+          }
+
+          return {
+            key,
+            changes,
+            recordings: [...(shown?.recordings ?? []), ...page.recordings.edges],
+            next: page.recordings.pageInfo.hasNextPage
+              ? (page.recordings.pageInfo.endCursor ?? null)
+              : null,
+          };
         });
       }
     } catch {
-      setError(true);
+      setError('load');
     } finally {
       setLoading(false);
     }
@@ -702,7 +714,7 @@ function RecordingGrid({
           <EmptyState
             icon={Clapperboard}
             title={t('recordings.empty')}
-            // 視聴者は予約もルールも作れないので、作成を勧めない (#2546)。
+            // 視聴者ロールのユーザーは予約もルールも作れないので、作成を勧めない (#2546)。
             hint={t(canEdit ? 'recordings.emptyHint' : 'recordings.emptyHintViewer')}
           />
         ) : (
@@ -712,7 +724,7 @@ function RecordingGrid({
             hint={t('recordings.noMatchHint')}
           />
         ))}
-      {/* 視聴者でなければ、録画を選んでまとめて消せる。保護した録画と録画中の録画は選べない (#471)。 */}
+      {/* 視聴者ロールでなければ、録画を選んでまとめて消せる。保護した録画と録画中の録画は選べない (#471)。 */}
       {canEdit && recordings.length > 0 && (
         <Group gap="xs">
           <Button
@@ -764,7 +776,7 @@ function RecordingGrid({
                     listSearch={listSearch}
                   />
                 </Box>
-                {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者も使える。選んでいる間は出さない。 */}
+                {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者ロールのユーザーも使える。選んでいる間は出さない。 */}
                 {!selecting && (
                   <WatchedToggle
                     recording={recording}
@@ -870,9 +882,9 @@ function RecordingGrid({
             {t('recordings.moreDiscarded')}
           </Text>
         )}
-      {error && (
+      {error !== null && (
         <Alert color="red" role="alert">
-          {t('recordings.error')}
+          {t(error === 'delete' ? 'recordings.deleteError' : 'recordings.error')}
         </Alert>
       )}
       {next !== null && (

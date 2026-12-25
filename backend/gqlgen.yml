@@ -166,6 +166,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStateCompletedWithErrors
       PARTIAL:
         value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStatePartial
+      STOPPED:
+        value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStateStopped
       FAILED:
         value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStateFailed
   RecordingFailureReason:
@@ -276,6 +278,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingStarted
       RECORDING_COMPLETED:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingCompleted
+      RECORDING_STOPPED:
+        value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingStopped
       RECORDING_FAILED:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingFailed
       RESERVATION_CONFLICT:

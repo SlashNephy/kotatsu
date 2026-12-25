@@ -2,23 +2,14 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/riverqueue/river"
-
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
-	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/captionmodel"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
-
-// actionCaptionModelCancel は、字幕の自動生成のモデルのダウンロードを取り消した操作の、監査ログの種類 (#1682)。
-const actionCaptionModelCancel = "caption_model.cancel"
 
 // captionsConfig は、字幕の自動生成の設定を返す。渡されていなければ、場所を書いていない設定とみなす。
 func (r *Resolver) captionsConfig() *config.Captions {
@@ -90,7 +81,7 @@ func (r *Resolver) downloadCaptionModel(ctx context.Context, id string) (*model.
 	return r.captionModelSlot(ctx, m.Kind)
 }
 
-// cancelCaptionModelDownload は、種類 kind の終えていないダウンロードを取り消し、監査ログに残す (#1682)。監査ログに残せなければ、取り消さない。
+// cancelCaptionModelDownload は、種類 kind の終えていないダウンロードを取り消し、監査ログに残す (#1682)。
 func (r *Resolver) cancelCaptionModelDownload(ctx context.Context, kind captionmodel.Kind) (*model.CaptionModelSlot, error) {
 	_, actor, err := r.administratorActor(ctx, "only administrators can manage caption models")
 	if err != nil {
@@ -99,28 +90,8 @@ func (r *Resolver) cancelCaptionModelDownload(ctx context.Context, kind captionm
 	if r.jobAdmin == nil {
 		return nil, errJobsUnavailable
 	}
-	jobID, err := captionmodel.ActiveJob(ctx, r.db, kind)
+	err = captionmodel.Cancel(ctx, r.db, r.jobAdmin, r.recorder, actor, kind)
 	if errors.Is(err, captionmodel.ErrNotFound) {
-		return nil, NewError(CodeNotFound, "no caption model is being downloaded")
-	}
-	if err != nil {
-		return nil, err
-	}
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		job, err := r.jobAdmin.JobCancelTx(ctx, tx, jobID)
-		if err != nil {
-			return fmt.Errorf("failed to cancel the caption model download: %w", err)
-		}
-		// 監査ログには、取り消したモデルを残す。引数を読めなくても、取り消したことは残す。
-		var args captionmodel.DownloadArgs
-		_ = json.Unmarshal(job.EncodedArgs, &args)
-
-		return r.recorder.Record(ctx, tx, &audit.Event{
-			Actor: actor, Action: actionCaptionModelCancel, TargetType: captionmodel.AuditTargetType, TargetID: string(kind),
-			Summary: map[string]string{captionmodel.AuditSummaryModel: args.ModelID}, SourceIP: netip.Addr{}, UserAgent: "",
-		})
-	})
-	if errors.Is(err, river.ErrNotFound) {
 		return nil, NewError(CodeNotFound, "no caption model is being downloaded")
 	}
 	if err != nil {

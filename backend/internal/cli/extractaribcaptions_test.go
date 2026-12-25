@@ -51,7 +51,7 @@ func TestAdminExtractARIBCaptions(t *testing.T) {
 		VALUES (3273601024, 32736, 1024, 'こたつテスト1', 'こたつテスト1', 1, 'GR', '27', $1, $1)`, base)
 	require.NoError(t, err)
 	// 録画ごとに、状態、TS のセグメントがあるか、前に取り出したときの取り出し方のバージョン (0 なら取り出していない)。
-	// fileOf は、録画のファイルの種類と大きさ。
+	// fileOf は、録画ファイルの種類と大きさ。
 	type fileOf struct {
 		kind string
 		size int

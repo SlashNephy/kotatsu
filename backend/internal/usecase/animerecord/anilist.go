@@ -165,10 +165,19 @@ func (a *AniList) RecordEpisode(ctx context.Context, token string, workIDs []int
 const aniListWishlistChunk = 500
 
 // Wishlist は、AniList で PLANNING か CURRENT にした作品の 1 ページを返す (#928)。
-// MediaListCollection はユーザーを指して取得するので、最初のページでは、先にトークンの持ち主の ID を取得する。
+// MediaListCollection はユーザーを指して取得するので、cursor が空なら、トークンの持ち主の ID だけを取得し、作品のないページを返す。
+// 1 回の呼び出しで 1 回だけ問い合わせ、次の問い合わせとの間は、呼ぶ側で空けるためである。
 // cursor は「ユーザー ID:チャンクの番号」の形にする。
 func (a *AniList) Wishlist(ctx context.Context, token, cursor string) (*WishlistPage, error) {
-	userID, chunk, err := a.wishlistCursor(ctx, token, cursor)
+	if cursor == "" {
+		userID, err := a.viewerID(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+
+		return &WishlistPage{Entries: []*WishlistEntry{}, Next: aniListWishlistCursor(userID, 1)}, nil
+	}
+	userID, chunk, err := parseAniListWishlistCursor(cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +229,7 @@ func (a *AniList) Wishlist(ctx context.Context, token, cursor string) (*Wishlist
 		}
 	}
 	if data.MediaListCollection.HasNextChunk {
-		page.Next = strconv.FormatInt(userID, 10) + ":" + strconv.Itoa(chunk+1)
+		page.Next = aniListWishlistCursor(userID, chunk+1)
 	}
 
 	return page, nil
@@ -239,7 +248,7 @@ type aniListWishlistMedia struct {
 	} `json:"coverImage"`
 }
 
-// aniListWishlistEntry は、AniList のリストの作品を、見たいリストの作品にする。AniList は次に見る話を持たない。
+// aniListWishlistEntry は、AniList のリストの作品を、見たいリストの作品にする。AniList は次に見るエピソードを持たない。
 func aniListWishlistEntry(media *aniListWishlistMedia, status string, progress *int32) *WishlistEntry {
 	entry := &WishlistEntry{
 		WorkID: media.ID, Status: status, Title: aniListTitle(media.Title), NextEpisode: nil, Progress: nil,
@@ -404,23 +413,30 @@ func (a *AniList) FollowingViewings(ctx context.Context, token string, workIDs [
 	return page, nil
 }
 
-// wishlistCursor は、見たいリストの cursor から、ユーザー ID とチャンクの番号を返す。最初のページなら、トークンの持ち主の ID を取得する。
-func (a *AniList) wishlistCursor(ctx context.Context, token, cursor string) (int64, int, error) {
-	if cursor == "" {
-		var viewer struct {
-			Viewer *struct {
-				ID int64 `json:"id"`
-			} `json:"Viewer"`
-		}
-		if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, `query { Viewer { id } }`, map[string]any{}, &viewer); err != nil {
-			return 0, 0, err
-		}
-		if viewer.Viewer == nil {
-			return 0, 0, fmt.Errorf("%w: AniList returned no viewer", ErrPermanent)
-		}
-
-		return viewer.Viewer.ID, 1, nil
+// viewerID は、トークンの持ち主の、AniList のユーザー ID を取得する。
+func (a *AniList) viewerID(ctx context.Context, token string) (int64, error) {
+	var data struct {
+		Viewer *struct {
+			ID int64 `json:"id"`
+		} `json:"Viewer"`
 	}
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, `query { Viewer { id } }`, map[string]any{}, &data); err != nil {
+		return 0, err
+	}
+	if data.Viewer == nil {
+		return 0, fmt.Errorf("%w: AniList returned no viewer", ErrPermanent)
+	}
+
+	return data.Viewer.ID, nil
+}
+
+// aniListWishlistCursor は、ユーザー userID の見たいリストの、chunk 番目 (1 から) のチャンクを指す cursor を返す。
+func aniListWishlistCursor(userID int64, chunk int) string {
+	return strconv.FormatInt(userID, 10) + ":" + strconv.Itoa(chunk)
+}
+
+// parseAniListWishlistCursor は、見たいリストの cursor から、ユーザー ID とチャンクの番号を返す。
+func parseAniListWishlistCursor(cursor string) (int64, int, error) {
 	user, next, ok := strings.Cut(cursor, ":")
 	userID, userErr := strconv.ParseInt(user, 10, 64)
 	chunk, chunkErr := strconv.Atoi(next)
@@ -465,7 +481,7 @@ func aniListEpisode(media *aniListMedia, episode *Episode) (int, error) {
 
 		return 0, fmt.Errorf("%w: the episode number is unknown", ErrPermanent)
 	}
-	// 総集編の 12.5 話のような話は、その前の話までを見たことにする。
+	// 総集編の 12.5 話のようなエピソードは、その前のエピソードまでを見たことにする。
 	watched := int(math.Floor(*episode.Number))
 	if watched < 1 {
 		return 0, fmt.Errorf("%w: the episode number is out of range", ErrPermanent)

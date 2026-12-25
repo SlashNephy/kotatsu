@@ -27,7 +27,7 @@ const (
 	maxIntervalLength = 24 * time.Hour
 	// maxFutureSkew は、区間の終わりが、今より先にあってよい長さ。端末の時計のずれを見込む。これより先の分は数えない。
 	maxFutureSkew = 5 * time.Minute
-	// maxEpisodesPerRange は、話数の範囲 (#1～#2 など) から記録する話の数の上限。壊れた範囲で記録を作りすぎないため。
+	// maxEpisodesPerRange は、話数の範囲 (#1～#2 など) から記録するエピソードの数の上限。壊れた範囲で記録を作りすぎないため。
 	maxEpisodesPerRange = 13
 	// maxStoredSpans は、番組ごとに持つ、見た区間の数の上限。細かくばらけた区間をたくさん送られても、行が大きくなりすぎないようにする。
 	maxStoredSpans = 1000
@@ -160,7 +160,7 @@ type Inserter interface {
 }
 
 // Report は、ユーザー userID のプレイヤーが、target を実際に再生した区間 intervals を、番組ごとに足す。
-// 番組の長さのうち、ユーザーが決めた割合 (既定は 20%) を見たら、番組に結びついた話を、連携した記録先ごとに 1 回だけ記録するジョブを入れる。
+// 番組の長さのうち、ユーザーが決めた割合 (既定は 20%) を見たら、番組に結びついたエピソードを、連携した記録先ごとに 1 回だけ記録するジョブを入れる。
 // 区間は重ねずにまとめるので、同じ報告を送り直しても、複数のタブで見ても、多く数えない。
 // 連携を無効にしているか、どの記録先とも連携していなければ、何もせずに false を返す。
 func (s *Service) Report(ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, target *Target, intervals []*Interval) (bool, error) {
@@ -188,7 +188,7 @@ func (s *Service) Report(ctx context.Context, db Database, inserter Inserter, us
 	}
 	var programs []*program
 	if target.Library != nil {
-		// 照合したかと結びついた話は 1 回だけ読む。2 回読むと、間に照合し終えたとき、どちらにも区間を足さずに落とす。
+		// 照合したかと結びついたエピソードは 1 回だけ読む。2 回読むと、間に照合し終えたとき、どちらにも区間を足さずに落とす。
 		var pending bool
 		if programs, pending, err = s.libraryPrograms(ctx, db, inserter, userID, target.Library, spans, userSettings.ThresholdPercent); err != nil || pending {
 			return err == nil, err
@@ -228,7 +228,7 @@ func validSpansAt(intervals []*Interval, now time.Time) ([]span, error) {
 	return mergeSpans(normalizeSpans(spans)), nil
 }
 
-// programs は、見た区間 spans に重なる、話に結びついた番組を返す。
+// programs は、見た区間 spans に重なる、エピソードに結びついた番組を返す。
 // ライブ視聴は、サービスの番組のうち区間に重なるものを、録画の再生は、録画した番組を返す。ライブラリのファイルは libraryPrograms が扱う。
 func (s *Service) programs(ctx context.Context, db sqlc.DBTX, target *Target, spans []span) ([]*program, error) {
 	q := sqlc.New(db)
@@ -268,7 +268,7 @@ func (s *Service) programs(ctx context.Context, db sqlc.DBTX, target *Target, sp
 	return linkedPrograms(candidates), nil
 }
 
-// linkedPrograms は、candidates のうち、作品 (TID) の決まった話に結びついた番組を返す。
+// linkedPrograms は、candidates のうち、作品 (TID) の決まったエピソードに結びついた番組を返す。
 func linkedPrograms(candidates []*program) []*program {
 	programs := []*program{}
 	for _, candidate := range candidates {
@@ -280,7 +280,7 @@ func linkedPrograms(candidates []*program) []*program {
 	return programs
 }
 
-// libraryPrograms は、ライブラリのファイルの放送 b を照合していれば、話に結びついた番組として返す (#2930)。
+// libraryPrograms は、ライブラリのファイルの放送 b を照合していれば、エピソードに結びついた番組として返す (#2930)。
 // 同じ放送の番組を照合しているだけなら、その結びつきを使い、ファイルの放送の結びつきにコピーするジョブを入れる。
 // まだ照合していなければ、照合するジョブを入れ、見た区間 spans だけを足して、pending を true にする。照合し終えるまでに見た区間も、
 // 照合し終えた後の報告で、割合に届いたかを判定するのに数える。
@@ -368,7 +368,7 @@ func addPlayed(
 	return reachedThreshold(total, endAt.Sub(startAt), percent), nil
 }
 
-// PlayedSpans は、プレイヤーが報告した、確認してまとめた見た区間。ドラマの見た話 (#1652、設計書 3.9) を、アニメの記録と同じ判定で
+// PlayedSpans は、プレイヤーが報告した、確認してまとめた見た区間。ドラマの見たエピソード (#1652、設計書 3.9) を、アニメの記録と同じ判定で
 // 決めるのに使う。
 type PlayedSpans struct {
 	spans []span
@@ -408,8 +408,8 @@ func AddPlayed(
 	return addPlayed(ctx, tx, userID, serviceID, startAt, endAt, spans.spans, percent, now)
 }
 
-// insertRecords は、番組 p の話を、連携した記録先ごとに記録する行を作り、新しく作った記録先のジョブを入れる。
-// 同じユーザー、番組、話、記録先の組は 1 回だけ記録するので、見直しても、割合に届いた後の報告でも、行もジョブも増えない。
+// insertRecords は、番組 p のエピソードを、連携した記録先ごとに記録する行を作り、新しく作った記録先のジョブを入れる。
+// 同じユーザー、番組、エピソード、記録先の組は 1 回だけ記録するので、見直しても、割合に届いた後の報告でも、行もジョブも増えない。
 // 行を 1 つでも作れば true を返す。
 func (s *Service) insertRecords(
 	ctx context.Context, tx pgx.Tx, inserter Inserter, userID uuid.UUID, p *program, connections []*Connection,
@@ -488,7 +488,7 @@ func (s *Service) insertRecordBatches(
 	return batches, nil
 }
 
-// insertRecordRows は、番組 p の話を、記録先 destination に記録する行を作り、作った行の ID を返す。
+// insertRecordRows は、番組 p のエピソードを、記録先 destination に記録する行を作り、作った行の ID を返す。
 // retryFailed なら、記録できなかった行を、もう一度送る行に戻し、その ID も返す。
 func (s *Service) insertRecordRows(
 	ctx context.Context, tx pgx.Tx, userID uuid.UUID, p *program, destination string, retryFailed bool,
@@ -532,8 +532,8 @@ func (s *Service) insertRecordRows(
 	return ids, nil
 }
 
-// episodeNumbers は、結びついた話の話数を、1 話ずつに分けて返す。話数のない放送は、話数のない 1 つにする。
-// 2 話連続の放送 (#1～#2) は、すべての話を記録する。
+// episodeNumbers は、結びついたエピソードの話数を、1 話ずつに分けて返す。話数のない放送は、話数のない 1 つにする。
+// 2 話連続の放送 (#1～#2) は、すべてのエピソードを記録する。
 func episodeNumbers(episode *anime.Episode) []*float64 {
 	if episode.CountStart == nil {
 		return []*float64{nil}

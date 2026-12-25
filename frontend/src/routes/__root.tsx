@@ -40,6 +40,7 @@ import { LineupBanner } from '../notifications/LineupBanner';
 import { WatchHost, WatchHostProvider } from '../yunomi/WatchHost';
 import { UnknownDRCSReporter } from '../yunomi/UnknownDRCSReporter';
 import { OfflineResumer } from '../offline/OfflineResumer';
+import { SeasonalOverlay } from '../seasons/SeasonalOverlay';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -97,7 +98,7 @@ function RootLayout() {
     select: (matches) => matches.some((match) => match.staticData.settingsNav),
   });
   useThemeColor();
-  // ヘッダーのロゴは、この端末で選んだアイコンにする (#1665)。
+  // ヘッダーのロゴは、外観の設定で選んだアイコンにする (#1665)。
   const [appIcon] = useAppIcon();
   // アプリのアイコンと名前は、押すとホームを開く。アイコンは飾りなので、読み上げない。
   const brand = (
@@ -223,6 +224,8 @@ function RootLayout() {
           {/* 閉じる前に始めた端末への保存を、続きから保存するか、進み具合を出す (#2837)。オフラインで開くと、自分のユーザーを
               読めずログインしていない扱いになるので、ログインの内側に置かない。 */}
           <OfflineResumer />
+          {/* 季節に合わせた飾り (冬の雪) を、画面の全体に重ねる。 */}
+          <SeasonalOverlay />
           <AppShell.Main id="main" tabIndex={-1} className={classes.shellMain}>
             <div
               className={classes.content}

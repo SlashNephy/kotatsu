@@ -16,8 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
@@ -43,11 +41,9 @@ type chapterFixture struct {
 func newChapterFixture(t *testing.T) *chapterFixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	startedAt := time.Date(2026, 11, 15, 21, 0, 0, 0, time.UTC)
 	_, err = pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
 	require.NoError(t, err)
@@ -131,6 +127,9 @@ func TestChapterHandler(t *testing.T) {
 	recording := f.recording(t, 0, `[]`)
 	f.segment(t, recording, "録画中.m2ts")
 	noSegment := f.recording(t, 30*time.Minute, `[]`)
+	unsettled := f.recording(t, 30*time.Minute, `[]`)
+	f.segment(t, unsettled, "番組/foo.m2ts.part")
+	f.detected(t, unsettled, [2]time.Duration{10 * time.Minute, 11 * time.Minute})
 	enabled := gate{enabled: true, err: nil}
 
 	tests := []struct {
@@ -145,6 +144,10 @@ func TestChapterHandler(t *testing.T) {
 			name: "CM の区間を、途切れた区間を詰めた位置にし、TS の名前の .chapter で返す", gate: enabled, recordingID: finished.String(),
 			wantStatus: http.StatusOK, wantBody: "\xef\xbb\xbfc-10000cix-40000cox-570000cix-630000cox-c",
 			wantDisposition: "attachment; filename*=utf-8''%E3%81%93%E3%81%9F%E3%81%A4%E7%89%B9%E9%9B%86.chapter",
+		},
+		{
+			name: "名前が確定する前でも、確定した後の TS の名前の .chapter で返す", gate: enabled, recordingID: unsettled.String(),
+			wantStatus: http.StatusOK, wantBody: "\xef\xbb\xbfc-600000cix-660000cox-c", wantDisposition: "attachment; filename=foo.chapter",
 		},
 		{name: "録画中の録画は拒否する", gate: enabled, recordingID: recording.String(), wantStatus: http.StatusConflict},
 		{name: "セグメントのない録画は見つからない", gate: enabled, recordingID: noSegment.String(), wantStatus: http.StatusNotFound},

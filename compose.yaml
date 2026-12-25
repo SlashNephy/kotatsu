@@ -68,7 +68,7 @@ services:
       POSTGRES_PASSWORD: postgres
     ports:
       - "127.0.0.1:55433:5432"
-    # データはボリュームに置かず、メモリに置く。再起動すれば、テストが途中で止まって残った kotatsu_test_* も消える。
+    # データはボリュームに置かず、メモリに置く。再起動すれば、テストが途中で止まって残った kotatsu_test_* も、古い kotatsu_template_* も消える。
     # 使う量は、-p 4 で最大 1 GB ほど、-p 20 で 4 GB ほどだった。残った DB が積もっても手元のメモリを使い切らないよう、上限を設ける。
     # 上限に当たると、テストが書き込めずに失敗する。そのときは再起動して空にする。
     tmpfs:
@@ -115,7 +115,7 @@ services:
         # issuer の dex.localhost を、Kotatsu のコンテナからも引けるようにする。
         aliases: [dex.localhost]
 
-  # 録画と生成物、タイムシフトのバッファを置くボリュームは root の持ち物になるので、Kotatsu が書けるよう、持ち主を開発用のイメージのユーザーにする。
+  # 録画と生成ファイル、タイムシフトのバッファを置くボリュームは root の持ち物になるので、Kotatsu が書けるよう、持ち主を開発用のイメージのユーザーにする。
   recordings-owner:
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     command:
@@ -252,7 +252,7 @@ volumes:
     name: kotatsu-dev_postgres${KOTATSU_DEV_DB:+-${KOTATSU_DEV_DB}}
   recordings:
     name: kotatsu-dev_recordings${KOTATSU_DEV_DB:+-${KOTATSU_DEV_DB}}
-  # インデックスや代表画像などの生成物は、録画と組なので、同じく KOTATSU_DEV_DB で分ける。
+  # インデックスや代表画像などの生成ファイルは、録画と組なので、同じく KOTATSU_DEV_DB で分ける。
   data:
     name: kotatsu-dev_data${KOTATSU_DEV_DB:+-${KOTATSU_DEV_DB}}
   # タイムシフトのバッファも、録画と同じく KOTATSU_DEV_DB で分ける。

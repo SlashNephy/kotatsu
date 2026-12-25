@@ -8,7 +8,7 @@ afterEach(() => {
   cleanup();
 });
 
-// program は、見送った番組か、代わりに録る放送。
+// program は、スキップした番組か、代わりに録る放送。
 function program(id: string, name: string, serviceName: string, startAt: string) {
   return {
     id,
@@ -26,8 +26,8 @@ function program(id: string, name: string, serviceName: string, startAt: string)
 
 const rules = [{ id: 'Rule:1', name: '灯台の地図' }];
 
-describe('重複で見送りの理由 (#1498)', () => {
-  test('見送った理由ごとに、録った局と日時か、代わりに録る放送を出す', async () => {
+describe('重複でスキップした理由 (#1498)', () => {
+  test('スキップした理由ごとに、録った放送局と日時か、代わりに録る放送を出す', async () => {
     const environment = createTestEnvironment(() => ({
       data: {
         skippedDuplicates: [
@@ -85,14 +85,14 @@ describe('重複で見送りの理由 (#1498)', () => {
 
     expect(await screen.findByText('灯台の地図 に一致。2026/11/18 に録画済み')).toBeTruthy();
     expect(
-      screen.getByText('灯台の地図 に一致。同じ回を こたつ BS で 2026/11/15 に録画済み'),
+      screen.getByText('灯台の地図 に一致。同じエピソードを こたつ BS で 2026/11/15 に録画済み'),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /^灯台の地図 に一致。同じ回を こたつテスト1 の 11\/20\(金\) 21:00 の放送で録ります$/,
+        /^灯台の地図 に一致。同じエピソードを こたつテスト1 の 11\/20\(金\) 21:00 の放送で録ります$/,
       ),
     ).toBeTruthy();
-    expect(screen.getByText('灯台の地図 に一致。同じ回を別の放送で録ります')).toBeTruthy();
+    expect(screen.getByText('灯台の地図 に一致。同じエピソードを別の放送で録ります')).toBeTruthy();
     // 理由を確認できるよう、代わりに録る放送ともとのルールを開ける (#2559)。
     const instead = screen.getAllByRole('link', { name: '代わりに録る放送' });
     expect(instead).toHaveLength(1);
@@ -103,8 +103,8 @@ describe('重複で見送りの理由 (#1498)', () => {
   });
 });
 
-describe('前の回の理由 (#1499)', () => {
-  test('前の回として見送った番組に、一番大きい話数を出す', async () => {
+describe('前のエピソードの理由 (#1499)', () => {
+  test('前のエピソードとしてスキップした番組に、一番大きい話数を出す', async () => {
     const environment = createTestEnvironment(() => ({
       data: {
         skippedDuplicates: [
@@ -123,7 +123,9 @@ describe('前の回の理由 (#1499)', () => {
     await renderWithRouter(<SkippedDuplicateList />, environment);
 
     expect(
-      await screen.findByText('灯台の地図 に一致。第7話まで録画済みか予約済みなので、前の回です'),
+      await screen.findByText(
+        '灯台の地図 に一致。第7話まで録画済みか予約済みなので、前のエピソードです',
+      ),
     ).toBeTruthy();
   });
 });

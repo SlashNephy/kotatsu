@@ -27,7 +27,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
@@ -64,10 +63,9 @@ type vodFixture struct {
 func newVODFixture(t *testing.T, encoder kyusu.VODEncoder, modify ...func(opts *kyusu.VODOptions)) *vodFixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	_, err = pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
 	require.NoError(t, err)
@@ -257,13 +255,21 @@ func TestVODPlaylist(t *testing.T) {
 	}{
 		{
 			// I フレームは 0〜5.5055 秒にあり、間隔は 0.5005 秒なので、録画の長さは 6.006 秒とみなす。
+			// 6 秒から始まるセグメントには I フレームがなく、映像があるとは限らないので載せない。
 			name: "録画を終えた", state: "completed", data: data,
 			want: "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n" +
-				"#EXTINF:2.000,\nsegment00000.ts\n#EXTINF:2.000,\nsegment00001.ts\n#EXTINF:2.000,\nsegment00002.ts\n#EXTINF:0.006,\nsegment00003.ts\n" +
+				"#EXTINF:2.000,\nsegment00000.ts\n#EXTINF:2.000,\nsegment00001.ts\n#EXTINF:2.000,\nsegment00002.ts\n" +
 				"#EXT-X-ENDLIST\n",
 		},
 		{
-			// 前半には I フレームが 0〜2.5025 秒にあるので、書き終えた区間は 3.003 秒で、載せるのは 1 つ目まで。
+			// 前半の I フレームは 0〜3.003 秒にあるので、最後のセグメントは 2 秒から 3.5035 秒まで。
+			name: "録画を終えて、最後のセグメントが 2 秒より短い", state: "completed", data: data[:half],
+			want: "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n" +
+				"#EXTINF:2.000,\nsegment00000.ts\n#EXTINF:1.503,\nsegment00001.ts\n" +
+				"#EXT-X-ENDLIST\n",
+		},
+		{
+			// 前半には I フレームが 0〜3.003 秒にあるので、書き終えた区間は 3.5035 秒で、載せるのは 1 つ目まで。
 			name: "録画中", state: "recording", data: data[:half],
 			want: "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-INDEPENDENT-SEGMENTS\n" +
 				"#EXTINF:2.000,\nsegment00000.ts\n",
@@ -943,4 +949,36 @@ func TestVODTranscodesSegments(t *testing.T) {
 	// 1 番目のセグメントの最後のフレームの次に、起動し直したエンコーダーの 2 番目のセグメントが続く。
 	last := videoPTS(t, first1)
 	assert.InDelta(t, last[len(last)-1]+videoFrame, videoPTS(t, second2)[0], float64(videoFrame))
+}
+
+// TestVODLastSegmentHasVideo は、録画がどこで終わっていても、プレイリストに載せた最後のセグメントに映像があることを確認する。
+// 空のセグメントを返すと、hls.js は再生を終えずに、最後で止まったまま読み込みを待つ。FFmpeg か tsreadex がなければ飛ばす。
+func TestVODLastSegmentHasVideo(t *testing.T) {
+	t.Parallel()
+
+	transcoder := newTranscoder(t)
+	data := loadTestTS(t)
+	packets := len(data) / ts.PacketSize
+	// I フレームの間隔は 0.5005 秒。60% と 94% では、最後の I フレームの後、次の 2 秒の区切りに届く前に録画が終わる。
+	for _, percent := range []int{52, 60, 75, 94, 100} {
+		t.Run(strconv.Itoa(percent), func(t *testing.T) {
+			t.Parallel()
+
+			f := newVODFixture(t, transcoder)
+			recordingID := f.recording(t, "completed", data[:packets*percent/100*ts.PacketSize])
+			status, playlist := f.get(t, recordingID, kyusu.PlaylistName)
+			require.Equal(t, http.StatusOK, status)
+			names := []string{}
+			for line := range strings.Lines(string(playlist)) {
+				if strings.HasPrefix(line, "segment") {
+					names = append(names, strings.TrimSpace(line))
+				}
+			}
+			require.NotEmpty(t, names)
+
+			status, body := f.get(t, recordingID, names[len(names)-1])
+			require.Equal(t, http.StatusOK, status)
+			assert.NotEmpty(t, videoPTS(t, body))
+		})
+	}
 }

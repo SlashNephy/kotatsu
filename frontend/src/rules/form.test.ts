@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { emptyRuleForm, fromRule, toInput, toSaveInput, type RuleData } from './form';
 
-// imported は、EPGStation から取り込んだような、画面で編集しない項目まで埋まったルール。
+// imported は、EPGStation からインポートしたような、画面で編集しない項目まで埋まったルール。
 const imported: RuleData = {
   name: '名探偵',
   memo: 'メモ',
@@ -96,7 +96,7 @@ describe('fromRule と toInput', () => {
 });
 
 describe('emptyRuleForm', () => {
-  test('前の回を録らない設定は、新しいルールでも切から始める (#1499)', () => {
+  test('前のエピソードを録らない設定は、新しいルールでも切から始める (#1499)', () => {
     expect(toInput(emptyRuleForm()).skipEarlierEpisodes).toBe(false);
   });
 });

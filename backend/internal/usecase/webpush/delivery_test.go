@@ -133,8 +133,6 @@ func TestEnqueuerQueuesDeliveries(t *testing.T) {
 	_, err = f.pool.Exec(t.Context(), "UPDATE users SET disabled_at = now() WHERE username = 'sudachi'")
 	require.NoError(t, err)
 	eventID := f.emit(t, domain.NotificationKindRecordingFailed, map[string]any{nameKey: "こたつ特集"})
-
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	n, err := notification.NewDispatcher(f.pool, f.clock, webpush.NewEnqueuer(inserter)).DispatchOnce(t.Context())
@@ -255,6 +253,33 @@ func TestDeliverWorkerResponses(t *testing.T) {
 			var cancel *rivertype.JobCancelError
 			assert.Equal(t, tt.wantCancel, errors.As(err, &cancel), "%v", err)
 			assert.Equal(t, tt.wantKept, f.subscriptionExists(t, subscriptionID))
+		})
+	}
+}
+
+// TestDeliverWorkerIgnoresTruncatedBody は、プッシュサービスが応答の本文の途中で接続を切っても、ステータスのとおりに扱うことを確認する。
+// 失敗とみなすと、届いた通知を送り直し、失効した購読を残す。
+func TestDeliverWorkerIgnoresTruncatedBody(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{http.StatusCreated, http.StatusGone} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				// 本文の長さより短く書くと、サーバーは接続を切る。
+				w.Header().Set("Content-Length", "10")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(server.Close)
+			subscriptionID := f.subscribe(t, "mikan", server.URL+"/send/mikan", newBrowser(t))
+
+			err := f.deliver(t, server.Client(), subscriptionID, f.emit(t, domain.NotificationKindRecordingStarted, nil))
+			accepted := status == http.StatusCreated
+			assert.Equal(t, accepted, err == nil, "%v", err)
+			assert.Equal(t, accepted, f.subscriptionExists(t, subscriptionID))
 		})
 	}
 }

@@ -257,7 +257,7 @@ func (r *Recorder) promote(ctx context.Context, logger *slog.Logger, recordingID
 	program := &sqlc.GetReservationForRecordingRow{
 		ID: uuid.Nil(), Kind: "", ServiceID: recording.ServiceID, EventID: recording.EventID, Name: recording.Name, Description: recording.Description,
 		StartAt: recording.StartAt, EndAt: recording.EndAt, Enabled: true, PlannedStartAt: nil, PlannedEndAt: nil, Settings: nil,
-		ServiceName: row.ServiceName, ChannelType: row.ChannelType, Channel: row.Channel,
+		ServiceName: row.ServiceName, ChannelType: row.ChannelType, Channel: row.Channel, YieldsTuner: false,
 	}
 	candidates := poolsFrom(pools, r.store.PoolIDs(), settings.PoolID)
 	written := make([]*promotedSegment, 0, len(runs))
@@ -276,6 +276,12 @@ func (r *Recorder) promote(ctx context.Context, logger *slog.Logger, recordingID
 		written = append(written, w)
 	}
 	if err := r.finishPromotion(ctx, logger, recording, promotion, settings, written); err != nil {
+		if _, ok := errors.AsType[*database.CommitUnknownError](err); ok {
+			// 確定したかどうかを確認できなければ、録画ファイルかもしれないので消さない (#2968)。
+			logger.ErrorContext(ctx, "failed to check whether the promotion was committed; keeping the written files", slog.Any("error", err))
+
+			return domain.RecordingFailureReasonStorageUnavailable, err
+		}
 		removeAll()
 		if errors.Is(err, errPromotionGone) {
 			logger.InfoContext(ctx, "the timeshift promotion was finished or deleted elsewhere; discarding the written files")
@@ -324,7 +330,7 @@ func (r *Recorder) finishPromotion(
 	settings *domain.RecordingSettings, written []*promotedSegment,
 ) error {
 	var settlement *segjoin.Settlement
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	err := database.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		deleted, err := q.DeleteTimeshiftPromotion(ctx, recording.ID)
 		if err != nil {
@@ -381,11 +387,40 @@ func (r *Recorder) finishPromotion(
 			return notification.EmitTo(ctx, tx, r.clock, domain.NotificationKindRecordingCompleted, payload, audienceOf(promotion.CreatedBy))
 		})
 	})
-	if err != nil {
-		settlement.Undo(ctx, logger)
+	// セグメントの名前を確定させていないとき (つなぐとき) も確認できるよう、記録したセグメントの行があるかで確認する。
+	resolved := database.ResolveCommit(ctx, r.commitTimeout(), err, func(ctx context.Context) (bool, error) {
+		return r.segmentCommitted(ctx, recording.ID, written[0].segment.fileID)
+	})
+	if err != nil && resolved == nil {
+		logger.WarnContext(ctx, "the promotion was committed although the commit returned an error", slog.Any("error", err))
+	}
+	settlement.Conclude(ctx, logger, resolved)
+
+	return resolved
+}
+
+// segmentCommitted は、録画のセグメント fileID を記録したトランザクションが確定したかどうかを返す (#2968)。
+// トランザクションは録画の集計も書き換えるので、先にその行をロックし、まだ終わっていなければ終わるのを待つ。
+func (r *Recorder) segmentCommitted(ctx context.Context, recordingID, fileID uuid.UUID) (bool, error) {
+	committed := false
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := q.LockRecording(ctx, recordingID); err != nil {
+			return fmt.Errorf("failed to lock the recording: %w", err)
+		}
+		_, err := q.LockRecordingFilePath(ctx, fileID)
+		committed = err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("failed to read the segment: %w", err)
+		}
+
+		return nil
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
 	}
 
-	return err
+	return committed, err
 }
 
 // savePromotedSegments は、書き込んだセグメントを記録し、録画の集計に足す。録画した時間の終わり (最後のセグメントの終わり) を返す。
@@ -405,7 +440,7 @@ func (r *Recorder) savePromotedSegments(
 		if err := r.closeSegmentFile(logger, recording, w.segment, w.stats, w.endedAt)(ctx, q, recording.ID); err != nil {
 			return time.Time{}, err
 		}
-		if err := addSegmentStats(ctx, q, recording.ID, w.segment, w.stats, w.endedAt); err != nil {
+		if err := addSegmentStats(ctx, q, w.segment, w.stats, w.endedAt); err != nil {
 			return time.Time{}, err
 		}
 		recordedUntil = maxTime(recordedUntil, w.endedAt)
@@ -438,14 +473,7 @@ func (r *Recorder) completePromoted(
 	if err != nil {
 		return "", fmt.Errorf("failed to get the recording: %w", err)
 	}
-	state := domain.RecordingStateCompleted
-	switch {
-	case len(gaps) > 0:
-		state = domain.RecordingStatePartial
-	// 映像と音声の PID にドロップがなければ、エラーありにしない (設計書 5.5)。
-	case recording.JudgedDrops > 0:
-		state = domain.RecordingStateCompletedWithErrors
-	}
+	state := domain.FinishedRecordingState(len(gaps) > 0, recording.JudgedDrops)
 	// 録画した時間の終わりは、書いたセグメントの終わりにする (設計書 5.5)。
 	err = q.FinishRecording(ctx, sqlc.FinishRecordingParams{
 		State: state, FailureReason: nil, FailureDetail: nil, Now: &recordedUntil, ID: recordingID,
@@ -516,7 +544,7 @@ func (r *Recorder) notifyPromotion(
 	return emit(payload)
 }
 
-// audienceOf は、昇格した録画の通知を受け取るユーザーを返す。手動の予約と同じく、昇格したユーザーにだけ届ける (設計書 6.2)。
+// audienceOf は、昇格した録画の通知を受け取るユーザーを返す。手動予約と同じく、昇格したユーザーにだけ届ける (設計書 6.2)。
 // ユーザーを消していれば、全員に届ける。
 func audienceOf(createdBy *uuid.UUID) *notification.Audience {
 	if createdBy == nil {

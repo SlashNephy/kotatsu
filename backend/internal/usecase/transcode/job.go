@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -45,12 +46,15 @@ const (
 	maxAttempts = 3
 	// timeout は、変換のジョブの時間の上限。CPU でエンコードすると、録画の長さと同じくらいかかることがある。
 	timeout = 6 * time.Hour
-	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
+	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
-	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。置き換えはすぐ終わるので、短くする (#1719)。
+	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないか、セグメントの名前が確定していないときに、やり直すまで待つ時間。
+	// 置き換えはすぐ終わるので、短くする (#1719)。
 	finalizingSnooze = time.Minute
 	// partialSuffix は、書いている途中の MP4 に付ける拡張子。書き終えたら外す。
 	partialSuffix = ".part"
+	// foreignKeyViolation は、PostgreSQL の外部キーの違反のエラーコード。変換している間に録画が消されたときに返る。
+	foreignKeyViolation = "23503"
 )
 
 var (
@@ -110,7 +114,7 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 // 変換するかどうかは、録画を終えるときに、全体の既定値に、ルールと予約の上書きを重ねて求めてある。
 // 画質のないイベント (足す前のバージョンの mikan が出したもの) は、既定に合わせて変換しない。出すフレームレートのないイベントは、既定値で出す。
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if !event.RecordingKept() {
 		return nil
 	}
 	preset, _ := event.Payload[presetKey].(string)
@@ -266,12 +270,7 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	if len(segments) == 0 {
 		return river.JobCancel(errNoSegment)
 	}
-	poolID, rel := segments[0].PoolID, domain.TranscodedPath(segments[0].Path, preset.Name)
-	out, err := w.store.Path(poolID, rel)
-	if err != nil {
-		return river.JobCancel(fmt.Errorf("%w: %w", errNoSegment, err))
-	}
-	ours, err := checkOutput(ctx, q, recordingID, poolID, rel, out)
+	out, err := w.output(ctx, q, recordingID, segments, preset.Name)
 	if err != nil {
 		return err
 	}
@@ -286,50 +285,91 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 		return fmt.Errorf("failed to open the recording: %w", err)
 	}
 	// 書いている途中のファイルは、ジョブごとに重ならない名前で、ここで作る (ほかのファイルを書き換えない)。
-	partialFile, err := os.CreateTemp(filepath.Dir(out), filepath.Base(out)+".*"+partialSuffix)
+	partial, err := createPartial(out.path)
 	if err != nil {
 		return fmt.Errorf("failed to create the transcoded file: %w", err)
 	}
-	partial := partialFile.Name()
-	_ = partialFile.Close()
 	defer func() { _ = os.Remove(partial) }()
 	est := estimate(ctx, opened, plan.outputRate())
 	if err := w.encode(ctx, encoder, opened, preset, plan.fields, partial, w.reporter(ctx, logger, job, est)); err != nil {
 		return err
 	}
-	created, err := place(partial, out, ours)
+	created, err := place(partial, out.path, out.ours)
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(out)
+
+	return w.record(ctx, &recording, out, plan.recordedRate(), created)
+}
+
+// record は、out に置いた MP4 を、録画 recording のその他のファイルとして記録し、チャプターを書くジョブを投入する。
+// created は、out を新しく作ったかどうか。記録できなければ、残してはいけないファイルを消す。
+func (w *Worker) record(ctx context.Context, recording *sqlc.Recording, out *outputFile, frameRate *int32, created bool) error {
+	info, err := os.Stat(out.path)
 	if err != nil {
 		return fmt.Errorf("failed to stat the transcoded file: %w", err)
 	}
 	var upserted int64
 	err = pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
 		upserted, err = sqlc.New(tx).UpsertTranscodedRecordingFile(ctx, sqlc.UpsertTranscodedRecordingFileParams{
-			ID: id.New(), RecordingID: recordingID, PoolID: poolID, Path: rel, Size: info.Size(),
-			StartedAt: recording.RecordedFrom, EndedAt: recording.RecordedUntil, TranscodeFrameRate: plan.recordedRate(), Now: w.clock.Now(),
+			ID: id.New(), RecordingID: recording.ID, PoolID: out.poolID, Path: out.rel, Size: info.Size(),
+			StartedAt: recording.RecordedFrom, EndedAt: recording.RecordedUntil, TranscodeFrameRate: frameRate, Now: w.clock.Now(),
 		})
 		if err != nil || upserted == 0 {
 			return err
 		}
 
-		return w.enqueueChapters(ctx, tx, recordingID)
+		return w.enqueueChapters(ctx, tx, recording.ID)
 	})
 	if err != nil || upserted == 0 {
 		// 変換している間に録画が消されたり、ほかのファイルがそのパスを使い始めたりしたら、ここで置いたファイルだけを消す。
-		if created {
-			_ = os.Remove(out)
+		// 録画が消されていれば、前に変換した MP4 を置き換えたときも、録画と一緒に消えたファイルを作り直しているので消す。
+		deleted := isRecordingDeleted(err)
+		if created || deleted {
+			_ = os.Remove(out.path)
+		}
+		if deleted {
+			return river.JobCancel(errRecordingNotFound)
 		}
 		if err != nil {
 			return fmt.Errorf("failed to record the transcoded file: %w", err)
 		}
 
-		return river.JobCancel(fmt.Errorf("%w: %s/%s", errPathTaken, poolID, rel))
+		return river.JobCancel(fmt.Errorf("%w: %s/%s", errPathTaken, out.poolID, out.rel))
 	}
 
 	return nil
+}
+
+// outputFile は、変換した MP4 を書く場所。
+type outputFile struct {
+	// poolID と rel は、プールと、プールの中のパス。path は、ファイルシステムのパス。
+	poolID, rel, path string
+	// ours は、この録画を前に変換した MP4 が、その場所にあるかどうか。
+	ours bool
+}
+
+// output は、録画のセグメント segments の最初のものの名前から、画質 preset の MP4 を書く場所を決め、書いてよいかを確認する。
+// 変換した MP4 は、後から同じ作り方の名前で探すので (transcodedFiles)、セグメントの名前が確定していなければ、確定するまで待つ (設計書 5.2)。
+func (w *Worker) output(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, segments []sqlc.RecordingFile, preset string) (*outputFile, error) {
+	poolID, rel := segments[0].PoolID, domain.TranscodedPath(segments[0].Path, preset)
+	out, err := w.store.Path(poolID, rel)
+	if err != nil {
+		return nil, river.JobCancel(fmt.Errorf("%w: %w", errNoSegment, err))
+	}
+	pending, err := segjoin.SettlePending(ctx, w.db, w.store, segments)
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		return nil, river.JobSnooze(finalizingSnooze)
+	}
+	ours, err := checkOutput(ctx, q, recordingID, poolID, rel, out)
+	if err != nil {
+		return nil, err
+	}
+
+	return &outputFile{poolID: poolID, rel: rel, path: out, ours: ours}, nil
 }
 
 // enqueueChapters は、録画の CM の区間を見分けてあれば、変換した MP4 にチャプターを書くジョブを投入する (#1510)。
@@ -436,6 +476,32 @@ func checkOutput(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, po
 	default:
 		return true, nil
 	}
+}
+
+// createPartial は、out に置く MP4 を書くための空の一時ファイルを、同じディレクトリに、ほかのジョブと重ならない名前で作り、そのパスを返す。
+// os.CreateTemp は持ち主だけが読める権限 (0600) で作り、置いた後もそのまま残るので、録画ファイルと同じ権限で作る。
+func createPartial(out string) (string, error) {
+	// 名前の長さの上限を超えないように、out の名前は入れない。
+	path := filepath.Join(filepath.Dir(out), "transcode-"+id.New().String()+partialSuffix)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return "", err
+	}
+
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+
+		return "", err
+	}
+
+	return path, nil
+}
+
+// isRecordingDeleted は、変換した MP4 を記録するときのエラー err が、録画が消されていたためのものかを返す。
+func isRecordingDeleted(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && pgErr.Code == foreignKeyViolation
 }
 
 // place は、書き終えた partial を out に置き、out を新しく作ったかを返す。

@@ -2,10 +2,15 @@
 // 繰り返すたびに TS の時刻を進め (demo/stream-loop.js)、プレイヤーからは、途切れずに続く 1 本の放送や録画に見せる。
 // ライブ視聴の要求 (?session= の付いたもの) と、録画の再生の要求 (?start= の付いたもの) だけを受け持ち、
 // ほかの要求 (端末への保存やダウンロード) には手を出さない。それらは、ファイルをそのまま読む。
+// 4K の局の映像 (demo/stream-uhd.m2ts) も同じように流す。画質で kyusu を選んだときは、kyusu と同じ URL の HLS で返す (demo/stream-hls.js)。
+import { livePlaylist, recordingPlaylist, segment } from './demo/stream-hls.js';
 import { clockHz, indexStream, packetSize, StreamLooper } from './demo/stream-loop.js';
 
 // period は、デモの映像の長さ (映像の 1920 フレーム、90 kHz の単位)。scripts/build-demo-stream.sh で作る長さ。
 const period = 1920 * 3003;
+// hlsPath は、4K の局の映像の HLS の URL。kyusu の URL (設計書 7.3) と同じく、TS の URL の後ろに、画質と音声を付ける。
+const hlsPath =
+  /^(.*\/demo\/stream-uhd\.m2ts)\/hls\/source\/[12]\/(playlist\.m3u8|hold|segment(\d+)\.ts)$/;
 // leadSeconds は、ライブ視聴で、初めに一気に渡す分。プレイヤーが再生を始めるのに足りるだけ先に渡す。
 const leadSeconds = 2;
 // chunkPackets は、1 回に渡すパケットの数。
@@ -30,7 +35,14 @@ function parameter(search, name) {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (!url.pathname.endsWith('/demo/stream.m2ts')) {
+  const hls = hlsPath.exec(url.pathname);
+  if (hls !== null) {
+    const [, path, name, number] = hls;
+    event.respondWith(hlsResponse(new URL(path, url).href, name, number, url.search));
+
+    return;
+  }
+  if (!/\/demo\/stream(-uhd)?\.m2ts$/.test(url.pathname)) {
     return;
   }
   const live = url.searchParams.has('session');
@@ -48,10 +60,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(recordingStream(url.href, event.request.method, start, length));
 });
 
-// loadIndex は、デモの映像を読み、繰り返すのに要る位置を集める。1 度だけ読み、使い回す。
-let indexPromise = null;
+// loadIndex は、デモの映像を読み、繰り返すのに要る位置を集める。映像ごとに 1 度だけ読み、使い回す。
+const indexes = new Map();
 function loadIndex(href) {
-  indexPromise ??= fetch(href)
+  const known = indexes.get(href);
+  if (known !== undefined) {
+    return known;
+  }
+  const loading = fetch(href)
     .then((response) => {
       if (!response.ok) {
         throw new Error(`failed to fetch the demo stream: ${response.status}`);
@@ -62,11 +78,37 @@ function loadIndex(href) {
     .then((buffer) => indexStream(new Uint8Array(buffer), period))
     .catch((error) => {
       // 読めなければ、次の要求で読み直す。
-      indexPromise = null;
+      indexes.delete(href);
       throw error;
     });
+  indexes.set(href, loading);
 
-  return indexPromise;
+  return loading;
+}
+
+// hlsResponse は、4K の局の映像の HLS のプレイリストかセグメントを返す。録画には長さ (?length=) を付けてあるので、なければライブ視聴とみなす。
+// hold (一時停止している間に、kyusu にセッションを残すよう求める要求) には、残すものがないので、受け付けたことだけを返す。
+async function hlsResponse(href, name, number, search) {
+  if (name === 'hold') {
+    return new Response(null, { status: 204 });
+  }
+  let index;
+  try {
+    index = await loadIndex(href);
+  } catch {
+    return new Response(null, { status: 502 });
+  }
+  if (number !== undefined) {
+    return new Response(segment(index, Number(number)), {
+      headers: { 'Content-Type': 'video/mp2t' },
+    });
+  }
+  const length = parameter(search, 'length');
+
+  return new Response(
+    length === null ? livePlaylist(index, Date.now()) : recordingPlaylist(index, length),
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' } },
+  );
 }
 
 // liveStream は、ライブ視聴の映像を、頭から実時間の速さで、終わらずに流す。

@@ -79,7 +79,6 @@ func TestJobs(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, JobAdmin: admin})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	admin.client = client
@@ -153,6 +152,35 @@ func TestJobs(t *testing.T) {
 	assert.Equal(t, 2, audited)
 }
 
+// TestRetryJobWithWaitingDuplicate は、同じ内容のジョブが既に待っているときに、終えたジョブを再試行しようとしたら、
+// 内部エラーではなく、重なったというエラー (CONFLICT) を返し、どちらのジョブも変えないことを確認する。
+func TestRetryJobWithWaitingDuplicate(t *testing.T) {
+	t.Parallel()
+
+	admin := &lateJobAdmin{client: nil}
+	f := newFixture(t, &graph.Options{JobAdmin: admin})
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	admin.client = client
+	args := thumbnail.GenerateArgs{RecordingID: uuid.New()}
+	old, err := client.Insert(t.Context(), args, nil)
+	require.NoError(t, err)
+	_, err = client.JobCancel(t.Context(), old.Job.ID)
+	require.NoError(t, err)
+	waiting, err := client.Insert(t.Context(), args, nil)
+	require.NoError(t, err)
+	require.False(t, waiting.UniqueSkippedAsDuplicate)
+
+	codes := f.as(t, adminName, domain.RoleAdmin).query(t, retryJob, map[string]any{varID: strconv.FormatInt(old.Job.ID, 10)}, nil)
+
+	assert.Equal(t, []string{codeConflict}, codes)
+	for id, want := range map[int64]rivertype.JobState{old.Job.ID: rivertype.JobStateCancelled, waiting.Job.ID: rivertype.JobStateAvailable} {
+		got, err := client.JobGet(t.Context(), id)
+		require.NoError(t, err)
+		assert.Equal(t, want, got.State)
+	}
+}
+
 // failingRecorder は、監査ログを記録しようとするとエラーを返す。
 type failingRecorder struct{}
 
@@ -169,7 +197,6 @@ func TestJobChangeRollsBackWhenAuditFails(t *testing.T) {
 
 	admin := &lateJobAdmin{client: nil}
 	f := newFixture(t, &graph.Options{JobAdmin: admin, Recorder: failingRecorder{}})
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	admin.client = client
@@ -227,7 +254,6 @@ func TestJobProgress(t *testing.T) {
 
 	admin := &lateJobAdmin{client: nil}
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: t.TempDir()}, JobAdmin: admin})
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	admin.client = client

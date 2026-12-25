@@ -123,7 +123,7 @@ export type DataEntryNotes = {
   inImage: string;
 };
 
-// bundledData は、パッケージの情報を持たない同梱物 (フォントとデータのテーブル) を返す。設計書の付録 B のテーブルと合わせる。
+// bundledData は、パッケージの情報を持たない同梱物 (フォントとデータのテーブル) を返す。設計書 付録 B のテーブルと合わせる。
 // libaribcaption のテーブルの著作権表示は、public/licenses/libaribcaption.txt に置いてあり、画面と同じオリジンから読む。
 export function bundledData(
   libaribcaptionNotice: string | null,
@@ -178,7 +178,15 @@ export function bundledData(
       name: 'KonomiTV（実況チャンネルの対応表）',
       version: null,
       license: 'MIT',
-      url: sourceURL('backend/internal/usecase/jikkyo/table.go', revision),
+      url: sourceURL('backend/internal/usecase/jikkyo/konomitv/LICENSE', revision),
+      licenses: [],
+      note: notes.inRepository,
+    },
+    {
+      name: 'saya-definitions（チャンネルの対応の定義）',
+      version: null,
+      license: 'MIT',
+      url: sourceURL('backend/internal/infra/animedata/channels.LICENSE', revision),
       licenses: [],
       note: notes.inRepository,
     },
@@ -189,6 +197,16 @@ export function bundledData(
       url: sourceURL('backend/internal/lib/ts/aribsymbols.go', revision),
       licenses: [],
       note: notes.inRepository,
+    },
+    {
+      // EDCB は OSS のライセンスでなく独自の条件で公開しているので、条件を書いた文書へリンクする。
+      // 対応表 (backend/internal/infra/edcb/gaiji.go) は、e6e3c61 の GaijiTable の一部から作った。
+      name: 'EDCB（番組名の外字を戻す対応表）',
+      version: null,
+      license: '独自の条件',
+      url: 'https://github.com/xtne6f/EDCB/blob/e6e3c61/Document/Readme.txt',
+      licenses: [],
+      note: null,
     },
   ];
 }

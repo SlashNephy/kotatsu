@@ -1,4 +1,4 @@
-// Command e2erecording は、録画中に mikan を入れ替える場面を、本物のプロセスで立てて確認する E2E テストを流す (#2195、設計書 11.6)。
+// Command e2erecording は、録画中に mikan を入れ替える場面を、本物のプロセスで立てて確認する E2E テストを流す (#2195、docs/testing.md)。
 //
 // PostgreSQL とモックのチューナーサーバーを使い、kotatsu の neko と複数の mikan を別のプロセスで動かす。録画中に録っている mikan に
 // SIGTERM を送り、ほかの mikan が引き継いで、録画が失敗にならず、続きが録れることを見る。場面は次のとおり。
@@ -10,10 +10,26 @@
 //   - crashed-mikan: 録っている mikan が、引き継がずに落ちる (SIGKILL)。ほかの mikan が、リースが切れてから取り、続きを録る。
 //     落ちてから取るまでの間は、途切れた区間になる。
 //   - database-error-at-end: 予定の終わりをまたいで、録画を終える記録が DB のエラーで書けない。録画を失敗にせず、書けるようになってから終える。
-//   - handover-before-start: 予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止める。止めた mikan は、
-//     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
+//   - handover-before-start: 予定の開始の前で待っている (ストリームをまだ開いていない) 担当の mikan を止める。止めた mikan は、
+//     ほかの mikan が担当を取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
 //   - vanished-program: 番組の予約で録っている番組を、放送中に上流が別のイベントに差し替える (設計書 3.3)。番組表では古い番組を
 //     消えた時刻で終わらせるが、予約の終わりは縮めず、録画は予定の終わりまで録って、番組を見失ったと記録する (設計書 5.1)。
+//   - replaced-from-start: 番組の予約で録っている番組を、放送中に上流がその番組の開始から始まる別のイベントに差し替える (#2910)。
+//     差し替えた番組が予定の開始を占めるので、予約がなければ放送されなかったとみなして消すが、予約のある番組は消さず、
+//     vanished-program と同じく消えた時刻で終わらせ、録画は予定の終わりまで録って、番組を見失ったと記録する。
+//   - cancelled-after-start: 終わりの未定なニュースを番組の予約で録っている間に、局がニュースの間の番組を取り消し、ニュースの後の番組を
+//     別のイベントで出し直す (#2910)。ニュースの終わりは出し直した番組の開始とし、予約もそこで終え、取り消した番組は番組表から消す。
+//   - stop-recording: 録画中に予約を消して、録画を中止する。予定の終わりを待たずに止まり、中止になって、録れたファイルが確定した名前で残る。
+//     失敗には数えず、失敗の通知も出さない (設計書 5.5)。
+//   - stop-without-mikan: 録っている mikan が落ちた後に予約を消す。録画を終える mikan がいないので、neko が録画を中止にする。
+//     失敗には数えず、中止の通知の rules は、mikan が中止にしたときと同じく空の配列にする (設計書 5.5、6.2)。
+//   - time-reservation-links: アニメとドラマの作品に結びついた番組と、同じ時刻に始まる時刻予約を並べて録る。番組の予約の録画には
+//     結びつきをコピーし、時刻予約の録画にはコピーしない (設計書 3.8、3.9)。
+//   - handover-overtime: 終了時刻が未定になった番組を、予定の終わりを過ぎて録っている mikan を止める。引き継いだ mikan は、残された録画として
+//     終えずに、番組の終わりが決まるまで続きを録る (設計書 5.1、5.4)。
+//   - yield-tuner: チューナーが 1 本しかなく、後ろの優先度の高い予約に本編の終わりを削られた録画で、番組の終わりが未定になる。
+//     延長せずに予定の終わりでチューナーを譲り、後ろの予約を始まりから録る (設計書 5.1)。
+//   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
 package main
@@ -48,19 +64,21 @@ import (
 )
 
 const (
-	// leadTime は、予約を作ってから録画の予定の開始までの時間。neko が番組表を取り込み、割り振りを書く間を見込む。
+	// leadTime は、予約を作ってから録画の予定の開始までの時間。neko が番組表を取り込み、担当の行を書く間を見込む。
 	leadTime = 20 * time.Second
 	// recordFor は、予約の長さ。引き継ぎの前後に録る分と、引き継ぎを待つ時間の上限 (20 秒) を収める。
 	recordFor = 2 * time.Minute
 	// pollInterval は、DB の状態を読み直す間隔。
 	pollInterval = 200 * time.Millisecond
+	// stateRecording は、録画中の状態。
+	stateRecording = "recording"
 	// stateCompleted と stateCompletedWithErrors は、録画を終えたと見なす状態。
 	stateCompleted           = "completed"
 	stateCompletedWithErrors = "completed_with_errors"
 	// stepTimeout は、1 つの段階が済むのを待つ時間の上限。
 	stepTimeout = time.Minute
-	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。割り振りを書くのは予定の開始の 2 分前からなので、
-	// mikan はすぐに割り振りを取り、ストリームを開くまで (予定の開始の前のマージンとチューニングの時間の分だけ前) 待つ。
+	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。担当の行を書くのは予定の開始の 2 分前からなので、
+	// mikan はすぐに担当を取り、ストリームを開くまで (予定の開始の前のマージンとチューニングの時間の分だけ前) 待つ。
 	pendingLeadTime = time.Minute
 	// pendingRecordFor は、handover-before-start の予約の長さ。引き継いだ mikan が録画を終えることを見るだけなので、短くする。
 	pendingRecordFor = 30 * time.Second
@@ -89,7 +107,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -140,6 +158,11 @@ func runAll(ctx context.Context, logger *slog.Logger, opts *options) error {
 			return fmt.Errorf("%s: %w (logs in %s)", name, err, env.dir)
 		}
 		logger.InfoContext(ctx, "the scenario passed")
+		// 録画は大きいので、通った場面の録画は消し、後の場面が保存先の空きを見込めるようにする。ログは残す。
+		// 終わりの未定な番組の録画は、予定の終わりまでの分 (1 時間で約 11GB) の空きを見込む。
+		if err := os.RemoveAll(filepath.Join(env.dir, "recordings")); err != nil {
+			return fmt.Errorf("%s: failed to remove the recordings: %w", name, err)
+		}
 	}
 
 	return nil
@@ -162,6 +185,24 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return vanishedProgram, true
 	case "replaced-program":
 		return replacedProgram, true
+	case "replaced-from-start":
+		return replacedFromStart, true
+	case "cancelled-after-start":
+		return cancelledAfterStart, true
+	case "stop-recording":
+		return stopRecording, true
+	case "stop-without-mikan":
+		return stopWithoutMikan, true
+	case "time-reservation-links":
+		return timeReservationLinks, true
+	case "yield-tuner":
+		return yieldTuner, true
+	case "lost-commit":
+		return lostCommit, true
+	case "handover-overtime":
+		return handoverOvertime, true
+	case "stalled-database":
+		return stalledDatabase, true
 	default:
 		return nil, false
 	}
@@ -286,7 +327,7 @@ func outdatedMikan(ctx context.Context, s *stack) error {
 	if err := s.waitForTakeOverBy(ctx, rec, before, upToDate, outdated); err != nil {
 		return err
 	}
-	// 引き継いだ後も、古いバイナリの mikan が割り振りを取らないことを見る。
+	// 引き継いだ後も、古いバイナリの mikan が担当を取らないことを見る。
 	if err := s.ensureNotHeldBy(ctx, rec, outdated, 5*time.Second); err != nil {
 		return err
 	}
@@ -298,7 +339,7 @@ func outdatedMikan(ctx context.Context, s *stack) error {
 }
 
 // crashedMikan は、録っている mikan が引き継がずに落ちても、ほかの mikan がリースが切れてから取り、続きを録ることを確認する。
-// 落ちてから取るまでの間は途切れた区間になるので、録画は一部のみ (partial) になる。
+// 落ちてから取るまでの間は途切れた区間になるので、録画は途切れあり (partial) になる。
 func crashedMikan(ctx context.Context, s *stack) error {
 	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
 		return err
@@ -379,8 +420,8 @@ func databaseErrorAtEnd(ctx context.Context, s *stack) error {
 	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
 }
 
-// handoverBeforeStart は、予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止めたとき、
-// ほかの mikan が割り振りを取った時点で、止めた mikan が引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録ることを確認する。
+// handoverBeforeStart は、予定の開始の前で待っている (ストリームをまだ開いていない) 担当の mikan を止めたとき、
+// ほかの mikan が担当を取った時点で、止めた mikan が引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録ることを確認する。
 func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
 		return err
@@ -419,7 +460,7 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if holderAddress == second.address {
 		holder, other = second, first
 	}
-	// 割り振りを取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確認してから止める。
+	// 担当を取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確認してから止める。
 	state, err := s.state(ctx, rec)
 	if err != nil {
 		return err
@@ -447,7 +488,7 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if !strings.Contains(string(log), "another mikan took over the recording") {
 		return fmt.Errorf("%s stopped without handing over the assignment", holder.name)
 	}
-	// ほかの mikan が割り振りを持ち、予定の開始に録り始めるまで待つ。
+	// ほかの mikan が担当を取り、予定の開始に録り始めるまで待つ。
 	err = s.eventually(ctx, other.name+" starts recording", pendingLeadTime+stepTimeout, func(ctx context.Context) (bool, error) {
 		state, err := s.state(ctx, rec)
 		if err != nil {
@@ -470,6 +511,14 @@ const (
 	// replacedEventID は、replaced-program で録画中に番組名を変える番組の eventId。
 	replacedEventID  = 40002
 	replacingEventID = 40001
+	// replacedFromStartEventID と replacingFromStartEventID は、replaced-from-start で、録る番組と、その開始から差し替える番組の eventId。
+	replacedFromStartEventID  = 40003
+	replacingFromStartEventID = 40004
+	// newsEventID、cancelledEventID、resumedEventID は、cancelled-after-start で、終わりの未定なニュース、ニュースの間に取り消す番組、
+	// ニュースの後に出し直す番組の eventId。
+	newsEventID      = 40005
+	cancelledEventID = 40006
+	resumedEventID   = 40007
 	// serviceIDBase は、Mirakurun のサービス ID を組み立てる基数 (networkId × 100000 + serviceId)。
 	serviceIDBase = 100_000
 )
@@ -535,6 +584,158 @@ func vanishedProgram(ctx context.Context, s *stack) error {
 	}
 
 	return s.checkLostRecording(ctx, rec, endAt)
+}
+
+// replacedFromStart は、番組の予約で録っている番組を、放送中に上流がその番組の開始から始まる別のイベントに差し替えても、
+// 予約のある番組を消さず、消えた時刻で終わらせ、録画が予定の終わりまで録って、番組を見失ったと記録することを確認する (設計書 3.3、#2910)。
+func replacedFromStart(ctx context.Context, s *stack) error {
+	serviceID, err := s.startRecordingStack(ctx)
+	if err != nil {
+		return err
+	}
+	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
+	startAt := time.Now().Add(leadTime).Truncate(time.Second)
+	program := &faketuner.Program{
+		ID: faketuner.ProgramID(network, service, replacedFromStartEventID), EventID: replacedFromStartEventID, ServiceID: service, NetworkID: network,
+		StartAt: startAt.UnixMilli(), Duration: recordFor.Milliseconds(), IsFree: true,
+		Name: "E2E の開始から差し替えられる番組", Description: "", Extended: nil, Audios: nil, Video: nil, Series: nil,
+		RelatedItems: []*faketuner.RelatedItem{},
+	}
+	rec, err := s.recordProgram(ctx, serviceID, program)
+	if err != nil {
+		return err
+	}
+	if err := sleep(ctx, time.Until(startAt.Add(20*time.Second))); err != nil {
+		return err
+	}
+	// 上流が番組を同じ開始と終わりの別のイベントに差し替える。差し替えた番組が予定の開始を占める。
+	if err := s.fake.RemoveProgram(program.ID); err != nil {
+		return err
+	}
+	replacement := *program
+	replacement.ID = faketuner.ProgramID(network, service, replacingFromStartEventID)
+	replacement.EventID = replacingFromStartEventID
+	replacement.Name = "E2E の開始から差し替えた番組"
+	s.fake.AddProgram(&replacement)
+	endAt := startAt.Add(recordFor)
+	err = s.eventually(ctx, "the reserved program is ended, not deleted", stepTimeout, func(ctx context.Context) (bool, error) {
+		var programEnd time.Time
+		var vanished *time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = $2",
+			serviceID, replacedFromStartEventID).Scan(&programEnd, &vanished)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, errors.New("the reserved program was deleted")
+		}
+		if err != nil {
+			return false, err
+		}
+
+		return vanished != nil && programEnd.Equal(*vanished) && programEnd.Before(endAt), nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
+		return err
+	}
+
+	return s.checkLostRecording(ctx, rec, endAt)
+}
+
+// cancelledAfterStart は、終わりの未定なニュースを番組の予約で録っている間に、局がニュースの間の番組を取り消し、ニュースの後の番組を
+// 別のイベントで出し直したら、ニュースの終わりを出し直した番組の開始とし、予約と録画もそこで終え、取り消した番組を番組表から消すことを確認する
+// (設計書 3.3、4.6、#2910)。
+func cancelledAfterStart(ctx context.Context, s *stack) error {
+	serviceID, err := s.startRecordingStack(ctx)
+	if err != nil {
+		return err
+	}
+	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
+	startAt := time.Now().Add(leadTime).Truncate(time.Second)
+	newProgram := func(eventID int, name string, startAt time.Time, duration time.Duration) *faketuner.Program {
+		return &faketuner.Program{
+			ID: faketuner.ProgramID(network, service, eventID), EventID: eventID, ServiceID: service, NetworkID: network,
+			StartAt: startAt.UnixMilli(), Duration: duration.Milliseconds(), IsFree: true,
+			Name: name, Description: "", Extended: nil, Audios: nil, Video: nil, Series: nil,
+			RelatedItems: []*faketuner.RelatedItem{},
+		}
+	}
+	// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
+	news := newProgram(newsEventID, "E2E の臨時ニュース", startAt, time.Millisecond)
+	cancelled := newProgram(cancelledEventID, "E2E の取り消される番組", startAt.Add(20*time.Second), 20*time.Second)
+	// モックの番組表に初めからある番組は、30 分ごとに切り替わる。番組表を組み直すまでに次の番組が始まると、
+	// ニュースの終わりを、出し直した番組ではなくその番組の開始と推し量るので、先に消しておく。
+	s.fake.ForgetPrograms(network, service)
+	s.fake.AddProgram(cancelled)
+	rec, err := s.recordProgram(ctx, serviceID, news)
+	if err != nil {
+		return err
+	}
+	// ニュースは 45 秒で終わり、局は番組表を組み直す。上流は、取り消した番組とニュースを消し、ニュースの後の番組を出し直す。
+	resumedAt := startAt.Add(45 * time.Second)
+	if err := sleep(ctx, time.Until(startAt.Add(50*time.Second))); err != nil {
+		return err
+	}
+	// 消したと届いたときに出し直した番組が上流にあるよう、先に足す。
+	s.fake.AddProgram(newProgram(resumedEventID, "E2E の出し直した番組", resumedAt, recordFor))
+	if err := s.fake.RemoveProgram(cancelled.ID); err != nil {
+		return err
+	}
+	if err := s.fake.RemoveProgram(news.ID); err != nil {
+		return err
+	}
+	err = s.eventually(ctx, "the news ends when the resumed program starts", stepTimeout, func(ctx context.Context) (bool, error) {
+		var programEnd time.Time
+		var undecided bool
+		var vanished *time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at, end_undecided, vanished_at FROM programs WHERE service_id = $1 AND event_id = $2",
+			serviceID, newsEventID).Scan(&programEnd, &undecided, &vanished)
+		if err != nil {
+			return false, err
+		}
+
+		return !undecided && vanished == nil && programEnd.Equal(resumedAt), nil
+	})
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = $2", serviceID, cancelledEventID).Scan(&n); err != nil {
+		return err
+	}
+	if n != 0 {
+		return errors.New("the cancelled program is still in the guide")
+	}
+	err = s.eventually(ctx, "the reservation ends when the news ends", stepTimeout, func(ctx context.Context) (bool, error) {
+		var end time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at FROM reservations WHERE id = $1", rec.reservationID).Scan(&end)
+
+		return end.Equal(resumedAt), err
+	})
+	if err != nil {
+		return err
+	}
+
+	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
+}
+
+// startRecordingStack は、マイグレーションを流し、neko と mikan を 1 つ立て、番組表を取り込んだ最初のサービスの ID を返す。
+func (s *stack) startRecordingStack(ctx context.Context) (int64, error) {
+	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
+		return 0, err
+	}
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return 0, err
+	}
+	mikan, err := s.start(ctx, s.opts.kotatsu, "mikan")
+	if err != nil {
+		return 0, err
+	}
+	if err := s.waitForAlive(ctx, mikan); err != nil {
+		return 0, err
+	}
+
+	return s.firstService(ctx)
 }
 
 // replacedProgram は、録画中に局が同じイベント ID のまま番組名を変えて別の番組に差し替えたら、録画は差し替わった番組を録り終え、
@@ -623,7 +824,7 @@ func (s *stack) recordProgram(ctx context.Context, serviceID int64, program *fak
 	}
 	clk := clock.Real{}
 	reservation, _, err := reserve.NewReservations(clk, audit.NewRecorder(clk)).CreateProgram(ctx, s.pool, audit.System("e2e"), &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil,
+		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil, EnableExisting: false,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to reserve: %w", err)
@@ -843,7 +1044,12 @@ type process struct {
 
 // start は、binary の role を、空いているポートで待ち受けさせて起動する。
 func (s *stack) start(ctx context.Context, binary, role string) (*process, error) {
-	address, err := freeAddress(ctx)
+	return s.startOn(ctx, binary, role, s.url)
+}
+
+// startOn は、start と同じく起動し、DB には dbURL でつながせる。
+func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*process, error) {
+	address, err := s.freeAddress(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -854,7 +1060,8 @@ func (s *stack) start(ctx context.Context, binary, role string) (*process, error
 	}
 	// 止めるのは、SIGTERM を送る terminate か、場面を終えるときの kill である。ctx が終わったら (割り込み)、止める。
 	cmd := exec.CommandContext(ctx, binary, role)
-	cmd.Env = s.env(address)
+	// 同じ名前の環境変数は、後に書いたものが使われる。
+	cmd.Env = append(s.env(address), "KOTATSU_DATABASE_URL="+dbURL)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		_ = log.Close()
@@ -872,15 +1079,21 @@ func (s *stack) start(ctx context.Context, binary, role string) (*process, error
 	return p, nil
 }
 
-func freeAddress(ctx context.Context) (string, error) {
+// freeAddress は、空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に、次に起動するプロセスにも
+// 同じポートを選ばないよう、この場面で既に選んだものを避ける。避けたポートは、選び終わるまで開いたままにし、続けて選ばれないようにする。
+func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
-	ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", fmt.Errorf("failed to find a free port: %w", err)
+	for {
+		ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+		if err != nil {
+			return "", fmt.Errorf("failed to find a free port: %w", err)
+		}
+		address := ln.Addr().String()
+		defer ln.Close()
+		if !slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
+			return address, nil
+		}
 	}
-	defer ln.Close()
-
-	return ln.Addr().String(), nil
 }
 
 // terminate は、プロセスに SIGTERM を送る。Kubernetes が Pod を止めるときと同じ。
@@ -1001,7 +1214,7 @@ func (s *stack) reserve(ctx context.Context, lead, length time.Duration) (*recor
 	return &recording{reservationID: reservation.ID, endAt: startAt.Add(length), holder: ""}, nil
 }
 
-// assignmentHolder は、予約の割り振りを持つ mikan の、登録簿のアドレスを返す。割り振りがないか、誰も持っていなければ空。
+// assignmentHolder は、予約の録画を担当する mikan の、登録簿のアドレスを返す。担当の行がないか、誰も担当を持っていなければ空。
 func (s *stack) assignmentHolder(ctx context.Context, rec *recording) (string, error) {
 	var address string
 	err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT i.address FROM recording_assignments a JOIN instances i ON i.id = a.holder AND i.role = 'mikan'
@@ -1013,14 +1226,14 @@ func (s *stack) assignmentHolder(ctx context.Context, rec *recording) (string, e
 	return address, nil
 }
 
-// recordingState は、録画と割り振りの状態。
+// recordingState は、録画と担当の状態。
 type recordingState struct {
 	state         string
 	failureReason string
 	segments      int
-	// drops と judgedDrops は、録画のドロップの数と、判定に数えるドロップ (映像と音声) の数。bytes は、セグメントの大きさの合計。
+	// drops と judgedDrops は、録画のドロップの数と、判定対象のドロップ (映像と音声) の数。bytes は、セグメントの大きさの合計。
 	drops, judgedDrops, bytes int64
-	// holder は、割り振りを持つ mikan の登録簿のアドレス。誰も持っていなければ空。
+	// holder は、担当の mikan の登録簿のアドレス。誰も担当を持っていなければ空。
 	holder string
 }
 
@@ -1072,7 +1285,7 @@ func (s *stack) waitForTakeOver(ctx context.Context, rec *recording, before int,
 	return s.waitForTakeOverBy(ctx, rec, before, to, nil)
 }
 
-// waitForTakeOverBy は、waitForTakeOver と同じく待つ。待つ間に、mikan not (nil でなければ) が割り振りを取ったら、失敗にする。
+// waitForTakeOverBy は、waitForTakeOver と同じく待つ。待つ間に、mikan not (nil でなければ) が担当を取ったら、失敗にする。
 func (s *stack) waitForTakeOverBy(ctx context.Context, rec *recording, before int, to, not *process) error {
 	err := s.eventually(ctx, to.name+" takes over the recording", stepTimeout, func(ctx context.Context) (bool, error) {
 		state, err := s.state(ctx, rec)
@@ -1096,7 +1309,7 @@ func (s *stack) waitForTakeOverBy(ctx context.Context, rec *recording, before in
 	return nil
 }
 
-// ensureNotHeldBy は、d の間、mikan p が録画の割り振りを取らないことを確認する。
+// ensureNotHeldBy は、d の間、mikan p が録画の担当を取らないことを確認する。
 func (s *stack) ensureNotHeldBy(ctx context.Context, rec *recording, p *process, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
@@ -1131,7 +1344,7 @@ func (s *stack) waitForEnd(ctx context.Context, rec *recording, states []string,
 		}
 		final = state
 
-		return state.state != "recording", nil
+		return state.state != stateRecording, nil
 	})
 	if err != nil {
 		return err

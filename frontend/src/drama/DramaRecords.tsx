@@ -259,8 +259,8 @@ export function DramaRecords({
   );
 }
 
-// DramaRecordSettings は、見たドラマの話にする割合と、この端末で見たドラマを記録するかを変える (#1649)。見たアニメの設定とは別に持つ。
-// Simkl と連携していなくても、Kotatsu の中の見た話 (#1652) に効くので、TMDB との連携が有効なら出す。
+// DramaRecordSettings は、ドラマのエピソードを見たことにする割合と、この端末で見たドラマを記録するかを変える (#1649)。見たアニメの設定とは別に持つ。
+// Simkl と連携していなくても、Kotatsu の中の見たエピソード (#1652) に効くので、TMDB との連携が有効なら出す。
 // 割合は、アニメの記録の設定と同じく、欄を離れたときか Enter で、1〜100 に収まっていれば保存する (#1740)。
 function DramaRecordSettings({
   thresholdPercent,

@@ -18,10 +18,8 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -69,12 +67,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
-	// 録画を終えるときに、つないだファイルへの置き換えが残っていないかを River のテーブルで確認する (#2449)。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 
 	// 録画のテストのため、本物の TS を流す。
 	stream, err := os.ReadFile("../../../testdata/ts/test.ts")
@@ -130,13 +125,13 @@ func (f *fixture) reserveEvent(t *testing.T, service int, eventID int64) uuid.UU
 	return reservation.ID
 }
 
-// reserveTime は、地上波の i 番目のサービスの、13:30 から 9 分の時刻予約を作り、チューナーを割り当てる。番組に結びつかないので、
+// reserveTime は、地上波の最初のサービス (grService(0)) の、13:30 から 9 分の時刻予約を作り、チューナーを割り当てる。番組に結びつかないので、
 // 録画は EIT[p/f] で放送を確認しない。
-func (f *fixture) reserveTime(t *testing.T, service int) uuid.UUID {
+func (f *fixture) reserveTime(t *testing.T) uuid.UUID {
 	t.Helper()
 
 	reservation, err := f.reservations.CreateTime(t.Context(), f.pool, audit.System("test"), &reserve.TimeInput{
-		ServiceID: grService(service), StartAt: programStart(), EndAt: programStart().Add(9 * time.Minute), Name: "", Overrides: nil,
+		ServiceID: grService(0), StartAt: programStart(), EndAt: programStart().Add(9 * time.Minute), Name: "", Overrides: nil,
 	})
 	require.NoError(t, err)
 	_, err = f.assigner.RunOnce(t.Context())
@@ -154,7 +149,7 @@ func (f *fixture) schedule(t *testing.T) *recording.ScheduleResult {
 	return result
 }
 
-// assigned は、割り振りのある予約と、その優先度を返す。
+// assigned は、担当の行のある予約と、その優先度を返す。
 func (f *fixture) assigned(t *testing.T) map[uuid.UUID]int32 {
 	t.Helper()
 
@@ -196,7 +191,7 @@ func (f *fixture) recordingsVersion(t *testing.T) int64 {
 	return version
 }
 
-// TestSchedulerWritesAssignmentsBeforeStart は、録画の予定の開始の 2 分前になった予約にだけ割り振りを書き、
+// TestSchedulerWritesAssignmentsBeforeStart は、録画の予定の開始の 2 分前になった予約にだけ担当の行を書き、
 // 競合した予約は優先度を下げ、書き直さないことを確認する (設計書 1.5、1.6)。
 func TestSchedulerWritesAssignmentsBeforeStart(t *testing.T) {
 	t.Parallel()
@@ -221,13 +216,13 @@ func TestSchedulerWritesAssignmentsBeforeStart(t *testing.T) {
 	assert.Equal(t, map[int32]int{recording.Priority: 2, recording.ConflictPriority: 1}, priorities)
 	assert.Equal(t, int64(1), f.version(t), "mikan is notified")
 
-	// 書いた割り振りは書き直さず、変わらなければ通知しない。
+	// 書いた担当の行は書き直さず、変わらなければ通知しない。
 	assert.Equal(t, &recording.ScheduleResult{Created: 0, Deleted: 0}, f.schedule(t))
 	assert.Equal(t, int64(1), f.version(t))
 }
 
 // TestSchedulerSkipsConflictsWithoutPreemption は、チューナーを奪えないチューナーサーバー (EDCB) では、競合した予約を録りに行かず、
-// 割り当てた予約だけに割り振りを書き、録りに行かない予約は、予定の開始が過ぎたら、チューナーを確保できなかった録画の失敗として
+// 割り当てた予約だけに担当の行を書き、録りに行かない予約は、予定の開始が過ぎたら、チューナーを確保できなかった録画の失敗として
 // 1 度だけ記録して通知することを確認する (#1536、設計書 1.6)。
 func TestSchedulerSkipsConflictsWithoutPreemption(t *testing.T) {
 	t.Parallel()
@@ -296,8 +291,8 @@ func TestSchedulerSkipsConflictsWithoutPreemption(t *testing.T) {
 	}
 }
 
-// TestSchedulerDeletesStaleAssignments は、まだ mikan が取っていない割り振りのうち、録画しなくなった予約のものを消し、
-// mikan が取った割り振りは消さないことを確認する。
+// TestSchedulerDeletesStaleAssignments は、まだ mikan が取っていない担当の行のうち、録画しなくなった予約のものを消し、
+// mikan が取った担当の行は消さないことを確認する。
 func TestSchedulerDeletesStaleAssignments(t *testing.T) {
 	t.Parallel()
 
@@ -350,7 +345,7 @@ func TestSchedulerDeletesStaleAssignments(t *testing.T) {
 	}
 }
 
-// TestSchedulerSkipsFinishedReservations は、予定の終わりが過ぎた予約には割り振りを書かないことを確認する。
+// TestSchedulerSkipsFinishedReservations は、予定の終わりが過ぎた予約には担当の行を書かないことを確認する。
 func TestSchedulerSkipsFinishedReservations(t *testing.T) {
 	t.Parallel()
 
@@ -360,14 +355,14 @@ func TestSchedulerSkipsFinishedReservations(t *testing.T) {
 	assert.Equal(t, &recording.ScheduleResult{Created: 0, Deleted: 0, Failed: 0, Missed: 0}, f.schedule(t))
 }
 
-// TestSchedulerFailsStuckRecordings は、予定の終わりから 10 分が過ぎても「録画中」のままで、録画している割り振りもない録画を、
+// TestSchedulerFailsStuckRecordings は、予定の終わりから 10 分が過ぎても「録画中」のままで、録画している担当もない録画を、
 // 失敗にして通知することを確認する (#516)。録画している mikan がいなければ、ほかに録画を終える人がいない。
 func TestSchedulerFailsStuckRecordings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// assignment は、録画の割り振りの状態。空なら割り振りがない (予約を消して CASCADE で消えたとき)。
+		// assignment は、録画の担当の状態。空なら担当の行がない (予約を消して CASCADE で消えたとき)。
 		assignment string
 		// elapsed は、番組の終わり (14:00) からの時間。
 		elapsed time.Duration
@@ -454,7 +449,7 @@ func TestSchedulerFailsStuckRecordings(t *testing.T) {
 	}
 }
 
-// TestSchedulerRecordsMissedRecordings は、mikan が 1 台も取らないまま予定の終わりが過ぎた割り振りを、消す前に、
+// TestSchedulerRecordsMissedRecordings は、mikan が 1 台も取らないまま予定の終わりが過ぎた担当の行を、消す前に、
 // 録画の失敗 (recorder_unavailable) として記録し、通知することを確認する (#517)。記録しないと、録り逃したことに気づけない。
 func TestSchedulerRecordsMissedRecordings(t *testing.T) {
 	t.Parallel()

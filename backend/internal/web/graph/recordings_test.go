@@ -102,7 +102,11 @@ func newRecordingFixture(t *testing.T) (*fixture, string) {
 
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(dataRootOf(dir), 0o755))
-	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, DataDir: dataRootOf(dir)})
+	inserter := &lateInserter{client: nil}
+	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, DataDir: dataRootOf(dir), Jobs: inserter})
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	inserter.client = client
 	f.syncEPG(t)
 
 	return f, dir
@@ -290,7 +294,7 @@ func TestRecordingOperations(t *testing.T) {
 	recordingID := f.addRecording(t, dir, "こたつ特集", "completed", time.Hour)
 	viewerFixture := f.as(t, "viewer", domain.RoleViewer)
 
-	// 視聴者は、消せず、保護できず、タグを付けられないが、再生位置は保存できる。
+	// 視聴者ロールのユーザーは、消せず、保護できず、タグを付けられないが、再生位置は保存できる。
 	assert.Equal(t, []string{codeForbidden}, viewerFixture.query(t, deleteRecording, map[string]any{varID: recordingID}, nil))
 	assert.Equal(t, []string{codeForbidden}, viewerFixture.query(t, protectRecording, map[string]any{varID: recordingID, varProtected: true}, nil))
 	assert.Equal(t, []string{codeForbidden}, viewerFixture.query(t, tagRecording, map[string]any{varID: recordingID, varTags: []string{"x"}}, nil))
@@ -359,7 +363,6 @@ func TestRegenerateRecordingImages(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -453,8 +456,8 @@ func TestRecordingsByRuleAndGenre(t *testing.T) {
 	assert.Equal(t, "アニメのルール", *got.Node.RuleName)
 }
 
-// TestReanalyzeRecording は、録画の解析をやり直すジョブを、視聴者でなければ入れられることを確認する (#476)。
-// 取り込んだ録画の解析より先に回し、録画中の録画は拒否し、待っているジョブには重ねない。
+// TestReanalyzeRecording は、録画の解析をやり直すジョブを、視聴者ロールでなければ入れられることを確認する (#476)。
+// インポートした録画の解析より先に回し、録画中の録画は拒否し、待っているジョブには重ねない。
 func TestReanalyzeRecording(t *testing.T) {
 	t.Parallel()
 
@@ -462,7 +465,6 @@ func TestReanalyzeRecording(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -496,7 +498,7 @@ func TestReanalyzeRecording(t *testing.T) {
 	assert.Len(t, queued(), 1)
 }
 
-// TestDetectRecordingCM は、録画の CM の区間を見分けるジョブを、視聴者でなければ、全体の設定にかかわらず入れられることを確認する (#1209)。
+// TestDetectRecordingCM は、録画の CM の区間を見分けるジョブを、視聴者ロールでなければ、全体の設定にかかわらず入れられることを確認する (#1209)。
 // 録画中の録画と、TS のセグメントのない録画は拒否し、待っているジョブには重ねず、見分け終えた録画は見分け直せる。
 func TestDetectRecordingCM(t *testing.T) {
 	t.Parallel()
@@ -505,13 +507,12 @@ func TestDetectRecordingCM(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
 	recordingID := f.addRecording(t, dir, "こたつ特集", "completed", time.Hour)
 	recordingNow := f.addRecording(t, dir, "こたつ中継", "recording", time.Hour)
-	// TS のない録画 (EPGStation から取り込んだ MP4 だけの録画など)。
+	// TS のない録画 (EPGStation からインポートした MP4 だけの録画など)。
 	mp4Only := f.addRecording(t, dir, "こたつ再放送", "completed", 2*time.Hour)
 	_, rawMP4Only, err := graph.ParseGlobalID(mp4Only)
 	require.NoError(t, err)
@@ -557,7 +558,7 @@ func TestDetectRecordingCM(t *testing.T) {
 }
 
 // TestRecordingCMDetection は、録画の CM の区間の見分けの状態を、見分けを頼む前、待っている間、見分けている間、失敗した後で返すことを確認する (#1571)。
-// 視聴者も読め、失敗の理由は返さない。
+// 視聴者ロールのユーザーも読め、失敗の理由は返さない。
 func TestRecordingCMDetection(t *testing.T) {
 	t.Parallel()
 
@@ -565,7 +566,6 @@ func TestRecordingCMDetection(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -604,7 +604,7 @@ func TestRecordingCMDetection(t *testing.T) {
 	require.Empty(t, f.query(t, `mutation($id: ID!) { detectRecordingCm(id: $id) }`, map[string]any{varID: recordingID}, nil))
 	assert.Equal(t, "QUEUED", read(t, f).State)
 
-	// 動いている間は、今の試行の進み具合を返す。視聴者も読める。
+	// 動いている間は、今の試行の進み具合を返す。視聴者ロールのユーザーも読める。
 	var jobID int64
 	require.NoError(t, f.pool.QueryRow(t.Context(), `UPDATE river_job SET state = 'running', attempt = 1, attempted_at = $1
 		WHERE kind = 'recording_cm_detect' RETURNING id`, testNow()).Scan(&jobID))
@@ -643,8 +643,6 @@ func TestRecordingCMReport(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}})
 	f.syncEPG(t)
-	// 録画の詳細の見分けの状態は、River のテーブルからジョブを取得するので、テーブルを作っておく。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	noted := f.addRecording(t, dir, "注記あり", "completed", 3*time.Hour)
 	clean := f.addRecording(t, dir, "注記なし", "completed", 2*time.Hour)
 	undetected := f.addRecording(t, dir, "見分けていない", "completed", time.Hour)
@@ -851,7 +849,7 @@ func TestRecordingCMSections(t *testing.T) {
 	assert.True(t, recordedFrom.Add(690500*time.Millisecond).Equal(got[1].To))
 }
 
-// TestGenerateRecordingCaptions は、録画の字幕を自動生成するジョブを、視聴者でなければ、全体の設定にかかわらず入れられることを確認する (#1682)。
+// TestGenerateRecordingCaptions は、録画の字幕を自動生成するジョブを、視聴者ロールでなければ、全体の設定にかかわらず入れられることを確認する (#1682)。
 // 録画中の録画と、TS のセグメントのない録画は拒否し、待っているジョブには重ねない。入れたら、状態は待っているになる。
 func TestGenerateRecordingCaptions(t *testing.T) {
 	t.Parallel()
@@ -860,7 +858,6 @@ func TestGenerateRecordingCaptions(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -918,13 +915,11 @@ func TestGenerateRecordingCaptions(t *testing.T) {
 }
 
 // TestRecordingAutoCaptions は、自動生成した字幕を、録画を始めた日時に足した日時で、始まりの順に返し、状態に数とモデルを返すことを確認する (#1682)。
-// 視聴者も読める。
+// 視聴者ロールのユーザーも読める。
 func TestRecordingAutoCaptions(t *testing.T) {
 	t.Parallel()
 
 	f, dir := newRecordingFixture(t)
-	// 状態は、River のジョブのテーブルも読む。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	f.addRecording(t, dir, episode1, "completed", time.Hour)
 	var rawID string
 	var recordedFrom time.Time
@@ -1025,7 +1020,7 @@ func TestRecordingFailureDetail(t *testing.T) {
 }
 
 // TestRecordingExtended は、録画の番組の詳細を、見出しの順に並べて返すことを確認する (#1646)。
-// 詳細を持たない録画 (カラムを足す前に取り込んだものなど) は、空の一覧を返す。
+// 詳細を持たない録画 (カラムを足す前にインポートしたものなど) は、空の一覧を返す。
 func TestRecordingExtended(t *testing.T) {
 	t.Parallel()
 
@@ -1411,7 +1406,7 @@ func TestRecordingsByKeywordConditionsFoldCase(t *testing.T) {
 }
 
 // TestRecordingWatched は、録画を終わりの近くまで見ると視聴済みになり、手でも切り替えられ、
-// 再生位置を消しても残ることを確認する (#2183)。視聴済みの記録はユーザーごとに持ち、視聴者も使える。
+// 再生位置を消しても残ることを確認する (#2183)。視聴済みの記録はユーザーごとに持ち、視聴者ロールのユーザーも使える。
 func TestRecordingWatched(t *testing.T) {
 	t.Parallel()
 

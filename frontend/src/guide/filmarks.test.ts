@@ -41,7 +41,7 @@ describe('filmarksSearchURL', () => {
       anime: false,
       want: null,
     },
-    // アニメの映画と、しょぼいカレンダーの話に結びついた番組には出さない。
+    // アニメの映画と、しょぼいカレンダーのエピソードに結びついた番組には出さない。
     { name: 'anime movie', genres: [{ lv1: 0x6, lv2: 0x2 }], title: 'x', anime: false, want: null },
     { name: 'linked anime', genres: [{ lv1: 0x3, lv2: 0x0 }], title: 'x', anime: true, want: null },
     { name: 'other genre', genres: [{ lv1: 0x7, lv2: 0x0 }], title: 'x', anime: false, want: null },

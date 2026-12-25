@@ -14,7 +14,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/edcb"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -37,10 +36,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
 	_, err = pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
 	require.NoError(t, err)
@@ -128,7 +126,7 @@ func TestApply(t *testing.T) {
 	f := newFixture(t)
 	s := snapshot(f.clock.Now())
 
-	// dry run では、取り込んだ数を数えるが、書き込まない。
+	// dry run では、インポートした数を数えるが、書き込まない。
 	plan, err := f.importer.Apply(t.Context(), f.pool, s, &edcbimport.ApplyOptions{UserID: uuid.Nil(), DryRun: true})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{edcbimport.KindRecordedHistory: 2, edcbimport.KindRule: 1, edcbimport.KindReserve: 1}, plan.Imported)
@@ -153,7 +151,7 @@ func TestApply(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "reservations"))
 	assert.Equal(t, 2, f.count(t, "recording_history"))
 
-	// もう一度取り込んでも、二重に作らない。
+	// もう一度インポートしても、二重に作らない。
 	again, err := f.importer.Apply(t.Context(), f.pool, s, &edcbimport.ApplyOptions{UserID: f.userID, DryRun: false})
 	require.NoError(t, err)
 	assert.Empty(t, again.Imported)

@@ -71,6 +71,16 @@ ORDER BY s.id;
 -- name: ListAnimeChannelDefinitions :many
 SELECT channel_type, network_id, sid, name, syobocal_channel_id, annict_channel_id FROM anime_channel_definitions;
 
+-- name: LockAnimeChannels :exec
+-- チャンネルの対応 (取り込んだ対応と管理者の上書き) を変える前に、照合した結果を書いているトランザクションが終わるのを待つ。
+-- トランザクションの終わりまで持ち、その間は、照合した結果を書くのを待たせる。
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_channels'));
+
+-- name: ShareAnimeChannels :exec
+-- 照合した結果を書いている間、チャンネルの対応を変えるのを待たせる。書くトランザクションどうしは待たない。
+-- 待つ間にコミットされた対応を読めるよう、対応を読むのとは別の文でロックを取る。
+SELECT pg_advisory_xact_lock_shared(hashtext('kotatsu.anime_channels'));
+
 -- name: LockAnimeChannelOverride :one
 -- 変える前の値を監査ログに残すため、上書きの行をロックして読む。サービスがなければ行を返さない。
 SELECT s.id AS service_id, o.syobocal_channel_id, o.annict_channel_id
@@ -171,7 +181,7 @@ VALUES (
 );
 
 -- name: ListProgramAnimeEpisodes :many
--- 番組 (サービスと開始時刻の組) に結びついた話を、番組ごとに並びの順で返す。
+-- 番組 (サービスと開始時刻の組) に結びついたエピソードを、番組ごとに並びの順で返す。
 SELECT e.* FROM program_anime_episodes e
 WHERE (e.service_id, e.start_at) IN (SELECT unnest(@service_ids::bigint[]), unnest(@start_ats::timestamptz[]))
 ORDER BY e.service_id, e.start_at, e.position;
@@ -204,8 +214,8 @@ SELECT last_update FROM syobocal_titles WHERE last_update IS NOT NULL ORDER BY l
 SELECT tid, title FROM syobocal_titles WHERE title_key = @title_key ORDER BY tid LIMIT 2;
 
 -- name: ListAnimeTitleAliasSources :many
--- 作品名の対応 (anime_title_aliases) を作るための、しょぼいカレンダーで 1 つの話だけに結びついた、番組表と過去の番組の番組を返す。
--- 2 話連続のような複数の話に結びついた番組は、番組名の話数と、どの話が対応するかを決められないので除く。
+-- 作品名の対応 (anime_title_aliases) を作るための、しょぼいカレンダーで 1 つのエピソードだけに結びついた、番組表と過去の番組の番組を返す。
+-- 2 話連続のような複数のエピソードに結びついた番組は、番組名の話数と、どのエピソードが対応するかを決められないので除く。
 -- しょぼいカレンダーの登録は放送の直前まで変わる (延期、話数の訂正) ので、結びつきを確定させた番組だけを使う。
 SELECT e.syobocal_tid::integer AS syobocal_tid, e.count_start::double precision AS count_start,
   coalesce(p.name, a.name)::text AS name, coalesce(p.series_episode, a.series_episode) AS series_episode
@@ -233,7 +243,7 @@ SELECT syobocal_tid, count_offset FROM anime_title_aliases WHERE title_key = @ti
 ORDER BY syobocal_tid, count_offset LIMIT 2;
 
 -- name: ListUnlinkedProgramTitleEpisodes :many
--- 番組名の解析で結びつけ、TID の付かなかった、番組表と過去の番組の番組の話を返す。
+-- 番組名の解析で結びつけ、TID の付かなかった、番組表と過去の番組の番組のエピソードを返す。
 SELECT e.service_id, e.start_at, e.position, e.count_start, e.count_end, coalesce(p.name, a.name)::text AS name
 FROM program_anime_episodes e
 LEFT JOIN programs p ON p.service_id = e.service_id AND p.start_at = e.start_at
@@ -242,13 +252,13 @@ WHERE e.source = 'title' AND e.syobocal_tid IS NULL AND (p.name IS NOT NULL OR a
 ORDER BY e.service_id, e.start_at, e.position;
 
 -- name: LinkProgramTitleEpisode :execrows
--- 番組名の解析で結びつけた話に、TID と、ずらした話数を付ける。照合し直しと同時に書き換えないよう、TID がまだないときだけ書く。
+-- 番組名の解析で結びつけたエピソードに、TID と、ずらした話数を付ける。照合し直しと同時に書き換えないよう、TID がまだないときだけ書く。
 UPDATE program_anime_episodes
 SET syobocal_tid = @syobocal_tid, count_start = sqlc.narg(count_start), count_end = sqlc.narg(count_end)
 WHERE service_id = @service_id AND start_at = @start_at AND position = @position AND source = 'title' AND syobocal_tid IS NULL;
 
 -- name: ListUnlinkedRecordingTitleEpisodes :many
--- 番組名の解析で結びつけ、TID の付かなかった、録画の話を返す。
+-- 番組名の解析で結びつけ、TID の付かなかった、録画のエピソードを返す。
 SELECT e.recording_id, e.position, e.count_start, e.count_end, r.name
 FROM recording_anime_episodes e
 JOIN recordings r ON r.id = e.recording_id
@@ -261,9 +271,10 @@ SET syobocal_tid = @syobocal_tid, count_start = sqlc.narg(count_start), count_en
 WHERE recording_id = @recording_id AND position = @position AND source = 'title' AND syobocal_tid IS NULL;
 
 -- name: ListProgramRecordingIDs :many
--- 番組 (サービスと開始時刻の組) を録った録画を返す。EPGStation から取り込んだ録画は、自分で照合するので除く。
+-- 番組 (サービスと開始時刻の組) を録った録画を返す。EPGStation からインポートした録画は、自分で照合するので除く。
+-- 時刻予約の録画 (event_id が NULL) は、番組と対応しないので除く。
 SELECT r.id FROM recordings r
-WHERE r.service_id = @service_id AND r.start_at = @start_at
+WHERE r.service_id = @service_id AND r.start_at = @start_at AND r.event_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM import_sources s WHERE s.kind = 'recorded' AND s.target_id = r.id);
 
 -- name: DeleteRecordingAnimeEpisodes :exec
@@ -274,7 +285,7 @@ INSERT INTO recording_anime_matches (recording_id, matched_at) VALUES (@recordin
 ON CONFLICT (recording_id) DO UPDATE SET matched_at = excluded.matched_at;
 
 -- name: CopyProgramAnimeEpisodesToRecording :execrows
--- 番組 (サービスと開始時刻の組) に結びついた話を、録画にコピーする。呼ぶ前に、録画の照合した記録を書き、前にコピーした話を消す。
+-- 番組 (サービスと開始時刻の組) に結びついたエピソードを、録画にコピーする。呼ぶ前に、録画の照合した記録を書き、前にコピーしたエピソードを消す。
 INSERT INTO recording_anime_episodes (
   recording_id, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
 )
@@ -331,9 +342,9 @@ WHERE e.service_id = @service_id AND e.start_at = @start_at;
 SELECT * FROM library_anime_episodes WHERE service_id = @service_id AND start_at = @start_at ORDER BY position;
 
 -- name: ListRecordingsToMatch :many
--- まだ照合していない録画を、古い順に max_count 件返す。EPGStation から取り込んだ録画と、番組を録った Kotatsu の録画が対象 (#1658)。
+-- まだ照合していない録画を、古い順に max_count 件返す。EPGStation からインポートした録画と、番組を録った Kotatsu の録画が対象 (#1658)。
 -- Kotatsu の録画のうち、時刻予約の録画 (event_id が NULL) は、番組と対応しないので返さない。
--- 取り込んだ録画はジャンルを持たないことがあるので、ジャンルのない録画も返す。アニメと特撮でないジャンルを持つ録画は返さない。
+-- インポートした録画はジャンルを持たないことがあるので、ジャンルのない録画も返す。アニメと特撮でないジャンルを持つ録画は返さない。
 SELECT r.id, r.service_id, r.start_at, r.end_at, r.name FROM recordings r
 LEFT JOIN recording_anime_matches m ON m.recording_id = r.id
 WHERE m.recording_id IS NULL AND r.state <> 'recording'
@@ -426,12 +437,12 @@ INSERT INTO anime_title_broadcast_lookups (tid, fetched_at) VALUES (@tid, @now)
 ON CONFLICT (tid) DO UPDATE SET fetched_at = excluded.fetched_at;
 
 -- name: ListRecordingEpisodesForBroadcasts :many
--- 録画に結びついた話 (#1361)。TID と話数のない話も返す。呼ぶ側で、1 話だけの録画に絞る。
+-- 録画に結びついたエピソード (#1361)。TID と話数のないエピソードも返す。呼ぶ側で、1 話だけの録画に絞る。
 SELECT syobocal_tid, count_start, count_end FROM recording_anime_episodes
 WHERE recording_id = @recording_id ORDER BY position;
 
 -- name: ListOtherAnimeBroadcasts :many
--- 同じ話の、放送が終わった放送を、実況のチャンネルがあるものだけ、古い順に返す (#1361)。
+-- 同じエピソードの、放送が終わった放送を、実況のチャンネルがあるものだけ、古い順に返す (#1361)。
 SELECT b.pid, b.start_at, b.end_at, b.offset_seconds, j.jikkyo_channel_id::integer AS jikkyo_channel_id
 FROM anime_episode_broadcasts b
 JOIN (

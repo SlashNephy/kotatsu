@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/lease"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -171,7 +172,9 @@ func TestGuardRejectsWritesFromOldGeneration(t *testing.T) {
 
 		return err
 	})
-	require.ErrorIs(t, err, lease.ErrLost)
+	require.ErrorIs(t, err, lease.ErrLost, domain.InvariantStaleGenerationRejected)
+	// 呼び出し側はエラーをそのままログに出すので、エラーの文に守る条件の名前が要る。
+	require.ErrorContains(t, err, string(domain.InvariantStaleGenerationRejected))
 
 	err = pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
 		if err := b.Guard(t.Context(), tx, genB); err != nil {
@@ -187,7 +190,7 @@ func TestGuardRejectsWritesFromOldGeneration(t *testing.T) {
 	require.NoError(t, err)
 	writers, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
-	assert.Equal(t, []string{"A", "B"}, writers)
+	assert.Equal(t, []string{"A", "B"}, writers, domain.InvariantStaleGenerationRejected)
 }
 
 func TestElectorsKeepASingleLeader(t *testing.T) {
@@ -287,10 +290,9 @@ func waitElected(t *testing.T, elected <-chan uuid.UUID) uuid.UUID {
 func migratedPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	return pool
 }
@@ -470,5 +472,43 @@ func TestElectorStepsDownWhenRenewalStalls(t *testing.T) {
 				t.Fatal("the leader kept leading after it could not renew the lease")
 			}
 		})
+	}
+}
+
+// TestElectorAcquiresAfterDatabaseHangs は、リースを取る問い合わせが応答のないまま詰まっても、DB が戻ったらリーダーになることを確認する。
+// 詰まった問い合わせを待ち続けると、リーダーのいない状態が続き、予約を割り当てられない。
+func TestElectorAcquiresAfterDatabaseHangs(t *testing.T) {
+	t.Parallel()
+
+	sw := databasetest.NewSwitch(t, migratedPool(t))
+	// 使い回す接続をプールに作っておく。DB が戻っても、詰まった接続の問い合わせは返らない。
+	require.NoError(t, sw.Pool.Ping(t.Context()))
+	elector, err := lease.NewElector(
+		lease.NewManager(sw.Pool, new(clock.Real), leaseName, id.New(), 2*time.Second), slog.New(slog.DiscardHandler), 300*time.Millisecond,
+	)
+	require.NoError(t, err)
+	sw.Hang()
+	elected := make(chan struct{}, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- elector.Run(ctx, func(ctx context.Context, _ int64) error {
+			elected <- struct{}{}
+			<-ctx.Done()
+
+			return nil
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		assert.NoError(t, <-done)
+	})
+	require.Eventually(t, func() bool { return sw.Hung() > 0 }, 10*time.Second, time.Millisecond)
+
+	sw.Up()
+	select {
+	case <-elected:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the elector did not become the leader after the database came back")
 	}
 }

@@ -95,7 +95,7 @@ func TestPreviewFileName(t *testing.T) {
 	}
 }
 
-// TestPreviewFileNameForbiddenForViewers は、テンプレートを書けない閲覧者には、プレビューも使わせないことを確認する。
+// TestPreviewFileNameForbiddenForViewers は、テンプレートを書けない視聴者ロールのユーザーには、プレビューも使わせないことを確認する。
 func TestPreviewFileNameForbiddenForViewers(t *testing.T) {
 	t.Parallel()
 

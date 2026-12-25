@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -20,7 +19,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
 	"github.com/SlashNephy/kotatsu/internal/infra/tmdb"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -42,7 +40,7 @@ const (
 	unlinked int32 = 9002
 	// stateCompleted は、録り終えた録画の状態。
 	stateCompleted = "completed"
-	// watchedByPlayback は、プレイヤーで見た割合から見た話にした、シーズン 1 第 4 話。
+	// watchedByPlayback は、プレイヤーで見た割合から見たエピソードにした、シーズン 1 第 4 話。
 	watchedByPlayback = "1:4:playback"
 )
 
@@ -69,10 +67,9 @@ type fixture struct {
 func newFixture(t *testing.T, enabled bool) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(testNow())
 	tuner := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
 	t.Cleanup(tuner.Close)
@@ -104,7 +101,7 @@ func (f *fixture) exec(t *testing.T, sql string, args ...any) {
 	require.NoError(t, err)
 }
 
-// link は、hour 時 minute 分からの番組を、作品 series のシーズン 1 の話 episode に結びつける。episode が 0 なら、作品だけに結びつける。
+// link は、hour 時 minute 分からの番組を、作品 series のシーズン 1 のエピソード episode に結びつける。episode が 0 なら、作品だけに結びつける。
 func (f *fixture) link(t *testing.T, hour, minute int, episode int32) {
 	t.Helper()
 
@@ -126,7 +123,7 @@ func deref(value *any) any {
 	return *value
 }
 
-// addRecording は、作品 series のシーズン season の話 episode の録画を、recordedAt に録ったものとして足し、ID を返す。
+// addRecording は、作品 series のシーズン season のエピソード episode の録画を、recordedAt に録ったものとして足し、ID を返す。
 func (f *fixture) addRecording(t *testing.T, season, episode int32, state string, recordedAt time.Time) uuid.UUID {
 	t.Helper()
 
@@ -140,13 +137,13 @@ func (f *fixture) addRecording(t *testing.T, season, episode int32, state string
 	return recordingID
 }
 
-// cacheSeries は、作品 series の TMDB のキャッシュに、シーズンごとの話の番号 episodes を入れる。
+// cacheSeries は、作品 series の TMDB のキャッシュに、シーズンごとのエピソードの番号 episodes を入れる。
 func (f *fixture) cacheSeries(t *testing.T, episodes map[int32][]int32) {
 	t.Helper()
 
 	seasons := make([]tmdb.Season, 0, len(episodes))
 	for season, numbers := range episodes {
-		// 話の番号は 1 から続けて並べるので、最後の番号が話数になる。
+		// エピソードの番号は 1 から続けて並べるので、最後の番号が話数になる。
 		seasons = append(seasons, tmdb.Season{SeasonNumber: season, Name: "", AirDate: "", EpisodeCount: numbers[len(numbers)-1]})
 		list := make([]tmdb.Episode, 0, len(numbers))
 		for _, n := range numbers {
@@ -162,7 +159,7 @@ func (f *fixture) cacheSeries(t *testing.T, episodes map[int32][]int32) {
 		series, encoded)
 }
 
-// watchedEpisodes は、ユーザー userID の見た話を、"シーズン:話:ソース" の形で返す。
+// watchedEpisodes は、ユーザー userID の見たエピソードを、"シーズン:エピソード:ソース" の形で返す。
 func (f *fixture) watchedEpisodes(t *testing.T, userID uuid.UUID) []string {
 	t.Helper()
 
@@ -225,7 +222,7 @@ func TestSetStatus(t *testing.T) {
 	}
 }
 
-// TestSetWatched は、見た話を手で付けて外せること、付けた話を後からプレイヤーで見ても付け直さないことを確認する (#1652)。
+// TestSetWatched は、見たエピソードを手で付けて外せること、付けたエピソードを後からプレイヤーで見ても付け直さないことを確認する (#1652)。
 func TestSetWatched(t *testing.T) {
 	t.Parallel()
 
@@ -266,7 +263,7 @@ func TestSetWatched(t *testing.T) {
 	}
 }
 
-// TestReport は、プレイヤーで見た区間が、番組の長さのうち決めた割合 (既定は 20%) に届いたら、番組に結びついた話を見た話にすることを
+// TestReport は、プレイヤーで見た区間が、番組の長さのうち決めた割合 (既定は 20%) に届いたら、番組に結びついたエピソードを見たエピソードにすることを
 // 確認する (#1652)。アニメの連携がなくても、TMDB との連携が有効なら数える。割合は、見たアニメを記録する割合とは別のドラマの設定に従う (#1649)。
 func TestReport(t *testing.T) {
 	t.Parallel()
@@ -348,13 +345,13 @@ func TestReport(t *testing.T) {
 	}
 }
 
-// TestLibrary は、見ている作品ごとに、最後に見た話、次に見る話、次の放送、録画のある話を求めることを確認する (#1652)。
+// TestLibrary は、見ている作品ごとに、最後に見たエピソード、次に見るエピソード、次の放送、録画のあるエピソードを求めることを確認する (#1652)。
 func TestLibrary(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// watched は、見た話 (シーズン, 話)。
+		// watched は、見たエピソード (シーズン, エピソード)。
 		watched [][2]int32
 		want    string
 	}{
@@ -454,7 +451,7 @@ func describe(work *dramalibrary.Work) string {
 	}, "|")
 }
 
-// TestNextEpisode は、最後に見た話の次に見る話を、TMDB のキャッシュのシーズンと話から求めることを確認する (#1652)。
+// TestNextEpisode は、最後に見たエピソードの次に見るエピソードを、TMDB のキャッシュのシーズンとエピソードから求めることを確認する (#1652)。
 func TestNextEpisode(t *testing.T) {
 	t.Parallel()
 
@@ -487,7 +484,7 @@ func TestNextEpisode(t *testing.T) {
 	}
 }
 
-// TestThresholdPercent は、見たドラマの話にする割合を、既定の 20% から変えられ、1〜100 の外は拒否することを確認する (#1649)。
+// TestThresholdPercent は、見たドラマのエピソードにする割合を、既定の 20% から変えられ、1〜100 の外は拒否することを確認する (#1649)。
 func TestThresholdPercent(t *testing.T) {
 	t.Parallel()
 
@@ -525,8 +522,8 @@ func TestThresholdPercent(t *testing.T) {
 	}
 }
 
-// TestCompletion は、見ている作品を、最後のシーズンの最後の話まで見たら見た作品にし、視聴管理の画面に並べないことを確認する。
-// 最後の話を見たことを外したら、見ている作品に戻す。
+// TestCompletion は、見ている作品を、最後のシーズンの最後のエピソードまで見たら見た作品にし、視聴管理の画面に並べないことを確認する。
+// 最後のエピソードを見たことを外したら、見ている作品に戻す。
 func TestCompletion(t *testing.T) {
 	t.Parallel()
 
@@ -536,11 +533,11 @@ func TestCompletion(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// episodes は、TMDB のキャッシュに入れるシーズンごとの話の番号。nil ならキャッシュに入れない。
+		// episodes は、TMDB のキャッシュに入れるシーズンごとのエピソードの番号。nil ならキャッシュに入れない。
 		episodes map[int32][]int32
 		// status は、初めの状態。空なら見ている作品に入れない。
 		status string
-		// later は、13:00 からの番組 (これからの放送) に結びつける話。nil なら結びつけず、0 なら作品だけに結びつける。
+		// later は、13:00 からの番組 (これからの放送) に結びつけるエピソード。nil なら結びつけず、0 なら作品だけに結びつける。
 		later *int32
 		marks []mark
 		want  string
@@ -590,7 +587,7 @@ func TestCompletion(t *testing.T) {
 			status: dramalibrary.StatusCompleted, marks: []mark{{1, 1, true}, {1, 1, false}}, want: dramalibrary.StatusCompleted,
 		},
 		{
-			// 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、載っている最後の話を見ても、次の話の放送が残る間は見終えない。
+			// 放送中の作品は、TMDB のエピソードの一覧が放送に合わせて足されるので、載っている最後のエピソードを見ても、次のエピソードの放送が残る間は見終えない。
 			name: "a later broadcast keeps an airing series watching", episodes: map[int32][]int32{1: {1, 2}},
 			status: dramalibrary.StatusWatching, later: new(int32(3)), marks: []mark{{1, 2, true}}, want: dramalibrary.StatusWatching,
 		},
@@ -633,7 +630,7 @@ func TestCompletion(t *testing.T) {
 	}
 }
 
-// TestCompletionByPlayback は、プレイヤーで最後の話を見たときも、見ている作品を見た作品にすることを確認する。
+// TestCompletionByPlayback は、プレイヤーで最後のエピソードを見たときも、見ている作品を見た作品にすることを確認する。
 func TestCompletionByPlayback(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, true)

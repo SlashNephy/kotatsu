@@ -42,16 +42,12 @@
   color: var(--mantine-color-text);
 }
 
-/* 隠すのは、見た目と操作だけにする。display: none にすると、タブキーで操作バーへ戻れなくなる。 */
+/* 隠すのは、見た目と操作だけにする。display: none にすると、タブキーで操作バーへ戻れなくなる。
+   フォーカスを移したときに出すかどうかは、useControlsVisibility だけで決める。:has(:focus-visible) で出すと、マウスで押した
+   ボタンにフォーカスが残ったままキーを押したときに、隠れなくなる (#3058)。 */
 .bar[data-visible='false'] {
   opacity: 0;
   pointer-events: none;
-}
-
-/* キーボードでフォーカスを移したときは、隠していても出す。マウスで押したボタンに残ったフォーカスでは出さない。 */
-.bar:has(:focus-visible) {
-  opacity: 1;
-  pointer-events: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

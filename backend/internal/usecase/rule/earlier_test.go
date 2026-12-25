@@ -16,7 +16,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 )
 
-// seriesName は、前の回を録らないテストのシリーズ名。
+// seriesName は、前のエピソードを録らないテストのシリーズ名。
 const seriesName = "霧笛の港"
 
 // grEpisode と bsEpisode は、地上波 (こたつテスト1) と BS (こたつ BS) で、testNow から offset 後に始まる 1 時間の番組を返す。
@@ -71,7 +71,7 @@ func (f *engineFixture) reservedSeries(t *testing.T) map[int64]bool {
 	return reserved
 }
 
-// TestEngineSkipsEarlierEpisodes は、前の回を録らないルールが、録った回、予約してある回、先に流れる放送より話数の小さい回を、
+// TestEngineSkipsEarlierEpisodes は、前のエピソードを録らないルールが、録画済みのエピソード、予約してあるエピソード、先に流れる放送より話数の小さいエピソードを、
 // その放送より前に始まる相手とだけ比較して外すことを確認する (#1499)。
 func TestEngineSkipsEarlierEpisodes(t *testing.T) {
 	t.Parallel()
@@ -83,12 +83,12 @@ func TestEngineSkipsEarlierEpisodes(t *testing.T) {
 		// history は、録画履歴に入れる録画の名前と、始まった testNow からの時間。
 		history map[string]time.Duration
 		skip    bool
-		// otherRule は、前の回を録らない設定を入れていないルールにも、一致させるかどうか。
+		// otherRule は、前のエピソードを録らない設定を入れていないルールにも、一致させるかどうか。
 		otherRule bool
 		want      map[int64]bool
 	}{
 		{
-			name: "一挙放送の 1〜3 話は、録画済みの 4 話の前の回なので外す",
+			name: "一挙放送の 1〜3 話は、録画済みの 4 話の前のエピソードなので外す",
 			programs: []*faketuner.Program{
 				grEpisode(501, 2*time.Hour, seriesName+" #1"), grEpisode(502, 3*time.Hour, seriesName+" #2"),
 				grEpisode(503, 4*time.Hour, seriesName+" #3"),
@@ -99,7 +99,7 @@ func TestEngineSkipsEarlierEpisodes(t *testing.T) {
 			want:    map[int64]bool{},
 		},
 		{
-			name: "設定を入れていないルールは、前の回も予約する",
+			name: "設定を入れていないルールは、前のエピソードも予約する",
 			programs: []*faketuner.Program{
 				grEpisode(501, 2*time.Hour, seriesName+" #1"), grEpisode(502, 3*time.Hour, seriesName+" #2"),
 			},
@@ -228,7 +228,7 @@ func TestEngineIgnoresRejectedLaterEpisodes(t *testing.T) {
 }
 
 // TestEngineRemovesEarlierEpisodeReservations は、予約した後に、より大きい話数が先に流れると分かったときと、より大きい話数を
-// 録り終えたときに、前の回の予約を引っ込めることを確認する (#1499)。
+// 録り終えたときに、前のエピソードの予約を引っ込めることを確認する (#1499)。
 func TestEngineRemovesEarlierEpisodeReservations(t *testing.T) {
 	t.Parallel()
 
@@ -263,7 +263,7 @@ func TestEngineRemovesEarlierEpisodeReservations(t *testing.T) {
 	}
 }
 
-// TestEngineIgnoresReservationsRemovedInTheSameRun は、同じ照合で消えるルール予約を、前の回を比較する相手にしないことを確認する (#1724)。
+// TestEngineIgnoresReservationsRemovedInTheSameRun は、同じ照合で消えるルール予約を、前のエピソードを比較する相手にしないことを確認する (#1724)。
 // ルールの条件を変えて 6 話が外れたら、6 話の予約は消えるので、それを理由に 5 話を外さない。外すと、両方の予約が消える。
 func TestEngineIgnoresReservationsRemovedInTheSameRun(t *testing.T) {
 	t.Parallel()
@@ -295,7 +295,7 @@ func TestEngineIgnoresReservationsRemovedInTheSameRun(t *testing.T) {
 }
 
 // TestEngineIgnoresReservationsOfDisabledRules は、結び付いたルールを無効にして同じ照合で消えるルール予約は、
-// 前の回を比較する相手にしないことを確認する (#1724)。
+// 前のエピソードを比較する相手にしないことを確認する (#1724)。
 func TestEngineIgnoresReservationsOfDisabledRules(t *testing.T) {
 	t.Parallel()
 
@@ -312,7 +312,7 @@ func TestEngineIgnoresReservationsOfDisabledRules(t *testing.T) {
 			SkipEarlierEpisodes: skip,
 		}
 	}
-	// 地上波のルールが 6 話を予約し、BS の前の回を録らないルールは、6 話があるので 5 話を外す。
+	// 地上波のルールが 6 話を予約し、BS の前のエピソードを録らないルールは、6 話があるので 5 話を外す。
 	grRule, err := f.rules.Create(t.Context(), f.pool, f.user, input(serviceID(), false, true))
 	require.NoError(t, err)
 	f.run(t)
@@ -329,15 +329,15 @@ func TestEngineIgnoresReservationsOfDisabledRules(t *testing.T) {
 	assert.Equal(t, map[int64]bool{605: true}, f.reservedSeries(t))
 }
 
-// TestFindSkippedEarlierEpisodes は、前の回を録らない設定で予約しなかった番組を、一番大きい話数と一緒に返し、
-// 同じ回のまとめにも当たる番組は、まとめた理由を優先して出すことを確認する (#1499)。
+// TestFindSkippedEarlierEpisodes は、前のエピソードを録らない設定で予約しなかった番組を、一番大きい話数と一緒に返し、
+// 同じエピソードのまとめにも当たる番組は、まとめた理由を優先して出すことを確認する (#1499)。
 func TestFindSkippedEarlierEpisodes(t *testing.T) {
 	t.Parallel()
 
 	location, err := time.LoadLocation("Asia/Tokyo")
 	require.NoError(t, err)
 
-	t.Run("前の回", func(t *testing.T) {
+	t.Run("前のエピソード", func(t *testing.T) {
 		t.Parallel()
 
 		f := newEngineFixture(t, grEpisode(502, 2*time.Hour, seriesName+" #2"))
@@ -354,10 +354,10 @@ func TestFindSkippedEarlierEpisodes(t *testing.T) {
 		}}, skipped)
 	})
 
-	t.Run("同じ回の束ねにも当たれば、束ねた理由を出す", func(t *testing.T) {
+	t.Run("同じエピソードのまとめにも当たれば、まとめた理由を出す", func(t *testing.T) {
 		t.Parallel()
 
-		// 3 話は、地上波で先に、BS で後に流れる。4 話は録画済み。地上波の 3 話は、前の回を録らない設定のないまとめるルールが予約する。
+		// 3 話は、地上波で先に、BS で後に流れる。4 話は録画済み。地上波の 3 話は、前のエピソードを録らない設定のないまとめるルールが予約する。
 		f := newEngineFixture(t, grEpisode(503, 5*time.Hour, seriesName+" #3"), bsEpisode(603, 29*time.Hour, seriesName+" #3"))
 		f.addHistory(t, seriesName+" #4", -2*24*time.Hour)
 		bundleRule := f.createSeriesRule(t, false, true)
@@ -376,7 +376,7 @@ func TestFindSkippedEarlierEpisodes(t *testing.T) {
 	})
 }
 
-// TestEngineSkipsEpisodesBeforeReservedOrRecording は、候補の放送でも録画履歴でもない、手動で予約した回と録画中の録画も、
+// TestEngineSkipsEpisodesBeforeReservedOrRecording は、候補の放送でも録画履歴でもない、手動で予約したエピソードと録画中の録画も、
 // 比較する相手にすることを確認する (#1499)。6 話は、ルールの対象でないサブチャンネルで、5 話より前に流れる。
 func TestEngineSkipsEpisodesBeforeReservedOrRecording(t *testing.T) {
 	t.Parallel()
@@ -397,7 +397,7 @@ func TestEngineSkipsEpisodesBeforeReservedOrRecording(t *testing.T) {
 				})
 				require.NoError(t, err)
 			},
-			// 手動の予約は残り、BS の 5 話は予約しない。
+			// 手動予約は残り、BS の 5 話は予約しない。
 			want: map[int64]bool{706: true},
 		},
 		{

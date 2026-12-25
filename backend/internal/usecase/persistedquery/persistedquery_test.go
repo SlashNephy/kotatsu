@@ -1,7 +1,6 @@
 package persistedquery_test
 
 import (
-	"log/slog"
 	"testing"
 	"time"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/persistedquery"
 )
@@ -47,10 +45,9 @@ func TestRegister(t *testing.T) {
 		keptBody  = "{ b }"
 		addedID   = "added"
 	)
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	oldAt, err := persistedquery.Register(t.Context(), pool, map[string]string{removedID: "{ a }", keptID: keptBody})
 	require.NoError(t, err)

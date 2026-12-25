@@ -125,7 +125,7 @@ func parseGuideViewID(globalID string) (uuid.UUID, error) {
 	return viewID, nil
 }
 
-// viewer は、ログイン中のユーザーを返す。番組表ビューは自分の設定なので、視聴者も含めて誰でも扱える (設計書 9.7)。
+// viewer は、ログイン中のユーザーを返す。番組表ビューは自分の設定なので、視聴者ロールのユーザーも含めて誰でも扱える (設計書 9.7)。
 func viewer(ctx context.Context) (*auth.Principal, error) {
 	principal := auth.PrincipalFrom(ctx)
 	if principal == nil {

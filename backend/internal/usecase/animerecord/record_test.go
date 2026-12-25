@@ -25,7 +25,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -61,7 +60,7 @@ const (
 	annictFourthFailed = "annict:4:failed"
 )
 
-// testNow は、偽チューナーの EPG を取り込む時刻。番組は 11:00 から 30 分ごとで、12:00 から 12:30 の番組に話を結びつける。
+// testNow は、偽チューナーの EPG を取り込む時刻。番組は 11:00 から 30 分ごとで、12:00 から 12:30 の番組にエピソードを結びつける。
 func testNow() time.Time {
 	return time.Date(2026, 10, 10, 12, 10, 0, 0, time.UTC)
 }
@@ -168,7 +167,7 @@ type recordFixture struct {
 	anilist  *fakeService
 	inserter *fakeInserter
 	client   *auth.ClientInfo
-	// alice は視聴者。視聴者も、自分が見たアニメを記録できる (設計書 9.7)。
+	// alice は視聴者ロールのユーザー。視聴者ロールのユーザーも、自分が見たアニメを記録できる (設計書 9.7)。
 	alice *auth.Principal
 	bob   *auth.Principal
 }
@@ -176,10 +175,9 @@ type recordFixture struct {
 func newRecordFixture(t *testing.T) *recordFixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(testNow())
 	tuner := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
 	t.Cleanup(tuner.Close)
@@ -473,7 +471,7 @@ func TestReport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, pendingRecords(t, f, f.alice.UserID), "time outside the program does not count")
 
-	// 1 分を足して 6 分になったら、2 話連続の放送の両方の話を、記録先ごとに記録する。
+	// 1 分を足して 6 分になったら、2 話連続の放送の両方のエピソードを、記録先ごとに記録する。
 	_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, []*animerecord.Interval{interval(12, 5, 12, 6)})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"anilist:3:pending", "anilist:4:pending", annictThirdPending, annictFourthPending}, pendingRecords(t, f, f.alice.UserID))
@@ -481,7 +479,7 @@ func TestReport(t *testing.T) {
 	require.Len(t, jobs, 2)
 	assert.ElementsMatch(t, []string{animerecord.DestinationAnnict, animerecord.DestinationAniList}, []string{jobs[0].Destination, jobs[1].Destination})
 
-	// 見続けても、見直しても、同じ番組と話と記録先は 1 回だけ記録する。
+	// 見続けても、見直しても、同じ番組とエピソードと記録先は 1 回だけ記録する。
 	f.clock.Advance(30 * time.Minute)
 	for _, intervals := range [][]*animerecord.Interval{{interval(12, 6, 12, 20)}, {interval(12, 0, 12, 30)}} {
 		_, err := f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, intervals)
@@ -515,7 +513,6 @@ func TestReportEnqueuesRiverJob(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	live := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil}
@@ -655,7 +652,6 @@ func TestReportLibraryThrottlesMatch(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	library := &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: &anime.LibraryBroadcast{
@@ -679,7 +675,7 @@ func TestReportLibraryThrottlesMatch(t *testing.T) {
 	assert.Equal(t, 1, count(), "the broadcast is not matched again within an hour")
 }
 
-// TestRecord は、記録のジョブが、話を 1 話ずつ送り、送れた話は送り直さず、送れなかった話だけを再試行で送ることを確認する (#927)。
+// TestRecord は、記録のジョブが、エピソードを 1 話ずつ送り、送れたものは送り直さず、送れなかったものだけを再試行で送ることを確認する (#927)。
 func TestRecord(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -701,7 +697,7 @@ func TestRecord(t *testing.T) {
 	assert.Equal(t, []string{"E4"}, records, "only one episode reached Annict")
 	assert.ElementsMatch(t, []string{annictThirdPending, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
 
-	// 再試行では、送れなかった話だけを送る。
+	// 再試行では、送れなかったエピソードだけを送る。
 	require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
 	records, _, _ = f.annict.snapshot()
 	assert.Equal(t, []string{"E4", "E3"}, records)
@@ -724,7 +720,7 @@ func TestRecord(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{f.alice.UserID}, audience, "only the user who watched is notified")
 }
 
-// TestRecordGivesUp は、送り直しても記録できない話と、最後の試行でも送れなかった話を、記録できなかったと通知することを確認する。
+// TestRecordGivesUp は、送り直しても記録できないエピソードと、最後の試行でも送れなかったエピソードを、記録できなかったと通知することを確認する。
 func TestRecordGivesUp(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -786,7 +782,7 @@ type failedRow struct{}
 func (failedRow) Scan(...any) error { return errInjected }
 
 // TestRecordLastAttemptDatabaseError は、最後の試行で、利用者の設定か作品の読み込みだけが DB エラーになったら、
-// 送れなかった話を記録できなかったことにすることを確認する (#1416)。最後でなければ、再試行に回す。
+// 送れなかったエピソードを記録できなかったことにすることを確認する (#1416)。最後でなければ、再試行に回す。
 func TestRecordLastAttemptDatabaseError(t *testing.T) {
 	t.Parallel()
 
@@ -909,7 +905,42 @@ func TestRecordSurvivesCancelAfterCreate(t *testing.T) {
 	assert.Equal(t, []string{"E3", "E4"}, records, "the episode recorded before the deadline is not recorded again")
 }
 
-// TestRecordPicksUpRowsAddedWhileRunning は、ジョブが動いている間に増えた話 (照合し直しで話が結びついたときなど) も、同じジョブで送ることを確認する。
+// TestRecordGivesUpWhenCancelledOnLastAttempt は、最後の試行でジョブの期限が来るか、プロセスが止まるときも、送れなかったエピソードを
+// 記録できなかったことにすることを確認する。最後でなければ、送る前のまま残し、再試行に回す。
+func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		last bool
+		want []string
+	}{
+		{name: "最後の試行", last: true, want: []string{annictThirdFailed, annictFourthFailed}},
+		{name: "最後でない試行", last: false, want: []string{annictThirdPending, annictFourthPending}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			job := reportAndTakeJob(t, f)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			err := f.service.Record(ctx, f.pool, job, tt.last)
+
+			if tt.last {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, context.Canceled)
+			}
+			assert.Equal(t, tt.want, pendingRecords(t, f, f.alice.UserID))
+		})
+	}
+}
+
+// TestRecordPicksUpRowsAddedWhileRunning は、ジョブが動いている間に増えたエピソード (照合し直しで結びついたときなど) も、同じジョブで送ることを確認する。
 // 動いている間は、同じ番組と記録先のジョブを重ねて入れないので、送らないと送られないまま残る。
 func TestRecordPicksUpRowsAddedWhileRunning(t *testing.T) {
 	t.Parallel()
@@ -936,14 +967,14 @@ func TestRecordPicksUpRowsAddedWhileRunning(t *testing.T) {
 	assert.Equal(t, []string{annictThirdRecorded, annictFourthRecorded, "annict:5:recorded"}, pendingRecords(t, f, f.alice.UserID))
 }
 
-// TestRecordAdvancesWishlist は、話を記録できたら、次に取り込むまで待たずに、見たいリストの進み具合をその話数まで進めることを確認する (#1230)。
-// 進み具合は戻さず、記録した話より前の「次に見る話」は消す。ほかの作品は変えない。
+// TestRecordAdvancesWishlist は、エピソードを記録できたら、次に取り込むまで待たずに、見たいリストの進み具合をその話数まで進めることを確認する (#1230)。
+// 進み具合は戻さず、記録したエピソードより前の「次に見るエピソード」は消す。ほかの作品は変えない。
 func TestRecordAdvancesWishlist(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// progress と next は、記録する前の、作品の進み具合と次に見る話の話数。nil なら NULL。
+		// progress と next は、記録する前の、作品の進み具合と次に見るエピソードの話数。nil なら NULL。
 		progress *int32
 		next     *int32
 		// want は、記録した作品 (10) と、ほかの作品 (99) の、記録した後の様子。
@@ -984,7 +1015,7 @@ VALUES ($1, 'annict', $2, 'watching', 'title', $3, $4, $5, $6, now())`, f.alice.
 	}
 }
 
-// TestAdvanceWishlist は、記録先ごとに進み具合を進め、話数のない話と整数でない話数では進めないことを確認する (#1230)。
+// TestAdvanceWishlist は、記録先ごとに進み具合を進め、話数のないエピソードと整数でない話数では進めないことを確認する (#1230)。
 func TestAdvanceWishlist(t *testing.T) {
 	t.Parallel()
 	// annictUnchanged と aniListUnchanged は、進めなかった作品の様子。
@@ -994,12 +1025,18 @@ func TestAdvanceWishlist(t *testing.T) {
 		name        string
 		destination string
 		number      *float64
-		want        []string
+		// workID は、記録した作品。見たいリストにあるのは 10 だけ。
+		workID int32
+		want   []string
+		// advanced は、進めたことを、開いている画面に通知するかどうか。
+		advanced bool
 	}{
-		{name: "AniList advances the progress", destination: animerecord.DestinationAniList, number: new(5.0), want: []string{annictUnchanged, "anilist:5"}},
-		{name: "Annict advances only its own entry", destination: animerecord.DestinationAnnict, number: new(5.0), want: []string{"annict:5", aniListUnchanged}},
-		{name: "an episode without a number does not advance", destination: animerecord.DestinationAniList, number: nil, want: []string{annictUnchanged, aniListUnchanged}},
-		{name: "a fractional episode does not advance", destination: animerecord.DestinationAniList, number: new(12.5), want: []string{annictUnchanged, aniListUnchanged}},
+		{name: "AniList advances the progress", destination: animerecord.DestinationAniList, number: new(5.0), workID: 10, want: []string{annictUnchanged, "anilist:5"}, advanced: true},
+		{name: "Annict advances only its own entry", destination: animerecord.DestinationAnnict, number: new(5.0), workID: 10, want: []string{"annict:5", aniListUnchanged}, advanced: true},
+		{name: "an episode without a number does not advance", destination: animerecord.DestinationAniList, number: nil, workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "a fractional episode does not advance", destination: animerecord.DestinationAniList, number: new(12.5), workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "an earlier episode does not advance", destination: animerecord.DestinationAniList, number: new(1.0), workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "a work outside the wishlist is not told", destination: animerecord.DestinationAniList, number: new(5.0), workID: 99, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1012,7 +1049,11 @@ VALUES ($1, $2, 10, 'watching', 'title', 2, now())`, f.alice.UserID, destination
 				require.NoError(t, err)
 			}
 
-			f.service.AdvanceWishlist(t.Context(), f.pool, f.alice.UserID, tt.destination, []int32{10}, tt.number)
+			before := f.wishlistVersion(t)
+
+			f.service.AdvanceWishlist(t.Context(), f.pool, f.alice.UserID, tt.destination, []int32{tt.workID}, tt.number)
+
+			assert.Equal(t, tt.advanced, f.wishlistVersion(t) > before, "the open screens are told only when the progress may have changed")
 
 			rows, err := f.pool.Query(t.Context(), `SELECT destination || ':' || progress FROM anime_wishlist_entries ORDER BY destination DESC`)
 			require.NoError(t, err)
@@ -1023,7 +1064,7 @@ VALUES ($1, $2, 10, 'watching', 'title', 2, now())`, f.alice.UserID, destination
 	}
 }
 
-// wishlistProgress は、見たいリストの作品の、次に見る話と進み具合を、作品 ID の順に返す。NULL は「-」にする。
+// wishlistProgress は、見たいリストの作品の、次に見るエピソードと進み具合を、作品 ID の順に返す。NULL は「-」にする。
 func wishlistProgress(t *testing.T, f *recordFixture) []string {
 	t.Helper()
 	rows, err := f.pool.Query(t.Context(), `SELECT concat_ws('|', work_id, coalesce(next_episode_id, '-'), coalesce(next_episode_number::text, '-'),

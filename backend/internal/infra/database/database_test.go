@@ -3,6 +3,7 @@ package database_test
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/url"
 	"slices"
 	"testing"
@@ -785,6 +786,44 @@ func TestMigrateRereadsSeriesWithDashVariants(t *testing.T) {
 			} else {
 				assert.Equal(t, new(p.series), series)
 				assert.Equal(t, new(int32(3)), number)
+			}
+		})
+	}
+}
+
+// TestOpenGivesUpSilentServer は、接続を受け付けても応答しないサーバーにつなぐとき、待ち続けずにエラーを返すことを確認する。
+// 待ち続けると、プールの枠を埋め、DB が戻ってもつなぎ直せない。待つ上限は、接続文字列の connect_timeout で変えられる。
+func TestOpenGivesUpSilentServer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		params string
+		within time.Duration
+	}{
+		{name: "default", params: "", within: 4 * database.ConnectTimeout},
+		{name: "connect_timeout in the URL", params: "&connect_timeout=1", within: database.ConnectTimeout - time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// 受け付けた接続は読まずに放っておく。
+			listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = listener.Close() })
+			done := make(chan error, 1)
+			go func() {
+				url := "postgres://kotatsu@" + listener.Addr().String() + "/kotatsu?sslmode=disable" + tt.params
+				_, err := database.Open(t.Context(), &config.Database{URL: config.Secret(url), Pooler: false})
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				require.Error(t, err)
+				assert.True(t, database.IsUnavailable(err), "%v", err)
+			case <-time.After(tt.within):
+				t.Fatal("the connection attempt did not give up")
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
@@ -24,12 +26,12 @@ import (
 
 const (
 	orphanName = "消し忘れ.m2ts"
-	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、生成物のディレクトリ。
+	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、生成ファイルのディレクトリ。
 	orphanSegmentDir = "0199f0a0-0000-7000-8000-00000000dead"
 	removedByJoin    = "つなぐ元.m2ts"
 	// timeshiftChunk は、タイムシフトのディレクトリにある、DB にないチャンクのファイル。
 	timeshiftChunk = "1/chunk.m2ts"
-	// removedByJoinSegmentDir は、つなぐ元のセグメントの生成物のディレクトリ。
+	// removedByJoinSegmentDir は、つなぐ元のセグメントの生成ファイルのディレクトリ。
 	removedByJoinSegmentDir = "0199f0a0-0000-7000-8000-00000000beef"
 )
 
@@ -90,8 +92,8 @@ func (f *fixture) orphans(t *testing.T) []orphan {
 	return result
 }
 
-// TestFindOrphans は、DB にないファイルと、持ち主のない生成物のディレクトリだけを返し、
-// 録画のファイルとその生成物、つないでいる途中のファイルとつなぐ元のファイルとその生成物、書いたばかりのファイル、
+// TestFindOrphans は、DB にないファイルと、持ち主のない生成ファイルのディレクトリだけを返し、
+// 録画ファイルとその生成ファイル、つないでいる途中のファイルとつなぐ元のファイルとその生成ファイル、書いたばかりのファイル、
 // 隠しファイルと lost+found は返さないことを確認する。データディレクトリにある、ID の名前でないものは、ファイルとして返す。
 func TestFindOrphans(t *testing.T) {
 	t.Parallel()
@@ -102,6 +104,42 @@ func TestFindOrphans(t *testing.T) {
 		{pool: kago.DataPoolID, path: orphanSegmentDir, segmentDir: true},
 		{pool: kago.DataPoolID, path: "main/古い録画.m2ts.kotatsu/index", segmentDir: false},
 	}, f.orphans(t))
+}
+
+// TestFindOrphansKeepsJoiningFileWithLongName は、名前の長い録画をつないでいる途中のファイルを、DB にないファイルとしないことを確認する。
+// 長い名前は切り詰めて接尾辞を付けるので、接尾辞を外しても録画ファイルの名前に戻らない。
+func TestFindOrphansKeepsJoiningFileWithLongName(t *testing.T) {
+	t.Parallel()
+
+	const extension = ".m2ts" + kago.PartSuffix
+	tests := []struct {
+		name string
+		// base は、録画ファイルの名前の拡張子より前。found は、つないでいる途中のファイルの、走査で見つかる名前を返す。
+		base  string
+		found func(joining string) string
+	}{
+		{name: "DB の名前から求めた名前", base: strings.Repeat("あ", 81) + "a", found: func(joining string) string { return joining }},
+		{name: "大文字と小文字だけ違う同じファイル", base: strings.Repeat("a", 244), found: strings.ToUpper},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := orphanFixture(t)
+			recorded := tt.base + extension
+			_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $1 WHERE path = $2", recorded, recordingName+".m2ts")
+			require.NoError(t, err)
+			joining := segjoin.JoiningPath(recorded)
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, joining), []byte("data"), 0o600))
+			found := tt.found(joining)
+			if _, err := os.Stat(filepath.Join(f.dir, found)); err != nil {
+				require.NoError(t, os.Link(filepath.Join(f.dir, joining), filepath.Join(f.dir, found)))
+			}
+			f.clock.Advance(2 * time.Hour)
+
+			assert.NotContains(t, f.orphans(t), orphan{pool: poolID, path: found, segmentDir: false})
+		})
+	}
 }
 
 // TestFindOrphansSameFileWithAnotherName は、DB のパスと、走査して見つけた名前が、大文字と小文字や Unicode の正規化だけ違っていても、
@@ -244,6 +282,39 @@ func TestFindOrphansCaptionModels(t *testing.T) {
 	}
 }
 
+// TestFindOrphansFilesUsedByKotatsu は、データディレクトリにある、Kotatsu が使うファイルを返さないことを確認する。
+// スリープから起こす予約の時刻のファイル (sleep-wake) と、設定でデータディレクトリの下に置いた whisper.cpp のコマンドとモデルが当たる。
+func TestFindOrphansFilesUsedByKotatsu(t *testing.T) {
+	t.Parallel()
+
+	f := orphanFixture(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(f.dataRoot, "whisper"), 0o755))
+	f.library.WithCaptions(&config.Captions{
+		WhisperCommand: filepath.Join(f.dataRoot, "whisper", "whisper-cli"), WhisperModel: filepath.Join(f.dataRoot, "whisper", "custom.bin"),
+		VADCommand: "", VADModel: "",
+	})
+	tests := []struct {
+		name   string
+		path   string
+		orphan bool
+	}{
+		{name: "スリープから起こす予約の時刻", path: "sleep-wake", orphan: false},
+		{name: "設定に書いた whisper-cli", path: "whisper/whisper-cli", orphan: false},
+		{name: "設定に書いたモデル", path: "whisper/custom.bin", orphan: false},
+		{name: "設定に書いていないファイル", path: "whisper/unused.bin", orphan: true},
+	}
+	for _, tt := range tests {
+		require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, filepath.FromSlash(tt.path)), []byte("data"), 0o600))
+	}
+	// 書いてから時間が経ったものにする。
+	f.clock.Advance(2 * time.Hour)
+
+	found := f.orphans(t)
+	for _, tt := range tests {
+		assert.Equal(t, tt.orphan, slices.Contains(found, orphan{pool: kago.DataPoolID, path: tt.path, segmentDir: false}), tt.name)
+	}
+}
+
 // TestFindOrphansLibraryIndexes は、データディレクトリに置いたライブラリのファイルのインデックス (#1734) を、DB に行がなくても返さないことを確認する。
 // 名前が同じだけの、インデックスの保存先の外のファイルは返す。
 func TestFindOrphansLibraryIndexes(t *testing.T) {
@@ -283,17 +354,17 @@ func TestDeleteOrphans(t *testing.T) {
 		deleted    bool
 	}{
 		{name: "DB にないファイルを消す", pool: poolID, path: orphanName, segmentDir: false, deleted: true},
-		{name: "持ち主のない生成物のディレクトリを消す", pool: kago.DataPoolID, path: orphanSegmentDir, segmentDir: true, deleted: true},
-		{name: "録画のファイルは消さない", pool: poolID, path: recordingName + ".m2ts", segmentDir: false, deleted: false},
-		{name: "録画の生成物のディレクトリは消さない", pool: kago.DataPoolID, path: "", segmentDir: true, deleted: false},
-		{name: "生成物のディレクトリの中は消さない", pool: kago.DataPoolID, path: orphanSegmentDir + "/thumbnail.jpg", segmentDir: false, deleted: false},
-		{name: "プールの中は生成物のディレクトリとしては消さない", pool: poolID, path: orphanSegmentDir, segmentDir: true, deleted: false},
+		{name: "持ち主のない生成ファイルのディレクトリを消す", pool: kago.DataPoolID, path: orphanSegmentDir, segmentDir: true, deleted: true},
+		{name: "録画ファイルは消さない", pool: poolID, path: recordingName + ".m2ts", segmentDir: false, deleted: false},
+		{name: "録画の生成ファイルのディレクトリは消さない", pool: kago.DataPoolID, path: "", segmentDir: true, deleted: false},
+		{name: "生成ファイルのディレクトリの中は消さない", pool: kago.DataPoolID, path: orphanSegmentDir + "/thumbnail.jpg", segmentDir: false, deleted: false},
+		{name: "プールの中は生成ファイルのディレクトリとしては消さない", pool: poolID, path: orphanSegmentDir, segmentDir: true, deleted: false},
 		{name: "つないでいる途中のファイルは消さない", pool: poolID, path: recordingName + ".m2ts.joining", segmentDir: false, deleted: false},
 		{name: "つなぐ元のファイルは消さない", pool: poolID, path: removedByJoin, segmentDir: false, deleted: false},
-		{name: "つなぐ元の生成物のディレクトリは消さない", pool: kago.DataPoolID, path: removedByJoinSegmentDir, segmentDir: true, deleted: false},
+		{name: "つなぐ元の生成ファイルのディレクトリは消さない", pool: kago.DataPoolID, path: removedByJoinSegmentDir, segmentDir: true, deleted: false},
 		{name: "書いたばかりのファイルは消さない", pool: poolID, path: "録画中.m2ts", segmentDir: false, deleted: false},
 		{name: "隠しファイルは消さない", pool: poolID, path: ".DS_Store", segmentDir: false, deleted: false},
-		{name: "ファイルを生成物のディレクトリとしては消さない", pool: poolID, path: orphanName, segmentDir: true, deleted: false},
+		{name: "ファイルを生成ファイルのディレクトリとしては消さない", pool: poolID, path: orphanName, segmentDir: true, deleted: false},
 		{name: "プールの外は消さない", pool: poolID, path: "../" + orphanName, segmentDir: false, deleted: false},
 		{name: "タイムシフトのバッファは消さない", pool: kago.TimeshiftPoolID, path: timeshiftChunk, segmentDir: false, deleted: false},
 		{name: "ないファイル", pool: poolID, path: "ない.m2ts", segmentDir: false, deleted: false},
@@ -305,7 +376,7 @@ func TestDeleteOrphans(t *testing.T) {
 			f := orphanFixture(t)
 			path := tt.path
 			if path == "" {
-				// 録画の生成物のディレクトリ。ID は fixture を作るまで分からない。
+				// 録画の生成ファイルのディレクトリ。ID は fixture を作るまで分からない。
 				path = f.segmentID.String()
 			}
 			result, err := f.library.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID),

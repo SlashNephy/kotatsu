@@ -3,7 +3,6 @@ package notification_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"testing"
 	"time"
 	"uuid"
@@ -16,7 +15,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
@@ -43,10 +41,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(testNow())
 
 	return &fixture{
@@ -198,7 +195,7 @@ func TestDispatchOnceAudience(t *testing.T) {
 			want:     func(alice, bob, carol uuid.UUID) []uuid.UUID { return []uuid.UUID{alice, bob, carol} },
 		},
 		{
-			name: "手動の予約は、予約したユーザーにだけ配る",
+			name: "手動予約は、予約したユーザーにだけ届ける",
 			audience: func(alice, _ uuid.UUID) *notification.Audience {
 				return &notification.Audience{UserIDs: []uuid.UUID{alice}, ByRule: false}
 			},
@@ -323,8 +320,8 @@ func TestPreferences(t *testing.T) {
 	t.Parallel()
 
 	defaults := func() []*domain.NotificationPreference {
-		preferences := make([]*domain.NotificationPreference, 0, len(domain.NotificationKindValues()))
-		for _, kind := range domain.NotificationKindValues() {
+		preferences := make([]*domain.NotificationPreference, 0, len(domain.UserNotificationKinds()))
+		for _, kind := range domain.UserNotificationKinds() {
 			preferences = append(preferences, &domain.NotificationPreference{Kind: kind, InApp: true, WebPush: true, RuleReservations: true})
 		}
 
@@ -449,4 +446,22 @@ func TestChangesArePublished(t *testing.T) {
 	_, err = f.inbox.MarkAllRead(t.Context(), f.pool, alice)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), version())
+}
+
+// TestDispatchOnceKeepsStoppedFromUsers は、録画の中止を、やめた本人が知っているので、ユーザーには届けず、フック (後処理と Webhook) には渡すことを確認する。
+func TestDispatchOnceKeepsStoppedFromUsers(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.user(t, "alice")
+	hook := &recordingHook{events: []*notification.Event{}, fail: false}
+	require.NoError(t, notification.Emit(t.Context(), f.pool, f.clock, domain.NotificationKindRecordingStopped, map[string]any{"name": "番組"}))
+	n, err := notification.NewDispatcher(f.pool, f.clock, hook).DispatchOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	var delivered int
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM notifications").Scan(&delivered))
+	assert.Zero(t, delivered)
+	require.Len(t, hook.events, 1)
+	assert.True(t, hook.events[0].RecordingKept())
 }

@@ -120,7 +120,7 @@ func TestAnimeWishlist(t *testing.T) {
 	assert.Equal(t, []string{codeConflict}, viewer.query(t, refreshAnimeWishlist, nil, nil))
 	require.Empty(t, admin.query(t, enableAnimeLinking, nil, nil))
 
-	// 視聴者も、自分の候補は見られる。
+	// 視聴者ロールのユーザーも、自分の候補は見られる。
 	require.Empty(t, viewer.query(t, animeWishlistQuery, nil, &got))
 	require.True(t, got.AnimeWishlist.Enabled)
 	require.Len(t, got.AnimeWishlist.Imports, 1)
@@ -146,7 +146,7 @@ func TestAnimeWishlist(t *testing.T) {
 	assert.Empty(t, others.AnimeWishlist.Imports)
 	assert.Empty(t, others.AnimeWishlist.Works)
 	assert.Equal(t, []string{codeNotFound}, other.query(t, createAnimeWishlistRule, tid, nil))
-	// 視聴者は、自分の候補からもルールを作れない。
+	// 視聴者ロールのユーザーは、自分の候補からもルールを作れない。
 	assert.Equal(t, []string{codeForbidden}, viewer.query(t, createAnimeWishlistRule, tid, nil))
 
 	var created struct {
@@ -207,7 +207,6 @@ func TestRefreshAnimeWishlistOnOpen(t *testing.T) {
 
 	inserter := &lateInserter{client: nil}
 	f := newFixture(t, &graph.Options{Jobs: inserter})
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client

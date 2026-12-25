@@ -70,6 +70,11 @@ ON CONFLICT (title_key) DO UPDATE SET tmdb_series_id = excluded.tmdb_series_id, 
 -- name: DeleteDramaTitleOverride :execrows
 DELETE FROM drama_title_overrides WHERE title_key = @title_key;
 
+-- name: LockDramaTitleOverride :exec
+-- 作品名 title_key の上書きを変えるのと、照合した結果を書くのを、1 つずつにする。トランザクションの終わりまで持つ。
+-- 上書きのない作品名には行がなく、行のロックでは待ち合わせられない。待つ間にコミットされた上書きを読めるよう、読むのとは別の文でロックを取る。
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.drama_title_override'), hashtext(@title_key::text));
+
 -- name: UnfinalizeDramaMatches :execrows
 -- 作品名 title_key の、番組表にある番組の結びつきの確定を外し、次の照合で照合し直させる。管理者が上書きを変えたときに使う。
 UPDATE program_drama_matches m SET finalized_at = NULL
@@ -134,9 +139,9 @@ DELETE FROM tmdb_series WHERE fetched_at < @before;
 DELETE FROM tmdb_seasons WHERE fetched_at < @before;
 
 -- name: ListStaleLinkedTMDBSeries :many
--- 番組か録画に結びついた作品と、ユーザーが見ている作品と見た話の作品 (#1652) のうち、キャッシュが before より前に引いたものか、
+-- 番組か録画に結びついた作品と、ユーザーが見ている作品と見たエピソードの作品 (#1652) のうち、キャッシュが before より前に引いたものか、
 -- ないものを、古い順に limit 件まで返す。6 か月で消す前に引き直し、結びついた作品の名前を出し続ける。
--- 見ている作品と見た話には、番組か録画に結びついた作品だけを足せる (dramalibrary) ので、TMDB にない ID は入らない。
+-- 見ている作品と見たエピソードには、番組か録画に結びついた作品だけを足せる (dramalibrary) ので、TMDB にない ID は入らない。
 SELECT l.id::integer AS id FROM (
   SELECT tmdb_series_id AS id FROM program_drama_matches WHERE tmdb_series_id IS NOT NULL
   UNION
@@ -152,8 +157,8 @@ ORDER BY s.fetched_at NULLS FIRST, l.id
 LIMIT @max_count;
 
 -- name: ListStaleLinkedTMDBSeasons :many
--- 番組か録画に結びついた話のシーズンのうち、キャッシュが before より前に引いたものか、ないものを、古い順に limit 件まで返す。
--- ユーザーが手で見たことにした話 (#1652) のシーズンは、番号を利用者が決めるので (TMDB にないシーズンもありうる)、引き直さない。
+-- 番組か録画に結びついたエピソードのシーズンのうち、キャッシュが before より前に引いたものか、ないものを、古い順に limit 件まで返す。
+-- ユーザーが手で見たことにしたエピソード (#1652) のシーズンは、番号を利用者が決めるので (TMDB にないシーズンもありうる)、引き直さない。
 SELECT l.series_id::integer AS series_id, l.season_number::integer AS season_number FROM (
   SELECT tmdb_series_id AS series_id, season_number FROM program_drama_matches WHERE episode_number IS NOT NULL
   UNION

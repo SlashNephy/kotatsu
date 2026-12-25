@@ -56,7 +56,7 @@ type AnimeChannel struct {
 	SyobocalChannelIDOverride *int `json:"syobocalChannelIdOverride,omitempty"`
 	// 管理者が上書きした、Annict のチャンネルの ID。上書きしていなければ null。
 	AnnictChannelIDOverride *int `json:"annictChannelIdOverride,omitempty"`
-	// 使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、このサービスの番組は照合しない。
+	// 使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、しょぼいカレンダーには問い合わせず、番組名の解析だけで結びつける。
 	SyobocalChannelID *int `json:"syobocalChannelId,omitempty"`
 	// 使う、Annict のチャンネルの ID。
 	AnnictChannelID *int `json:"annictChannelId,omitempty"`
@@ -74,7 +74,7 @@ type AnimeChannelInput struct {
 	ResetAnnictChannelID bool `json:"resetAnnictChannelId"`
 }
 
-// 番組や録画に結びついた話 (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数の話に結びつくことがある。
+// 番組や録画に結びついたエピソード (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数のエピソードに結びつくことがある。
 type AnimeEpisode struct {
 	Source AnimeEpisodeSource `json:"source"`
 	// しょぼいカレンダーの作品の ID (TID)。番組名を解析して、作品を決められなかったときは null。
@@ -210,7 +210,7 @@ type AnimeLibraryBroadcast struct {
 	Last bool `json:"last"`
 }
 
-// 作品の次に見る話 (#1231)。
+// 作品の次に見るエピソード (#1231)。
 type AnimeLibraryEpisode struct {
 	// 話数。分からなければ null。
 	Number *int `json:"number,omitempty"`
@@ -223,7 +223,7 @@ type AnimeLibraryEpisode struct {
 // 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 type AnimeLibraryPastBroadcast struct {
 	StartAt time.Time `json:"startAt"`
-	// 話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えた話の放送を、放送の時期のバッジから除くのに使う。
+	// 話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えたエピソードの放送を、放送の時期のバッジから除くのに使う。
 	CountEnd *float64 `json:"countEnd,omitempty"`
 	// 再放送かどうか。
 	Rerun bool `json:"rerun"`
@@ -231,19 +231,19 @@ type AnimeLibraryPastBroadcast struct {
 	Last bool `json:"last"`
 }
 
-// 作品の、録画のある話 (#1231)。
+// 作品の、録画のあるエピソード (#1231)。
 type AnimeLibraryRecordedEpisode struct {
 	// 話数の範囲。1 話だけなら同じ値。
 	CountStart float64 `json:"countStart"`
 	CountEnd   float64 `json:"countEnd"`
 	Subtitle   *string `json:"subtitle,omitempty"`
-	// その話の録画のうち、最も新しく録ったもの。
+	// そのエピソードの録画のうち、最も新しく録ったもの。
 	Recording *Recording `json:"recording"`
-	// その話の録画の数。2 局で録ったときなどは 2 以上になる。
+	// そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。
 	RecordingCount int `json:"recordingCount"`
-	// その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。
+	// そのエピソードの録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。
 	Recordings []*Recording `json:"recordings"`
-	// 見終えた話数までの話かどうか。見終えた話数が分からなければ null。
+	// 見終えた話数までのエピソードかどうか。見終えた話数が分からなければ null。
 	Watched *bool `json:"watched,omitempty"`
 }
 
@@ -281,31 +281,31 @@ type AnimeLibraryWork struct {
 	SeasonYear *int `json:"seasonYear,omitempty"`
 	// 放送のシーズン。分からなければ null。
 	Season *AnimeSeason `json:"season,omitempty"`
-	// 次に見る話。Annict が示した次の話があればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。
+	// 次に見るエピソード。Annict が示した次のエピソードがあればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。
 	NextEpisode *AnimeLibraryEpisode `json:"nextEpisode,omitempty"`
-	// 次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後の話の放送で最も早いもの。なければ、最も早い放送。
+	// 次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後のエピソードの放送で最も早いもの。なければ、最も早い放送。
 	// 放送がなければ null。
 	NextBroadcast *AnimeLibraryBroadcast `json:"nextBroadcast,omitempty"`
 	// これから 1 週間の放送 (放送中を含む)。放送の早い順に並べる。
 	Broadcasts []*AnimeLibraryBroadcast `json:"broadcasts"`
-	// 録画のある話。話数の順に並べる。
+	// 録画のあるエピソード。話数の順に並べる。
 	RecordedEpisodes []*AnimeLibraryRecordedEpisode `json:"recordedEpisodes"`
 	// この 1 週間に始まった放送 (#1233)。新しい順に並べる。
 	RecentBroadcasts []*AnimeLibraryPastBroadcast `json:"recentBroadcasts"`
-	// この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
+	// この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次のエピソードが放送されたかを決めるのに使う。局によって放送が遅れるので、
 	// 最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。
 	RecentMaxEpisode *float64 `json:"recentMaxEpisode,omitempty"`
 }
 
-// 1 つの記録先に、手で記録した話を送った結果。
+// 1 つの記録先に、手で記録したエピソードを送った結果。
 type AnimeManualRecordDestination struct {
 	// 記録先の名前 (annict、anilist)。
 	Destination string `json:"destination"`
-	// 記録できた話の数。
+	// 記録できたエピソードの数。
 	Recorded int `json:"recorded"`
-	// 記録できなかった話の数。送り直しても記録できないもの (話が記録先にない、連携が使えないなど)。
+	// 記録できなかったエピソードの数。送り直しても記録できないもの (エピソードが記録先にない、連携が使えないなど)。
 	Failed int `json:"failed"`
-	// その場で送れず、ジョブで送り直す話の数。結果は通知する。
+	// その場で送れず、ジョブで送り直すエピソードの数。結果は通知する。
 	Queued int `json:"queued"`
 	// 最初に記録した作品かエピソードのページ。なければ null。
 	URL *string `json:"url,omitempty"`
@@ -313,7 +313,7 @@ type AnimeManualRecordDestination struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
-// 手で記録した話を、その場で送った結果 (#2920)。
+// 手で記録したエピソードを、その場で送った結果 (#2920)。
 type AnimeManualRecordResult struct {
 	// 記録先ごとの結果。この操作で記録の行を作った記録先だけを並べる。
 	Destinations []*AnimeManualRecordDestination `json:"destinations"`
@@ -369,7 +369,7 @@ type AnimeRecordSettings struct {
 	// 最終話 ([終]) を見たら、作品を「見た」にするかどうか。
 	WatchedOnLast bool `json:"watchedOnLast"`
 	// 見たいリストの作品の放送を、視聴予約で通知するかどうか (#1234)。通知するなら、見たいリストの作品のこれからの本放送のうち、
-	// 見終えた話数より後の話ごとに最も早い放送に、ルールの照合で視聴予約を付け、作品が見たいリストから外れたら外す。
+	// 見終えた話数より後のエピソードごとに最も早い放送に、ルールの照合で視聴予約を付け、作品が見たいリストから外れたら外す。
 	NotifyWishlist bool                            `json:"notifyWishlist"`
 	Destinations   []*AnimeRecordDestinationStatus `json:"destinations"`
 }
@@ -397,7 +397,7 @@ type AnimeWishlist struct {
 type AnimeWishlistBroadcast struct {
 	Program *Program `json:"program"`
 	// 録るのに選ぶサービスの放送かどうか。作品の最初の放送のサービスを選ぶ。重複の回避 (設計書 4.4) を付けたルールは、
-	// 最初に録った放送のほかを、同じ番組名を録画済みとして見送るため。予約済みの作品 (covered) では、どの放送も選ばない。
+	// 最初に録った放送のほかを、同じ番組名を録画済みとしてスキップするため。予約済みの作品 (covered) では、どの放送も選ばない。
 	Preferred bool `json:"preferred"`
 }
 
@@ -435,7 +435,7 @@ type AnimeWishlistWork struct {
 	Broadcasts []*AnimeWishlistBroadcast `json:"broadcasts"`
 	// 予約のある放送の数。候補からは外している。
 	ReservedBroadcasts int `json:"reservedBroadcasts"`
-	// 予約済みかどうか。これからの放送のどれかに予約 (ルール予約か手動の予約) があるか、放送のどれかから作るルールと同じ
+	// 予約済みかどうか。これからの放送のどれかに予約 (種類は問わない) があるか、放送のどれかから作るルールと同じ
 	// キーワードとサービスのルール (無効なものも含む) がもうあれば予約済みとする。予約済みの作品は、録る放送が決まっているので、
 	// 録るサービス (preferred) を選ばず、ルールも作れない。
 	Covered bool `json:"covered"`
@@ -786,7 +786,7 @@ type CommentSettings struct {
 	MutedUsers []string `json:"mutedUsers"`
 	// ミュートするコマンド (big、ue、色など。#1359)。
 	MutedCommands []string `json:"mutedCommands"`
-	// 録画の再生で、同じ話の別の放送の過去ログも混ぜるかどうか (#1361)。
+	// 録画の再生で、同じエピソードの別の放送の過去ログも混ぜるかどうか (#1361)。
 	MixOtherBroadcasts bool `json:"mixOtherBroadcasts"`
 }
 
@@ -897,24 +897,24 @@ type DeleteOrphanFilesPayload struct {
 type DeleteReservationPayload struct {
 	// 削除の操作をした予約の ID。
 	ID string `json:"id"`
-	// ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。
+	// ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。
 	Reservation *Reservation `json:"reservation,omitempty"`
 }
 
-// 番組や録画に結びついた TMDB の作品と話 (#1651、設計書 3.9)。話を決められなければ、作品だけを持つ。
+// 番組や録画に結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。エピソードを決められなければ、作品だけを持つ。
 type DramaEpisode struct {
 	Series       *DramaSeries      `json:"series"`
 	SeriesSource DramaSeriesSource `json:"seriesSource"`
-	// TMDB のシーズンの番号。0 は特別編。話を決められなければ null。
+	// TMDB のシーズンの番号。0 は特別編。エピソードを決められなければ null。
 	SeasonNumber *int `json:"seasonNumber,omitempty"`
-	// シーズンの中の話の番号。話を決められなければ null。
+	// シーズンの中のエピソードの番号。エピソードを決められなければ null。
 	EpisodeNumber *int `json:"episodeNumber,omitempty"`
-	// 話の名前。キャッシュがなければ null。
+	// エピソードの名前。キャッシュがなければ null。
 	EpisodeName   *string             `json:"episodeName,omitempty"`
 	EpisodeSource *DramaEpisodeSource `json:"episodeSource,omitempty"`
-	// TMDB の話のページ。話を決められなければ、作品のページ。
+	// TMDB のエピソードのページ。エピソードを決められなければ、作品のページ。
 	URL string `json:"url"`
-	// ログイン中のユーザーが、この話を見たかどうか (#1652)。話を決められなければ false。
+	// ログイン中のユーザーが、このエピソードを見たかどうか (#1652)。エピソードを決められなければ false。
 	Watched bool `json:"watched"`
 }
 
@@ -929,13 +929,13 @@ type DramaLibrary struct {
 // ドラマの作品の放送 (#1652)。
 type DramaLibraryBroadcast struct {
 	Program *Program `json:"program"`
-	// 放送する話のシーズン。話を決められなかった放送では null。
+	// 放送するエピソードのシーズン。エピソードを決められなかった放送では null。
 	SeasonNumber *int `json:"seasonNumber,omitempty"`
-	// 放送する話の番号。話を決められなかった放送では null。
+	// 放送するエピソードの番号。エピソードを決められなかった放送では null。
 	EpisodeNumber *int `json:"episodeNumber,omitempty"`
 	// 再放送かどうか。
 	Rerun bool `json:"rerun"`
-	// TMDB のシーズンの最後の話かどうか。最後の話が分からなければ false。
+	// TMDB のシーズンの最後のエピソードかどうか。最後のエピソードが分からなければ false。
 	Last bool `json:"last"`
 }
 
@@ -943,32 +943,32 @@ type DramaLibraryBroadcast struct {
 type DramaLibraryEpisode struct {
 	// TMDB のシーズンの番号。0 は特別編。
 	SeasonNumber int `json:"seasonNumber"`
-	// シーズンの中の話の番号。
+	// シーズンの中のエピソードの番号。
 	EpisodeNumber int `json:"episodeNumber"`
-	// 話の名前。TMDB のキャッシュになければ null。
+	// エピソードの名前。TMDB のキャッシュになければ null。
 	Name *string `json:"name,omitempty"`
-	// TMDB の話のページ。
+	// TMDB のエピソードのページ。
 	URL string `json:"url"`
 }
 
 // ドラマの作品の始まった放送 (#1652)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
 type DramaLibraryPastBroadcast struct {
 	StartAt time.Time `json:"startAt"`
-	// TMDB のシーズンの最後の話かどうか。
+	// TMDB のシーズンの最後のエピソードかどうか。
 	Last bool `json:"last"`
 }
 
-// ドラマの作品の、録画のある話 (#1652)。
+// ドラマの作品の、録画のあるエピソード (#1652)。
 type DramaLibraryRecordedEpisode struct {
 	SeasonNumber  int `json:"seasonNumber"`
 	EpisodeNumber int `json:"episodeNumber"`
-	// 話の名前。TMDB のキャッシュになければ null。
+	// エピソードの名前。TMDB のキャッシュになければ null。
 	Name *string `json:"name,omitempty"`
-	// その話の録画のうち、最も新しく録ったもの。
+	// そのエピソードの録画のうち、最も新しく録ったもの。
 	Recording *Recording `json:"recording"`
-	// その話の録画の数。2 局で録ったときなどは 2 以上になる。
+	// そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。
 	RecordingCount int `json:"recordingCount"`
-	// 見た話かどうか。見た話か、最後に見た話より前の話なら true。見た話がひとつもない作品では null。
+	// 見たエピソードかどうか。見たエピソードか、最後に見たエピソードより前のものなら true。見たエピソードがひとつもない作品では null。
 	Watched *bool `json:"watched,omitempty"`
 }
 
@@ -980,19 +980,19 @@ type DramaLibraryWork struct {
 	Status DramaWatchStatus `json:"status"`
 	// 見ている作品に足した日時。
 	AddedAt time.Time `json:"addedAt"`
-	// 見た話のうち、最も後の話 (特別編を除く)。見た話がなければ null。
+	// 見たエピソードのうち、最も後のもの (特別編を除く)。見たエピソードがなければ null。
 	LastWatched *DramaLibraryEpisode `json:"lastWatched,omitempty"`
-	// 次に見る話。最後に見た話の次の話で、シーズンの最後の話なら、次のシーズンの最初の話。
-	// 見た話がないか、最後のシーズンの最後の話まで見ていれば null。
+	// 次に見るエピソード。最後に見たエピソードの次のもので、最後に見たのがシーズンの最後のエピソードなら、次のシーズンの最初のもの。
+	// 見たエピソードがないか、最後のシーズンの最後のエピソードまで見ていれば null。
 	NextEpisode *DramaLibraryEpisode `json:"nextEpisode,omitempty"`
-	// 次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見た話より後の話の放送で最も早いもの。なければ、最も早い放送。
+	// 次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見たエピソードより後のエピソードの放送で最も早いもの。なければ、最も早い放送。
 	// 放送がなければ null。
 	NextBroadcast *DramaLibraryBroadcast `json:"nextBroadcast,omitempty"`
 	// これから 1 週間の放送 (放送中を含む)。放送の早い順に並べる。
 	Broadcasts []*DramaLibraryBroadcast `json:"broadcasts"`
 	// この 1 週間に始まった最も新しい放送。なければ null。
 	RecentBroadcast *DramaLibraryPastBroadcast `json:"recentBroadcast,omitempty"`
-	// 録画のある話。シーズンと話の順に並べる。
+	// 録画のあるエピソード。シーズンとエピソードの順に並べる。
 	RecordedEpisodes []*DramaLibraryRecordedEpisode `json:"recordedEpisodes"`
 }
 
@@ -1055,7 +1055,7 @@ type DramaRecordDestinationStatus struct {
 type DramaRecordSettings struct {
 	// 管理者が、TMDB との連携を有効にしているかどうか (設計書 3.9)。無効なら、画面に設定を出さない。
 	Enabled bool `json:"enabled"`
-	// 番組の長さのうち、何 % を実際に再生したら、見たドラマの話にするか (1〜100)。見た話は、連携した Simkl にも記録する。
+	// 番組の長さのうち、何 % を実際に再生したら、見たドラマのエピソードにするか (1〜100)。見たエピソードは、連携した Simkl にも記録する。
 	// 見たアニメを記録する割合とは別に持つ。
 	ThresholdPercent int                             `json:"thresholdPercent"`
 	Destinations     []*DramaRecordDestinationStatus `json:"destinations"`
@@ -1445,7 +1445,7 @@ type Library struct {
 	Kind LibraryKind `json:"kind"`
 }
 
-// データディレクトリの、ライブラリのファイルの生成物 (インデックス、画像、CM の区間、自動生成した字幕) の量 (設計書 5.8)。
+// データディレクトリの、ライブラリのファイルの生成ファイル (インデックス、画像、CM の区間、自動生成した字幕) の量 (設計書 5.8)。
 type LibraryArtifacts struct {
 	// ファイルの大きさの合計 (バイト)。
 	Size int64 `json:"size"`
@@ -1461,7 +1461,7 @@ type LibraryAutoCaption struct {
 	Text string `json:"text"`
 }
 
-// ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画の取り込み (設計書 6.5) と同じく読む。
+// ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画のインポート (設計書 6.5) と同じく読む。
 type LibraryBroadcast struct {
 	// SDT[actual] の original_network_id。読めなければ null。
 	NetworkID *int `json:"networkId,omitempty"`
@@ -1474,7 +1474,7 @@ type LibraryBroadcast struct {
 	// 同梱の対応表で引いた実況のチャンネルの ID。Kotatsu のサービスがなくても引く。
 	// 対応するチャンネルがないか、全体の設定で実況を切っていれば null。
 	JikkyoChannelID *string `json:"jikkyoChannelId,omitempty"`
-	// 頭で最初に読んだ TOT の時刻。再生の 0 秒をこの時刻とみなす (取り込んだ録画と同じく、数秒ずれることがある)。読めなければ null。
+	// 再生の 0 秒の放送時刻。頭で読んだ TOT の時刻から求める (設計書 5.8)。読めなければ null。
 	RecordedFrom *time.Time `json:"recordedFrom,omitempty"`
 	// 終わりで最後に読んだ TOT の時刻。読めなければ null。
 	RecordedUntil *time.Time `json:"recordedUntil,omitempty"`
@@ -1497,7 +1497,7 @@ type LibraryDirectory struct {
 	// ライブラリの中の / 区切りの相対パス。根元は空。
 	Path string `json:"path"`
 	// パスの階層ごとの、画面に出す名前。パンくずに使う。フォルダのライブラリでは階層そのもの、Google Drive ではフォルダの名前
-	// (マイドライブの根元は "My Drive")。根元なら空。
+	// (パスに使えない文字を置き換える前のもの)。根元なら空。
 	Names []string `json:"names"`
 	// 中のディレクトリと、再生できるファイルを、ディレクトリ、ファイルの順に、それぞれ名前の順に返す。
 	// 隠しファイル、再生できないファイル、ライブラリの外を指すシンボリックリンクは返さない。
@@ -1603,7 +1603,7 @@ type LibraryProgram struct {
 type LibrarySearchHit struct {
 	Entry *LibraryEntry `json:"entry"`
 	// ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
-	// Google Drive では、フォルダの名前 (パスの階層は ID)。
+	// Google Drive では、パスに使えない文字を置き換える前の、フォルダの名前。
 	FolderNames []string `json:"folderNames"`
 }
 
@@ -1781,7 +1781,7 @@ type NotificationPreference struct {
 	// Web Push で受け取るかどうか。購読していなければ届かない。
 	WebPush bool `json:"webPush"`
 	// ルール予約の録画の通知も受け取るかどうか。録画の通知 (開始、完了、失敗) と競合の通知でだけ使う。
-	// 手動の予約の通知は、予約したユーザーだけに届き、ルール予約の通知は、ルールを作ったユーザーに届く (設計書 6.2)。
+	// 手動予約の通知は、予約したユーザーだけに届き、ルール予約の通知は、ルールを作ったユーザーに届く。リレー予約の通知は、全員に届く (設計書 6.2)。
 	RuleReservations bool `json:"ruleReservations"`
 }
 
@@ -1805,7 +1805,7 @@ type OAuthAuthorization struct {
 	RedirectURI string `json:"redirectUri"`
 	// 求められたスコープ。
 	Scopes []string `json:"scopes"`
-	// 求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者は mcp:write を選べない。
+	// 求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者ロールのユーザーは mcp:write を選べない。
 	AllowedScopes []string `json:"allowedScopes"`
 }
 
@@ -1831,18 +1831,18 @@ type OAuthGrant struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 }
 
-// プールかデータディレクトリにあるのに DB に記録のないファイルか、持ち主のセグメントのファイルが DB にない生成物のディレクトリ (設計書 5.6)。
-// 録画を消すのに失敗したときや、取り込みをやり直したときに残る。
+// プールかデータディレクトリにあるのに DB に記録のないファイルか、持ち主のセグメントのファイルが DB にない生成ファイルのディレクトリ (設計書 5.6)。
+// 録画を消すのに失敗したときや、インポートをやり直したときに残る。
 type OrphanFile struct {
 	// プールの ID。データディレクトリにあるものなら null。
 	PoolID *string `json:"poolId,omitempty"`
 	// プールかデータディレクトリの中の相対パス。
 	Path string `json:"path"`
-	// データディレクトリの、セグメントのファイルの ID のディレクトリ (生成物のディレクトリ) かどうか。
+	// データディレクトリの、セグメントのファイルの ID のディレクトリ (生成ファイルのディレクトリ) かどうか。
 	SegmentDir bool `json:"segmentDir"`
-	// 大きさ (バイト)。生成物のディレクトリでは、中のファイルの合計。
+	// 大きさ (バイト)。生成ファイルのディレクトリでは、中のファイルの合計。
 	Size int64 `json:"size"`
-	// 最後に書いた日時。生成物のディレクトリでは、中のファイルのうち最も新しいもの。
+	// 最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。
 	ModifiedAt time.Time `json:"modifiedAt"`
 }
 
@@ -2088,7 +2088,7 @@ type ProgramEdge struct {
 	Node   *Program `json:"node"`
 }
 
-// イベントリレーの引き継ぎ先。
+// イベントリレーのリレー先。
 type ProgramRelay struct {
 	// 続きを放送するサービス。
 	Service *Service `json:"service"`
@@ -2108,13 +2108,13 @@ type ProgramReservationInput struct {
 type Query struct {
 }
 
-// 手で記録する話 (#1232)。program、recording、tid のどれか 1 つを指す。
+// 手で記録するエピソード (#1232)。program、recording、tid のどれか 1 つを指す。
 type RecordAnimeEpisodesInput struct {
-	// 番組。番組に結びついた話を記録する (番組の詳細から)。
+	// 番組。番組に結びついたエピソードを記録する (番組の詳細から)。
 	Program *string `json:"program,omitempty"`
-	// 録画。録画にコピーした結びつきの話を記録する (録画の詳細から)。
+	// 録画。録画にコピーした結びつきのエピソードを記録する (録画の詳細から)。
 	Recording *string `json:"recording,omitempty"`
-	// 作品のしょぼいカレンダーの TID。episode の話を、番組によらず記録する (視聴管理の画面から)。
+	// 作品のしょぼいカレンダーの TID。話数が episode のエピソードを、番組によらず記録する (視聴管理の画面から)。
 	Tid *int `json:"tid,omitempty"`
 	// tid の話数。
 	Episode *float64 `json:"episode,omitempty"`
@@ -2197,7 +2197,7 @@ type RecordingFailureCount struct {
 	ResetAt *time.Time `json:"resetAt,omitempty"`
 }
 
-// 録画のファイル。
+// 録画ファイル。
 type RecordingFile struct {
 	Kind RecordingFileKind `json:"kind"`
 	// 保存先プールの ID。
@@ -2218,7 +2218,7 @@ type RecordingFile struct {
 	// 名前は上流のチューナーのホスト名を含むことがあるので、管理者にだけ返す。ほかのユーザーには null を返す。
 	Tuner *RecordingFileTuner `json:"tuner,omitempty"`
 	// Kotatsu が録画を変換した MP4 のフレームレート (#1509)。30 か 60 (プログレッシブの映像は元のフレームレート)。
-	// セグメントと、取り込んだファイルと、フレームレートを記録する前に変換した MP4 では null。
+	// セグメントと、インポートしたファイルと、フレームレートを記録する前に変換した MP4 では null。
 	TranscodeFrameRate *int `json:"transcodeFrameRate,omitempty"`
 }
 
@@ -2285,7 +2285,7 @@ type RecordingLiveStats struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// 録画のファイルの付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画のファイルを今のテンプレートの名前にする。
+// 録画ファイルの名前の付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画ファイルを今のテンプレートの名前にする。
 type RecordingRename struct {
 	Recording *Recording `json:"recording"`
 	// 名前が変わるセグメントのファイル。
@@ -2302,7 +2302,7 @@ type RecordingSettings struct {
 	EndMarginSeconds   int    `json:"endMarginSeconds"`
 	// 優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。
 	Priority int `json:"priority"`
-	// 引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)
+	// 引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)
 	JoinSegments bool `json:"joinSegments"`
 	// 録画が終わったら、CM とみなす区間を見分けるかどうか (設計書 6.1、#1209)。既定は false。
 	DetectCM bool `json:"detectCm"`
@@ -2324,7 +2324,7 @@ type RecordingSettingsOverrides struct {
 	EndMarginSeconds   *int    `json:"endMarginSeconds,omitempty"`
 	// 優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。
 	Priority *int `json:"priority,omitempty"`
-	// 分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか
+	// 分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか
 	JoinSegments *bool `json:"joinSegments,omitempty"`
 	// 録画が終わったら、CM とみなす区間を見分けるかどうか。null なら従う値 (ルール予約ならルールの設定、なければ録画を終えるときの全体の設定) にする。
 	DetectCM *bool `json:"detectCm,omitempty"`
@@ -2370,7 +2370,7 @@ type Release struct {
 	PublishedAt time.Time `json:"publishedAt"`
 }
 
-// 録画のファイルを付け直した結果。
+// 録画ファイルの名前を付け直した結果。
 type RenameRecordingFilesPayload struct {
 	// 付け直した録画の数。
 	Renamed int `json:"renamed"`
@@ -2467,6 +2467,11 @@ type ReservationUpdateInput struct {
 	Name    *string    `json:"name,omitempty"`
 }
 
+type RuleConnection struct {
+	Edges    []*RuleEdge `json:"edges"`
+	PageInfo *PageInfo   `json:"pageInfo"`
+}
+
 // ルールを作るときの既定値 (設計書 4.2、#470)。ルールの作成の画面の初期値に使う。
 type RuleDefaults struct {
 	// 同じ番組名を録画済みなら予約しないかどうか (設計書 4.4)。
@@ -2475,7 +2480,7 @@ type RuleDefaults struct {
 	DuplicateWindowDays *int `json:"duplicateWindowDays,omitempty"`
 	// イベントリレーで続く番組も予約するかどうか (設計書 4.6)。
 	FollowEventRelay bool `json:"followEventRelay"`
-	// 局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。
+	// 局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。
 	BundleSameEpisodes bool `json:"bundleSameEpisodes"`
 }
 
@@ -2488,6 +2493,11 @@ type RuleDefaultsInput struct {
 	ClearDuplicateWindowDays bool  `json:"clearDuplicateWindowDays"`
 	FollowEventRelay         *bool `json:"followEventRelay,omitempty"`
 	BundleSameEpisodes       *bool `json:"bundleSameEpisodes,omitempty"`
+}
+
+type RuleEdge struct {
+	Cursor string `json:"cursor"`
+	Node   *Rule  `json:"node"`
 }
 
 // ルールのグループ (設計書 4.2、#1493)。ルールの一覧を分けて並べるための名前だけのもので、照合には関わらない。
@@ -2556,7 +2566,7 @@ type SegmentVideoFormat struct {
 
 // ホームの「続きの放送」の 1 行 (#1564)。ログイン中のユーザーが見たシリーズの、次の放送。
 type SeriesNextEpisode struct {
-	// シリーズの見た回のうち、話数の最も大きい録画。
+	// シリーズの見たエピソードのうち、話数の最も大きい録画。
 	Watched *Recording `json:"watched"`
 	// シリーズの続きの放送のうち、最も早い放送。
 	Program *Program `json:"program"`
@@ -2627,7 +2637,7 @@ type SiteSearchWatchRules struct {
 }
 
 // ルールに一致したが、予約しなかった番組 (設計書 4.4)。同じ番組名を録画済みなので重複の回避で外したか、
-// 同じ回を録画済みか、同じ回を別の放送で録るので外した (#1498)。または、追っているシリーズの前の回なので外した (#1499)。
+// 同じエピソードを録画済みか、同じエピソードを別の放送で録るので外した (#1498)。または、追っているシリーズの前のエピソードなので外した (#1499)。
 type SkippedDuplicate struct {
 	Program *Program `json:"program"`
 	// 一致したが外したルール。
@@ -2637,16 +2647,16 @@ type SkippedDuplicate struct {
 	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を同じサービスで最後に録った録画の終わり。
 	// OTHER_BROADCAST では null。
 	LastRecordedAt *time.Time `json:"lastRecordedAt,omitempty"`
-	// RECORDED_EPISODE のときの、同じ回を録った録画。ほかの理由では null。
+	// RECORDED_EPISODE のときの、同じエピソードを録った録画。ほかの理由では null。
 	Recorded *SkippedRecording `json:"recorded,omitempty"`
-	// OTHER_BROADCAST のときの、同じ回を代わりに録る放送。番組表から消えていれば null。
+	// OTHER_BROADCAST のときの、同じエピソードを代わりに録る放送。番組表から消えていれば null。
 	Instead *Program `json:"instead,omitempty"`
-	// EARLIER_EPISODE のときの、録った回、予約してある回、先に流れる放送のうち、シリーズ名が一致し、この放送より前に始まるものの
+	// EARLIER_EPISODE のときの、録画済みのエピソード、予約してあるエピソード、先に流れる放送のうち、シリーズ名が一致し、この放送より前に始まるものの
 	// 一番大きい話数。ほかの理由では null。
 	LaterEpisode *int `json:"laterEpisode,omitempty"`
 }
 
-// 同じ回を録った録画 (録画履歴か、録画中の録画)。録画を消しても、履歴は残る。
+// 同じエピソードを録った録画 (録画履歴か、録画中の録画)。録画を消しても、履歴は残る。
 type SkippedRecording struct {
 	// 録った局。サービスが消えていれば null。
 	Service *Service `json:"service,omitempty"`
@@ -2654,7 +2664,7 @@ type SkippedRecording struct {
 	Name string `json:"name"`
 	// 録った録画の終わり。
 	EndAt time.Time `json:"endAt"`
-	// 録った録画。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら null (#2559)。
+	// 録った録画。録画を消したか、ほかの録画ソフトからインポートした履歴なら null (#2559)。
 	Recording *Recording `json:"recording,omitempty"`
 }
 
@@ -2929,7 +2939,7 @@ type SystemSettings struct {
 
 // 全体の設定の変える項目。省いた項目は変えない。
 type SystemSettingsInput struct {
-	// 録画設定の既定値の変える項目。省いた項目は変えない。
+	// 録画設定の既定値の変える項目。省いた項目は変えない。cmDetector は入れられない (BAD_USER_INPUT)。全体の見分け方は、この入力の cmDetector で変える。
 	RecordingDefaults            *RecordingSettingsOverridesInput `json:"recordingDefaults,omitempty"`
 	ArchiveRetentionDays         *int                             `json:"archiveRetentionDays,omitempty"`
 	NotificationRetentionDays    *int                             `json:"notificationRetentionDays,omitempty"`
@@ -3191,7 +3201,7 @@ type ViewerEvent struct {
 	// 届くときは常に true。届いてから一定の時間 (20 秒) が過ぎると、この tenban は、残ったストリームを打ち切る。
 	StreamsDraining *bool `json:"streamsDraining,omitempty"`
 	// ライブのサービスが、スクランブルされたまま届くと決めたという通知 (設計書 7.1、#1517)。購読を始めた後に決めたものだけを送る。
-	// 決めるのは、ブラウザ内での変換のストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
+	// 決めるのは、ブラウザ内での変換とデコードのストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
 	// ライブを流しているプレイヤーは、自分のサービスなら、つなぎ直すのをやめて、理由を出す。接続を増やさないよう、ここに載せる。
 	LiveStreamScrambled *LiveStreamScrambled `json:"liveStreamScrambled,omitempty"`
 }
@@ -3211,12 +3221,12 @@ type WatchReservation struct {
 }
 
 // 視聴ルール (設計書 4.8)。条件に一致する放送前の番組に、持ち主の視聴予約を自動で付ける。
-// 録画のルールと違ってユーザーごとの個人のもので、閲覧だけのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
+// 録画ルールと違ってユーザーごとの個人のもので、視聴者ロールのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
 type WatchRule struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
-	// 番組の条件。録画のルールと同じ形で、同じく照合する。
+	// 番組の条件。録画ルールと同じ形で、同じく照合する。
 	Conditions *ProgramConditions `json:"conditions"`
 	CreatedAt  time.Time          `json:"createdAt"`
 	UpdatedAt  time.Time          `json:"updatedAt"`
@@ -3265,7 +3275,7 @@ type Webhook struct {
 	UpdatedAt time.Time                 `json:"updatedAt"`
 }
 
-// 番組や録画に結びついた話を、どこから結びつけたか (設計書 3.8)。
+// 番組や録画に結びついたエピソードを、どこから結びつけたか (設計書 3.8)。
 type AnimeEpisodeSource string
 
 const (
@@ -3890,11 +3900,11 @@ func (e DataChannel) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// 番組や録画に結びついた TMDB の話を、どこから決めたか (#1651、設計書 3.9)。
+// 番組や録画に結びついた TMDB のエピソードを、どこから決めたか (#1651、設計書 3.9)。
 type DramaEpisodeSource string
 
 const (
-	// TMDB の話の放送日と、番組の放送日が一致した
+	// TMDB のエピソードの放送日と、番組の放送日が一致した
 	DramaEpisodeSourceAirDate DramaEpisodeSource = "AIR_DATE"
 	// 番組名の話数 (#7、第7話、(4)) で選んだ
 	DramaEpisodeSourceTitle DramaEpisodeSource = "TITLE"
@@ -4068,7 +4078,7 @@ const (
 	DramaWatchStatusWatching DramaWatchStatus = "WATCHING"
 	// 見たい
 	DramaWatchStatusWannaWatch DramaWatchStatus = "WANNA_WATCH"
-	// 見た。見ている作品は、最後のシーズンの最後の話まで見たら、見たにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。
+	// 見た。見ている作品は、最後のシーズンの最後のエピソードまで見たら、見たにする (そのエピソードより後の放送が残る間は除く)。視聴管理の画面には並べない。
 	DramaWatchStatusCompleted DramaWatchStatus = "COMPLETED"
 )
 
@@ -4264,8 +4274,8 @@ const (
 	LibraryKindPool LibraryKind = "POOL"
 	// 設定 (storage.libraries) で足したフォルダ。
 	LibraryKindFolder LibraryKind = "FOLDER"
-	// 管理者が接続した Google Drive (#1902)。接続しているときだけ出す。パスは、名前でなく、マイドライブ (root) か共有ドライブの ID と、
-	// フォルダとファイルの ID を / でつないだもの。
+	// 管理者が接続した Google Drive (#1902)。接続しているときだけ、管理者が選んだフォルダごとに 1 つ出す。
+	// パスは、選んだフォルダから下の、フォルダとファイルの名前を / でつないだもの。
 	LibraryKindGoogleDrive LibraryKind = "GOOGLE_DRIVE"
 )
 
@@ -4570,13 +4580,13 @@ func (e PostProcessingKind) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// 録画のファイルの種類。
+// 録画ファイルの種類。
 type RecordingFileKind string
 
 const (
 	// TS のセグメント
 	RecordingFileKindSegment RecordingFileKind = "SEGMENT"
-	// EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイル
+	// EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイル
 	RecordingFileKindOther RecordingFileKind = "OTHER"
 )
 

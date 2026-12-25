@@ -6,7 +6,6 @@ import (
 )
 
 // テストから、OS に依らない部分を呼べるようにする。
-const WakeFileName = wakeFileName
 
 // WakeTaskXML は wakeTaskXML を呼ぶ。
 func WakeTaskXML(at time.Time, timeLimit time.Duration) []byte { return wakeTaskXML(at, timeLimit) }

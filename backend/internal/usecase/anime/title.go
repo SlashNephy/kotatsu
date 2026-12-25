@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// SourceTitle は、番組名を解析して結びつけた話のソース。
+	// SourceTitle は、番組名を解析して結びつけたエピソードのソース。
 	SourceTitle = "title"
 	// SourceSyobocalTitles は、しょぼいカレンダーのタイトルの一覧の取り込み元の名前 (anime_imports.source)。
 	SourceSyobocalTitles = "syobocal_titles"
@@ -56,7 +56,7 @@ type ParsedTitle struct {
 // 話数が書かれていなければ、ok は false。
 func ParseTitle(name string) (*ParsedTitle, bool) {
 	normalized := stripMarks(name)
-	// 先に、複数の話をまとめた書き方を試す。
+	// 先に、複数のエピソードをまとめた書き方を試す。
 	for _, pattern := range []*regexp.Regexp{multipleHashEpisodes, multipleKanjiEpisodes, singleHashEpisode, singleKanjiEpisode} {
 		match := pattern.FindStringSubmatch(normalized)
 		if match == nil {
@@ -112,7 +112,7 @@ func seriesOf(episode *int32, repeat pgtype.Bool) *Series {
 	return &Series{Episode: *episode, Repeat: repeat.Valid && repeat.Bool}
 }
 
-// titleEpisodes は、番組名 name を解析した話を返す。作品名から作品 (TID) と話数のずれを決められれば (resolveTitle)、
+// titleEpisodes は、番組名 name を解析したエピソードを返す。作品名から作品 (TID) と話数のずれを決められれば (resolveTitle)、
 // その TID を付け、話数をずらす。番組名に話数が書かれていなければ、シリーズの記述子の話数 series を使い (#1311)、
 // マークを除いた番組名を作品名とする。番組名の話数とシリーズの記述子の話数が食い違えば、番組名の話数を使う。
 // 番組名は人が書くので、記述子より誤りに気付かれやすい。どちらにも話数がなければ、空の一覧を返す。

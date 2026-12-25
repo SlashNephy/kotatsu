@@ -83,13 +83,13 @@
     "permissionDenied": "このブラウザで、このサイトの通知が拒否されています。ブラウザのサイトの設定で通知を許可すると、購読できます",
     "permissionDismissed": "通知が許可されなかったので、Web Pushを購読しませんでした。購読するときは、許可を求められたら許可してください",
     "unsubscribeError": "Web Pushの購読をやめられませんでした。時間をおいてやり直してください",
-    "preferenceError": "通知の設定を変えられませんでした。時間をおいてやり直してください",
     "preferenceNote": "Web Pushは、購読した端末にだけ届きます。受け取りたい端末ごとに購読してください",
     "ruleReservations": "ルール予約",
-    "recipientsNote": "録画と競合の通知は、手動の予約なら予約した人に、ルール予約ならルールを作った人に届きます。「ルール予約」を切ると、ルール予約の分を受け取りません",
+    "recipientsNote": "録画と競合の通知は、手動予約なら予約した人に、ルール予約ならルールを作った人に届きます。「ルール予約」を切ると、ルール予約の分を受け取りません",
     "kind": {
       "RECORDING_STARTED": "録画を始めた",
       "RECORDING_COMPLETED": "録画が終わった",
+      "RECORDING_STOPPED": "録画を中止した",
       "RECORDING_FAILED": "録画に失敗した",
       "RESERVATION_CONFLICT": "予約が競合した",
       "STORAGE_LOW": "保存先の空き容量が足りない",
@@ -272,8 +272,8 @@
       "scale": "文字の大きさ",
       "showAll": "重なってもすべて出す",
       "showAllHelp": "切ると、画面に同時に出すコメントを 40 件までにし、古いものから隠します",
-      "mixOtherBroadcasts": "録画の再生で、同じ話の別の放送の過去ログも流す",
-      "mixOtherBroadcastsHelp": "アニメの連携で話が分かる録画に、ほかの局の放送の実況を、番組の区切りで合わせて混ぜます。区切りが足りない放送は混ぜません",
+      "mixOtherBroadcasts": "録画の再生で、同じエピソードの別の放送の過去ログも流す",
+      "mixOtherBroadcastsHelp": "アニメの連携でエピソードが分かる録画に、ほかの放送局の放送の実況を、番組の区切りで合わせて混ぜます。区切りが足りない放送は混ぜません",
       "mutedKeywords": "ミュートするキーワード",
       "keyword": "キーワード",
       "match": "照らし方",
@@ -297,7 +297,7 @@
     },
     "shortcutKeys": {
       "title": "キー、ゲームパッド、マウスの割り当て",
-      "description": "プレイヤーの操作に割り当てるキーとゲームパッドのボタンを、この端末で変えます。「キーを足す」か「ボタンを足す」を押してから、割り当てたいキーかボタンを押してください（キーは Esc でやめます）。ほかの操作に割り当てていたものは、そちらから外します。キーボードとして見えるリモコンも、ここで割り当てれば使えます。ゲームパッドは、ボタンを 1 度押すと使えるようになります",
+      "description": "プレイヤーの操作に割り当てるキーとゲームパッドのボタンを変えます。「キーを足す」か「ボタンを足す」を押してから、割り当てたいキーかボタンを押してください（キーは Esc でやめます）。ほかの操作に割り当てていたものは、そちらから外します。キーボードとして見えるリモコンも、ここで割り当てれば使えます。ゲームパッドは、ボタンを 1 度押すと使えるようになります",
       "add": "キーを足す",
       "waiting": "キーを押してください",
       "remove": "{{key}} を外す",
@@ -357,6 +357,11 @@
         "hachiware": "ハチワレ"
       }
     },
+    "seasonalEffects": {
+      "title": "季節の飾り",
+      "label": "季節に合わせた飾りを出す",
+      "help": "冬の間は、画面に雪が降って積もります。この端末だけに保存します。動きを減らす設定の端末と、視聴の画面では出しません。"
+    },
     "pages": {
       "player": {
         "title": "プレイヤー",
@@ -366,9 +371,9 @@
         "title": "番組表",
         "summary": "番組表の密度や、ジャンルの色を変えます"
       },
-      "icon": {
-        "title": "アイコン",
-        "summary": "ヘッダーのロゴに出す猫を選びます"
+      "appearance": {
+        "title": "外観",
+        "summary": "アプリの見た目を変えます"
       },
       "security": {
         "title": "セキュリティ",
@@ -400,8 +405,8 @@
       "captions": "字幕を出す",
       "dataBroadcastPreload": "データ放送をプリロードする",
       "captureFileName": "キャプチャのファイル名",
-      "captureFileNameDefault": "日時 - サービス名 - 番組名",
-      "captureFileNameHelp": "録画のファイル名と同じ書き方で書けます: {{items}}。TVTest と同じ書き方 ({{macros}}) も使えます。空なら「日時 - サービス名 - 番組名」にします。例: {{example}}",
+      "captureFileNameDefault": "日時 - 放送局名 - 番組名",
+      "captureFileNameHelp": "録画ファイルの名前と同じ書き方で書けます: {{items}}。TVTest と同じ書き方 ({{macros}}) も使えます。空なら「日時 - 放送局名 - 番組名」にします。例: {{example}}",
       "lowLatency": "ライブを低遅延で見る",
       "superimposeLive": "ライブで文字スーパーを出す",
       "superimposeRecorded": "録画で文字スーパーを出す",
@@ -538,7 +543,7 @@
       "iptvFeed": "IPTVの配信",
       "iptvFeedDescription": "ライブ視聴の一覧（M3U）と番組表（XMLTV）を、KodiやJellyfin、PlexなどのIPTVのクライアントに配信します。ストリームは無変換のTSです。URLを知っている人は誰でも、このアカウントでライブ視聴と番組表を見られるので、人に渡さないでください。予約のカレンダーとは別のURLです。発行し直すと、前のURLは使えなくなります。",
       "iptvFeedIssued": "IPTVのクライアントに入れるURLです。この画面を離れると、もう一度は出せません。",
-      "iptvPlaylist": "チャンネルの一覧（M3U）",
+      "iptvPlaylist": "放送局の一覧（M3U）",
       "iptvGuide": "番組表（XMLTV）",
       "noIptvFeed": "IPTVの配信のURLは発行していません",
       "iptvFeedDisabled": "管理者が、IPTVのクライアントのURLを無効にしています。発行済みのURLは、いまは使えません。取り消すことはできます",
@@ -652,9 +657,9 @@
     "channelWeek": "{{name}}の1週間の番組表",
     "channel": {
       "title": "1週間の番組表",
-      "notFound": "サービスが見つかりません"
+      "notFound": "放送局が見つかりません"
     },
-    "sharedProgram": "メインチャンネルと同じ番組（{{name}}）",
+    "sharedProgram": "メインチャンネルと同じ放送（{{name}}）",
     "title": "番組表",
     "previousDay": "前の日",
     "nextDay": "次の日",
@@ -708,21 +713,21 @@
       "create": "ビューを作成",
       "edit": "ビューを編集",
       "createTitle": "番組表ビューを作成",
-      "createHint": "番組表ビューを作成すると、見たいサービス・ジャンルにフォーカスできます。",
+      "createHint": "番組表ビューを作成すると、見たい放送局・ジャンルにフォーカスできます。",
       "editTitle": "番組表ビューを編集",
       "name": "タイトル",
       "genres": "含めるジャンル",
       "excludeGenres": "除外するジャンル",
       "minDuration": "番組の最低長さ (分)",
       "minutes": "分",
-      "services": "サービスの並び",
-      "servicesDescription": "選択した順序で左から表示されます。指定のないサービスは、後に既定の順序で続きます。",
-      "hideEmpty": "番組のないサービスを隠す",
+      "services": "放送局の並び",
+      "servicesDescription": "選択した順序で左から表示されます。指定のない放送局は、後に既定の順序で続きます。",
+      "hideEmpty": "番組のない放送局を隠す",
       "freeOnly": "無料放送の番組だけを出す",
       "save": "保存",
       "delete": "削除",
       "deleteTitle": "番組表ビューを削除",
-      "deleteConfirm": "「{{name}}」を削除します。局の順番と条件は元に戻せません",
+      "deleteConfirm": "「{{name}}」を削除します。放送局の順番と条件は元に戻せません",
       "deleteCancel": "キャンセル",
       "discardTitle": "保存していない変更があります",
       "discardDescription": "このまま閉じると、入力した内容は消えます",
@@ -967,7 +972,7 @@
     "pin": "{{name}}をお気に入りに追加",
     "unpin": "{{name}}をお気に入りから外す",
     "tab": "お気に入り",
-    "empty": "お気に入りのサービスはありません"
+    "empty": "お気に入りの放送局はありません"
   },
   "reservations": {
     "wishlist": {
@@ -981,7 +986,7 @@
       "importFailed": "{{destination}}：取り込めませんでした（{{reason}}）。1時間後に取り込み直します",
       "refresh": "取り込み直す",
       "refreshStarted": "取り込みを始めました。少し待つと、一覧が新しくなります",
-      "viewerNote": "視聴者のアカウントでは、ルールも予約も作れません。録りたい作品は、家族に頼んでください",
+      "viewerNote": "視聴者ロールのアカウントでは、ルールも予約も作れません。録りたい作品は、家族に頼んでください",
       "empty": "見たいリストの作品の放送は、これから1週間にはありません",
       "source": "{{destination}}で{{status}}",
       "status": {
@@ -991,10 +996,10 @@
       "reserved": "{{count}}件の放送は予約してあります",
       "covered": "予約あり",
       "createRule": "ルールを作る",
-      "ruleCreated": "ルール「{{name}}」を作りました。最初の放送の作品名とチャンネルで、これからの放送も予約します。",
+      "ruleCreated": "ルール「{{name}}」を作りました。最初の放送の作品名と放送局で、これからの放送も予約します。",
       "openRule": "ルールを開く",
-      "preferred": "録る局",
-      "preferredHelp": "最初に放送する局です。ルールは、この局の放送を録ります",
+      "preferred": "録る放送局",
+      "preferredHelp": "最初に放送する放送局です。ルールは、この放送局の放送を録ります",
       "reserve": "予約する",
       "error": {
         "rule": "ルールを作れませんでした。時間をおいてやり直してください",
@@ -1012,19 +1017,19 @@
       "watching_other": "{{count}}人が見ています"
     },
     "skipped": {
-      "tab": "重複で見送り",
-      "description": "ルールに一致したものの、同じ番組名や同じ回をすでに録画しているか、同じ回を別の放送で録るか、追っているシリーズの前の回なので、予約しなかった番組です。録り直したい番組は、手動で予約できます。手動の予約は、重複の回避、同じ回をまとめる設定、前の回を録らない設定の対象になりません",
-      "empty": "重複の回避で見送った番組はありません",
+      "tab": "重複でスキップ",
+      "description": "ルールに一致したものの、同じ番組名や同じエピソードをすでに録画しているか、同じエピソードを別の放送で録るか、追っているシリーズの前のエピソードなので、予約しなかった番組です。録り直したい番組は、手動で予約できます。手動予約は、重複の回避、同じエピソードをまとめる設定、前のエピソードを録らない設定の対象になりません",
+      "empty": "重複の回避でスキップした番組はありません",
       "reason": "{{rules}} に一致。{{date}} に録画済み",
-      "reasonRecordedEpisode": "{{rules}} に一致。同じ回を {{service}} で {{date}} に録画済み",
-      "reasonOtherBroadcast": "{{rules}} に一致。同じ回を {{service}} の {{date}} の放送で録ります",
+      "reasonRecordedEpisode": "{{rules}} に一致。同じエピソードを {{service}} で {{date}} に録画済み",
+      "reasonOtherBroadcast": "{{rules}} に一致。同じエピソードを {{service}} の {{date}} の放送で録ります",
       "instead": "代わりに録る放送",
       "recording": "録った録画",
       "recordingGone": "録った録画は残っていません",
       "rule": "ルール「{{name}}」",
-      "reasonOtherBroadcastUnknown": "{{rules}} に一致。同じ回を別の放送で録ります",
-      "reasonEarlierEpisode": "{{rules}} に一致。第{{episode}}話まで録画済みか予約済みなので、前の回です",
-      "unknownService": "消えた局",
+      "reasonOtherBroadcastUnknown": "{{rules}} に一致。同じエピソードを別の放送で録ります",
+      "reasonEarlierEpisode": "{{rules}} に一致。第{{episode}}話まで録画済みか予約済みなので、前のエピソードです",
+      "unknownService": "消えた放送局",
       "reserve": "予約する",
       "reserveError": "予約できませんでした。時間をおいてやり直してください"
     },
@@ -1068,7 +1073,7 @@
       "createTitle": "時刻予約を作成",
       "editTitle": "時刻予約の時刻と名前を変える",
       "edit": "時刻と名前を変える",
-      "service": "サービス",
+      "service": "放送局",
       "startAt": "開始",
       "endAt": "終了",
       "endAtDescription": "{{zone}}で入れます。長さは 24 時間までです。",
@@ -1076,7 +1081,7 @@
       "create": "作成",
       "save": "保存",
       "cancel": "キャンセル",
-      "loadError": "サービスを読み込めませんでした",
+      "loadError": "放送局を読み込めませんでした",
       "saveError": "時刻予約を保存できませんでした",
       "error": {
         "missing": "開始と終了を入れてください",
@@ -1124,8 +1129,8 @@
     "peerSeparator": "、",
     "disabled": "無効",
     "disabledReason": {
-      "recordedEpisode": "同じ回を録画済みなので録画しない",
-      "recordedEpisodeOn": "同じ回を{{service}}で録画済みなので録画しない"
+      "recordedEpisode": "同じエピソードを録画済みなので録画しない",
+      "recordedEpisodeOn": "同じエピソードを{{service}}で録画済みなので録画しない"
     },
     "enable": "有効にする",
     "disable": "無効にする",
@@ -1176,7 +1181,7 @@
       "saveError": "保存できませんでした。もう一度試してください",
       "save": "保存",
       "discard": "変更を取り消す",
-      "viewerHint": "閲覧だけのユーザーは、予約を変えられません"
+      "viewerHint": "視聴者ロールのユーザーは、予約を変えられません"
     }
   },
   "rules": {
@@ -1308,9 +1313,9 @@
     "keywordRowError": "この行のキーワードが正しくありません: {{reason}}",
     "addKeyword": "キーワードを追加",
     "channelTypes": "放送波",
-    "services": "サービス",
-    "excludeServices": "除外するサービス",
-    "excludeServicesDescription": "放送波やサービスで対象になっても、ここで選んだサービスの番組は除きます",
+    "services": "放送局",
+    "excludeServices": "除外する放送局",
+    "excludeServicesDescription": "放送波や放送局で対象になっても、ここで選んだ放送局の番組は除きます",
     "goneService": "{{name}}（上流から消えました）",
     "genres": "含めるジャンル",
     "excludeGenres": "除外するジャンル",
@@ -1335,13 +1340,13 @@
     "duplicateWindowDaysPlaceholder": "期間を区切らない",
     "days": "日",
     "followEventRelay": "イベントリレーで続く番組も予約する",
-    "bundleSameEpisodes": "局をまたいで同じ回をまとめ、最初の放送だけを予約する",
-    "bundleSameEpisodesDescription": "地上波と BS のように、同じ回を何度も流すときに、録画済みの回と、2 回目以降の放送を予約しません",
-    "skipEarlierEpisodes": "追っているシリーズの前の回を予約しない",
-    "skipEarlierEpisodesDescription": "録画済みの回や予約済みの回、先に流れる放送より話数の小さい回（途中の回から追い始めたシリーズの一挙放送や再放送など）を予約しません。番組名を変えずに 1 話から数え直すシリーズでは、新しいシーズンも飛ばすので注意してください",
+    "bundleSameEpisodes": "放送局をまたいで同じエピソードをまとめ、最初の放送だけを予約する",
+    "bundleSameEpisodesDescription": "地上波と BS のように、同じエピソードを何度も流すときに、録画済みのエピソードと、2 回目以降の放送を予約しません",
+    "skipEarlierEpisodes": "追っているシリーズの前のエピソードを予約しない",
+    "skipEarlierEpisodesDescription": "録画済みや予約済みのエピソード、先に流れる放送より話数の小さいエピソード（途中のエピソードから追い始めたシリーズの一挙放送や再放送など）を予約しません。番組名を変えずに 1 話から数え直すシリーズでは、新しいシーズンも飛ばすので注意してください",
     "priority": "優先度",
     "priorityDescription": "-10 〜 10。チューナーが足りないときは、高い予約から割り当てます",
-    "joinSegments": "分かれた録画のファイルを1つにつなぐ",
+    "joinSegments": "分かれた録画ファイルを1つにつなぐ",
     "joinSegmentsDefault": "全体の既定値に従う",
     "joinSegmentsOn": "つなぐ",
     "joinSegmentsOff": "つながない",
@@ -1364,7 +1369,7 @@
     "transcodeFrameRateAuto": "自動（映像から30か60を選ぶ）",
     "transcodeFrameRateFixed": "{{rate}}fps",
     "noConditions": "条件がないと、すべての番組に一致してしまうので保存できません",
-    "noTargets": "キーワード、チャンネル種別、サービス、ジャンル、含める囲み文字のどれかを入れてください。時間帯、曜日、長さなどの絞り込みだけでは、その時間の全局を録ってしまうので保存できません",
+    "noTargets": "キーワード、放送波、放送局、ジャンル、含める囲み文字のどれかを入れてください。時間帯、曜日、長さなどの絞り込みだけでは、その時間のすべての放送局を録ってしまうので保存できません",
     "save": "保存",
     "saved": "保存しました。一致する番組は、次の照合で予約されます",
     "outdated": "このルールは、編集を始めた後に変更されました。保存すると、その変更を上書きします",
@@ -1384,7 +1389,7 @@
       "error": "プレビューを取れませんでした",
       "staleResults": "前の条件に一致した番組です。今の条件では求められませんでした",
       "empty": "一致する番組はありません",
-      "emptyHint": "キーワードやサービス、ジャンルの条件を見直してください。",
+      "emptyHint": "キーワードや放送局、ジャンルの条件を見直してください。",
       "more": "ほかにも一致する番組があります",
       "slowTitle": "ルールの照合が重くなるキーワードがあります",
       "slowKeyword": "キーワード「{{text}}」は、必ず含む文字列を決められない正規表現で、詳細まで探します。",
@@ -1396,7 +1401,7 @@
     "section": {
       "basic": "基本",
       "keywords": "キーワード",
-      "broadcast": "放送局",
+      "broadcast": "放送波と放送局",
       "genres": "ジャンル",
       "schedule": "スケジュール",
       "recording": "予約のしかた"
@@ -1481,7 +1486,7 @@
     "captionMatchesLess": "たたむ",
     "tags": "タグ",
     "states": "状態",
-    "services": "サービス",
+    "services": "放送局",
     "from": "放送日（から）",
     "to": "放送日（まで）",
     "order": "並び順",
@@ -1510,8 +1515,17 @@
       "RECORDING": "録画中",
       "COMPLETED": "完了",
       "COMPLETED_WITH_ERRORS": "ドロップあり",
-      "PARTIAL": "一部のみ",
+      "PARTIAL": "途切れあり",
+      "STOPPED": "中止",
       "FAILED": "失敗"
+    },
+    "stop": {
+      "title": "録画を中止",
+      "description": "録画をここで止めます。ここまでに録れた分は残ります。",
+      "ruleDescription": "録画をここで止めます。ここまでに録れた分は残ります。ルールも残ります。",
+      "confirm": "中止する",
+      "error": "中止できませんでした。時間をおいてやり直してください",
+      "stopped": "途中で中止した録画です"
     },
     "notFound": "録画が見つかりませんでした",
     "failure": {
@@ -1544,7 +1558,7 @@
     "gapsMinutes": "約{{minutes}}分",
     "programLost": "録画中に、番組が番組表から消えました",
     "scrambled": "スクランブル",
-    "scrambleWarning": "映像と音声のパケットの {{percent}} が、スクランブルされたまま録れています。チューナーサーバーの B-CAS カードか、この局の契約を確認してください",
+    "scrambleWarning": "映像と音声のパケットの {{percent}} が、スクランブルされたまま録れています。チューナーサーバーの B-CAS カードか、この放送局の契約を確認してください",
     "broadcastRange": "実際の放送: {{from}} 〜 {{until}}",
     "broadcastOngoing": "放送中",
     "notBroadcast": "予約した番組は、予定の時間に放送されませんでした。録った映像には、ほかの番組が入っています",
@@ -1559,7 +1573,7 @@
     "deleteError": "削除できませんでした。時間をおいてやり直してください。",
     "actionError": "操作できませんでした。時間をおいてやり直してください。",
     "otherFiles": "その他のファイル",
-    "otherFilesDescription": "EPGStationから取り込んだファイルと、録画が終わった後に変換したMP4です。ブラウザが対応している形式なら、そのまま再生できます",
+    "otherFilesDescription": "EPGStationからインポートしたファイルと、録画が終わった後に変換したMP4です。ブラウザが対応している形式なら、そのまま再生できます",
     "regenerateImages": "サムネイルを再生成する",
     "select": "選ぶ",
     "selectDone": "選ぶのをやめる",
@@ -1731,6 +1745,11 @@
       "now": "今",
       "secondsAgo": "{{seconds}} 秒前",
       "source": "放送の映像",
+      "decoder": "映像のデコーダ",
+      "decoders": {
+        "builtin_other": "独自実装（{{count}}スレッド）",
+        "ffmpeg": "FFmpeg"
+      },
       "film": "{{picture}}（プルダウンを検出し、24pで表示）",
       "unfiltered": "{{picture}}（WebGL2が使えず、インターレースを解除していません）",
       "fieldRateDropped": "{{picture}}（表示が追いつかないため、フレームごとに表示）",
@@ -1779,9 +1798,9 @@
       "volumeDown": "音量を下げる",
       "setVolume": "音量を設定する",
       "selectAudio": "音声を選ぶ",
-      "previousChannel": "前の局へ移る",
-      "nextChannel": "次の局へ移る",
-      "lastChannel": "直前の局へ戻る",
+      "previousChannel": "前の放送局へ移る",
+      "nextChannel": "次の放送局へ移る",
+      "lastChannel": "直前の放送局へ戻る",
       "pictureInPicture": "別のウィンドウに出す",
       "capture": "今の場面を画像に保存する",
       "copyPositionUrl": "今の位置のURLをコピーする",
@@ -1800,7 +1819,7 @@
     "shortcuts": {
       "title": "キーボードショートカット",
       "dataBroadcastTitle": "データ放送を出している間",
-      "channelNumber": "番号で局を選ぶ（ライブ視聴）",
+      "channelNumber": "番号で放送局を選ぶ（ライブ視聴）",
       "dataBroadcast": {
         "arrows": "矢印",
         "enter": "決定",
@@ -1815,7 +1834,7 @@
       "muted": "ミュート",
       "channelNumber": "選局 {{number}}",
       "mutedByOtherTab": "ほかのタブで再生を始めたので消音しました",
-      "channelNotFound": "{{number}} の局はありません",
+      "channelNotFound": "{{number}} の放送局はありません",
       "unmuted": "ミュートを解除",
       "seekBackward": "-10 秒",
       "seekForward": "+10 秒",
@@ -1888,7 +1907,7 @@
     "audio": "音声",
     "audioLanguage": {
       "label": "優先する言語",
-      "description": "この言語の音声があれば、音声を選ぶまでその音声を聞きます（この端末に保存します）",
+      "description": "この言語の音声があれば、音声を選ぶまでその音声を聞きます（端末間で同期します）",
       "none": "決めない（主音声）"
     },
     "audioMain": "主音声",
@@ -1913,7 +1932,8 @@
     "decoded": "オリジナル（この端末でデコード）",
     "preset": "{{name}}",
     "presetHevc": "{{name}}（HEVC）",
-    "passthrough": "オリジナル（4K、HEVC）",
+    "remuxed": "オリジナル（4K、HEVC）",
+    "passthrough": "オリジナル（4K、HEVC、kyusu）",
     "auto": "自動",
     "autoWith": "自動（{{detail}}）",
     "originalShort": "オリジナル",
@@ -1932,7 +1952,7 @@
       "title": "この端末では再生できません",
       "noTranscoder": "この端末ではブラウザの中で映像を変換できず、サーバー側でのトランスコードも使えません。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
       "noPlayer": "この端末のブラウザは、Media Source Extensionsに対応していないので、映像を再生できません",
-      "uhdNoTranscoder": "BS4Kの番組は、ブラウザの中で変換できないので、サーバー側でのトランスコードが要ります。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
+      "uhdNoTranscoder": "この端末のブラウザは、BS4Kの映像（HEVC）を再生できないので、サーバー側でのトランスコードが要ります。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
       "shv": "8Kの番組は、ブラウザでは再生できません"
     },
     "languages": {
@@ -2008,24 +2028,24 @@
       "endUndecided": "終了時刻未定",
       "next": "次 › {{range}}"
     },
-    "switchChannel": "ほかのサービスを見る",
+    "switchChannel": "ほかの放送局を見る",
     "recentChannels": "最近",
     "moreActions": "そのほかの操作",
     "tuneRequest": {
-      "title": "サービスを移りますか",
+      "title": "放送局を切り替えますか",
       "body": "データ放送が「{{name}}」への選局を求めています",
       "go": "移る",
       "stay": "このまま見る"
     },
     "title": "ライブ",
-    "empty": "視聴できるサービスがありません",
+    "empty": "視聴できる放送局がありません",
     "emptyHint": "お使いのチューナーサーバーが正しく動作しているか確認してください。",
     "noProgram": "番組の情報はありません",
-    "notFound": "サービスが見つかりませんでした",
+    "notFound": "放送局が見つかりませんでした",
     "disconnected": "視聴が止まりました",
     "tunerTaken": "録画のためにチューナーを使っているので、視聴が止まりました。録画中: {{recordings}}",
     "streamEnded": "チューナーサーバーとの接続が切れました",
-    "scrambled": "この局の映像と音声がスクランブルされたまま届いています。チューナーサーバーの B-CAS カードか、この局の契約を確認してください。",
+    "scrambled": "この放送局の映像と音声がスクランブルされたまま届いています。チューナーサーバーの B-CAS カードか、この放送局の契約を確認してください。",
     "retryIn": "{{seconds}}秒後につなぎ直します",
     "reconnectNow": "今すぐつなぎ直す",
     "programDetail": "この番組の詳細と録画予約",
@@ -2034,20 +2054,20 @@
       "goBack": "{{from}}に戻る",
       "waiting": "番組の続きは{{to}}で放送します。番組表に出たら切り替えます",
       "switching": "番組の続きに合わせて、{{from}}から切り替えています",
-      "unavailable": "番組の続きを放送している{{to}}で再生が始まらなかったので、元の局に戻りました",
+      "unavailable": "番組の続きを放送している{{to}}で再生が始まらなかったので、元の放送局に戻りました",
       "switchNow": "{{to}}に切り替える"
     },
     "multi": {
       "title": "並べて見る",
       "back": "ライブの一覧へ",
       "open": "並べて見る",
-      "add": "並べる局",
-      "addPlaceholder": "局を選ぶ",
+      "add": "並べる放送局",
+      "addPlaceholder": "放送局を選ぶ",
       "addButton": "足す",
       "remove": "この枚を外す",
       "active": "音を出しています",
-      "empty": "並べている局はありません",
-      "emptyHint": "上で局を選んで足してください。並べる数は決めていません",
+      "empty": "並べている放送局はありません",
+      "emptyHint": "上で放送局を選んで足してください。並べる数は決めていません",
       "help": "押した枚から音を出し、キーで操作できます。字幕、実況、データ放送は、どの枚にも出ます"
     }
   },
@@ -2071,7 +2091,7 @@
     "saved": "保存しました",
     "missing": {
       "title": "ファイルの見つからない録画",
-      "description": "録画のファイルをKotatsuを通さずに消すと、録画の一覧に残り続けます。このインスタンスにマウントしたプールを確認し、ファイルの見つからない録画を探して、DBから消します。ファイルは触りません",
+      "description": "録画ファイルをKotatsuを通さずに消すと、録画の一覧に残り続けます。このインスタンスにマウントしたプールを確認し、ファイルの見つからない録画を探して、DBから消します。ファイルは触りません",
       "search": "探す",
       "searchError": "探せませんでした。時間をおいてやり直してください",
       "none": "ファイルの見つからない録画はありません",
@@ -2084,20 +2104,20 @@
       "select": "{{name}} を選ぶ",
       "cleanUp": "選んだ {{count}} 件をDBから消す",
       "confirmTitle": "ファイルの見つからない録画を消す",
-      "confirm": "選んだ {{count}} 件の録画のファイルを確認し直し、見つからないものの記録をDBから消します。監査ログに残ります",
+      "confirm": "選んだ {{count}} 件の録画について、録画ファイルを確認し直し、見つからないものの記録をDBから消します。監査ログに残ります",
       "confirmButton": "消す",
       "cancel": "キャンセル",
       "cleaned": "録画を {{deleted}} 件消し、セグメントの記録を {{pruned}} 件消しました (消さなかった録画: {{skipped}} 件)",
       "cleanUpError": "消せませんでした。時間をおいてやり直してください"
     },
     "libraryArtifacts": {
-      "title": "ライブラリの生成物",
-      "description": "ライブラリのファイルのインデックス、画像、CMの区間、自動生成した字幕は、データディレクトリのlibraries/に置きます。元のファイルを消したり、移したり、書き換えたりすると、前の生成物は使われずに残ります。ここで、libraries/の下を丸ごと片付けます。消した後にファイルを開けば、インデックスと画像は作り直します。再生位置は消しません",
+      "title": "ライブラリの生成ファイル",
+      "description": "ライブラリのファイルのインデックス、画像、CMの区間、自動生成した字幕は、データディレクトリのlibraries/に置きます。元のファイルを消したり、移したり、書き換えたりすると、前の生成ファイルは使われずに残ります。ここで、libraries/の下を丸ごと片付けます。消した後にファイルを開けば、インデックスと画像は作り直します。再生位置は消しません",
       "clear": "片付ける",
-      "measureError": "生成物の量を数えられませんでした。時間をおいてやり直してください",
+      "measureError": "生成ファイルの量を数えられませんでした。時間をおいてやり直してください",
       "noDataDir": "データディレクトリを設定していないので、片付けられません",
-      "nothing": "片付ける生成物はありません",
-      "confirmTitle": "ライブラリの生成物を片付ける",
+      "nothing": "片付ける生成ファイルはありません",
+      "confirmTitle": "ライブラリの生成ファイルを片付ける",
       "confirm": "データディレクトリのlibraries/の下にある {{count}} 個のファイル ({{size}}) を消します。元に戻せません。監査ログに残ります",
       "confirmPlaying": "消した後にファイルを開けば、インデックス、画像、CMの区間は作り直します。自動生成した字幕は、頼み直すまで作りません。再生中のファイルは、インデックスを作り直すまで、シークできないことがあります",
       "confirmButton": "消す",
@@ -2108,7 +2128,7 @@
     },
     "orphan": {
       "title": "DBにないファイル",
-      "description": "録画を消すのに失敗したときや、取り込みをやり直したときに、DBに記録のないファイルや、持ち主の録画がない生成物のディレクトリが残ります。このインスタンスにマウントしたプールとデータディレクトリを確認し、残ったファイルとディレクトリを探して、選んだものを消します。録画中のファイル、つないでいる途中のファイル、書くか名前を変えて1時間以内のファイルは出しません",
+      "description": "録画を消すのに失敗したときや、インポートをやり直したときに、DBに記録のないファイルや、持ち主の録画がない生成ファイルのディレクトリが残ります。このインスタンスにマウントしたプールとデータディレクトリを確認し、残ったファイルとディレクトリを探して、選んだものを消します。録画中のファイル、つないでいる途中のファイル、書くか名前を変えて1時間以内のファイルは出しません",
       "search": "探す",
       "searchError": "探せませんでした。時間をおいてやり直してください",
       "none": "DBにないファイルはありません",
@@ -2118,7 +2138,7 @@
       "size": "大きさ",
       "modifiedAt": "最後に書いた日時",
       "dataDir": "データディレクトリ",
-      "segmentDir": "(生成物のディレクトリ)",
+      "segmentDir": "(生成ファイルのディレクトリ)",
       "delete": "選んだ {{count}} 件を消す",
       "confirmTitle": "DBにないファイルを消す",
       "confirm": "選んだ {{count}} 件を確認し直し、DBにないものを消します。元に戻せません。監査ログに残ります",
@@ -2128,8 +2148,8 @@
       "deleteError": "消せませんでした。時間をおいてやり直してください"
     },
     "rename": {
-      "title": "録画のファイル名を付け直す",
-      "description": "ファイル名のテンプレートを変えても、既存の録画のファイルは元の名前のままです。今のテンプレートで付け直すと名前が変わる録画を探し、元の名前と新しい名前を確認してから付け直します。インデックスや画像は、録画の名前によらない場所にあるので、移しません",
+      "title": "録画ファイルの名前を付け直す",
+      "description": "ファイル名のテンプレートを変えても、既存の録画ファイルは元の名前のままです。今のテンプレートで付け直すと名前が変わる録画を探し、元の名前と新しい名前を確認してから付け直します。インデックスや画像は、録画の名前によらない場所にあるので、移しません",
       "search": "付け直す録画を探す",
       "searchError": "探せませんでした。時間をおいてやり直してください",
       "none": "付け直すと名前が変わる録画はありません",
@@ -2137,8 +2157,8 @@
       "files": "ファイル (今の名前 → 新しい名前)",
       "select": "{{name}} を選ぶ",
       "run": "選んだ {{count}} 件を付け直す",
-      "confirmTitle": "録画のファイル名を付け直す",
-      "confirm": "選んだ {{count}} 件の録画のファイルを、今のテンプレートの名前に付け直します。移す先に同じ名前があれば連番を付けます。録画中と、ファイルをつないでいる途中の録画は付け直しません",
+      "confirmTitle": "録画ファイルの名前を付け直す",
+      "confirm": "選んだ {{count}} 件の録画について、録画ファイルを今のテンプレートの名前に付け直します。移す先に同じ名前があれば連番を付けます。録画中と、ファイルをつないでいる途中の録画は付け直しません",
       "confirmButton": "付け直す",
       "cancel": "キャンセル",
       "progress": "{{done}} / {{total}} 件",
@@ -2219,20 +2239,20 @@
       "poolMinFreeDescription": "空き容量がこれを下回ると、保護していない古い録画から消します。0なら消しません",
       "channelTypes": "放送波の表示",
       "channelTypeColumn": "放送波",
-      "serviceColumn": "サービス",
+      "serviceColumn": "放送局",
       "channelTypeName": "表示名",
       "channelTypeOrder": "並び順",
-      "services": "サービスの表示",
-      "servicesDescription": "番組表とライブに出さないサービスを選び、並び順を変えます。並び順は、同じ放送波の中で、小さいほど前に並びます",
+      "services": "放送局の表示",
+      "servicesDescription": "番組表とライブに出さない放送局を選び、並び順を変えます。並び順は、同じ放送波の中で、小さいほど前に並びます",
       "serviceHidden": "出さない",
       "serviceGone": "上流にありません",
-      "serviceGoneDescription": "チューナーサーバーのサービスの一覧から消えて、24 時間たちました。番組表と選択肢には出しません",
+      "serviceGoneDescription": "チューナーサーバーの放送局の一覧から消えて、24 時間たちました。番組表と選択肢には出しません",
       "serviceOrder": "並び順",
       "serviceOrderDefault": "既定",
       "activeRecordings": "録画中の録画",
       "noActiveRecordings": "録画中の録画はありません",
       "activeRecordingName": "番組名",
-      "activeRecordingService": "サービス",
+      "activeRecordingService": "放送局",
       "activeRecordingBitrate": "直近のビットレート",
       "inspect": {
         "title": "チャンネルの TS を調査する",
@@ -2246,11 +2266,11 @@
         "others": "PMT にない PID（SI、ECM、EMM など）"
       },
       "animeChannels": "しょぼいカレンダーとAnnictのチャンネル",
-      "animeChannelsDescription": "アニメの番組を照合するときに使う、サービスとしょぼいカレンダーのChID、Annictのチャンネルの対応です。空欄なら、saya-definitionsから取り込んだ対応（薄い文字）を使います",
+      "animeChannelsDescription": "アニメの番組を照合するときに使う、放送局としょぼいカレンダーのChID、Annictのチャンネルの対応です。空欄なら、saya-definitionsから取り込んだ対応（薄い文字）を使います",
       "animeChannelsDisabled": "連携は無効です。「連携」の画面で有効にすると、この対応で照合します",
       "animeChannelNone": "対応なし",
       "jikkyoChannels": "ニコニコ実況のチャンネル",
-      "jikkyoChannelsDescription": "サービスごとに、コメントを流すニコニコ実況のチャンネルを決めます。同梱の対応表にないサービスや、対応表と違うチャンネルにしたいサービスに使います。空にすると、同梱の対応表に戻します。ほかのKotatsuのインスタンスには、10秒ほどで効きます",
+      "jikkyoChannelsDescription": "放送局ごとに、コメントを流すニコニコ実況のチャンネルを決めます。同梱の対応表にない放送局や、対応表と違うチャンネルにしたい放送局に使います。空にすると、同梱の対応表に戻します。ほかのKotatsuのインスタンスには、10秒ほどで効きます",
       "jikkyoChannel": "実況のチャンネル（jk1など）",
       "jikkyoChannelBundled": "同梱の対応表のまま",
       "jikkyoChannelInvalid": "jk1のように、jkと数字で書いてください",
@@ -2258,7 +2278,7 @@
       "annictChannel": "Annictのチャンネル",
       "lineup": {
         "title": "チャンネルの変更",
-        "description": "放送局のラインナップが、チューナーサーバーのチャンネルと食い違ったか、選局が続けて失敗しているチャンネルがあるという通知です。チューナーサーバーでチャンネルをスキャンし直してください。チューナーサーバーにわざと入れていない局があれば、通知は出続けます。",
+        "description": "放送局のラインナップが、チューナーサーバーのチャンネルと食い違ったか、選局が続けて失敗しているチャンネルがあるという通知です。チューナーサーバーでチャンネルをスキャンし直してください。チューナーサーバーにわざと入れていない放送局があれば、通知は出続けます。",
         "occurredAt": "日時",
         "message": "内容"
       },
@@ -2267,7 +2287,7 @@
       "poolMinFreeConfirmCancel": "やめる",
       "channelTypeEnabled": "使う",
       "channelTypeEnabledOf": "{{type}} を使う",
-      "channelTypesDescription": "使わない放送波のサービスは、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。"
+      "channelTypesDescription": "使わない放送波の放送局は、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。"
     },
     "users": {
       "title": "ユーザー",
@@ -2390,11 +2410,19 @@
       },
       "kinds": {
         "anime_import": "連携先の情報の取り込み",
+        "anime_following_import": "フォロー中の視聴状況の取り込み",
         "anime_match": "アニメの番組の照合",
+        "anime_nicolog": "上映会のコメントの検索",
         "anime_record": "見たアニメの記録",
         "anime_watch_progress_prune": "アニメの視聴の進み具合の片付け",
         "anime_wishlist_import": "見たいリストの取り込み",
         "audit_prune": "監査ログの片付け",
+        "backup": "バックアップ",
+        "drama_match": "ドラマの番組の照合",
+        "drama_record": "見たドラマの記録",
+        "drama_record_prune": "ドラマの連携の途中の状態の片付け",
+        "drama_watchlist_import": "ウォッチリストの取り込み",
+        "network_activity_prune": "外部との通信の記録の片付け",
         "notification_dispatch": "通知の配布",
         "notification_prune": "通知の片付け",
         "oauth_prune": "MCPのトークンの片付け",
@@ -2405,7 +2433,10 @@
         "recording_cm_detect": "CMの区間",
         "recording_join": "セグメントをつなぐ",
         "recording_join_finalize": "セグメントをつないだ後の片付け",
+        "recording_settle": "録画ファイルの名前の確定",
+        "recording_settle_sweep": "名前が確定していない録画ファイルの検出",
         "recording_transcode": "録画の変換",
+        "recording_tvtplay_chapters": "TvtPlayのチャプターファイル",
         "session_prune": "セッションの片付け",
         "storage_capacity_check": "容量の管理",
         "thumbnail_generate": "サムネイル",
@@ -2414,6 +2445,7 @@
         "timeshift_promote_reap": "タイムシフトの昇格の片付け",
         "timeshift_prune": "タイムシフトの破棄",
         "watch_notify": "視聴予約の通知",
+        "watch_progress_prune": "録画の再生位置の片付け",
         "web_push_deliver": "Web Pushの配信",
         "webhook_deliver": "Webhookの配信",
         "caption_model_download": "字幕のモデルのダウンロード",
@@ -2526,15 +2558,15 @@
       "endMargin": "終了後のマージン（秒）",
       "priority": "優先度",
       "priorityHelp": "-10 〜 10。チューナーが足りないときは、高い予約から割り当てます",
-      "joinSegments": "分かれた録画のファイルを1つにつなぐ",
-      "joinSegmentsHelp": "更新や再起動で録画のファイルが分かれたとき、録画が終わってから1つのファイルにつなぎます。重なりが合わないときは、分けたまま残します",
+      "joinSegments": "分かれた録画ファイルを1つにつなぐ",
+      "joinSegmentsHelp": "更新や再起動で録画ファイルが分かれたとき、録画が終わってから1つのファイルにつなぎます。重なりが合わないときは、分けたまま残します",
       "detectCm": "録画が終わったらCMの区間を解析する",
       "tvtplayChapters": "CMの区間を解析したら、TvtPlayのチャプターのファイルを書く",
-      "tvtplayChaptersHelp": "録画のファイルのあるフォルダーのchaptersフォルダーに、CMを飛ばすチャプターのファイル（.chapter）を置きます。TVTestのTvtPlayで録画を開くと、CMを飛ばします。同じ名前のファイルがあれば、上書きしません",
+      "tvtplayChaptersHelp": "録画ファイルのあるフォルダーのchaptersフォルダーに、CMを飛ばすチャプターのファイル（.chapter）を置きます。TVTestのTvtPlayで録画を開くと、CMを飛ばします。同じ名前のファイルがあれば、上書きしません",
       "generateCaptions": "録画が終わったら字幕を自動生成する",
       "generateCaptionsHelp": "whisper.cppで録画の音声を書き起こし、再生画面で「自動生成」の字幕として出します。モデルは、この画面の下の「字幕の自動生成のモデル」でダウンロードしてください。CPUだけでは録画の長さの3割ほどの時間がかかります。予約とルールで「生成する」か「生成しない」を選んだ録画は、その設定に従います",
       "cmDetector": "CMの区間の見分け方",
-      "cmDetectorHelp": "局ロゴは、録画の隅の局ロゴが出ていない所をCMとみなします。無音とシーンの切り替わりより精度が高い代わりに、全フレームを読むので、時間とCPUを多く使います。ロゴを学習できない録画（局ロゴのない通販の枠など）では、無音とシーンの切り替わりで見分けます。番組のオープニングで局がロゴを消すと、そこもCMとみなします。替えても、見分け直すまでは前の結果を使います",
+      "cmDetectorHelp": "局ロゴは、録画の隅の局ロゴが出ていない所をCMとみなします。無音とシーンの切り替わりより精度が高い代わりに、全フレームを読むので、時間とCPUを多く使います。ロゴを学習できない録画（局ロゴのない通販の枠など）では、無音とシーンの切り替わりで見分けます。番組のオープニングで放送局がロゴを消すと、そこもCMとみなします。替えても、見分け直すまでは前の結果を使います",
       "cmDetectorFfmpeg": "無音とシーンの切り替わり",
       "cmDetectorLogo": "局ロゴ（高精度）",
       "detectCmHelp": "FFmpegで録画を読み、CMとみなした区間をシークバーに示します。予約とルールで「解析する」か「解析しない」を選んだ録画は、その設定に従います。切っても、解析した区間は消しません",
@@ -2635,8 +2667,8 @@
       "sleepControl": "録画の間はスリープさせず、次の録画の前に起こす",
       "sleepControlHelp": "Kotatsuを1台で（allの構成で）WindowsかmacOSで動かすときに、録画、ライブ視聴、後処理の間と次の録画の直前はOSをスリープさせず、次の録画の前にスリープから起こします。Linuxとコンテナでは何もしません",
       "drama": "TMDBとの連携（ドラマ）",
-      "dramaEnabled": "ドラマの番組を、TMDBの作品と話に結びつける",
-      "dramaHelp": "ジャンルがドラマの番組名から、TMDBで作品を探し、放送日と話数で話を選びます。番組名をTMDBへ送ります。",
+      "dramaEnabled": "ドラマの番組を、TMDBの作品とエピソードに結びつける",
+      "dramaHelp": "ジャンルがドラマの番組名から、TMDBで作品を探し、放送日と話数でエピソードを選びます。番組名をTMDBへ送ります。",
       "dramaToken": "TMDBのAPI読み取りアクセストークン",
       "dramaTokenHelp": "TMDBのアカウントの設定の「API」にある、API読み取りアクセストークン（API Read Access Token）を入れてください。入れたトークンは画面に出さず、末尾の4文字だけを示します。",
       "dramaTokenConfigured": "設定済み",
@@ -2658,30 +2690,30 @@
       "summary": "ルールや予約で上書きしていない録画設定と、ルールを作るときに最初から入れておく値を変えます"
     },
     "services": {
-      "title": "サービス",
-      "summary": "放送波の表示名と、番組表とライブに出すサービスと並び順を変えます"
+      "title": "放送局",
+      "summary": "放送波の表示名と、番組表とライブに出す放送局と並び順を変えます"
     },
     "timeshift": {
       "title": "タイムシフト",
-      "summary": "選んだサービスを常に録り、保持時間の分だけ残します",
-      "services": "録るサービス",
-      "description": "選んだサービスを常に録り、保持時間の分だけ残します。予約の録画やライブ視聴にチューナーが要るときは、タイムシフトを止めて譲ります",
+      "summary": "選んだ放送局を常に録り、保持時間の分だけ残します",
+      "services": "録る放送局",
+      "description": "選んだ放送局を常に録り、保持時間の分だけ残します。予約の録画やライブ視聴にチューナーが要るときは、タイムシフトを止めて譲ります",
       "unavailable": "この tenban には、タイムシフトのディレクトリが設定されていません。使うには、storage.timeshift_dir（環境変数 KOTATSU_STORAGE_TIMESHIFT_DIR）に絶対パスを設定し、起動し直してください。録る mikan にも同じ設定が要ります",
-      "empty": "タイムシフトで録るサービスはありません",
+      "empty": "タイムシフトで録る放送局はありません",
       "recording": "録画中",
       "stopped": "停止中",
       "buffer": "バッファ: {{from}} 〜 {{until}}",
       "noBuffer": "バッファはまだありません",
       "retention": "保持時間（時間）",
-      "service": "サービス",
-      "servicePlaceholder": "サービスを選ぶ",
+      "service": "放送局",
+      "servicePlaceholder": "放送局を選ぶ",
       "add": "追加",
       "remove": "外す",
       "cancel": "やめる",
       "confirmRemove": "{{name}} をタイムシフトから外します。録ったバッファは消えます",
-      "whileWatching": "視聴中のサービス",
+      "whileWatching": "視聴中の放送局",
       "whileWatchingLabel": "ライブ視聴している間だけ録る",
-      "whileWatchingHelp": "上で選んでいないサービスでも、ライブ視聴を始めてから受信した分を遡れるようにします。視聴が終わると録るのをやめ、5分後にバッファを消します。録っている間は、タイムシフト用のディレクトリを使います（地上波は1時間で約7.5GB）"
+      "whileWatchingHelp": "上で選んでいない放送局でも、ライブ視聴を始めてから受信した分を遡れるようにします。視聴が終わると録るのをやめ、5分後にバッファを消します。録っている間は、タイムシフト用のディレクトリを使います（地上波は1時間で約7.5GB）"
     },
     "storage": {
       "title": "保存先",
@@ -2720,7 +2752,7 @@
     },
     "retention": {
       "title": "保持期間",
-      "summary": "放送が終わった番組と、画面内の通知を残す日数を変えます"
+      "summary": "放送が終わった番組、画面内の通知、録画の再生位置、外部との通信の記録、監査ログを残す日数を変えます"
     },
     "backup": {
       "title": "バックアップ",
@@ -2776,7 +2808,7 @@
     "googleDrive": {
       "title": "Google Drive",
       "help": "管理者のGoogle Driveを、ライブラリとして接続します。Google CloudでOAuthクライアント（ウェブアプリケーション）を作り、承認済みのリダイレクトURIに下のURIを入れてから、クライアントIDとシークレットを登録して、接続してください。スコープは、Google Driveの読み取り（drive.readonly）だけを求めます。",
-      "familyNote": "接続したアカウントのGoogle Driveのうち、下で選んだフォルダの下にあるTS（.ts、.m2ts、.mts）とフォルダは、視聴者を含むログインした家族全員がライブラリから見られます。選んだフォルダの外は見せません。",
+      "familyNote": "接続したアカウントのGoogle Driveのうち、下で選んだフォルダの下にあるTS（.ts、.m2ts、.mts）とフォルダは、視聴者ロールのユーザーを含む、ログインした家族全員がライブラリから見られます。選んだフォルダの外は見せません。",
       "testingNote": "OAuthの同意画面を「テスト中」のまま外部向けにすると、Googleは7日で接続を切ります。切れたら、ここで接続し直してください。",
       "redirectUri": "リダイレクトURI",
       "clientId": "クライアントID",
@@ -2871,10 +2903,10 @@
     "showDataBroadcast": "データ放送を出す",
     "stop": "プレイヤーを閉じる",
     "open": {
-      "title": "ほかのチャンネルや録画を開かせる",
-      "live": "チャンネル",
+      "title": "ほかの放送局や録画を開かせる",
+      "live": "放送局",
       "recording": "録画",
-      "servicePlaceholder": "チャンネルを選ぶ",
+      "servicePlaceholder": "放送局を選ぶ",
       "recordingPlaceholder": "番組名で録画を探す",
       "searchError": "録画を探せませんでした",
       "noRecordings": "一致する録画はありません",
@@ -2884,7 +2916,7 @@
   "captures": {
     "title": "キャプチャ",
     "description": "撮ったキャプチャを、サーバーに新しい順に残します。撮ったユーザーだけが見られ、どの端末からも開けます。",
-    "search": "番組名、サービス名、字幕で探す",
+    "search": "番組名、放送局名、字幕で探す",
     "empty": "キャプチャはまだありません",
     "emptyHint": "視聴画面のカメラのボタンか s キーで撮ると、ここに残ります。",
     "noMatch": "合うキャプチャはありません",
@@ -2966,7 +2998,7 @@
     "myAnimeList": "MyAnimeList",
     "syobocal": "しょぼいカレンダー",
     "title": "アニメ",
-    "description": "AnnictとAniListで「見てる」「見たい」にした作品を、次に見る話、次の放送、まだ見ていない録画と並べます。",
+    "description": "AnnictとAniListで「見てる」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
     "openWishlist": "見たいリストの放送の候補",
     "statusFilter": "作品の状態",
     "status": {
@@ -2990,7 +3022,7 @@
     "progressOf": "{{progress}} / {{total}}話まで見た",
     "total": "全{{total}}話",
     "next": "次は {{episode}}{{title}}",
-    "noNext": "次に見る話は分かりません",
+    "noNext": "次に見るエピソードは分かりません",
     "noBroadcast": "これから1週間の放送はありません",
     "onAir": "放送中",
     "inMinutes": "あと{{count}}分",
@@ -3060,7 +3092,7 @@
   "animeRecords": {
     "wishlistHint": "連携すると、AnnictとAniListで「見たい」「見てる」にした作品の、これからの放送を、録画の候補として出します。",
     "wishlistLink": "見たいリストの放送を見る",
-    "description": "ライブ視聴と録画の再生で、番組の長さの一定の割合を実際に再生したアニメを、連携したAnnictとAniListに記録します。一時停止やシークだけでは記録しません。同じ番組の同じ話は、1回だけ記録します。",
+    "description": "ライブ視聴と録画の再生で、番組の長さの一定の割合を実際に再生したアニメを、連携したAnnictとAniListに記録します。一時停止やシークだけでは記録しません。同じ番組の同じエピソードは、1回だけ記録します。",
     "disabled": "管理者が、しょぼいカレンダー、Annict、AniListとの連携を有効にしていないので、見たアニメを記録できません",
     "connect": "連携する",
     "disconnect": "連携を外す",
@@ -3088,7 +3120,7 @@
     },
     "notifyTitle": "見たいリストの放送の通知",
     "notifyWishlist": "見たいリストの作品の放送を通知する",
-    "notifyWishlistHelp": "見たいリストの作品の、まだ見ていない話の本放送に、話ごとに最も早い放送へ視聴予約を付けます。再放送には付けません。作品が見たいリストから外れたら外します。"
+    "notifyWishlistHelp": "見たいリストの作品の、まだ見ていないエピソードの本放送に、エピソードごとに最も早い放送へ視聴予約を付けます。再放送には付けません。作品が見たいリストから外れたら外します。"
   },
   "drama": {
     "tmdb": "TMDB",
@@ -3097,9 +3129,11 @@
     "episode": "第{{number}}話",
     "unknownSeries": "作品名を取得していません",
     "overridden": "管理者が指定",
-    "attributionNote": "作品と話の情報は、TMDBから取得しています",
+    "attributionNote": "作品とエピソードの情報は、TMDBから取得しています",
+    "unlinked": "TMDBの作品に結びついていません",
     "override": {
       "button": "作品を直す",
+      "decide": "作品を決める",
       "help": "番組名から読んだ作品名の番組を、すべてこの作品に結びつけます。反映は次の照合を待ちます。",
       "series": "TMDBの作品のIDかURL",
       "invalid": "TMDBの作品のIDかURL（/tv/の後に数字）を入れてください",
@@ -3110,7 +3144,7 @@
     },
     "library": {
       "title": "ドラマ",
-      "description": "番組や録画の詳細で「見ている」「見たい」にした作品を、次に見る話、次の放送、まだ見ていない録画と並べます。",
+      "description": "番組や録画の詳細で「見ている」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
       "status": {
         "WATCHING": "見ている",
         "WANNA_WATCH": "見たい"
@@ -3119,10 +3153,10 @@
       "disabled": "管理者がTMDBとの連携を有効にしていません",
       "empty": "作品はありません",
       "emptyHint": "番組の詳細か録画の詳細の「視聴管理に足す」から足せます",
-      "noWatched": "見た話はまだありません",
+      "noWatched": "見たエピソードはまだありません",
       "lastWatched": "{{episode}}まで見た",
       "next": "次は {{episode}}{{title}}",
-      "finished": "最後の話まで見ました",
+      "finished": "最後のエピソードまで見ました",
       "markNext": "{{episode}}を見たことにする"
     },
     "watch": {
@@ -3134,7 +3168,7 @@
       },
       "remove": "視聴管理から外す",
       "markWatched": "見たことにする",
-      "watched": "この話は見た",
+      "watched": "このエピソードは見た",
       "unmarkHint": "押すと、見たことを取り消します"
     }
   },
@@ -3174,7 +3208,7 @@
     "purposes": {
       "JIKKYO_CHANNELS": {
         "title": "実況のチャンネル一覧",
-        "body": "実況を使える局を確認するため、チャンネルの一覧を取得しました"
+        "body": "実況を使える放送局を確認するため、チャンネルの一覧を取得しました"
       },
       "JIKKYO_COMMENTS": {
         "title": "実況のコメント",
@@ -3218,8 +3252,8 @@
         "hostLabel": "画像の配信元"
       },
       "DRAMA_LINKING": {
-        "title": "ドラマの作品と話",
-        "body": "ドラマの番組名から、TMDBの作品と話を問い合わせました"
+        "title": "ドラマの作品とエピソード",
+        "body": "ドラマの番組名から、TMDBの作品とエピソードを問い合わせました"
       },
       "DRAMA_RECORD": {
         "title": "見たドラマの記録",
@@ -3311,7 +3345,7 @@
     "inImage": "ライセンスの文書とソースの入手先は、イメージの /usr/share/doc/kotatsu/third-party/ と、Debianのパッケージの /usr/share/doc/ に置いています",
     "loadFailed": "読み込めませんでした",
     "dataSources": "外部のデータ",
-    "tmdb": "ドラマの作品と話の情報は、管理者が連携を有効にしたときだけ、TMDBから取得します。"
+    "tmdb": "ドラマの作品とエピソードの情報は、管理者が連携を有効にしたときだけ、TMDBから取得します。"
   },
   "disclaimer": {
     "title": "免責事項",
@@ -3359,7 +3393,7 @@
   },
   "dramaRecords": {
     "title": "見たドラマの記録",
-    "description": "ライブ視聴と録画の再生で、番組の長さの一定の割合を実際に再生したドラマの話を、見た話にします。Simklと連携していれば、Simklにも記録します。同じ番組の同じ話は、1回だけ記録します。「見たことにする」で手で付けた話は、Kotatsuの中だけで持ち、Simklには送りません。",
+    "description": "ライブ視聴と録画の再生で、番組の長さの一定の割合を実際に再生したドラマのエピソードを、見たエピソードにします。Simklと連携していれば、Simklにも記録します。同じ番組の同じエピソードは、1回だけ記録します。「見たことにする」で手で付けたエピソードは、Kotatsuの中だけで持ち、Simklには送りません。",
     "watchlistHint": "Simklで「見ている」「見たい」にした作品のうち、番組か録画に結びついた作品を、ドラマの視聴管理の画面に足します。Kotatsuで外した作品は、Simklで状態を変えるまで足し直しません。",
     "watchlistLink": "ドラマの視聴管理の画面を開く",
     "disabled": "管理者がTMDBとの連携を有効にしていないので、見たドラマを記録できません",
@@ -3378,8 +3412,8 @@
     "reimportSkipped": "取り込みは、少し前に始めたか、問い合わせ直す時刻を待っています",
     "settingsTitle": "記録の設定",
     "recordOnDevice": "この端末で見たドラマを記録する",
-    "recordOnDeviceHelp": "切ると、この端末のライブ視聴と録画の再生では、見たドラマの話を記録しません。見たアニメは、アニメの記録の欄で別に切り替えます。この設定は端末ごとに保存し、ほかの端末とは同期しません。",
+    "recordOnDeviceHelp": "切ると、この端末のライブ視聴と録画の再生では、見たドラマのエピソードを記録しません。見たアニメは、アニメの記録の欄で別に切り替えます。この設定は端末ごとに保存し、ほかの端末とは同期しません。",
     "threshold": "見たとみなす割合",
-    "thresholdHelp": "番組の長さのうち、実際に再生した長さがこの割合に届いたら、見た話にします。見たアニメを記録する割合とは別です"
+    "thresholdHelp": "番組の長さのうち、実際に再生した長さがこの割合に届いたら、見たエピソードにします。見たアニメを記録する割合とは別です"
   }
 }

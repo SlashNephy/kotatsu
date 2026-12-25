@@ -17,10 +17,10 @@ WITH target AS (
   SELECT a.id, a.state AS previous_state, a.lease_expires_at AS previous_lease_expires_at FROM timeshift_assignments a
   WHERE ((a.state IN ('waiting', 'recording') AND (a.holder IS NULL OR a.lease_expires_at <= $3::timestamptz))
     OR (a.state = 'handover' AND a.holder IS DISTINCT FROM $1::uuid))
-    -- 自分が録っている割り振りは取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
+    -- 自分が録っているタイムシフトの担当は取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
     AND NOT (a.id = ANY($4::uuid[]))
     AND (
-      NOT ((a.state = 'waiting' AND a.holder IS NULL) OR a.state = 'handover')
+      NOT ((a.state = 'waiting' AND a.holder IS NULL AND a.generation = 0) OR a.state = 'handover')
       OR a.updated_at <= $5::timestamptz
       OR EXISTS (
         SELECT 1 FROM recording_assignments r JOIN reservations res ON res.id = r.reservation_id
@@ -61,14 +61,15 @@ type AcquireTimeshiftAssignmentRow struct {
 	PreviousLeaseExpiresAt *time.Time
 }
 
-// mikan が、誰も持っていないか、リースの切れたタイムシフトの割り振りを 1 つ取る。ほかの mikan が同時に取ろうとしている行は飛ばす。
+// mikan が、誰も持っていないか、リースの切れたタイムシフトの担当を 1 つ取る。ほかの mikan が同時に取ろうとしている行は飛ばす。
 // 取るたびに世代番号を上げ、古い mikan のリースの延長を失敗させる。優先度の高いものから取る。
-// 引き継ぎ待ちの割り振りは、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
+// 引き継ぎ待ちの担当は、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
 // 取る前の状態と、リースの期限も返す。引き継ぎか、落ちた mikan の代わりかで、途切れた区間の扱いが変わる。
-// まだ誰も取っていない割り振りと引き継ぎ待ちの割り振りは、同じサービスの録画をほかの mikan が録っているか、まだ誰も取っていなければ、
+// まだ誰も取っていない担当と引き継ぎ待ちの担当は、同じサービスの録画をほかの mikan が録っているか、まだ誰も取っていなければ、
 // @deferred_after より後に書いたものを取らずに待つ。録画を取った mikan が取り、同じ mikan が 1 本のストリームを分け合うためである
-// (設計書 5.7、#2664)。引き継ぎでは、録画が先に移り、タイムシフトが後を追う。録っている途中で手放した割り振りと、落ちた mikan の
-// 割り振りは、待つ間に録れない時間ができるので、待たずに取る。リースの切れた録画の割り振りは、落ちた mikan のものなので、待たない。
+// (設計書 5.7、#2664)。引き継ぎでは、録画が先に移り、タイムシフトが後を追う。録っている途中で手放した担当と、落ちた mikan の
+// 担当は、待つ間に録れない時間ができるので、待たずに取る。リースの切れた録画の担当は、落ちた mikan のものなので、待たない。
+// 世代番号は取るたびに進むので、0 なら、まだ誰も取っていない。
 func (q *Queries) AcquireTimeshiftAssignment(ctx context.Context, arg AcquireTimeshiftAssignmentParams) (AcquireTimeshiftAssignmentRow, error) {
 	row := q.db.QueryRow(ctx, acquireTimeshiftAssignment,
 		arg.Holder,
@@ -103,6 +104,29 @@ type CloseTimeshiftChunkParams struct {
 // 書き終えたチャンクの大きさと終わりの時刻を記録する。
 func (q *Queries) CloseTimeshiftChunk(ctx context.Context, arg CloseTimeshiftChunkParams) (int64, error) {
 	result, err := q.db.Exec(ctx, closeTimeshiftChunk, arg.Size, arg.EndedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteStalePrunedTimeshiftChunks = `-- name: DeleteStalePrunedTimeshiftChunks :execrows
+DELETE FROM timeshift_pruned_chunks p
+WHERE p.ended_at + $1::bigint * interval '1 second' < coalesce(
+    (SELECT min(c.started_at) FROM timeshift_chunks c WHERE c.service_id = p.service_id),
+    $2::timestamptz
+  )
+`
+
+type DeleteStalePrunedTimeshiftChunksParams struct {
+	KeptSeconds int64
+	Now         time.Time
+}
+
+// 残っている最も早いチャンクの始まり (チャンクが 1 つもなければ今) より、kept_seconds 秒以上前に終わったチャンクの記録を消す。
+// 起点は再生し始めたときのまま変わらないので、破棄した後もしばらく残す。
+func (q *Queries) DeleteStalePrunedTimeshiftChunks(ctx context.Context, arg DeleteStalePrunedTimeshiftChunksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStalePrunedTimeshiftChunks, arg.KeptSeconds, arg.Now)
 	if err != nil {
 		return 0, err
 	}
@@ -157,7 +181,7 @@ const deleteTimeshiftAssignment = `-- name: DeleteTimeshiftAssignment :execrows
 DELETE FROM timeshift_assignments WHERE service_id = $1
 `
 
-// neko が、チューナーを渡すため、またはチャンネルの設定がなくなったために、割り振りを取り消す。状態によらず消す。
+// neko が、チューナーを渡すため、またはチャンネルの設定がなくなったために、担当を取り消す。状態によらず行を消す。
 func (q *Queries) DeleteTimeshiftAssignment(ctx context.Context, serviceID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTimeshiftAssignment, serviceID)
 	if err != nil {
@@ -177,7 +201,7 @@ type DeleteTimeshiftAssignmentByGenerationParams struct {
 	Holder     *uuid.UUID
 }
 
-// 割り振りを終えるために消す。タイムシフトには録画の行がないので、終えることは消すこと。録り続けるべきチャンネルなら、neko が次の周期で書き直す。
+// 担当を終えるために行を消す。タイムシフトには録画の行がないので、終えることは消すこと。録り続けるべきチャンネルなら、neko が次の周期で書き直す。
 // 世代番号が進んでいたら、何もしない。
 func (q *Queries) DeleteTimeshiftAssignmentByGeneration(ctx context.Context, arg DeleteTimeshiftAssignmentByGenerationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTimeshiftAssignmentByGeneration, arg.ID, arg.Generation, arg.Holder)
@@ -283,7 +307,7 @@ WHERE p.service_id = $1 AND p.ended_at IS NULL
 `
 
 // 終わっていない番組を、サービスのチャンクの最も遅い終わりで閉じる。番組の始まりより前にはしない。
-// チャンクを書かないまま割り振りが消えた mikan が、録れていない時間を番組に含めないよう、録れていた最後の時刻で閉じるのに使う (#1414)。
+// チャンクを書かないまま担当の行が消えた mikan が、録れていない時間を番組に含めないよう、録れていた最後の時刻で閉じるのに使う (#1414)。
 func (q *Queries) EndTimeshiftProgramAtLastChunk(ctx context.Context, serviceID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, endTimeshiftProgramAtLastChunk, serviceID)
 	if err != nil {
@@ -304,7 +328,7 @@ type FinishTimeshiftAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// タイムシフトを終えた割り振りを、終わったことにする。世代番号が進んでいたら、何もしない。
+// タイムシフトを終えた担当の行を、終わったことにする。世代番号が進んでいたら、何もしない。
 func (q *Queries) FinishTimeshiftAssignment(ctx context.Context, arg FinishTimeshiftAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishTimeshiftAssignment,
 		arg.Now,
@@ -358,8 +382,8 @@ const getTimeshiftAssignmentPriority = `-- name: GetTimeshiftAssignmentPriority 
 SELECT priority FROM timeshift_assignments WHERE id = $1
 `
 
-// 割り振りの今の優先度。録っている mikan が、割り振りが消えていないかと、優先度が変わっていないかを確認するのに使う。
-// neko が取り消すと割り振りは消えるので、行を返さない。
+// 担当の今の優先度。録っている mikan が、担当の行が消えていないかと、優先度が変わっていないかを確認するのに使う。
+// neko が取り消すと担当の行は消えるので、行を返さない。
 func (q *Queries) GetTimeshiftAssignmentPriority(ctx context.Context, id uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, getTimeshiftAssignmentPriority, id)
 	var priority int32
@@ -396,7 +420,7 @@ func (q *Queries) GetTimeshiftChunkEnd(ctx context.Context, id uuid.UUID) (*time
 }
 
 const getTimeshiftPromotion = `-- name: GetTimeshiftPromotion :one
-SELECT p.recording_id, p.service_id, p.from_at, p.to_at, p.created_by, p.created_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, s.name AS service_name, s.channel_type, s.channel
+SELECT p.recording_id, p.service_id, p.from_at, p.to_at, p.created_by, p.created_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, s.name AS service_name, s.channel_type, s.channel
 FROM timeshift_promotions p
 JOIN recordings r ON r.id = p.recording_id
 JOIN services s ON s.id = p.service_id
@@ -455,6 +479,7 @@ func (q *Queries) GetTimeshiftPromotion(ctx context.Context, recordingID uuid.UU
 		&i.Recording.ProgramLost,
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
+		&i.Recording.OvertimeUntil,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -626,14 +651,13 @@ SELECT s.service_id FROM (
   UNION
   SELECT p.service_id FROM timeshift_programs p WHERE p.ended_at IS NULL
 ) s
-WHERE NOT EXISTS (SELECT 1 FROM timeshift_channels t WHERE t.service_id = s.service_id)
-  AND NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
+WHERE NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
 ORDER BY s.service_id
 `
 
-// タイムシフトから外したチャンネルのうち、書きかけのチャンクか、放送中のままの番組が残り、割り振りのないサービス。
-// mikan が強制終了した直後に外すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
-// 割り振りが残っていれば、mikan がまだ書いているかもしれないので、含めない。neko が割り振りを消せば、mikan が自分で閉じる。
+// 書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。タイムシフトから外したチャンネルに限らない。
+// mikan が強制終了した後に、ほかの mikan が担当を取る前に neko が担当の行を消すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
+// 担当の行が残っていれば、mikan がまだ書いているかもしれないので、含めない。neko が担当の行を消せば、mikan が自分で閉じる。
 func (q *Queries) ListAbandonedTimeshiftServices(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listAbandonedTimeshiftServices)
 	if err != nil {
@@ -708,7 +732,7 @@ type ListOpenTimeshiftChunksRow struct {
 	StartedAt time.Time
 }
 
-// 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、外したチャンネルのものを破棄する前に、
+// 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、破棄のジョブが、
 // ファイルの大きさと最後に書いた時刻で閉じる。
 func (q *Queries) ListOpenTimeshiftChunks(ctx context.Context, serviceID int64) ([]ListOpenTimeshiftChunksRow, error) {
 	rows, err := q.db.Query(ctx, listOpenTimeshiftChunks, serviceID)
@@ -720,6 +744,44 @@ func (q *Queries) ListOpenTimeshiftChunks(ctx context.Context, serviceID int64) 
 	for rows.Next() {
 		var i ListOpenTimeshiftChunksRow
 		if err := rows.Scan(&i.ID, &i.Path, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPrunedTimeshiftChunks = `-- name: ListPrunedTimeshiftChunks :many
+SELECT started_at, ended_at FROM timeshift_pruned_chunks
+WHERE service_id = $1 AND ended_at > $2::timestamptz AND started_at < $3::timestamptz
+ORDER BY started_at, id
+`
+
+type ListPrunedTimeshiftChunksParams struct {
+	ServiceID int64
+	Since     time.Time
+	Until     time.Time
+}
+
+type ListPrunedTimeshiftChunksRow struct {
+	StartedAt time.Time
+	EndedAt   time.Time
+}
+
+// 破棄したチャンクのうち、since より後に終わり、until より前に始まったものが録っていた範囲を、始まりの順に返す。
+func (q *Queries) ListPrunedTimeshiftChunks(ctx context.Context, arg ListPrunedTimeshiftChunksParams) ([]ListPrunedTimeshiftChunksRow, error) {
+	rows, err := q.db.Query(ctx, listPrunedTimeshiftChunks, arg.ServiceID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPrunedTimeshiftChunksRow{}
+	for rows.Next() {
+		var i ListPrunedTimeshiftChunksRow
+		if err := rows.Scan(&i.StartedAt, &i.EndedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -793,7 +855,7 @@ type ListServiceChannelsRow struct {
 }
 
 // サービスのあるチャンネル種別とチャンネルの組。チューナーサーバーが番組表を取るチャンネルで、
-// タイムシフトの割り振りで、番組表の取得に残すチューナーを決めるのに使う。
+// タイムシフトの担当の行を書くときに、番組表の取得に残すチューナーを決めるのに使う。
 // 上流から消えたサービス (gone_at が gone_before より前) のチャンネルは、チューナーサーバーが番組表を取らないので数えない (#1973)。
 func (q *Queries) ListServiceChannels(ctx context.Context, goneBefore time.Time) ([]ListServiceChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listServiceChannels, goneBefore)
@@ -909,7 +971,7 @@ type ListTimeshiftChannelStatusesRow struct {
 }
 
 // タイムシフトで録るチャンネルと、mikan が録っているか。管理の画面に使う。
-// 録っているかは、mikan が割り振りを持ち、リースが切れていないかで決める。
+// 録っているかは、担当の mikan がいて、リースが切れていないかで決める。
 func (q *Queries) ListTimeshiftChannelStatuses(ctx context.Context, now time.Time) ([]ListTimeshiftChannelStatusesRow, error) {
 	rows, err := q.db.Query(ctx, listTimeshiftChannelStatuses, now)
 	if err != nil {
@@ -950,7 +1012,7 @@ type ListTimeshiftChannelsRow struct {
 	Channel          string
 }
 
-// タイムシフトで録るチャンネル。割り振りと、録画のチューナーとの衝突の判定には、サービスのチャンネル種別とチャンネルが要る。
+// タイムシフトで録るチャンネル。担当の行を書くかどうかと、録画のチューナーとの衝突の判定には、サービスのチャンネル種別とチャンネルが要る。
 // チューナーが足りないときに先に録るものを決めるため、チャンネル種別の並び順、サービス ID の順に返す。
 func (q *Queries) ListTimeshiftChannels(ctx context.Context) ([]ListTimeshiftChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listTimeshiftChannels)
@@ -1130,7 +1192,7 @@ WHERE v.active_until > $1::timestamptz
 ORDER BY v.service_id
 `
 
-// どれかの tenban が配信を今流しているサービス。視聴している間だけ録るタイムシフトの割り振りを、視聴と同じ優先度にする (#2664)。
+// どれかの tenban が配信を今流しているサービス。視聴している間だけ録るタイムシフトの担当を、視聴と同じ優先度にする (#2664)。
 func (q *Queries) ListViewedTimeshiftServices(ctx context.Context, now time.Time) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listViewedTimeshiftServices, now)
 	if err != nil {
@@ -1166,7 +1228,7 @@ type ListWatchedTimeshiftChannelsRow struct {
 	Channel     string
 }
 
-// 視聴が続いているサービス。視聴のチューナーに相乗りするので、割り振りではチューナーを数えない。
+// 視聴が続いているサービス。視聴のチューナーに相乗りするので、担当の行を書くときはチューナーを数えない。
 func (q *Queries) ListWatchedTimeshiftChannels(ctx context.Context, now time.Time) ([]ListWatchedTimeshiftChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listWatchedTimeshiftChannels, now)
 	if err != nil {
@@ -1191,7 +1253,7 @@ const lockTimeshiftAssignmentGeneration = `-- name: LockTimeshiftAssignmentGener
 SELECT generation FROM timeshift_assignments WHERE id = $1 FOR UPDATE
 `
 
-// 割り振りを手放す前に、行をロックして、今の世代番号を読む。ほかの mikan が取っていたら、手放さない。
+// 担当を手放す前に、行をロックして、今の世代番号を読む。ほかの mikan が取っていたら、手放さない。
 func (q *Queries) LockTimeshiftAssignmentGeneration(ctx context.Context, id uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, lockTimeshiftAssignmentGeneration, id)
 	var generation int64
@@ -1236,7 +1298,7 @@ type MarkTimeshiftHandoverParams struct {
 	Holder     *uuid.UUID
 }
 
-// 止まる mikan が、割り振りに引き継ぎ待ちのマークを付ける (設計書 5.4)。
+// 止まる mikan が、担当に引き継ぎ待ちのマークを付ける (設計書 5.4)。
 func (q *Queries) MarkTimeshiftHandover(ctx context.Context, arg MarkTimeshiftHandoverParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markTimeshiftHandover,
 		arg.Now,
@@ -1261,9 +1323,20 @@ type MarkTimeshiftStreamOpenedParams struct {
 	ID         uuid.UUID
 }
 
-// 割り振りを取った mikan が、ストリームを開いたことを記録する。
+// 担当を取った mikan が、ストリームを開いたことを記録する。
 func (q *Queries) MarkTimeshiftStreamOpened(ctx context.Context, arg MarkTimeshiftStreamOpenedParams) error {
 	_, err := q.db.Exec(ctx, markTimeshiftStreamOpened, arg.Generation, arg.Now, arg.ID)
+	return err
+}
+
+const recordPrunedTimeshiftChunk = `-- name: RecordPrunedTimeshiftChunk :exec
+INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at)
+SELECT c.id, c.service_id, c.started_at, c.ended_at FROM timeshift_chunks c WHERE c.id = $1 AND c.ended_at > c.started_at
+`
+
+// 破棄するチャンクが録っていた範囲を残す。
+func (q *Queries) RecordPrunedTimeshiftChunk(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, recordPrunedTimeshiftChunk, id)
 	return err
 }
 
@@ -1279,7 +1352,7 @@ type ReleaseTimeshiftAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 止まる mikan が、引き継ぐ mikan がいないときに、割り振りを手放す。再起動した mikan が、リースが切れるのを待たずに取れる。
+// 止まる mikan が、引き継ぐ mikan がいないときに、担当を手放す。再起動した mikan が、リースが切れるのを待たずに取れる。
 func (q *Queries) ReleaseTimeshiftAssignment(ctx context.Context, arg ReleaseTimeshiftAssignmentParams) error {
 	_, err := q.db.Exec(ctx, releaseTimeshiftAssignment,
 		arg.Now,
@@ -1302,7 +1375,7 @@ type ReleaseUnrecordableTimeshiftAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 録れない理由がこの mikan にあるので、割り振りを手放し、まだ取っていない状態に戻す。ほかの mikan が取る。
+// 録れない理由がこの mikan にあるので、担当を手放し、まだ取っていない状態に戻す。ほかの mikan が取る。
 func (q *Queries) ReleaseUnrecordableTimeshiftAssignment(ctx context.Context, arg ReleaseUnrecordableTimeshiftAssignmentParams) error {
 	_, err := q.db.Exec(ctx, releaseUnrecordableTimeshiftAssignment,
 		arg.Now,
@@ -1314,7 +1387,7 @@ func (q *Queries) ReleaseUnrecordableTimeshiftAssignment(ctx context.Context, ar
 }
 
 const renewTimeshiftAssignment = `-- name: RenewTimeshiftAssignment :execrows
-UPDATE timeshift_assignments SET lease_expires_at = $1, updated_at = $2
+UPDATE timeshift_assignments SET lease_expires_at = $1, updated_at = CASE WHEN state = 'handover' THEN updated_at ELSE $2::timestamptz END
 WHERE id = $3 AND generation = $4 AND holder = $5 AND state IN ('recording', 'handover')
 `
 
@@ -1326,8 +1399,9 @@ type RenewTimeshiftAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 割り振りのリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
+// 担当のリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
 // 期限が切れていても、世代番号が進んでいなければ誰も取っていないので、延長する。DB が止まっていた間に期限が切れても、録り続けるため (#1073)。
+// 引き継ぎ待ちの間は updated_at を進めない。AcquireTimeshiftAssignment が、引き継ぎ待ちにした時刻からの時間で、ほかの mikan に任せるのをやめるためである。
 func (q *Queries) RenewTimeshiftAssignment(ctx context.Context, arg RenewTimeshiftAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewTimeshiftAssignment,
 		arg.ExpiresAt,
@@ -1386,7 +1460,7 @@ const timeshiftAssignmentExists = `-- name: TimeshiftAssignmentExists :one
 SELECT EXISTS (SELECT 1 FROM timeshift_assignments WHERE id = $1)
 `
 
-// 割り振りが残っているかどうか。neko が取り消すと、割り振りは消える。
+// 担当の行が残っているかどうか。neko が取り消すと、担当の行は消える。
 func (q *Queries) TimeshiftAssignmentExists(ctx context.Context, id uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, timeshiftAssignmentExists, id)
 	var exists bool
@@ -1439,7 +1513,7 @@ type TouchTimeshiftWatchParams struct {
 // ライブ視聴が続いていることを記録する。視聴している間だけ録る設定が切れていれば、何も書かず、行を返さない。
 // 配信を今流していること (timeshift_viewers) も、holder の行として一緒に書く。
 // neko に通知するべきかどうかを返す。視聴が新しく始まったときは、次の見直しを待たずに録り始めるため、
-// どの tenban も流していなかったサービスを流し始めたときは、割り振りの優先度を上げるために通知する (#2664)。
+// どの tenban も流していなかったサービスを流し始めたときは、担当の優先度を上げるために通知する (#2664)。
 func (q *Queries) TouchTimeshiftWatch(ctx context.Context, arg TouchTimeshiftWatchParams) (bool, error) {
 	row := q.db.QueryRow(ctx, touchTimeshiftWatch,
 		arg.Now,
@@ -1464,7 +1538,7 @@ type UpdateTimeshiftAssignmentPriorityParams struct {
 	ServiceID int64
 }
 
-// neko が、割り振りの優先度を変える。視聴している間だけ録るサービスの配信が終わったときと、また流し始めたとき、
+// neko が、担当の優先度を変える。視聴している間だけ録るサービスの配信が終わったときと、また流し始めたとき、
 // 視聴している間だけ録るサービスを管理者が選んだときと、その逆のときに変わる (#2664)。
 // 録っている mikan は、優先度が変わったことを見て、ストリームを新しい優先度で開き直す。
 func (q *Queries) UpdateTimeshiftAssignmentPriority(ctx context.Context, arg UpdateTimeshiftAssignmentPriorityParams) (int64, error) {

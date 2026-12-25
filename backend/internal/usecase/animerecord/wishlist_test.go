@@ -2,8 +2,10 @@ package animerecord_test
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -209,8 +212,8 @@ func TestPickWishlistWorks(t *testing.T) {
 	}
 }
 
-// TestWishlistRuleInput は、候補の作品から作るルールが、最初の放送の作品名とサービスで、ほかの話にも一致することを確認する (#928)。
-// 番組名の話数までキーワードに入れると、その話にしか一致しないので、話数は入れない。
+// TestWishlistRuleInput は、候補の作品から作るルールが、最初の放送の作品名とサービスで、ほかのエピソードにも一致することを確認する (#928)。
+// 番組名の話数までキーワードに入れると、そのエピソードにしか一致しないので、話数は入れない。
 func TestWishlistRuleInput(t *testing.T) {
 	t.Parallel()
 
@@ -430,7 +433,45 @@ func TestImportWishlist(t *testing.T) {
 	}
 }
 
-// TestImportWishlistDetails は、見たいリストの取り込みで、次に見る話、見終えた話数、全話数、放送の時期、画像も取り込むことを確認する (#1230)。
+// TestImportAniListWishlistSpacing は、AniList の見たいリストを取り込むとき、ユーザーの ID の問い合わせも含めて、どの問い合わせの間も
+// 空けることを確認する (設計書 3.8)。
+func TestImportAniListWishlistSpacing(t *testing.T) {
+	t.Parallel()
+
+	const interval = 100 * time.Millisecond
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAniList)
+	f.anilist.setList([]fakeListEntry{{ID: 600, Title: titleA, Status: listPlanning}, {ID: 601, Title: titleB, Status: listCurrent}}, 1)
+	// 間を空けるのは OS の時計で待つので、OS の時計で記録する。
+	operations, requestedAt := []string{}, []time.Time{}
+	f.anilist.mu.Lock()
+	for _, operation := range []string{opAniListViewer, opMediaLists, opFollowingUsers} {
+		f.anilist.hooks[operation] = func() {
+			operations, requestedAt = append(operations, operation), append(requestedAt, time.Now())
+		}
+	}
+	f.anilist.mu.Unlock()
+	service, err := animerecord.NewService(&animerecord.Options{
+		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32),
+		Destinations: []animerecord.Destination{
+			animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeRecord), f.clock, f.anilist.server.URL),
+		},
+		Logger: slog.New(slog.DiscardHandler), Inserter: f.inserter, WishlistInterval: interval,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, service.ImportWishlist(t.Context(), f.pool, f.alice.UserID, animerecord.DestinationAniList))
+	assert.Equal(t, []string{"anilist:600:wanna_watch:作品A", "anilist:601:watching:作品B"}, f.wishlistRows(t, f.alice.UserID))
+	f.anilist.mu.Lock()
+	defer f.anilist.mu.Unlock()
+	// 見たいリストの 2 つのチャンクの後に、フォローしている人が見ている作品も引く (#1968)。
+	require.Equal(t, []string{opAniListViewer, opMediaLists, opMediaLists, opAniListViewer, opFollowingUsers}, operations)
+	for i := range requestedAt[1:] {
+		assert.GreaterOrEqual(t, requestedAt[i+1].Sub(requestedAt[i]), interval)
+	}
+}
+
+// TestImportWishlistDetails は、見たいリストの取り込みで、次に見るエピソード、見終えた話数、全話数、放送の時期、画像も取り込むことを確認する (#1230)。
 func TestImportWishlistDetails(t *testing.T) {
 	t.Parallel()
 
@@ -449,7 +490,7 @@ func TestImportWishlistDetails(t *testing.T) {
 					Next:     &fakeEpisode{ID: "RXBpc29kZS0x", AnnictID: 104, Number: new(4), NumberText: new("第4話"), Title: new("サブタイトル")},
 					Episodes: new(12), Season: "AUTUMN", SeasonYear: 2026, Image: "https://example.com/a.jpg",
 				},
-				// 見たいだけの作品は、次に見る話を持たず、全話数が 0 なら分からないとする。
+				// 見たいだけの作品は、次に見るエピソードを持たず、全話数が 0 なら分からないとする。
 				{ID: 11, Title: titleB, Status: stateWannaWatch, Episodes: new(0)},
 			},
 			want: []string{

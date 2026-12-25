@@ -27,7 +27,7 @@ const (
 var (
 	// ErrUnknownSession は、画質か音声の名前が、kyusu のライブ視聴のセッションのものでないことを表す。
 	ErrUnknownSession = errors.New("unknown preset or audio")
-	// errNoSession は、担当の kyusu に、ライブ視聴のセッションがないことを表す。
+	// errNoSession は、受け持つ kyusu に、ライブ視聴のセッションがないことを表す。
 	errNoSession = errors.New("the live session is not running")
 	// errNoInstance は、動いている kyusu がないことを表す。
 	errNoInstance = errors.New("no kyusu instance is running")
@@ -107,7 +107,7 @@ func (c *RatesClient) Watch(ctx context.Context, serviceID int64, preset, audio 
 	return out, nil
 }
 
-// fetch は、session の担当の kyusu から、上流の TS を数えた合計を取得する。担当は、取得のたびに登録簿から選び直す。
+// fetch は、session を受け持つ kyusu から、上流の TS を数えた合計を取得する。受け持つ kyusu は、取得のたびに登録簿から選び直す。
 func (c *RatesClient) fetch(ctx context.Context, session string) (*stream.RatesSnapshot, error) {
 	instances, err := c.instances.ListAlive(ctx, Role)
 	if err != nil {

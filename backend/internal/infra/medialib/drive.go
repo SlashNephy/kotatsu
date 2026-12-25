@@ -639,7 +639,12 @@ func (l *DriveLibrary) resolve(ctx context.Context, p string) (*googledrive.File
 		return nil, ErrNotConnected
 	}
 	if id, ok := l.drive.cachedPath(l.folder, p); ok {
-		return l.drive.get(ctx, id)
+		file, err := l.drive.get(ctx, id)
+		if !errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotConnected) || p == "" {
+			return file, err
+		}
+		// 消したファイルと同じ名前で上げ直すと、ID が変わる。パスは同じでも別のファイルなので、選んだフォルダからたどり直す。
+		l.drive.forgetPath(l.folder, p, id)
 	}
 	current, err := l.drive.get(ctx, l.folder.ID)
 	if err != nil {
@@ -838,6 +843,16 @@ func (d *Drive) rememberPath(folder *DriveFolder, p, id string) {
 		clear(d.paths)
 	}
 	d.paths[folder.ID+"\x00"+p] = &drivePath{id: id, fetchedAt: d.now()}
+}
+
+// forgetPath は、ライブラリ folder のパス p から引いた ID のキャッシュを消す。ほかの呼び出しが引き直して、id でなくなっていれば残す。
+func (d *Drive) forgetPath(folder *DriveFolder, p, id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := folder.ID + "\x00" + p
+	if cached, ok := d.paths[key]; ok && cached.id == id {
+		delete(d.paths, key)
+	}
 }
 
 // get は、ファイル id の情報を返す。少し前に引いたものがあれば、問い合わせずに返す。

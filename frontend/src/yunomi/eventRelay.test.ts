@@ -49,7 +49,7 @@ describe('decideRelay', () => {
   const relayed = program('a', '12:00:00', '13:00:00', [target('sub', '13:00:00')]);
   test.each([
     {
-      name: '見ていた番組が終わり、引き継ぎ先の番組が始まっていれば切り替える',
+      name: '見ていた番組が終わり、リレー先の番組が始まっていれば切り替える',
       programs: [relayed],
       watched: ['a'],
       handled: [],
@@ -81,7 +81,7 @@ describe('decideRelay', () => {
       want: null,
     },
     {
-      name: '引き継ぎ先がなければ、何もしない',
+      name: 'リレー先がなければ、何もしない',
       programs: [program('a', '12:00:00', '13:00:00')],
       watched: ['a'],
       handled: [],
@@ -97,7 +97,7 @@ describe('decideRelay', () => {
       want: null,
     },
     {
-      name: '引き継ぎ先の番組が EPG になければ待つ',
+      name: 'リレー先の番組が EPG になければ待つ',
       programs: [program('a', '12:00:00', '13:00:00', [target('sub', null)])],
       watched: ['a'],
       handled: [],
@@ -105,7 +105,7 @@ describe('decideRelay', () => {
       want: { kind: 'wait', programId: 'a', target: target('sub', null) },
     },
     {
-      name: '引き継ぎ先の番組がまだ始まっていなければ待つ',
+      name: 'リレー先の番組がまだ始まっていなければ待つ',
       programs: [program('a', '12:00:00', '13:00:00', [target('sub', '13:30:00')])],
       watched: ['a'],
       handled: [],
@@ -121,7 +121,7 @@ describe('decideRelay', () => {
       want: null,
     },
     {
-      name: '引き継ぎ先が複数あれば、番組が始まっている最初のものへ切り替える',
+      name: 'リレー先が複数あれば、番組が始まっている最初のものへ切り替える',
       programs: [
         program('a', '12:00:00', '13:00:00', [target('sub1', null), target('sub2', '13:00:00')]),
       ],

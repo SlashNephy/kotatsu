@@ -5,8 +5,8 @@ enum LibraryKind {
   "設定 (storage.libraries) で足したフォルダ。"
   FOLDER
   """
-  管理者が接続した Google Drive (#1902)。接続しているときだけ出す。パスは、名前でなく、マイドライブ (root) か共有ドライブの ID と、
-  フォルダとファイルの ID を / でつないだもの。
+  管理者が接続した Google Drive (#1902)。接続しているときだけ、管理者が選んだフォルダごとに 1 つ出す。
+  パスは、選んだフォルダから下の、フォルダとファイルの名前を / でつないだもの。
   """
   GOOGLE_DRIVE
 }
@@ -43,7 +43,7 @@ type LibraryDirectory {
   path: String!
   """
   パスの階層ごとの、画面に出す名前。パンくずに使う。フォルダのライブラリでは階層そのもの、Google Drive ではフォルダの名前
-  (マイドライブの根元は "My Drive")。根元なら空。
+  (パスに使えない文字を置き換える前のもの)。根元なら空。
   """
   names: [String!]!
   """
@@ -132,7 +132,7 @@ type LibraryFile {
   hlsUrl: String!
 }
 
-"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画の取り込み (設計書 6.5) と同じく読む。"
+"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画のインポート (設計書 6.5) と同じく読む。"
 type LibraryBroadcast {
   "SDT[actual] の original_network_id。読めなければ null。"
   networkId: Int
@@ -148,7 +148,7 @@ type LibraryBroadcast {
   """
   jikkyoChannelId: String
   """
-  頭で最初に読んだ TOT の時刻。再生の 0 秒をこの時刻とみなす (取り込んだ録画と同じく、数秒ずれることがある)。読めなければ null。
+  再生の 0 秒の放送時刻。頭で読んだ TOT の時刻から求める (設計書 5.8)。読めなければ null。
   """
   recordedFrom: Time
   "終わりで最後に読んだ TOT の時刻。読めなければ null。"
@@ -182,7 +182,7 @@ type LibraryFileQuality {
 }
 
 extend type Query {
-  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順) の順に返す。"
+  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順)、Google Drive (選んだ順) の順に返す。"
   libraries: [Library!]!
   """
   ライブラリ library の、ディレクトリ path (根元は空) の内容を返す。
@@ -215,7 +215,7 @@ type LibrarySearchHit {
   entry: LibraryEntry!
   """
   ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
-  Google Drive では、フォルダの名前 (パスの階層は ID)。
+  Google Drive では、パスに使えない文字を置き換える前の、フォルダの名前。
   """
   folderNames: [String!]!
 }
@@ -259,7 +259,7 @@ extend type Mutation {
   """
   saveLibraryWatchPosition(id: ID!, positionMs: Int64!): LibraryFile!
   """
-  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者は使えない。
+  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者ロールのユーザーは使えない。
   録画と同じく、前に生成した字幕は、生成し終えたら置き換える。同じファイルのジョブを待っていれば、重ねて入れない。
   id を取得した後にファイルを書き換えていたら CONFLICT にする。書いている途中か、音声を取得するサービスが分からないファイルも CONFLICT にする。
   """

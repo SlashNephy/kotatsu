@@ -186,6 +186,10 @@ pub struct Picture {
     /// within a group `temporal_reference` already runs backwards whenever B
     /// pictures are present.
     pub starts_gop: bool,
+    /// Whether that header says that the B pictures shown before this one
+    /// are predicted from this one alone (`closed_gop`, ITU-T H.262 6.3.8),
+    /// and no edit has cut them off from it (`broken_link`).
+    pub closed_gop: bool,
     pub header: PictureHeader,
     pub coding: PictureCodingExtension,
     /// Whether a picture coding extension followed the header. Without one
@@ -395,6 +399,7 @@ impl HeaderParser {
 
         let mut current: Option<usize> = None;
         let mut saw_gop_header = false;
+        let mut closed_gop = false;
 
         for sc in &codes {
             // A start code terminates whatever slice was in progress. The slices
@@ -418,6 +423,10 @@ impl HeaderParser {
                 self.quant = matrices;
                 self.seq_ext = None;
                 self.matrix_coefficients = None;
+                // A group header follows the sequence header (6.2.2), so one
+                // seen before it was for a picture that has been lost.
+                saw_gop_header = false;
+                closed_gop = false;
             } else if sc.code == start_code::EXTENSION {
                 let id = r.u(4);
                 if id == extension::SEQUENCE {
@@ -454,6 +463,7 @@ impl HeaderParser {
                 let header = read_picture_header(&mut r);
                 pictures.push(Picture {
                     starts_gop: saw_gop_header,
+                    closed_gop,
                     coding: PictureCodingExtension::mpeg1_default(&header),
                     has_coding_extension: false,
                     header,
@@ -466,9 +476,14 @@ impl HeaderParser {
                     slices: Vec::new(),
                 });
                 saw_gop_header = false;
+                closed_gop = false;
                 current = Some(pictures.len() - 1);
             } else if sc.code == start_code::GROUP {
                 saw_gop_header = true;
+                r.skip(25); // time_code
+                let closed = r.flag();
+                let broken_link = r.flag();
+                closed_gop = closed && !broken_link;
             } else if (start_code::SLICE_MIN..=start_code::SLICE_MAX).contains(&sc.code) {
                 let Some(index) = current else { continue };
                 let mut vertical_position = sc.code as u32;

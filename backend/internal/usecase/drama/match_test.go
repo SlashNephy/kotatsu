@@ -18,7 +18,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/tmdb"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -57,10 +56,9 @@ func jst(day, hour, minute int) time.Time {
 func newDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	_, err = pool.Exec(t.Context(), `INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 0), ('BS', 'BS', 1)`)
 	require.NoError(t, err)
 	for _, service := range []struct {
@@ -127,13 +125,14 @@ func insertProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64, sta
 	require.NoError(t, err)
 }
 
-// insertRecording は、番組 (serviceID, start) を録った録画を足す。
+// insertRecording は、番組 (serviceID, start) を録った録画を足す。番組が番組表になければ、イベント ID を持たせない。
 func insertRecording(t *testing.T, db *pgxpool.Pool, serviceID int64, start, end time.Time) uuid.UUID {
 	t.Helper()
 
 	id := uuid.New()
-	_, err := db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
-		VALUES ($1, $2, 'テスト', '', $3, $4, 'recording', $3, now(), now())`, id, serviceID, start, end)
+	_, err := db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		VALUES ($1, $2, (SELECT event_id FROM programs WHERE service_id = $2 AND start_at = $3), 'テスト', '', $3, $4, 'recording', $3, now(), now())`,
+		id, serviceID, start, end)
 	require.NoError(t, err)
 
 	return id
@@ -265,7 +264,7 @@ func seriesJSON(id int, title, firstAirDate string, seasons ...string) string {
 	return mustJSON(seriesBody{ID: id, Name: title, OriginalName: title, FirstAirDate: firstAirDate, Seasons: list})
 }
 
-// episodesJSON は、話の一覧を JSON にする。airDates は、1 話から順の放送日。
+// episodesJSON は、エピソードの一覧を JSON にする。airDates は、最初のエピソードから順の放送日。
 func episodesJSON(airDates ...string) string {
 	list := make([]string, 0, len(airDates))
 	for i, airDate := range airDates {
@@ -282,7 +281,7 @@ func episodesJSON(airDates ...string) string {
 //   - スケバン刑事II 少女鉄仮面伝説：シーズンが 1 つだけの昔の作品。
 //   - 真田十勇士 SHADOWS OF THE TEN NINJA：作品名の一部 (真田十勇士) で探すと、アニメの BRAVE 10 と並んで出る。第 5 話が 11 月 20 日。
 //   - 南田南弁護士は天才肌：番組名には空白の後ろにサブタイトルが付き、そのままでは見つからない。第 5 話が 11 月 16 日。
-//   - 名探偵：番組名の先頭と同じ名前の、昔の別の作品。11 月の放送日の話はない。
+//   - 名探偵：番組名の先頭と同じ名前の、昔の別の作品。11 月の放送日のエピソードはない。
 func newFakeTMDB() *fakeTMDB {
 	hagureSeasons := []string{}
 	for i := 1; i <= 18; i++ {
@@ -387,7 +386,7 @@ func newFixture(t *testing.T, maxRequests int) *fixture {
 	return &fixture{db: db, clk: clk, fake: fake, matcher: drama.NewMatcher(db, clk, newClient(t, fake), tokens, slog.New(slog.DiscardHandler), maxRequests)}
 }
 
-// TestMatchHorizon は、ドラマの番組を、TMDB の作品と話に結びつけることを確認する (#1651)。
+// TestMatchHorizon は、ドラマの番組を、TMDB の作品とエピソードに結びつけることを確認する (#1651)。
 func TestMatchHorizon(t *testing.T) {
 	t.Parallel()
 
@@ -412,7 +411,7 @@ func TestMatchHorizon(t *testing.T) {
 			want: new(linkedTo(banshaku, 7, 7, drama.EpisodeSourceTitle)),
 		},
 		{
-			// 1 週遅れて放送する局では、TMDB の放送日に次の話 (第 8 話) が当たる。番組名の話数と食い違うので、番組名の話数で選ぶ。
+			// 1 週遅れて放送する局では、TMDB の放送日に次のエピソード (第 8 話) が当たる。番組名の話数と食い違うので、番組名の話数で選ぶ。
 			name: "delayed by a week", serviceID: bsService, start: jst(21, 2, 0), end: jst(21, 2, 30),
 			title: banshakuEpisode7, genres: genreDrama,
 			want: new(linkedTo(banshaku, 7, 7, drama.EpisodeSourceTitle)),
@@ -424,7 +423,7 @@ func TestMatchHorizon(t *testing.T) {
 			want: new(linkedTo(banshaku, 7, 8, drama.EpisodeSourceAirDate)),
 		},
 		{
-			// 再放送は放送日では選べない。シーズンがいくつもある作品は、どのシーズンの話か決められないので、作品だけに結びつける。
+			// 再放送は放送日では選べない。シーズンがいくつもある作品は、どのシーズンのエピソードか決められないので、作品だけに結びつける。
 			name: "rerun of a series with many seasons", serviceID: grService, start: jst(16, 12, 0), end: jst(16, 13, 0),
 			title: "懐ドラ「はぐれ刑事純情派２」　＃３🈞", genres: genreDrama,
 			want: new(seriesOnly(hagure)),
@@ -441,19 +440,19 @@ func TestMatchHorizon(t *testing.T) {
 			want: new(linkedTo(sukeban, 1, 27, drama.EpisodeSourceTitle)),
 		},
 		{
-			// 作品名の一部で探すと、作品名の一致しない候補しか出ない。放送日の話がある候補だけに結びつけ、アニメは候補にしない。
+			// 作品名の一部で探すと、作品名の一致しない候補しか出ない。放送日のエピソードがある候補だけに結びつけ、アニメは候補にしない。
 			name: "partial title confirmed by the air date", serviceID: grService, start: jst(20, 23, 0), end: jst(20, 23, 54),
 			title: "真田十勇士　＃５", genres: genreDrama,
 			want: new(linkedTo(sanada, 1, 5, drama.EpisodeSourceAirDate)),
 		},
 		{
-			// 空白の後ろにサブタイトルが付いた番組名は、そのままでは見つからない。先頭 (南田南弁護士は天才肌) で探し、放送日の話で確認して結びつける。
+			// 空白の後ろにサブタイトルが付いた番組名は、そのままでは見つからない。先頭 (南田南弁護士は天才肌) で探し、放送日のエピソードで確認して結びつける。
 			name: "subtitle after a space", serviceID: grService, start: jst(16, 22, 0), end: jst(16, 22, 54),
 			title: "南田南弁護士は天才肌　嘘をつくのは悪いことです！　＃０５🈑🈓", genres: genreDrama,
 			want: new(linkedTo(minamida, 1, 5, drama.EpisodeSourceAirDate)),
 		},
 		{
-			// 頭と同じ名前の作品でも、放送日の話がなければ、別の作品とみなして結びつけない。
+			// 頭と同じ名前の作品でも、放送日のエピソードがなければ、別の作品とみなして結びつけない。
 			name: "head that names another series", serviceID: grService, start: jst(18, 22, 0), end: jst(18, 22, 54),
 			title: "名探偵　消えた時計の謎　＃３", genres: genreDrama,
 			want: &matchRow{SeriesID: nil, Season: nil, Episode: nil, SeriesSource: nil, EpisodeSource: nil, Finalized: false},
@@ -478,6 +477,10 @@ func TestMatchHorizon(t *testing.T) {
 		insertProgram(t, f.db, p.serviceID, int64(i+1), p.start, p.end, p.title, p.genres)
 	}
 	recordingID := insertRecording(t, f.db, grService, jst(15, 22, 15), jst(15, 23, 9))
+	// 番組と同じ時刻に始まる、時刻予約の録画。
+	timeRecordingID := insertRecording(t, f.db, grService, jst(15, 22, 15), jst(15, 23, 9))
+	_, err := f.db.Exec(t.Context(), `UPDATE recordings SET event_id = NULL WHERE id = $1`, timeRecordingID)
+	require.NoError(t, err)
 
 	result, err := f.matcher.MatchHorizon(t.Context())
 	require.NoError(t, err)
@@ -500,13 +503,13 @@ func TestMatchHorizon(t *testing.T) {
 	assert.NotContains(t, requests, "/3/search/tv?夜ドラ", "promotions are not looked up")
 	assert.Contains(t, requests, "/3/search/tv?晩酌の流儀5~秋冬篇~", "the full title is tried first")
 
-	// 録画にも、番組の結びつきをコピーする。
-	episodes, err := drama.ListRecordingEpisodes(t.Context(), f.db, []uuid.UUID{recordingID})
+	// 録画にも、番組の結びつきをコピーする。時刻予約の録画にはコピーしない。
+	episodes, err := drama.ListRecordingEpisodes(t.Context(), f.db, []uuid.UUID{recordingID, timeRecordingID})
 	require.NoError(t, err)
 	assert.Equal(t, []*drama.LinkedEpisode{{
 		SeriesID: moPapa, SeriesName: new("もうパパ！"), SeriesOriginalName: new("もうパパ！"), SeasonNumber: new(int32(1)), EpisodeNumber: new(int32(7)),
 		EpisodeName: new("第7話の名前"), SeriesSource: drama.SeriesSourceSearch, EpisodeSource: drama.EpisodeSourceAirDate,
-	}}, episodes)
+	}, nil}, episodes)
 
 	// キャッシュが新しい間は、問い合わせ直さない。
 	f.clk.Advance(time.Hour)

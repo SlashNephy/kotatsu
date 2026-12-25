@@ -26,7 +26,7 @@ func writeArtifact(t *testing.T, dataDir, name string, size int) {
 }
 
 // TestClearArtifacts は、libraries/ の下と、前に消しきれずに残った保存先だけを数えて消し、データディレクトリのほかのもの
-// (録画のセグメントの生成物、キャプチャ、字幕のモデル) を残すことを確認する (#1896)。
+// (録画のセグメントの生成ファイル、キャプチャ、字幕のモデル) を残すことを確認する (#1896)。
 func TestClearArtifacts(t *testing.T) {
 	t.Parallel()
 
@@ -35,7 +35,7 @@ func TestClearArtifacts(t *testing.T) {
 	outside := []string{"0199f0a0-0000-7000-8000-00000000beef/index", "captures/user/capture.png", "whisper/ggml-model.bin", "librariesx/keep"}
 	tests := []struct {
 		name string
-		// artifacts は、置く生成物の名前と大きさ。
+		// artifacts は、置く生成ファイルの名前と大きさ。
 		artifacts map[string]int
 		// dirs は、置く空のディレクトリ。
 		dirs       []string

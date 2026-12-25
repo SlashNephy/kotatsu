@@ -2,7 +2,7 @@
 //
 // internal/testutil/simkltest のモックの Simkl を、決まったアドレスで待ち受けさせる。認可のエンドポイントは、人の操作をまねず、
 // その場でコードを作って redirect_uri に戻す。Kotatsu は、設定の simkl.url (KOTATSU_SIMKL_URL) をこのアドレスに向ける。
-// 制御用のエンドポイント (本物の Simkl にはないもの) は、別のアドレスで待ち受け、ウォッチリストを変え、受け取った見た話を返す。
+// 制御用のエンドポイント (本物の Simkl にはないもの) は、別のアドレスで待ち受け、ウォッチリストを変え、受け取った、見たエピソードを返す。
 // 制御用のアドレスは、検証の一式の外から届かないところにする。
 package main
 
@@ -76,7 +76,7 @@ type controlRequest struct {
 	Removed bool `json:"removed"`
 }
 
-// controlHandler は、PUT /watchlist でウォッチリストを置き換え、GET /history で受け取った見た話を返す。
+// controlHandler は、PUT /watchlist でウォッチリストを置き換え、GET /history で受け取った、見たエピソードを返す。
 func controlHandler(fake *simkltest.Server) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /watchlist", func(w http.ResponseWriter, r *http.Request) {

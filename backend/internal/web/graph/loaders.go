@@ -50,11 +50,11 @@ type Loaders struct {
 	ProgramRecorded *dataloader.Loader[query.ProgramSpan, bool]
 	// ProgramRecordings は、番組の放送時間に重なる録画 (#1121)。番組表の番組ごとに引かず、まとめて引く (#2368)。
 	ProgramRecordings *dataloader.Loader[query.ProgramSpan, []*model.Recording]
-	// ProgramAnimeEpisodes は、番組に結びついた話 (設計書 3.8)。番組表の番組ごとに DB に問い合わせず、まとめて引く。
+	// ProgramAnimeEpisodes は、番組に結びついたエピソード (設計書 3.8)。番組表の番組ごとに DB に問い合わせず、まとめて引く。
 	ProgramAnimeEpisodes *dataloader.Loader[anime.ProgramStart, []*anime.LinkedEpisode]
-	// ProgramDramaEpisodes は、番組に結びついた TMDB の作品と話 (設計書 3.9)。結びついていなければ nil。番組ごとに DB に問い合わせず、まとめて読む (#2828)。
+	// ProgramDramaEpisodes は、番組に結びついた TMDB の作品とエピソード (設計書 3.9)。結びついていなければ nil。番組ごとに DB に問い合わせず、まとめて読む (#2828)。
 	ProgramDramaEpisodes *dataloader.Loader[drama.ProgramStart, *drama.LinkedEpisode]
-	// RecordingDramaEpisodes は、録画に結びついた TMDB の作品と話 (設計書 3.9)。結びついていなければ nil。録画ごとに DB に問い合わせず、まとめて読む (#2828)。
+	// RecordingDramaEpisodes は、録画に結びついた TMDB の作品とエピソード (設計書 3.9)。結びついていなければ nil。録画ごとに DB に問い合わせず、まとめて読む (#2828)。
 	RecordingDramaEpisodes *dataloader.Loader[uuid.UUID, *drama.LinkedEpisode]
 	// JikkyoAccess は、ユーザーが実況を使えるかどうか (設計書 7.4)。一覧のサービスごとに引かず、リクエストにつき 1 度だけ読む。
 	JikkyoAccess *dataloader.Loader[uuid.UUID, domain.JikkyoAccess]
@@ -231,7 +231,7 @@ func loadCMReports(ctx context.Context, db *pgxpool.Pool, ids []uuid.UUID) ([]cm
 	return reports, make([]error, len(ids))
 }
 
-// loadProgramAnimeEpisodes は、keys の番組ごとに、結びついた話を返す (設計書 3.8)。話と作品は、番組の数によらず 1 回ずつ問い合わせる。
+// loadProgramAnimeEpisodes は、keys の番組ごとに、結びついたエピソードを返す (設計書 3.8)。エピソードと作品は、番組の数によらず 1 回ずつ問い合わせる。
 func loadProgramAnimeEpisodes(ctx context.Context, db *pgxpool.Pool, keys []anime.ProgramStart) ([][]*anime.LinkedEpisode, []error) {
 	episodes, err := anime.ListProgramEpisodes(ctx, db, keys)
 	if err != nil {
@@ -241,7 +241,7 @@ func loadProgramAnimeEpisodes(ctx context.Context, db *pgxpool.Pool, keys []anim
 	return episodes, make([]error, len(keys))
 }
 
-// loadProgramDramaEpisodes は、keys の番組ごとに、結びついた TMDB の作品と話を返す (設計書 3.9)。DB への問い合わせは、番組の数によらない。
+// loadProgramDramaEpisodes は、keys の番組ごとに、結びついた TMDB の作品とエピソードを返す (設計書 3.9)。DB への問い合わせは、番組の数によらない。
 func loadProgramDramaEpisodes(ctx context.Context, db *pgxpool.Pool, keys []drama.ProgramStart) ([]*drama.LinkedEpisode, []error) {
 	episodes, err := drama.ListProgramEpisodes(ctx, db, keys)
 	if err != nil {
@@ -251,7 +251,7 @@ func loadProgramDramaEpisodes(ctx context.Context, db *pgxpool.Pool, keys []dram
 	return episodes, make([]error, len(keys))
 }
 
-// loadRecordingDramaEpisodes は、録画 ids ごとに、結びついた TMDB の作品と話を返す (設計書 3.9)。DB への問い合わせは、録画の数によらない。
+// loadRecordingDramaEpisodes は、録画 ids ごとに、結びついた TMDB の作品とエピソードを返す (設計書 3.9)。DB への問い合わせは、録画の数によらない。
 func loadRecordingDramaEpisodes(ctx context.Context, db *pgxpool.Pool, ids []uuid.UUID) ([]*drama.LinkedEpisode, []error) {
 	episodes, err := drama.ListRecordingEpisodes(ctx, db, ids)
 	if err != nil {

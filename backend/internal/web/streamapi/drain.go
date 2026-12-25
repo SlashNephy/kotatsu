@@ -34,7 +34,7 @@ func (d *Drainer) Draining() <-chan struct{} {
 	return d.draining
 }
 
-// Drain は、通知を始め、ライブ視聴と録画とタイムシフトのストリームがなくなるか、timeout が過ぎるか、ctx が終わるまで待つ。
+// Drain は、通知を始め、ライブ視聴と録画とタイムシフトとライブラリのファイルのストリームがなくなるか、timeout が過ぎるか、ctx が終わるまで待つ。
 // データ放送のストリームは、ライブ視聴をつなぎ直しても張り直さないので、待たない。
 func (d *Drainer) Drain(ctx context.Context, timeout time.Duration) {
 	d.start()
@@ -42,11 +42,21 @@ func (d *Drainer) Drain(ctx context.Context, timeout time.Duration) {
 	defer cancel()
 	ticker := time.NewTicker(drainPollInterval)
 	defer ticker.Stop()
-	for d.streams.Streams(StreamKindLive)+d.streams.Streams(StreamKindRecording)+d.streams.Streams(StreamKindTimeshift) > 0 {
+	for d.reconnecting() > 0 {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 	}
+}
+
+// reconnecting は、通知を受けたプレイヤーがつなぎ直すストリームの、流している最中の数を返す。
+func (d *Drainer) reconnecting() int {
+	n := 0
+	for _, kind := range []StreamKind{StreamKindLive, StreamKindRecording, StreamKindTimeshift, StreamKindLibrary} {
+		n += d.streams.Streams(kind)
+	}
+
+	return n
 }

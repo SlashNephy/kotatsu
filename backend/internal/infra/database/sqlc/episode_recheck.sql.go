@@ -24,7 +24,7 @@ type DisableReservationForRecordedEpisodeParams struct {
 	ID        uuid.UUID
 }
 
-// 録り始めに同じ回を録画済みと分かった予約を、理由を付けて無効にする (#1500)。有効なままのときだけ変える。
+// 録り始めに同じエピソードを録画済みと分かった予約を、理由を付けて無効にする (#1500)。有効なままのときだけ変える。
 // 録画の行を消しても、予約を有効のまま残すと、スケジューラがまた録り始めるからである。
 func (q *Queries) DisableReservationForRecordedEpisode(ctx context.Context, arg DisableReservationForRecordedEpisodeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, disableReservationForRecordedEpisode, arg.ServiceID, arg.Now, arg.ID)
@@ -84,8 +84,8 @@ type GetRecordingEpisodeSourceRow struct {
 	AnimeCount    *float64
 }
 
-// 録画の回を読むための、番組のシリーズの記述子の話数と、録画が 1 つの話に結びついたときの TID と話数。
-// 録画の話が 1 つだけで、1 話分のときに限る (ListRecordedEpisodes とそろえる)。
+// 録画のエピソードを読み取るための、番組のシリーズの記述子の話数と、録画が 1 つのエピソードに結びついたときの TID と話数。
+// 録画のエピソードが 1 つだけで、1 話分のときに限る (ListRecordedEpisodes とそろえる)。
 func (q *Queries) GetRecordingEpisodeSource(ctx context.Context, id uuid.UUID) (GetRecordingEpisodeSourceRow, error) {
 	row := q.db.QueryRow(ctx, getRecordingEpisodeSource, id)
 	var i GetRecordingEpisodeSourceRow
@@ -113,8 +113,8 @@ FROM reservations r
 WHERE r.id = $1
 `
 
-// 録り始めに EIT[p/f] で同じ回かを確認し直す (#1500、設計書 5.1)。
-// 予約の録画を、録り始めに同じ回かを確認し直す対象かどうか。同じ回をまとめる設定 (#1498) を入れた有効なルールが作ったルール予約で、
+// 録り始めに EIT[p/f] で同じエピソードかを確認し直す (#1500、設計書 5.1)。
+// 予約の録画を、録り始めに同じエピソードかを確認し直す対象かどうか。同じエピソードをまとめる設定 (#1498) を入れた有効なルールが作ったルール予約で、
 // 結び付いた有効なルールのどれもがその設定を入れているものだけを対象にする。設定を入れていない有効なルールも一致していれば、
 // そのルールが受け持って録るので、見直さない。人が有効に戻した予約 (episode_recheck_waived) も見直さない。
 func (q *Queries) IsEpisodeRecheckTarget(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -161,12 +161,12 @@ type ListEarlierRecordedEpisodesRow struct {
 	AnimeCount    *float64
 }
 
-// 録り始めた録画 (api_id) と比較する「録った回」(#1500)。録画履歴のうち @since より後に始まったものと、ほかの録画ソフトから
-// 引き継いだもの (期間で切らない)、それに、この録画より先に作った録画中の録画。録画履歴は、正常に終了し、ドロップが閾値以下で、
-// スクランブルの警告のない録画だけを持つ (設計書 4.4)。同じ番組の録画 (取り消して戻した続きなど) は除く。
-// 先に作った録画に限るのは、同時に始まった同じ回の録画が、互いを録画済みとみなして両方やめないためである。api_id は録画を作るときに
-// 振る番号で、EPGStation から取り込んだ録画は取り込み元の ID を引き継ぐが、取り込むのは録り終えた録画だけなので、録画中の録画では作った順になる。
-// 同じ回の録画が複数あれば、最初に一致したものを取得するので、決まった順で返す (#1985)。
+// 録り始めた録画 (api_id) と比較する「録画済みのエピソード」(#1500)。録画履歴のうち @since より後に始まったものと、ほかの録画ソフトから
+// インポートしたもの (期間で切らない)、それに、この録画より先に作った録画中の録画。録画履歴は、正常に終了し、ドロップが閾値以下で、
+// スクランブルの警告のない録画だけを持つ (設計書 4.4)。同じ番組の録画 (無効にしてから有効に戻した続きなど) は除く。
+// 先に作った録画に限るのは、同時に始まった同じエピソードの録画が、互いを録画済みとみなして両方やめないためである。api_id は録画を作るときに
+// 振る番号で、EPGStation からインポートした録画はインポート元の ID を引き継ぐが、インポートするのは録り終えた録画だけなので、録画中の録画では作った順になる。
+// 同じエピソードの録画が複数あれば、最初に一致したものを取得するので、決まった順で返す (#1985)。
 func (q *Queries) ListEarlierRecordedEpisodes(ctx context.Context, arg ListEarlierRecordedEpisodesParams) ([]ListEarlierRecordedEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listEarlierRecordedEpisodes,
 		arg.Since,

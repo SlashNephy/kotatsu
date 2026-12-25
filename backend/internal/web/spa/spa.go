@@ -103,7 +103,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.serveIndex(w, r)
+	h.serveIndex(w, r, name)
+}
+
+// setEmbedderPolicy は、文書と worker に、CORP のないほかのオリジンのリソースを読ませないようにする (設計書 10.4)。
+// COOP と合わせて返すと、画面が crossOriginIsolated になり、映像を複数のスレッドでデコードできる (設計書 7.2)。
+// worker のスクリプトにも付けないと、ブラウザが読み込まないので、すべてのファイルに付ける。
+func setEmbedderPolicy(header http.Header) {
+	header.Set("Cross-Origin-Embedder-Policy", "require-corp")
+}
+
+// keepsOpener は、name が、ポップアップを開いた画面とのつながり (window.opener) を残す画面かどうかを返す。
+// MCP のクライアントは、認可の画面 (authorize) をポップアップで開くことがある。ログインしていなければ login の下の画面を通って戻る。
+// 途中の 1 つでも COOP を返すとつながりは切れ、クライアントのサイトへ戻っても元に戻らない。
+func keepsOpener(name string) bool {
+	return name == "authorize" || name == "login" || strings.HasPrefix(name, "login/")
 }
 
 func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, name string) {
@@ -116,11 +130,12 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, name string)
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
+	setEmbedderPolicy(w.Header())
 	// http.FileServerFS も、パスを整えてから、app の中だけを探す。
 	h.files.ServeHTTP(w, r)
 }
 
-func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request, name string) {
 	raw := make([]byte, nonceBytes)
 	if _, err := rand.Read(raw); err != nil {
 		h.logger.ErrorContext(r.Context(), "failed to generate a CSP nonce", slog.Any("error", err))
@@ -137,6 +152,10 @@ func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	header.Set("Content-Security-Policy", ContentSecurityPolicy(nonce))
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Referrer-Policy", "same-origin")
+	setEmbedderPolicy(header)
+	if !keepsOpener(name) {
+		header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	}
 	body := bytes.ReplaceAll(h.index, []byte(noncePlaceholder), []byte(nonce))
 	if r.Method == http.MethodHead {
 		return

@@ -31,6 +31,7 @@ import { destinationNames, type AnimeRecordDestinationName } from '../animeRecor
 import { useDataChanges } from '../changes/DataChanges';
 import { useAnimeWishlistImportOnOpen } from './useAnimeWishlistImportOnOpen';
 import { EmptyState, ProgramTitle, useNow, zonedFormat } from '../futon';
+import { useBroadcastEnd } from './useBroadcastEnd';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -55,7 +56,7 @@ const dateTimeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// maxRecordedEpisodes は、カードに並べる、まだ見ていない録画の数の上限。次に見る話が分かるよう、最も古い話の 1 件だけにし、
+// maxRecordedEpisodes は、カードに並べる、まだ見ていない録画の数の上限。次に見るエピソードが分かるよう、最も古いエピソードの 1 件だけにし、
 // 残りは数だけを示す (#2631)。
 const maxRecordedEpisodes = 1;
 
@@ -71,9 +72,9 @@ const periodColors: Partial<Record<Period, string>> = {
   ended: 'gray',
 };
 
-// AnimeLibrary は、ログイン中のユーザーが Annict と AniList で「見たい」「見てる」にした作品を、作品ごとに、次の話、次の放送、
+// AnimeLibrary は、ログイン中のユーザーが Annict と AniList で「見たい」「見てる」にした作品を、作品ごとに、次に見るエピソード、次の放送、
 // まだ見ていない録画と並べる (視聴管理の画面。設計書 3.8、10.3、#1231)。ルールを作るのと予約は、予約の画面の「見たいリスト」タブと
-// 同じ処理を使い、視聴者には出さない (設計書 9.7)。
+// 同じ処理を使い、視聴者ロールのユーザーには出さない (設計書 9.7)。
 export function AnimeLibrary({
   filters,
   streaming,
@@ -202,6 +203,10 @@ export function AnimeLibrary({
   const now = useNow(60_000);
 
   const library = data.animeLibrary;
+  useBroadcastEnd(
+    library.works.flatMap((work) => work.broadcasts.map(({ program }) => program.endAt)),
+    () => setFetchKey((value) => value + 1),
+  );
   useAnimeWishlistImportOnOpen(library.enabled && library.imports.length > 0);
   const canEdit = data.viewer.role !== 'VIEWER';
   if (!library.enabled) {
@@ -384,12 +389,12 @@ function WorkCard({
   const broadcast = nextBroadcastOf(work, excludeReruns);
   const period = periodOf(work, now, excludeReruns);
   const periodColor = periodColors[period];
-  // 見終えた話数が分かれば、まだ見ていない話の録画から選ぶ。分からなければ、見たかを示さずにすべての録画から選ぶ。
+  // 見終えた話数が分かれば、まだ見ていないエピソードの録画から選ぶ。分からなければ、見たかを示さずにすべての録画から選ぶ。
   const recorded = work.recordedEpisodes
     .filter((episode) => episode.watched !== true)
     .toSorted((a, b) => (a.countStart ?? 0) - (b.countStart ?? 0));
   const shown = recorded.slice(0, maxRecordedEpisodes);
-  // 次の話の放送がこれから始まるときは、見たことを記録するボタンを出さない (#2630)。
+  // 次のエピソードの放送がこれから始まるときは、見たことを記録するボタンを出さない (#2630)。
   const nextAired = next?.number != null && episodeAired(work, next.number, now);
 
   // 作品の画像がなければ (読めなければ)、その作品の最も新しい録画の代表画像を出す (#1235)。
@@ -535,7 +540,7 @@ function WorkCard({
           )}
           {work.tid != null && next?.number != null && nextAired && (
             <Group gap="xs">
-              {/* 次の話が進んだら、記録を頼んだ表示を消して、次の話のボタンにする。 */}
+              {/* 次のエピソードが進んだら、記録を頼んだ表示を消して、次のエピソードのボタンにする。 */}
               <RecordAnimeButton
                 key={next.number}
                 input={{ tid: work.tid, episode: next.number, title: work.title }}
@@ -683,7 +688,7 @@ export function Broadcast({
   );
 }
 
-// RecordedEpisodeButtons は、録画のある話の再生のボタン。2 局以上で録った話はどの局の録画かを選べるよう、局ごとにボタンを並べる。
+// RecordedEpisodeButtons は、録画のあるエピソードの再生のボタン。2 局以上で録ったエピソードはどの局の録画かを選べるよう、局ごとにボタンを並べる。
 function RecordedEpisodeButtons({ episode }: { episode: RecordedEpisode }) {
   const { t } = useTranslation();
   const label =

@@ -3,6 +3,7 @@ package kago_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"uuid"
 
@@ -41,6 +42,21 @@ func TestWriteFile(t *testing.T) {
 	got, err = os.ReadFile(filepath.Join(mount, rel))
 	require.NoError(t, err)
 	assert.Equal(t, "short", string(got))
+	assertNoTemporaryFile(t, filepath.Dir(filepath.Join(mount, rel)))
+}
+
+// TestWriteFileLongName は、名前が長さの上限 (255 バイト) いっぱいのファイルも書けることを確認する。
+func TestWriteFileLongName(t *testing.T) {
+	t.Parallel()
+
+	mount := t.TempDir()
+	store := kago.New(map[string]string{poolMain: mount}, nil)
+	rel := filepath.Join("GR", strings.Repeat("あ", 82)+"a.chapter")
+
+	require.NoError(t, store.WriteFile(poolMain, rel, []byte("content")))
+	got, err := os.ReadFile(filepath.Join(mount, rel))
+	require.NoError(t, err)
+	assert.Equal(t, "content", string(got))
 	assertNoTemporaryFile(t, filepath.Dir(filepath.Join(mount, rel)))
 }
 
@@ -157,8 +173,8 @@ func TestWriteFileUnknownPool(t *testing.T) {
 	require.ErrorIs(t, store.WriteFile(poolUnmounted, "index", []byte("written")), kago.ErrPoolNotMounted)
 }
 
-// TestWriteFileDataLocation は、生成物を録画のプールでなく、データディレクトリの「セグメントのファイルの ID/名前」に書き、
-// 別のファイルの ID の生成物と混ぜないことを確認する (設計書 5.6、#2350)。
+// TestWriteFileDataLocation は、生成ファイルを録画のプールでなく、データディレクトリの「セグメントのファイルの ID/名前」に書き、
+// 別のファイルの ID の生成ファイルと混ぜないことを確認する (設計書 5.6、#2350)。
 func TestWriteFileDataLocation(t *testing.T) {
 	t.Parallel()
 
@@ -178,7 +194,7 @@ func TestWriteFileDataLocation(t *testing.T) {
 	entries, err := os.ReadDir(mount)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
-	// データディレクトリがなければ、生成物を書かない。
+	// データディレクトリがなければ、生成ファイルを書かない。
 	loc := kago.DataLocation(first, kago.IndexFileName)
 	require.ErrorIs(t, kago.New(map[string]string{poolMain: mount}, nil).WriteFile(loc.PoolID, loc.Path, []byte("i")), kago.ErrPoolNotMounted)
 }

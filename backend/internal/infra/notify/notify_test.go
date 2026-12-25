@@ -168,10 +168,9 @@ func waitListening(t *testing.T, pool *pgxpool.Pool) {
 func migratedPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	return pool
 }
@@ -275,4 +274,21 @@ func TestLoopRetriesFirstPoll(t *testing.T) {
 	}
 	cancel()
 	require.NoError(t, <-done)
+}
+
+// TestWatcherPollsAgainAfterDatabaseHangs は、ポーリングの問い合わせが、DB への接続が応答のないまま詰まって返らなくても、打ち切ってやり直し、
+// DB が戻ったら変更を通知することを確認する。
+func TestWatcherPollsAgainAfterDatabaseHangs(t *testing.T) {
+	t.Parallel()
+
+	pool := migratedPool(t)
+	db := databasetest.NewSwitch(t, pool)
+	watcher := startWatcher(t, db.Pool, notify.WatcherOptions{UseListen: false, PollInterval: 50 * time.Millisecond})
+
+	db.Hang()
+	require.Eventually(t, func() bool { return db.Hung() > 0 }, waitTimeout, 10*time.Millisecond)
+	db.Up()
+	version := publish(t, pool, channel)
+	waitChange(t, watcher)
+	assert.Equal(t, version, watcher.Version(channel))
 }

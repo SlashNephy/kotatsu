@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 )
 
 // importCheckInterval は、取り込み直す時期が来たかを確認する間隔。取り込めなかった取り込み元を、1 時間後に問い合わせ直すのにも使う。
@@ -17,6 +19,10 @@ const importCheckInterval = time.Hour
 // importTimeout は、取り込みのジョブの時間の上限 (付録 A)。Annict と AniList から作品 ID を取得するときは、
 // 間を空けて 1 つずつ、60 回ほど問い合わせるので、River の既定の 1 分では足りない。
 const importTimeout = 15 * time.Minute
+
+// lookupTimeout は、しょぼいカレンダーと NICOLOG に問い合わせるジョブの時間の上限 (付録 A)。間を空けて 1 つずつ、20 回ほど問い合わせ、
+// ほかのジョブの問い合わせが終わるのも待つので、River の既定の 1 分では足りない。
+const lookupTimeout = 15 * time.Minute
 
 // Inserter は、ジョブを入れる River のクライアント。*jobs.Client が満たす。
 type Inserter interface {
@@ -105,7 +111,7 @@ const (
 	MatchModeFinalize = "finalize"
 	// MatchModeBroadcasts は、録画に結びついた作品の、ほかの放送を取得する (#1361)。
 	MatchModeBroadcasts = "broadcasts"
-	// MatchModeImported は、EPGStation から取り込んだ録画を照合する。
+	// MatchModeImported は、EPGStation からインポートした録画を照合する。
 	MatchModeImported = "imported"
 	// MatchModeLibrary は、ライブラリのファイルの放送 (MatchArgs.Library) を照合する (#2930)。
 	MatchModeLibrary = "library"
@@ -120,7 +126,7 @@ const (
 	finalizeInterval = time.Hour
 	// collectBroadcastsInterval は、録画に結びついた作品の、ほかの放送を取得する間隔 (付録 A)。
 	collectBroadcastsInterval = time.Hour
-	// matchImportedInterval は、EPGStation から取り込んだ録画を照合する間隔 (付録 A)。少しずつ照合し、しょぼいカレンダーへの問い合わせを散らす。
+	// matchImportedInterval は、EPGStation からインポートした録画を照合する間隔 (付録 A)。少しずつ照合し、しょぼいカレンダーへの問い合わせを散らす。
 	matchImportedInterval = 10 * time.Minute
 )
 
@@ -130,13 +136,17 @@ type MatchArgs struct {
 	Mode string `json:"mode"`
 	// Library は、MatchModeLibrary で照合する、ライブラリのファイルの放送。
 	Library *LibraryBroadcast `json:"library,omitempty"`
+	// Request は、チャンネルの対応を変えるなど、照合の条件が変わって照合し直すときに、頼むたびに変える ID。それ以外では空にする。
+	// River は、同じ引数のジョブが動いている間は新しいジョブを入れないので、変わる前の条件で動いているジョブと分ける。
+	Request string `json:"request,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = new(MatchArgs)
 
 func (MatchArgs) Kind() string { return "anime_match" }
 
-// InsertOpts は、同じ種類の照合を二重に動かさないようにする。前の照合が長引いても、次の照合はそれを待つ。
+// InsertOpts は、同じ種類の定期の照合を二重に動かさないようにする。前の照合が長引いても、次の照合はそれを待つ。
+// Request を付けた照合は、動いている定期の照合を待たずに動かす。
 func (MatchArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
 		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateScheduled,
@@ -155,6 +165,11 @@ var _ river.Worker[MatchArgs] = new(MatchWorker)
 // NewMatchWorker は MatchWorker を作る。
 func NewMatchWorker(matcher *Matcher) *MatchWorker {
 	return &MatchWorker{WorkerDefaults: river.WorkerDefaults[MatchArgs]{}, matcher: matcher}
+}
+
+// Timeout は、照合のジョブの時間の上限を返す。
+func (w *MatchWorker) Timeout(*river.Job[MatchArgs]) time.Duration {
+	return lookupTimeout
 }
 
 func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error {
@@ -193,13 +208,13 @@ func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 
 // MatchPeriodicJobs は、アニメの番組を照合する定期ジョブを返す。
 // EPG の変更の記録は 1 分ごとに、これから 1 週間の番組は 6 時間ごとに、放送が終わった番組の確定は 1 時間ごとに、
-// EPGStation から取り込んだ録画は 10 分ごとに照合する。
+// EPGStation からインポートした録画は 10 分ごとに照合する。
 func MatchPeriodicJobs() []*river.PeriodicJob {
 	periodic := func(mode string, interval time.Duration) *river.PeriodicJob {
 		return river.NewPeriodicJob(
 			river.PeriodicInterval(interval),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return MatchArgs{Mode: mode, Library: nil}, nil
+				return MatchArgs{Mode: mode, Library: nil, Request: ""}, nil
 			},
 			&river.PeriodicJobOpts{ID: "anime_match_" + mode, RunOnStart: true},
 		)
@@ -215,8 +230,9 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 }
 
 // EnqueueMatchTx は、tx の中で、これから 1 週間の番組を照合し直すジョブを入れる。チャンネルの対応が変わったときに使う。
+// 前の照合が動いていても、変わる前の対応で照合しているかもしれないので、それとは別に動かす。
 func EnqueueMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter) error {
-	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: MatchArgs{Mode: MatchModeHorizon, Library: nil}, InsertOpts: nil}}); err != nil {
+	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: MatchArgs{Mode: MatchModeHorizon, Library: nil, Request: id.New().String()}, InsertOpts: nil}}); err != nil {
 		return fmt.Errorf("failed to enqueue the anime match: %w", err)
 	}
 

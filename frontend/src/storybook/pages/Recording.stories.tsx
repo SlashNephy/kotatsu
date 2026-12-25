@@ -137,6 +137,11 @@ export const Partial: Story = {
   },
 };
 
+// 途中で中止した録画。録れた分は再生できる。
+export const Stopped: Story = {
+  args: { overrides: recordingsWith({ ...ended(), state: 'STOPPED' }) },
+};
+
 // 失敗した理由ごとの表示。
 const failureReasons = [
   'TUNER_UNAVAILABLE',
@@ -340,7 +345,7 @@ export const NoThumbnail: Story = {
   },
 };
 
-// 視聴者 (録画を消したり、タグを付けたりできない) から見たとき。
+// 視聴者ロールのユーザー (録画を消したり、タグを付けたりできない) から見たとき。
 export const AsViewer: Story = {
   args: {
     overrides: merge(recordingsWith({ ...ended(), state: 'COMPLETED' }), asViewer('VIEWER')),

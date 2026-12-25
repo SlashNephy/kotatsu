@@ -1,7 +1,7 @@
-// Package fileimport は、保存先プールにある、Kotatsu が録っていない TS を、録画として取り込む (設計書 6.5、#1734)。
+// Package fileimport は、保存先プールにある、Kotatsu が録っていない TS を、録画としてインポートする (設計書 6.5、#1734)。
 //
 // 番組の情報は、ファイルの先頭と終わりを読み、PAT と PMT、SDT、EIT[p/f]、TOT から求める。
-// Kotatsu にあるサービスの TS だけを取り込み、ほかは理由を付けて飛ばす。
+// Kotatsu にあるサービスの TS だけをインポートし、ほかは理由を付けて飛ばす。
 package fileimport
 
 import (

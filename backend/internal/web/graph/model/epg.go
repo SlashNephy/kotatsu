@@ -80,7 +80,7 @@ type Program struct {
 	ServiceKey int64 `json:"-"`
 	// SharedFromKey は、イベント共有の元のサービスの Mirakurun のサービス ID。元がなければ 0。スキーマには出さない。
 	SharedFromKey int64 `json:"-"`
-	// RelayedToKeys は、イベントリレーの引き継ぎ先の番組。引き継がなければ空。スキーマには出さない。
+	// RelayedToKeys は、イベントリレーのリレー先の番組。リレー先がなければ空。スキーマには出さない。
 	RelayedToKeys []*domain.RelayedProgram `json:"-"`
 }
 
@@ -186,7 +186,7 @@ type Reservation struct {
 	// Key と ServiceKey は、予約の ID と Mirakurun のサービス ID。スキーマには出さない。
 	Key        uuid.UUID `json:"-"`
 	ServiceKey int64     `json:"-"`
-	// DisabledServiceKey は、先に同じ回を録った局の Mirakurun のサービス ID (#1500)。分からなければ nil。スキーマには出さない。
+	// DisabledServiceKey は、先に同じエピソードを録った局の Mirakurun のサービス ID (#1500)。分からなければ nil。スキーマには出さない。
 	DisabledServiceKey *int64 `json:"-"`
 }
 

@@ -150,6 +150,40 @@ func TestRuleInput(t *testing.T) {
 	}
 }
 
+// TestRuleInputMemo は、Kotatsu で同じようには表せない項目を、画面に出るルールのメモに残すことを確認する。
+func TestRuleInputMemo(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		edit func(*edcb.AutoAdd)
+		want string
+	}{
+		{name: "すべて表せる", edit: func(*edcb.AutoAdd) {}, want: "EDCB のキーワード予約 #7 からインポートしました。"},
+		{
+			name: "Kotatsu にない放送局は外して残す",
+			edit: func(a *edcb.AutoAdd) { a.Search.Services = []uint64{nhk, 4<<32 | 4<<16 | 101} },
+			want: "EDCB のキーワード予約 #7 からインポートしました。\nインポートできなかった項目: Kotatsu にない放送局 400101",
+		},
+		{
+			name: "あいまい検索と無効",
+			edit: func(a *edcb.AutoAdd) { a.Search.Fuzzy, a.RecSetting.RecMode = true, 4 },
+			want: "EDCB のキーワード予約 #7 からインポートしました。\n" +
+				"インポートできなかった項目: あいまい検索 (普通の検索としてインポートした)、無効 (無効のルールとしてインポートした)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			input, err := edcbimport.RuleInput(autoAdd(tt.edit), map[int64]bool{3273601024: true})
+			require.NoError(t, err)
+			assert.Equal(t, []int64{3273601024}, input.Conditions.ServiceIDs)
+			assert.Equal(t, tt.want, input.Memo)
+		})
+	}
+}
+
 func TestTimeRanges(t *testing.T) {
 	t.Parallel()
 

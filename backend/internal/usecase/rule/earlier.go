@@ -13,28 +13,23 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
-// skipEarlierEpisodes は、前の回を録らないルールに一致した放送のうち、追っているシリーズの前の回を外す (設計書 4.4、#1499)。
+// skipEarlierEpisodes は、前のエピソードを録らないルールに一致した放送のうち、追っているシリーズの前のエピソードを外す (設計書 4.4、#1499)。
 //
-// 比較する相手は、録った回 (シリーズ名が一致する録画履歴の全部と、録画中の録画)、予約してある回、弾かれていない候補の放送である。
+// 比較する相手は、録画済みのエピソード (シリーズ名が一致する録画履歴の全部と、録画中の録画)、予約してあるエピソード、弾かれていない候補の放送である。
 // 相手のうち、シリーズ名が完全に一致し、開始がその放送より前で、話数がその放送より大きいものが 1 つでもあれば外す。
 // 外した放送からは、この設定を入れたルールだけを外す。どのルールにも一致しなくなった放送は、予約すべき集合から除き、
-// skipped が nil でなければ、外したルールと理由と一緒に入れる。bundled にある (同じ回をまとめて一部のルールを外した) 放送は、
+// skipped が nil でなければ、外したルールと理由と一緒に入れる。bundled にある (同じエピソードをまとめて一部のルールを外した) 放送は、
 // まとめた理由を優先して出す。
 // removed は、この照合で消えるルール予約の番組。消える予約は、比較する相手にしない (#1724)。
 func skipEarlierEpisodes(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram, skipped, bundled map[programKey]*skippedProgram,
 	removed map[programKey]bool,
 ) error {
-	keys := []programKey{}
-	for key, d := range matched {
-		if slices.ContainsFunc(d.rules, func(r *compiledRule) bool { return r.SkipEarlierEpisodes }) {
-			keys = append(keys, key)
-		}
-	}
+	keys := programsWithRule(matched, func(r *compiledRule) bool { return r.SkipEarlierEpisodes })
 	if len(keys) == 0 {
 		return nil
 	}
-	// 人が取り消した (無効にした) 予約の番組は、外しもせず、比較する相手にもしない。外すと取り消しの記録 (無効の予約) を消してしまう。
+	// 人が無効にした予約の番組は、外しもせず、比較する相手にもしない。外すと無効にした記録 (無効の予約) を消してしまう。
 	cancelled, err := cancelledPrograms(ctx, tx, now)
 	if err != nil {
 		return err
@@ -43,7 +38,6 @@ func skipEarlierEpisodes(
 	if len(keys) == 0 {
 		return nil
 	}
-	slices.SortFunc(keys, compareKeys)
 
 	candidates := make(map[programKey]*episode.Aired, len(keys))
 	series := map[string]bool{}
@@ -64,21 +58,24 @@ func skipEarlierEpisodes(
 		return err
 	}
 
-	for _, key := range keys {
-		target := candidates[key]
+	dropEarlierEpisodes(matched, candidates, opponents, skipped, bundled)
+
+	return nil
+}
+
+// dropEarlierEpisodes は、候補の放送 candidates のうち、同じシリーズの相手 opponents (シリーズ名ごと) より前のエピソードから、
+// 前のエピソードを録らないルールを外す。matched、skipped、bundled の扱いは skipEarlierEpisodes と同じ。
+func dropEarlierEpisodes(
+	matched map[programKey]*desiredProgram, candidates map[programKey]*episode.Aired, opponents map[string][]*episode.Aired,
+	skipped, bundled map[programKey]*skippedProgram,
+) {
+	for key, target := range candidates {
 		later := episode.LaterEpisode(target, opponents[target.Episode.Series])
 		if later == 0 {
 			continue
 		}
 		d := matched[key]
-		removed := []*compiledRule{}
-		d.rules = slices.DeleteFunc(d.rules, func(r *compiledRule) bool {
-			if r.SkipEarlierEpisodes {
-				removed = append(removed, r)
-			}
-
-			return r.SkipEarlierEpisodes
-		})
+		dropped := d.dropRules(func(r *compiledRule) bool { return r.SkipEarlierEpisodes })
 		if len(d.rules) > 0 {
 			// この設定を入れていない別のルールも一致していれば、そのルールが受け持って予約する。
 			continue
@@ -88,22 +85,20 @@ func skipEarlierEpisodes(
 			continue
 		}
 		if s := bundled[key]; s != nil {
-			s.rules = append(s.rules, removed...)
+			s.rules = append(s.rules, dropped...)
 			skipped[key] = s
 
 			continue
 		}
 		skipped[key] = &skippedProgram{
-			row: d.row, rules: removed, reason: SkipReasonEarlierEpisode, lastRecorded: nil, recorded: nil, instead: nil,
+			row: d.row, rules: dropped, reason: SkipReasonEarlierEpisode, lastRecorded: nil, recorded: nil, instead: nil,
 			laterEpisode: later,
 		}
 	}
-
-	return nil
 }
 
-// listEarlierOpponents は、前の回かどうかを比較する相手を、シリーズ名ごとに返す。
-// 相手は、弾かれていない (競合でない) 候補の放送、シリーズ名が series のどれかの録った回、予約してある回である。
+// listEarlierOpponents は、前のエピソードかどうかを比較する相手を、シリーズ名ごとに返す。
+// 相手は、弾かれていない (競合でない) 候補の放送、シリーズ名が series のどれかの録画済みのエピソード、予約してあるエピソードである。
 func listEarlierOpponents(
 	ctx context.Context, tx pgx.Tx, now time.Time, candidates map[programKey]*episode.Aired, series []string,
 	removed map[programKey]bool,
@@ -145,7 +140,7 @@ func listEarlierOpponents(
 	return opponents, nil
 }
 
-// airedOf は、録画か予約の番組名、概要、記述子の話数から回を読む。
+// airedOf は、録画か予約の番組名、概要、記述子の話数からエピソードを読む。
 func airedOf(name, description string, seriesEpisode *int32, startAt time.Time) *episode.Aired {
 	src := &episode.Source{Name: name, Description: description, Extended: "", SeriesEpisode: seriesEpisode, Anime: nil}
 

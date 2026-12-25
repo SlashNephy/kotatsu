@@ -72,13 +72,13 @@ type Server struct {
 	RemovedActivity string
 	// UnknownSeries は、/sync/history で見つからないものとする TMDB の作品の ID。
 	UnknownSeries []string
-	// UnknownEpisodes は、/sync/history で見つからないものとする話 ("S1E3" の形)。
+	// UnknownEpisodes は、/sync/history で見つからないものとするエピソード ("S1E3" の形)。
 	UnknownEpisodes []string
 	// FailNext は、次の API の問い合わせ (認可とトークンを除く) に返す状態コード。0 なら返さない。1 回だけ使う。
 	FailNext int
 	// RejectRefresh なら、トークンの更新を invalid_grant で拒否する。
 	RejectRefresh bool
-	// History は、受け取った見た話。
+	// History は、受け取った、見たエピソード。
 	History []*Watched
 	// Requests は、受け取った API の問い合わせのパス (認可とトークンを含む)。
 	Requests []string
@@ -88,6 +88,8 @@ type Server struct {
 	Refreshes int
 	// OnRefresh は、トークンの更新の問い合わせを受けたとき、更新する前に呼ぶ。nil なら呼ばない。
 	OnRefresh func()
+	// OnListIDs は、ウォッチリストの作品の ID だけを問い合わされたとき、応答を作る前に、Lock を持ったまま呼ぶ。nil なら呼ばない。
+	OnListIDs func()
 
 	// redirectURIs は、アプリに登録したリダイレクト URI。本物と同じく、登録したものにだけ戻す。
 	redirectURIs []string
@@ -133,7 +135,7 @@ func newServer(clientID, clientSecret string, redirectURIs []string) *Server {
 	return &Server{
 		ClientID: clientID, ClientSecret: clientSecret, Account: "simkl-user", mu: sync.Mutex{}, Scope: "", Items: []*Item{},
 		Activity: "2026-01-01T00:00:00Z", RemovedActivity: "2026-01-01T00:00:00Z", UnknownSeries: []string{}, UnknownEpisodes: []string{},
-		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0, OnRefresh: nil,
+		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0, OnRefresh: nil, OnListIDs: nil,
 		redirectURIs: redirectURIs, now: new(clock.Real).Now, server: nil, codes: map[string]*grant{}, access: map[string]*token{}, refresh: map[string]string{}, sequence: 0,
 	}
 }
@@ -416,6 +418,9 @@ func (s *Server) allItems(w http.ResponseWriter, r *http.Request) {
 	idsOnly := q.Get("extended") == "simkl_ids_only"
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if idsOnly && s.OnListIDs != nil {
+		s.OnListIDs()
+	}
 	shows := []any{}
 	for _, item := range s.Items {
 		if !since.IsZero() && !item.UpdatedAt.After(since) {

@@ -29,11 +29,21 @@ ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_i
 
 -- name: ListProgramsInRange :many
 -- 時間帯 [from, to) に重なる番組。
-SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
-  related_items
-FROM programs
-WHERE service_id = ANY(@service_ids::bigint[]) AND end_at > @from_at AND start_at < @to_at
-ORDER BY service_id, start_at, event_id;
+-- 終了時刻が未定の番組は、終わりを始まりとほぼ同じ時刻で保存するので、次の番組が始まるまでを放送中とする。
+-- 次の番組が分からないサービスで、先の時間帯まで伸ばさないよう、from が undecided_until より後なら伸ばさない。
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.end_undecided, p.is_free, p.name, p.description, p.extended, p.genres, p.audios,
+  p.related_items
+FROM programs p
+WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.start_at < @to_at AND (
+  p.end_at > @from_at
+  OR (
+    p.end_undecided AND @from_at <= @undecided_until
+    AND NOT EXISTS (
+      SELECT 1 FROM programs n WHERE n.service_id = p.service_id AND n.start_at > p.start_at AND n.start_at <= @from_at
+    )
+  )
+)
+ORDER BY p.service_id, p.start_at, p.event_id;
 
 -- name: ListCurrentAndUpcomingPrograms :many
 -- now に放送中の番組と、now から to までに始まる番組 (IPTV の XMLTV、#2322)。ListProgramsInRange と同じカラムを返す。
@@ -81,7 +91,7 @@ JOIN recordings r ON r.service_id = k.service_id AND r.event_id = k.event_id AND
 ORDER BY r.start_at, r.id;
 
 -- name: ListRecordedPrograms :many
--- 番組 (サービス, eventId, 放送時間) のうち、録画のあるものを返す (#1278)。失敗した録画は数えない。
+-- 番組 (サービス, eventId, 放送時間) のうち、録画のあるものを返す (#1278)。中止した録画と失敗した録画は数えない。
 -- eventId は使い回されるので、ListProgramRecordings と同じく、放送時間に重なる録画だけを数える。
 WITH k AS (
   SELECT unnest(@service_ids::bigint[]) AS service_id, unnest(@event_ids::bigint[]) AS event_id,
@@ -92,7 +102,7 @@ FROM k
 WHERE EXISTS (
   SELECT 1 FROM recordings r
   WHERE r.service_id = k.service_id AND r.event_id = k.event_id AND r.start_at < k.end_at AND r.end_at > k.start_at
-    AND r.state <> 'failed'
+    AND r.state NOT IN ('stopped', 'failed')
 );
 
 -- name: GetGuideProgram :one

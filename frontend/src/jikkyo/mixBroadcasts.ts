@@ -1,7 +1,7 @@
 import type { JikkyoComment } from './comments';
 import { findPartMarkers, type PartMarker } from './partMarkers';
 
-// 同じ話の別の放送の実況の過去ログを、録画の位置に合わせる (#1361、設計書 7.4)。
+// 同じエピソードの別の放送の実況の過去ログを、録画の位置に合わせる (#1361、設計書 7.4)。
 // 局ごとに CM の位置と長さが違うので、両方の放送の区切りを対応づけ、区間ごとにずらす。
 
 // MatchedMarker は、対応づけた区切り。source は別の放送での時刻、target は録画での時刻 (どちらも秒)。

@@ -52,7 +52,9 @@ type Props = {
   onError?: (error: Error) => void;
   // onLoaded は、プレイリストを読み、再生を始められるようになったときに呼ぶ。
   onLoaded?: () => void;
-  // overlay は、映像の上に重ねるもの (実況のコメント)。
+  // underlay は、映像の上で、蓋 (coverRef) の下に重ねるもの (録画のデータ放送の層)。
+  underlay?: ReactNode;
+  // overlay は、映像と蓋の上に重ねるもの (実況のコメント)。
   overlay?: ReactNode;
   // controls は、映像の上に重ねる操作バー。重ねたもの (overlay) より上に置き、操作を受ける。
   controls?: ReactNode;
@@ -117,6 +119,7 @@ export function HlsPlayer({
   startPosition,
   onError,
   onLoaded,
+  underlay,
   overlay,
   controls,
   onMedia,
@@ -304,7 +307,8 @@ export function HlsPlayer({
     // autoplay のままだと、プレイリストを読み終えたときに、ブラウザが再生を始める。
     // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
     video.autoplay = !stayPaused;
-    void import('hls.js').then(({ default: HlsClass }) => {
+    const startHls = async () => {
+      const { default: HlsClass } = await import('hls.js');
       if (destroyed) {
         return;
       }
@@ -437,6 +441,12 @@ export function HlsPlayer({
       instance.loadSource(url);
       instance.attachMedia(video);
       hlsRef.current = instance;
+    };
+    // hls.js のコードを読めなければ (通信が切れたときなど)、切れたときと同じく通知し、画面につなぎ直させる。
+    startHls().catch((error: unknown) => {
+      if (!destroyed) {
+        handlers.current.onError?.(error instanceof Error ? error : new Error(String(error)));
+      }
     });
 
     // ライブを一時停止したら、プレイリストもセグメントも読まない (#534)。読み続けると、kyusu はセグメントを要求されないので
@@ -547,10 +557,12 @@ export function HlsPlayer({
           className={classes.media}
           style={{ ...cropStyle(crop), ...brightnessStyle(brightness) }}
         />
-        {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。 */}
-        <div ref={coverElementRef} className={classes.cover} hidden>
-          <canvas />
-        </div>
+      </div>
+      {underlay !== undefined && <div className={classes.overlay}>{underlay}</div>}
+      {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。データ放送を出している間は、
+          映像がデータ放送の層 (underlay) の中へ移るので、その層より上に重ねる (#2270)。 */}
+      <div ref={coverElementRef} className={classes.cover} hidden>
+        <canvas />
       </div>
       {overlay !== undefined && <div className={classes.overlay}>{overlay}</div>}
       {controls}

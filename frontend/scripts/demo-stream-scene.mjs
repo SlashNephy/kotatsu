@@ -3,12 +3,14 @@
 // 絵は、すべてこのファイルの図形と文字で描く。写真や他人の素材は使わない。
 // 局と地名は、デモの局 (src/demo/epg.ts) に合わせた架空のもの。文字は、字幕を描くフォント (vendor/caption-font、Unlicense) で書く。
 //
-// 座標は 1920x1080 で書き、ffmpeg で 1440x1080 (放送と同じ、横に縮めた 16:9) にする。
+// 座標は 1920x1080 で書き、ffmpeg で 1440x1080 (放送と同じ、横に縮めた 16:9) にする。4K の映像では、libass が 3840x2160 に拡大して描く。
+// --uhd を付けると、局のロゴを 4K の局 (BSこたつ4K) のものにする。
 // ASS の色は &HBBGGRR& の順で、透明度は &H00& (不透明) から &HFF& (透明) で書く。
 
 // duration は、映像の長さ (秒)。scripts/build-demo-stream.sh で作る長さ。映像は繰り返して流すので、終わりから頭へ絵がつながるようにする。
 const duration = 64.064;
 const font = 'Rounded M+ 1m WadaLab mix';
+const uhd = process.argv.includes('--uhd');
 
 // color は、#RRGGBB を ASS の &HBBGGRR& にする。
 function color(hex) {
@@ -279,7 +281,7 @@ text({
   y: 86,
   an: 4,
   size: 34,
-  body: 'こたつ\\Nテレビ',
+  body: uhd ? 'BSこたつ\\N4K' : 'こたつ\\Nテレビ',
   fill: color('#ffffff'),
   border: 2,
   borderColor: color('#333333'),

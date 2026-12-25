@@ -7,21 +7,21 @@ Kotatsuを動かし続けるときの、バックアップ、更新、監視の�
 
 Kotatsuは、DBとキャプチャの画像を、1つの暗号化したファイルに書き出せます（`kotatsu admin backup`）。
 戻すときは、空のDBに`kotatsu admin restore`で流し込みます。
-録画のファイルは扱わないので、別の手段でコピーしてください。
+録画ファイルは扱わないので、別の手段でコピーしてください。
 
 | 対象 | 内容 | 手段 |
 | --- | --- | --- |
 | DB | ユーザー、ルール、予約、録画の一覧と履歴、過去の番組、視聴の記録、設定 | `kotatsu admin backup` |
 | キャプチャの画像 | データディレクトリの`captures/` | `kotatsu admin backup` |
 | アプリの秘密キー | `auth.secret_key`の値 | `kotatsu admin backup` |
-| 録画のファイル | プールの録画 | ファイルのコピー、NASの機能、スナップショット |
+| 録画ファイル | プールの録画 | ファイルのコピー、NASの機能、スナップショット |
 
 `kotatsu admin backup`は、次のものを含めません。
 
 - 番組表：戻した後に、チューナーサーバーから再取得します。
 - ログインしたセッション：戻した後は、全員がログインし直します。
 - 後処理などのジョブ：戻した後に、要るものはまた入ります。
-- データディレクトリの生成物（シーク用のインデックス、サムネイル、シークバー用のプレビュー画像）：`kotatsu admin reanalyze`で作り直せます（次のセクション）。
+- データディレクトリの生成ファイル（シーク用のインデックス、サムネイル、シークバー用のプレビュー画像）：`kotatsu admin reanalyze`で作り直せます（次のセクション）。
 
 ### 暗号鍵を作る
 
@@ -197,21 +197,29 @@ kotatsu admin restore --input kotatsu-20261117.age --identity kotatsu-backup-key
 
 DBを古い時点に戻すと、プールのファイルと食い違います。
 戻した後に録ったファイルは「DBにないファイル」として、戻した後に消した録画は「ファイルが見つからない録画」として、保存先の画面で探せます。
-DBにないファイルは、`kotatsu import files`で取り込み直せます。
+DBにないファイルは、`kotatsu import files`でインポートし直せます。
 
 ### ほかの手段
 
 CloudNativePGのバックアップや`pg_dump`でDBを残すこともできます。
 その場合は、アプリの秘密キーとキャプチャの画像を、別に残してください。
 アプリの秘密キーをなくすと、DBを戻しても、暗号化して保存した値を読めません。
-その場合は、全員のTOTPとWeb Pushの設定し直しと、Webhookの作り直しが必要です。
+その場合は、全員のTOTPとWeb Pushの設定し直し、Webhookの作り直し、外部の連携のやり直し（Annict、AniList、Simkl、Googleのアプリの登録とアカウントの連携、AnnictとTMDBのトークンの登録）が必要です。
 
-### 生成物を作り直す
+Web Pushのキーを復号できない間は、通知の設定の画面を開けません。次のコマンドで、キーと、全員の購読を消してください。
+キーは次に使うときに作り直すので、その後で、通知を受け取る端末ごとにWeb Pushを有効にし直します。
+今の秘密キーで復号できるときは、何も消しません。
 
-生成物は、データディレクトリ（`storage.data_dir`）の、録画のセグメントのIDの名前のディレクトリに置きます。
+```bash
+kubectl exec deploy/kotatsu-all -- kotatsu admin reset-web-push
+```
+
+### 生成ファイルを作り直す
+
+生成ファイルは、データディレクトリ（`storage.data_dir`）の、録画のセグメントのIDの名前のディレクトリに置きます。
 シーク用のインデックス、サムネイル、シークバー用のプレビュー画像が入っています。
 なくしても、録画の詳細の解析し直しと、サムネイルの作り直しで作り直せます。
-多くの録画の生成物をなくしたときは、プールとデータディレクトリをマウントしたロールで、`kotatsu admin reanalyze`を実行します。
+多くの録画の生成ファイルをなくしたときは、プールとデータディレクトリをマウントしたロールで、`kotatsu admin reanalyze`を実行します。
 インデックスか代表画像のない録画を探し、解析のジョブをまとめて入れます。解析が終われば、画像も作り直します。
 新しく録った録画のジョブより後に回すので、録画の処理は遅れません。
 
@@ -222,9 +230,9 @@ kubectl exec deploy/kotatsu-all -- kotatsu admin reanalyze
 
 ロールを分けているときは、`deploy/kotatsu-nekonote`のように、プールをマウントしたロールで実行してください。
 
-EPGStationから取り込んだ録画で、録画が途中で止まったファイルは、解析のときに途切れた区間を記録します（#2680）。
-v2026.12.4までのバージョンで取り込んだ録画には、`--imported`を付けて実行すると記録できます。
-生成物があっても、EPGStationから取り込んだ録画をすべて読み直すので、録画が多いと時間がかかります。
+EPGStationからインポートした録画で、録画が途中で止まったファイルは、解析のときに途切れた区間を記録します（#2680）。
+v2026.12.4までのバージョンでインポートした録画には、`--imported`を付けて実行すると記録できます。
+生成ファイルがあっても、EPGStationからインポートした録画をすべて読み直すので、録画が多いと時間がかかります。
 
 ```bash
 kubectl exec deploy/kotatsu-all -- kotatsu admin reanalyze --imported --dry-run
@@ -317,6 +325,51 @@ Docker Composeの例は、mikanが1つの`all`の構成です。
 ログは、JSON形式で標準出力に書きます。
 各プロセスは、最後の8000行をメモリにも持ち、管理者は`/admin/logs`の画面で読めます。
 OpenTelemetryのトレースを送るときは、`telemetry.otlp_endpoint`を設定してください。
+メトリクスをOTLPで送るときは、`telemetry.otlp_metrics_endpoint`を設定してください（[telemetryの設定](configuration.md#telemetry)）。
+
+### 通知する条件
+
+録画の失敗のように、利用者に影響が出たことを通知するには、次の条件を監視先に設定してください。
+閾値と待つ時間は目安です。運用に合わせて変えてください。
+
+| 通知すること | PromQLの式 | 待つ時間 | 重大度 |
+| --- | --- | --- | --- |
+| 録画に失敗した | `time() - max by (reason) (kotatsu_recording_last_failure_timestamp_seconds{reason!="cancelled"}) < 600` | なし | critical |
+| EPGの全量の同期が1時間を超えて終わっていない | `time() - max(kotatsu_epg_last_full_sync_timestamp_seconds) > 3600` | 5分 | warning |
+| EPGの全量の同期が2時間を超えて終わっていない | `time() - max(kotatsu_epg_last_full_sync_timestamp_seconds) > 7200` | 5分 | critical |
+| 予約の録画を録っているmikanが、60秒を超えてDBに書き込めていない | `kotatsu_mikan_database_unreachable_seconds{kind="recording"} > 60` | なし | warning |
+| 予約の録画を録っているmikanが、240秒を超えてDBに書き込めていない | `kotatsu_mikan_database_unreachable_seconds{kind="recording"} > 240` | なし | critical |
+| 保存先プールの空き容量が、閾値を下回ったままになっている | `max by (pool) (kotatsu_storage_pool_bytes{kind="available"}) < max by (pool) (kotatsu_storage_pool_threshold_bytes)` | 15分 | warning |
+| 保存先プールの空き容量を、30分を超えて計測できていない | `max by (pool) (kotatsu_storage_pool_measurement_age_seconds) > 1800` | なし | warning |
+| 競合している予約がある | `max(kotatsu_reservations{state="conflict"}) > 0` | なし | critical |
+| 故障の状態のチューナーがある | `max(kotatsu_tuners{state="fault"}) > 0` | なし | critical |
+
+- 録画の失敗の通知は最後の失敗から10分続きます。`cancelled`は、「中止」の状態を足す前のバージョンで、ユーザーが取り消した録画です。今は「中止」にするので、新しくは増えません。
+- EPGの全量の同期は既定では30分ごとに行います。起動した直後は、まだ一度も同期していないので条件を満たします。待つ時間は、最初の同期が終わるまでの時間より長くしてください。
+- 保存先プールの閾値は管理の「保存先」の画面で決めます。閾値が0のプールは通知しません。空き容量は5分ごとに計測するので、待つ時間はそれより長くしてください。
+
+Prometheus Operatorのあるクラスターでは、Helm Chartの`metrics.prometheusRule.enabled`を`true`にすると、この条件のPrometheusRuleを作れます。
+メトリクスは`metrics.podMonitor.enabled`で読み取ります。
+Prometheusが`ruleSelector`でルールをラベルで選んでいるときは、`metrics.prometheusRule.labels`にそのラベルを足してください。
+
+```yaml
+metrics:
+  podMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+  prometheusRule:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+```
+
+閾値と待つ時間も`metrics.prometheusRule`の下の値で変えられます。
+
+OTLPで送る監視先に、今の時刻を返す関数（PromQLの`time()`）がないときは、録画の失敗とEPGの同期の代わりに次の条件を使ってください。
+
+- 録画の失敗は`kotatsu_recording_failures_total`の増加で判定します。`reason`が`cancelled`のものは除きます。ただし、録画中にすべてのプロセスが落ちたときの失敗は、検出できないことがあります。
+- EPGの同期は`kotatsu_epg_full_sync_age_seconds`が3600（warning）か7200（critical）を超えたかで判定します。起動してから一度も同期していない間は、この値が出ません。
 
 ## 不具合の報告
 
@@ -333,6 +386,8 @@ kubectl logs -l app.kubernetes.io/component=neko --tail=1000
 kubectl logs -l app.kubernetes.io/component=mikan --tail=1000
 kubectl logs -l app.kubernetes.io/component=nekonote --tail=1000
 kubectl logs -l app.kubernetes.io/component=kyusu --tail=1000
+# チューナーサーバーにEDCBを使い、nabeを動かしているとき
+kubectl logs -l app.kubernetes.io/component=nabe --tail=1000
 ```
 
 ## アカウントの復旧
@@ -342,6 +397,14 @@ kubectl logs -l app.kubernetes.io/component=kyusu --tail=1000
 
 ```bash
 kotatsu user set-password <ユーザー名>
+```
+
+認証アプリの端末とリカバリーコードをなくしたときや、アプリの秘密キーを変えたときは、TOTPの確認を通れません。
+`kotatsu user reset-totp`でTOTPとリカバリーコードを消すと、次にパスワードでログインするときに、TOTPを登録し直せます。
+パスキーを登録しているユーザーは、パスキーでログインしてから登録し直します。
+
+```bash
+kotatsu user reset-totp <ユーザー名>
 ```
 
 `kotatsu admin setup-token`でセットアップトークンを発行できるのは、管理者がまだいないときだけです。

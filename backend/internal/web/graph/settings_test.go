@@ -179,6 +179,13 @@ func TestSystemSettings(t *testing.T) {
 	require.NotNil(t, stamped.SystemSettings.UpdatedAt)
 	assert.True(t, stamped.SystemSettings.UpdatedAt.Equal(f.clock.Now()))
 
+	// 録画設定の既定値に、全体の見分け方を入れたら、黙って無視せずに、エラーにする (#1505)。
+	assert.Equal(t, []string{codeBadUserInput}, admin.query(t, updateSettings, map[string]any{varInput: map[string]any{
+		fieldDefaults: map[string]any{"priority": 9, "cmDetector": "LOGO"},
+	}}, nil))
+	require.Empty(t, f.query(t, settingsQuery, nil, &got))
+	assert.Equal(t, want.RecordingDefaults, got.SystemSettings.RecordingDefaults, "rejected changes are not saved")
+
 	// 録画の既定値や保持期間は、第三者に影響しないので、再認証を求めない。
 	// MCP のクライアントとの連携は、外部のサービスに読ませるかどうかを決めるので、直前の再認証を求め、変えない (設計書 9.5)。
 	// データ放送の通信の中継も、受信機の情報を外部のサーバーへ送らせるかどうかを決めるので、同じく求める (#501)。

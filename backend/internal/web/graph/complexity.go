@@ -63,7 +63,7 @@ func setHeavyFieldComplexity(c *generated.ComplexityRoot) {
 
 		return listComplexity(1, childComplexity, first)
 	}
-	// 重複で見送った番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
+	// 重複でスキップした番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
 	c.Query.SkippedDuplicates = func(childComplexity int) int {
 		return listComplexity(heavyFieldComplexity, childComplexity, unpagedListItems)
 	}
@@ -98,6 +98,9 @@ func setListComplexity(c *generated.ComplexityRoot) {
 	c.Query.Reservations = func(
 		childComplexity int, _, _ time.Time, _ []domain.AssignmentState, _ []domain.ReservationKind, _ *bool, _ *string, first int, _ *string,
 	) int {
+		return listComplexity(1, childComplexity, first)
+	}
+	c.Query.RuleConnection = func(childComplexity int, first int, _ *string) int {
 		return listComplexity(1, childComplexity, first)
 	}
 	c.Query.ContinueWatching = func(childComplexity int, first int) int {

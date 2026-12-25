@@ -10,12 +10,12 @@
 set -euo pipefail
 
 go=false generate=false web=false deploy=false mpeg2toh264=false mpeg2_decoder=false ffmpeg=false
-image=false pnpm_audit=false kube_linter=false
+image=false pnpm_audit=false kube_linter=false mutation=false tuner_servers=false
 codeql_actions=false codeql_go=false codeql_js=false codeql_python=false codeql_cpp=false
 
 all() {
   go=true generate=true web=true deploy=true mpeg2toh264=true mpeg2_decoder=true ffmpeg=true
-  image=true pnpm_audit=true kube_linter=true
+  image=true pnpm_audit=true kube_linter=true mutation=true tuner_servers=true
   codeql_actions=true codeql_go=true codeql_js=true codeql_python=true codeql_cpp=true
 }
 
@@ -27,13 +27,34 @@ else
 
     case "$file" in
       # ツールのバージョンと CI 自体の変更は、すべてのジョブに関わる。
-      mise.toml | mise.lock | .github/workflows/ci.yml | .github/workflows/image.yml | .github/actions/* | scripts/ci-changes.sh)
+      mise.toml | mise.lock | .github/workflows/ci.yml | .github/workflows/image.yml | .github/workflows/smoke.yml | .github/actions/* | scripts/ci-changes.sh)
         all
         continue
         ;;
       # Trivy と kube-linter のバージョンは、イメージとマニフェストの検査に関わる。
       mise.scan.toml | mise.scan.lock)
         image=true kube_linter=true
+        continue
+        ;;
+      # ミューテーションテストのツールとスクリプトは、そのジョブだけに関わる。
+      backend/mise.mutation.toml | mise.mutation.lock | scripts/list-surviving-mutants.py | scripts/update-pr-comment.sh)
+        mutation=true
+        [[ "$file" == *.py ]] && codeql_python=true
+        continue
+        ;;
+      # 決まりの検査は、いつも走る checks のジョブだけが使う。check_local.py は手元だけで使い、テストを checks のジョブで流す。
+      scripts/check.py | scripts/test_check.py | scripts/check_local.py | scripts/test_check_local.py | scripts/checklib/* | scripts/checks/*)
+        [[ "$file" == *.py ]] && codeql_python=true
+        continue
+        ;;
+      # 実物のチューナーサーバーの構成とスクリプトは、それを使うテストだけに関わる。
+      docker/tuner-servers/* | scripts/test-tuner-servers.sh)
+        tuner_servers=true
+        continue
+        ;;
+      # 設計書の既定値の一覧は、実装の既定値と照合する generate のジョブだけに関わる (#2960)。
+      docs/spec.v1.md)
+        generate=true
         continue
         ;;
       # 文書と、開発の道具の設定は、どのジョブにも関わらない。
@@ -83,7 +104,7 @@ else
 
     # ブラウザ内でデコードする経路の MPEG-2 のデコーダのテストとビルド。
     case "$file" in
-      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
+      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/bench/mpeg2-decoder/* | frontend/bench/wasm-decode/page/ts.js | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
     esac
 
     # ブラウザ内でデコードする経路の WASM の FFmpeg のビルド。
@@ -94,6 +115,18 @@ else
     # 画面の依存の脆弱性 (pnpm audit)。依存を変えたときだけ見る。新しく公表された勧告は、定期の検査が見つける。
     case "$file" in
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml) pnpm_audit=true ;;
+    esac
+
+    # ミューテーションテスト。対象は scripts/list-surviving-mutants.py の TARGETS と揃える。
+    case "$file" in
+      *_test.go | *_enum.go | *_gen.go) ;;
+      backend/internal/domain/*.go | backend/internal/usecase/assign/*.go | backend/internal/usecase/rule/*.go) mutation=true ;;
+    esac
+
+    # 実物のチューナーサーバーに向けるテスト (#2966)。クライアントと、放送波の代わりの TS を流すモックのアンテナに関わる。
+    case "$file" in
+      backend/internal/infra/mirakurun/* | backend/internal/domain/tunerserver/* | backend/internal/cmd/fakeantenna/* | \
+        backend/scripts/testts/* | backend/testdata/ts/test.ts) tuner_servers=true ;;
     esac
 
     # CodeQL で解析する言語。
@@ -133,4 +166,6 @@ echo "ffmpeg=$ffmpeg"
 echo "image=$image"
 echo "pnpm-audit=$pnpm_audit"
 echo "kube-linter=$kube_linter"
+echo "mutation=$mutation"
+echo "tuner-servers=$tuner_servers"
 echo "codeql=[$(IFS=,; echo "${codeql[*]}")]"

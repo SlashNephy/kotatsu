@@ -3,7 +3,7 @@
 Kotatsuの設定は、YAMLのファイルか、`KOTATSU_`で始まる環境変数で渡します。
 どちらで渡しても、使える項目は同じです。
 
-ここに書くのは、起動とインフラに要る設定だけです（設計書11.2）。
+ここに書くのは、起動とインフラに要る設定だけです（設計書 11.2）。
 機能と外部の連携に関わる設定は、DBに保存し、管理者の画面（`/admin`以下）から変えます。
 録画設定の既定値、EPGと監査ログの保持期間、Webhook、通知、外部のサービスとの連携などが当たります。
 
@@ -79,7 +79,7 @@ KOTATSU_AUTH_SECRET_KEY_FILE=/run/secrets/secret_key
 | `time_zone` | `KOTATSU_TIME_ZONE` | `Asia/Tokyo` | 表示のタイムゾーン |
 
 IANAのタイムゾーンの名前（`Asia/Tokyo`など）で書きます。
-番組表の放送日、ルールの曜日と時間帯、録画のファイル名、通知の文の時刻を、このタイムゾーンで決めます。
+番組表の放送日、ルールの曜日と時間帯、録画ファイルの名前、通知の文の時刻を、このタイムゾーンで決めます。
 すべてのロールに、同じ値を渡してください。
 
 ### server
@@ -195,12 +195,17 @@ Helm Chartは、この値に自動でPodのIPを入れます。
 | YAML | 環境変数 | 既定値 | 内容 |
 | --- | --- | --- | --- |
 | `telemetry.otlp_endpoint` | `KOTATSU_TELEMETRY_OTLP_ENDPOINT` | なし | トレースを送るOTLP/HTTPの送信先 |
+| `telemetry.otlp_metrics_endpoint` | `KOTATSU_TELEMETRY_OTLP_METRICS_ENDPOINT` | なし | メトリクスを送るOTLPの送信先。空なら送らない |
+| `telemetry.otlp_metrics_protocol` | `KOTATSU_TELEMETRY_OTLP_METRICS_PROTOCOL` | `grpc` | メトリクスの送り方（`grpc`か`http/protobuf`） |
+| `telemetry.otlp_metrics_headers` | `KOTATSU_TELEMETRY_OTLP_METRICS_HEADERS` | なし（秘密） | 送るたびに付けるヘッダー。`名前=値`をカンマでつなぐ |
+| `telemetry.otlp_metrics_interval_seconds` | `KOTATSU_TELEMETRY_OTLP_METRICS_INTERVAL_SECONDS` | `60` | メトリクスを送る間隔（秒） |
+| `telemetry.otlp_metrics_exclude` | `KOTATSU_TELEMETRY_OTLP_METRICS_EXCLUDE` | なし | 送らないメトリクスの名前のパターン（例：`go_*`）。`/metrics`には影響しない |
 
 `http://collector:4318`のように、ベースのURLを書きます。
 トレースの送り先は、末尾に`/v1/traces`を付けたURLです。
 空のときは、トレースを送りません。
 
-送るのは、HTTPのリクエストごとのメソッド、ステータス、所要時間、パスです。
+トレースで送るのは、HTTPのリクエストごとのメソッド、ステータス、所要時間、パスです。
 視聴者のIPアドレスとUser-Agentは送りません。
 パスは先頭の2つのセグメントだけを残し、後ろのセグメントと数字を含むセグメントは`:id`にまとめます。
 
@@ -209,7 +214,8 @@ Helm Chartは、この値に自動でPodのIPを入れます。
 | YAML | 環境変数 | 既定値 | 内容 |
 | --- | --- | --- | --- |
 | `storage.pools` | `KOTATSU_STORAGE_POOLS` | なし | プールのIDから、マウント先のディレクトリへの対応 |
-| `storage.data_dir` | `KOTATSU_STORAGE_DATA_DIR` | なし（プールかライブラリを設定するなら必須） | 録画の生成物（インデックス、代表画像、プレビュー画像）を置くデータディレクトリの絶対パス |
+| `storage.data_dir` | `KOTATSU_STORAGE_DATA_DIR` | なし（プール、タイムシフト用のディレクトリ、ライブラリのどれかを設定するなら必須） | 録画の生成ファイル（インデックス、代表画像、プレビュー画像）を置くデータディレクトリの絶対パス |
+| `storage.timeshift_dir` | `KOTATSU_STORAGE_TIMESHIFT_DIR` | なし（タイムシフトを使わない） | タイムシフトのチャンクを書くディレクトリの絶対パス。プール、データディレクトリ、ライブラリと重なるパスは指定できません。録るmikan、保持時間を過ぎたチャンクを破棄するnekonote、再生するtenbanとkyusuに、同じディレクトリをマウントします |
 | `storage.libraries` | `KOTATSU_STORAGE_LIBRARIES` | なし | 録画として登録していないTSを、ファイラーで選んで再生してよいフォルダ（ライブラリ）の、名前からディレクトリへの対応 |
 
 プールは、録画を保存するディレクトリです。
@@ -253,12 +259,12 @@ DBには、録画のパスを「プールのID」と「プールの中の相対�
 同じプールは、録画を書くmikan、配信するtenbanとkyusu、解析するnekonoteのすべてにマウントしてください。
 
 データディレクトリには、録画のセグメントごとに、セグメントのファイルのIDの名前でディレクトリを作り、インデックスや画像を置きます。
-生成物はDBに記録せず、録画の名前を付け直しても動きません。
+生成ファイルはDBに記録せず、録画の名前を付け直しても動きません。
 データディレクトリも、プールと同じロールのすべてにマウントしてください。
 
 プールの優先順位と、残しておく空き容量は、DBに保存し、KotatsuのAPIから変えます。
 
-ライブラリは、録画として登録していないTS（ほかの録画ソフトで録ったファイルや、バックアップしたファイル）を、取り込まずにそのまま再生してよいフォルダです（[設計書 5.8](spec.v1.md#58-ライブラリのファイルの再生)）。
+ライブラリは、録画として登録していないTS（ほかの録画ソフトで録ったファイルや、バックアップしたファイル）を、インポートせずにそのまま再生してよいフォルダです（[設計書 5.8](spec.v1.md#58-ライブラリのファイルの再生)）。
 保存先プールは、ここに書かなくてもライブラリとして見せます。
 ほかのフォルダを、プールと同じく「名前=パス」で足します。
 
@@ -313,7 +319,8 @@ tenban、nekonote、kyusuと、EDCBを使うnabeは、これがないと起動�
 
 Kotatsuは、TOTPの秘密キーやWebhookの署名用の秘密キーを、この秘密キーで暗号化してDBに保存します。
 秘密キーを変えたりなくしたりすると、暗号化した値を読めなくなります。
-その場合は、TOTPとWeb Pushの設定し直しと、Webhookの作り直しが必要です。
+その場合は、TOTPとWeb Pushの設定し直し、Webhookの作り直し、外部の連携のやり直し（Annict、AniList、Simkl、Googleのアプリの登録とアカウントの連携、AnnictとTMDBのトークンの登録）が必要です。
+Web Pushは、`kotatsu admin reset-web-push`で復号できなくなったキーを消してから、端末ごとに有効にし直します（[operations.md](operations.md#ほかの手段)）。
 
 Have I Been Pwnedに照会するかどうかは、連携の画面（`/admin/integrations`）で決めます。
 照会には、パスワードのハッシュの先頭5文字だけを送ります。
@@ -352,7 +359,7 @@ OIDCで初めてログインしたユーザーを、自動で作るための設�
 | `auth.oidc.auto_create.groups_claim` | `KOTATSU_AUTH_OIDC_AUTO_CREATE_GROUPS_CLAIM` | `groups` | ユーザーのグループを入れたclaim |
 | `auth.oidc.auto_create.admin_groups` | `KOTATSU_AUTH_OIDC_AUTO_CREATE_ADMIN_GROUPS` | なし | 管理者にするグループ |
 | `auth.oidc.auto_create.member_groups` | `KOTATSU_AUTH_OIDC_AUTO_CREATE_MEMBER_GROUPS` | なし | メンバーにするグループ |
-| `auth.oidc.auto_create.viewer_groups` | `KOTATSU_AUTH_OIDC_AUTO_CREATE_VIEWER_GROUPS` | なし | 閲覧者にするグループ |
+| `auth.oidc.auto_create.viewer_groups` | `KOTATSU_AUTH_OIDC_AUTO_CREATE_VIEWER_GROUPS` | なし | 視聴者にするグループ |
 
 有効にしても、Kotatsuが作るのは、3つのグループの一覧のどれかに属するユーザーだけです。
 グループのclaimには、文字列の配列か、1つの文字列を入れてください。
@@ -376,6 +383,7 @@ nekonoteが、録画の音声から字幕を自動生成するときの設定で
 | `captions.vad_model` | `KOTATSU_CAPTIONS_VAD_MODEL` | データディレクトリの`whisper/ggml-silero-vad.bin` | Silero VADのモデル（ggmlの形式）のパス（任意） |
 
 `whisper-cli`とモデルは、ジョブごとに探します。置き直したら、nekonoteを再起動しなくても、次のジョブから使えます。
+データディレクトリの下に置いたコマンドとモデルは、保存先の画面の「DBにないファイル」に出しません。これもtenbanの設定で判断します。
 音声を取り出した一時ファイル（1時間の録画で約115 MB）は、`kyusu.work_dir`（空ならOSの一時ディレクトリ）に置き、ジョブを終えたら消します。
 
 ### kyusu
@@ -417,9 +425,22 @@ KubernetesでPodを動かすときは、`kyusu.work_dir`にemptyDirのパスを�
 認証が要るときは、URLに資格情報を含めてください。
 取り込めなかった理由にはURLを書かず、取り込み元の名前（`arm`）だけを書きます。
 
+### anime_records
+
+見たアニメを記録する先の設定です（[設計書 3.8](spec.v1.md#38-アニメの番組と作品の結びつき)）。
+どの記録先と連携するかは、管理者が連携の画面（`/admin/integrations`）で決めます。
+
+| YAML | 環境変数 | 既定値 | 内容 |
+| --- | --- | --- | --- |
+| `anime_records.annict_url` | `KOTATSU_ANIME_RECORDS_ANNICT_URL` | なし（`https://annict.com`と`https://api.annict.com`） | Annictの画面とAPIを向ける先のオリジン |
+| `anime_records.anilist_url` | `KOTATSU_ANIME_RECORDS_ANILIST_URL` | なし（`https://anilist.co`と`https://graphql.anilist.co`） | AniListの画面とAPIを向ける先のオリジン |
+| `anime_records.jikan_url` | `KOTATSU_ANIME_RECORDS_JIKAN_URL` | なし（`https://api.jikan.moe/v4`） | Jikan（MyAnimeListの非公式のAPI）を向ける先のURL |
+
+どれも、本物の記録先の代わりに検証用のサーバーへ向けるときだけ設定してください。
+
 ### tmdb
 
-ドラマの番組を、TMDBの作品と話に結びつける連携の設定です（[設計書 3.9](spec.v1.md#39-ドラマの番組と作品の結びつき)）。
+ドラマの番組を、TMDBの作品とエピソードに結びつける連携の設定です（[設計書 3.9](spec.v1.md#39-ドラマの番組と作品の結びつき)）。
 連携するかどうかと、TMDBのAPIの読み取りアクセストークン（API Read Access Token）は、管理者が連携の画面（`/admin/integrations`）で決めます。
 設定ファイルと環境変数では渡しません。
 
@@ -456,6 +477,14 @@ Google CloudでOAuthクライアント（ウェブアプリケーション）を
 
 `google.url`は、本物のGoogleの代わりに検証用のサーバー（`backend/internal/cmd/fakegoogle`）へ向けるときだけ設定してください。
 Driveを読むtenban、kyusu、nekonoteは、Googleへ通信できる必要があります。
+
+### update_check
+
+新しいリリースが出たことを管理者に通知する設定です（[設計書 11.1](spec.v1.md#111-配布物)）。
+
+| YAML | 環境変数 | 既定値 | 内容 |
+| --- | --- | --- | --- |
+| `update_check.enabled` | `KOTATSU_UPDATE_CHECK_ENABLED` | `false` | `true`なら、tenbanが1日に1回、GitHubのAPIで最新のリリースを確認し、動いているバージョンより新しければ管理者に通知する |
 
 ### backup
 

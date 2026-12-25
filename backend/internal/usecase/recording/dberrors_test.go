@@ -76,7 +76,7 @@ func TestRecorderWaitsThroughErrorsFromDatabase(t *testing.T) {
 }
 
 // TestWorkerReleasesWhenSessionStopsBeforeEnd は、Session が予定の終わりの前に録画をやめたら (ErrResumeLater)、
-// 割り振りを終わったことにせず手放し、続きを録らせることを確認する (#2195)。終わったことにすると、neko が録画を失敗にする。
+// 担当を終わったことにせず手放し、続きを録らせることを確認する (#2195)。終わったことにすると、neko が録画を失敗にする。
 func TestWorkerReleasesWhenSessionStopsBeforeEnd(t *testing.T) {
 	t.Parallel()
 
@@ -106,7 +106,7 @@ func TestWorkerReleasesWhenSessionStopsBeforeEnd(t *testing.T) {
 }
 
 // TestRecorderResumesWhenFinishKeepsFailing は、予定の終わりの後に、DB のエラーで録画を終えられないままやり直しの上限を過ぎたら、
-// 予定の終わりから ResumeAfterEndLimit までは、割り振りを手放させて (ErrResumeLater)、ほかの mikan に録画を終えさせることを確認する (#2195)。
+// 予定の終わりから ResumeAfterEndLimit までは、担当を手放させて (ErrResumeLater)、ほかの mikan に録画を終えさせることを確認する (#2195)。
 // 上限を過ぎていれば、手放させずに、録画の状態だけを記録して終える (#2199)。終えずにいると、neko が録画を失敗にする。
 func TestRecorderResumesWhenFinishKeepsFailing(t *testing.T) {
 	t.Parallel()
@@ -116,8 +116,10 @@ func TestRecorderResumesWhenFinishKeepsFailing(t *testing.T) {
 		// table と column は、録画を終えるときに書けなくするカラム。
 		table, column string
 		// afterEnd は、予定の終わりから進める時間。
-		afterEnd   time.Duration
-		wantResume bool
+		afterEnd time.Duration
+		// judgedDrops は、終える前に数えてあった、判定対象のドロップ。
+		judgedDrops int64
+		wantResume  bool
 		// wantState は、Session が返った後の録画の状態。
 		wantState domain.RecordingState
 	}{
@@ -128,6 +130,10 @@ func TestRecorderResumesWhenFinishKeepsFailing(t *testing.T) {
 		{
 			name: "上限を過ぎていれば、状態だけを記録して終える", table: recordingsTable, column: gapsColumn, afterEnd: recording.ResumeAfterEndLimit + time.Minute,
 			wantResume: false, wantState: domain.RecordingStateCompleted,
+		},
+		{
+			name: "状態だけを記録して終えるときも、ドロップがあれば「ドロップあり」にする", table: recordingsTable, column: gapsColumn,
+			afterEnd: recording.ResumeAfterEndLimit + time.Minute, judgedDrops: 5, wantResume: false, wantState: domain.RecordingStateCompletedWithErrors,
 		},
 		{
 			name: "録画履歴を書けなくても、上限を過ぎていれば状態だけを記録して終える", table: "recording_history", column: "series",
@@ -151,6 +157,8 @@ func TestRecorderResumesWhenFinishKeepsFailing(t *testing.T) {
 
 			var plannedEnd time.Time
 			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT planned_end_at FROM reservations WHERE id = $1", reservationID).Scan(&plannedEnd))
+			_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET judged_drops = $2 WHERE reservation_id = $1", reservationID, tt.judgedDrops)
+			require.NoError(t, err)
 			f.renameColumn(t, tt.table, tt.column, tt.column+"_renamed")
 			f.clock.Advance(plannedEnd.Add(tt.afterEnd).Sub(f.clock.Now()))
 
@@ -169,7 +177,7 @@ func TestRecorderResumesWhenFinishKeepsFailing(t *testing.T) {
 	}
 }
 
-// TestRecorderTakesOverWithoutListingFiles は、引き継いだ mikan が、録り始めに録画のファイルを読めなくても、DB を待たずに録り始めることを
+// TestRecorderTakesOverWithoutListingFiles は、引き継いだ mikan が、録り始めに録画ファイルを読めなくても、DB を待たずに録り始めることを
 // 確認する (#2195)。止まる mikan が引き継ぎを待つのは 20 秒までなので、待つと録画が欠ける。
 func TestRecorderTakesOverWithoutListingFiles(t *testing.T) {
 	t.Parallel()
@@ -188,7 +196,7 @@ func TestRecorderTakesOverWithoutListingFiles(t *testing.T) {
 		return f.segments(t, reservationID) == 1
 	}, waitTimeout, 10*time.Millisecond)
 
-	// 録画のファイルの一覧を読めなくする。セグメントを記録する問い合わせは、このカラムを使わないので通る。
+	// 録画ファイルの一覧を読めなくする。セグメントを記録する問い合わせは、このカラムを使わないので通る。
 	f.renameColumn(t, "recording_files", "pid_stats", "pid_stats_renamed")
 	f.clock.Advance(time.Minute)
 	newRecorder, _ := f.newRecorderIn(t, dir, f.pool, onceStream{data: data}, nil, nil, slog.New(slog.DiscardHandler), nil)

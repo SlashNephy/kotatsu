@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<276982d82bd49f69d8218d2648096368>>
+ * @generated SignedSource<<707cc16eb24daa400e68ed0f5751376b>>
  * @relayHash 642edfc7a4ef3a78024ddcaa7f532924
  * @lightSyntaxTransform
  */
@@ -15,7 +15,7 @@ export type CaptionSource = "ARIB" | "AUTO" | "%future added value";
 export type KeywordField = "DESCRIPTION" | "EXTENDED" | "NAME" | "%future added value";
 export type KeywordMatch = "ALL" | "ANY" | "%future added value";
 export type RecordingOrder = "NEWEST_FIRST" | "OLDEST_FIRST" | "%future added value";
-export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "%future added value";
+export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "STOPPED" | "%future added value";
 export type RecordingFilter = {
   captionKeywordMatch?: KeywordMatch | null | undefined;
   captionKeywords?: ReadonlyArray<CaptionKeywordInput> | null | undefined;

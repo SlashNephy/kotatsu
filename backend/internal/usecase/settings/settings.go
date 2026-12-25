@@ -41,8 +41,8 @@ const (
 	// minTimeshiftRetentionSeconds と maxTimeshiftRetentionSeconds は、タイムシフトの保持時間の下限と上限。DB の制約と同じ。
 	minTimeshiftRetentionSeconds = 600
 	maxTimeshiftRetentionSeconds = 86400
-	// DefaultHistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定に数えるドロップの数の上限の既定値 (付録 A)。
-	// 判定に数えるのは映像と音声の PID のドロップだけなので、1 件でもあれば見たときに乱れる。既定では録画済みとみなさない。
+	// DefaultHistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定対象のドロップの数の上限の既定値 (付録 A)。
+	// 判定対象にするのは映像と音声の PID のドロップだけなので、1 件でもあれば見たときに乱れる。既定では録画済みとみなさない。
 	DefaultHistoryMaxDrops = 0
 	// maxHistoryMaxDrops は、その上限の上限。DB の制約と同じ。
 	maxHistoryMaxDrops = 1000
@@ -131,7 +131,7 @@ type System struct {
 	TimeshiftWhileWatching bool
 	// TimeshiftWhileWatchingRetentionSeconds は、視聴している間だけ録るサービスの保持時間 (秒)。
 	TimeshiftWhileWatchingRetentionSeconds int
-	// HistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定に数えるドロップ (映像と音声の PID のもの) の数の上限 (設計書 4.4)。
+	// HistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定対象のドロップ (映像と音声の PID のもの) の数の上限 (設計書 4.4)。
 	HistoryMaxDrops int
 	// AuditRetentionDays は、監査ログの保持期間 (日。設計書 8.5)。1 以上。
 	AuditRetentionDays int
@@ -214,7 +214,7 @@ type RuleDefaults struct {
 	DuplicateWindowDays *int
 	// FollowEventRelay は、イベントリレーで続く番組も予約するかどうか。既定は true。
 	FollowEventRelay bool
-	// BundleSameEpisodes は、局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。既定は true。
+	// BundleSameEpisodes は、局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。既定は true。
 	BundleSameEpisodes bool
 }
 
@@ -237,7 +237,7 @@ type RuleChanges struct {
 }
 
 // defaultRuleDefaults は、ルールの既定値の既定値。ルールの入力の既定値 (設計書 4.2) と同じ。
-// 同じ回をまとめるかどうかは、ルールの入力の既定値 (false) と違い、画面で新しく作るルールでは入にする (#1498)。
+// 同じエピソードをまとめるかどうかは、ルールの入力の既定値 (false) と違い、画面で新しく作るルールでは入にする (#1498)。
 // 入力の既定値を false にしておくのは、設定を足す前からある API の呼び出しの動きを変えないためである。
 func defaultRuleDefaults() *RuleDefaults {
 	return &RuleDefaults{AvoidDuplicates: false, DuplicateWindowDays: nil, FollowEventRelay: true, BundleSameEpisodes: true}
@@ -246,6 +246,7 @@ func defaultRuleDefaults() *RuleDefaults {
 // Changes は、変える項目。nil の項目は変えない。
 type Changes struct {
 	// Recording は、録画設定の既定値の変える項目。項目を既定値に戻すときは、既定値と同じ値を渡す。
+	// Recording の CMDetector は変えられない。全体の見分け方は、この構造体の CMDetector で変える。
 	Recording                    *domain.RecordingOverrides
 	ArchiveRetentionDays         *int
 	NotificationRetentionDays    *int
@@ -290,7 +291,7 @@ type Changes struct {
 func Load(ctx context.Context, db sqlc.DBTX) (*System, error) {
 	row, err := sqlc.New(db).GetSystemSettings(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return defaults(), nil
+		return Defaults(), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the system settings: %w", err)
@@ -384,6 +385,31 @@ func resolveRetention(current *System, changes *Changes) (resolvedRetention, err
 	}
 
 	return result, nil
+}
+
+// validate は、変える項目を、DB に触れる前に確認する。
+func validate(changes *Changes) error {
+	if changes == nil {
+		return fmt.Errorf("%w: changes is nil", ErrInvalidSettings)
+	}
+	if err := validateRecordingChanges(changes.Recording); err != nil {
+		return err
+	}
+	if err := validateRetentionChanges(changes); err != nil {
+		return err
+	}
+
+	return validateRuleChanges(changes.Rule)
+}
+
+// validateRecordingChanges は、録画設定の既定値として変えられない項目を拒む。項目の値は、重ねた後に reserve.EncodeOverrides で確認する。
+// CM の区間の見分け方の全体の設定は Changes.CMDetector で変えるので、録画設定の既定値には持たない (#1505)。
+func validateRecordingChanges(changes *domain.RecordingOverrides) error {
+	if changes != nil && changes.CMDetector != nil {
+		return fmt.Errorf("%w: cmDetector cannot be set in the recording defaults; use the top-level cmDetector", ErrInvalidSettings)
+	}
+
+	return nil
 }
 
 // validateRetentionChanges は、変える保持期間を確認する。
@@ -493,13 +519,7 @@ func captionThreads(threads int) (int32, error) {
 
 // Update は、changes の項目を変え、変えた後の設定を返す。
 func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, changes *Changes) (*System, error) {
-	if changes == nil {
-		return nil, fmt.Errorf("%w: changes is nil", ErrInvalidSettings)
-	}
-	if err := validateRetentionChanges(changes); err != nil {
-		return nil, err
-	}
-	if err := validateRuleChanges(changes.Rule); err != nil {
+	if err := validate(changes); err != nil {
 		return nil, err
 	}
 
@@ -679,7 +699,7 @@ func valueOr[T any](change *T, current T) T {
 	return current
 }
 
-// merge は、base に changes の nil でない項目を重ねる。
+// merge は、base に changes の nil でない項目を重ねる。CMDetector は、validateRecordingChanges で拒むので重ねない。
 func merge(base, changes *domain.RecordingOverrides) *domain.RecordingOverrides {
 	merged := *base
 	if changes == nil {
@@ -786,7 +806,8 @@ func resolveRule(stored *ruleDefaultsJSON) *RuleDefaults {
 	return resolved
 }
 
-func defaults() *System {
+// Defaults は、一度も変えていないときの全体の設定を返す。値は設計書 付録 A と DB の既定値に合わせる。
+func Defaults() *System {
 	return &System{
 		Recording:                  domain.DefaultRecordingSettings(),
 		RecordingOverrides:         new(domain.RecordingOverrides),

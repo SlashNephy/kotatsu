@@ -10,7 +10,7 @@ type RecordingSettings {
   endMarginSeconds: Int!
   "優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。"
   priority: Int!
-  "引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
+  "引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
   joinSegments: Boolean!
   "録画が終わったら、CM とみなす区間を見分けるかどうか (設計書 6.1、#1209)。既定は false。"
   detectCm: Boolean!
@@ -32,7 +32,7 @@ type RuleDefaults {
   duplicateWindowDays: Int
   "イベントリレーで続く番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
-  "局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
+  "局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
   bundleSameEpisodes: Boolean!
 }
 
@@ -177,7 +177,7 @@ input JikkyoChannelOverrideInput {
 全体の設定の変える項目。省いた項目は変えない。
 """
 input SystemSettingsInput {
-  "録画設定の既定値の変える項目。省いた項目は変えない。"
+  "録画設定の既定値の変える項目。省いた項目は変えない。cmDetector は入れられない (BAD_USER_INPUT)。全体の見分け方は、この入力の cmDetector で変える。"
   recordingDefaults: RecordingSettingsOverridesInput
   archiveRetentionDays: Int
   notificationRetentionDays: Int

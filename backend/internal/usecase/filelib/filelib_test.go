@@ -148,7 +148,7 @@ func TestSourceIndexesOnOpen(t *testing.T) {
 	require.NotEmpty(t, file.Index.Entries)
 	require.NotNil(t, file.Index.Video)
 	assert.Equal(t, "mpeg2", file.Index.Video.Codec)
-	// 放送の情報は、録画の取り込みと同じく、TS の中の SDT、EIT[p/f]、TOT から読む。TOT は、最初の I フレームの約 2 秒後に届く。
+	// 放送の情報は、録画のインポートと同じく、TS の中の SDT、EIT[p/f]、TOT から読む。TOT は、最初の I フレームの約 2 秒後に届く。
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("JST", 9*3600))
 	require.NotNil(t, file.Index.Broadcast)
 	assert.Equal(t, new(uint16(0x7FE0)), file.Index.Broadcast.NetworkID)

@@ -221,10 +221,10 @@ func (r *Resolver) loadServices(ctx context.Context, keys []int64) ([]*model.Ser
 }
 
 // addArchivedPrograms は、時間帯 [from, to) に重なる過去の番組を、サービスごとの番組に足す (#1121、設計書 3.4)。
-// 放送が終わってから猶予の間は、同じ番組が programs にも残っているので、programs にある番組 (サービス, eventId, 開始時刻) は足さない。
+// 過去の番組へ移した後に、上流が同じ番組を返して programs に戻ることがあるので、programs にある番組 (サービス, eventId, 開始時刻) は足さない。
 // 足した後は、開始時刻の順に並べ直す。
 func (r *Resolver) addArchivedPrograms(ctx context.Context, byService map[int64]*model.GuideRow, serviceIDs []int64, from, to time.Time) error {
-	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListProgramsInRangeParams{ServiceIDs: serviceIDs, FromAt: from, ToAt: to})
+	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListArchivedProgramsInRangeParams{ServiceIDs: serviceIDs, FromAt: from, ToAt: to})
 	if err != nil {
 		return fmt.Errorf("failed to list archived programs: %w", err)
 	}
@@ -299,13 +299,13 @@ func (r *Resolver) programRecorded(ctx context.Context, program *model.Program) 
 	return recorded, nil
 }
 
-// programRelayedTo は、番組のイベントリレーの引き継ぎ先を返す (#2791)。
-// 引き継ぐ番組は少ないので、引き継ぐ先がある番組でだけ、サービスと番組を取得する。
+// programRelayedTo は、番組のイベントリレーのリレー先を返す (#2791)。
+// イベントリレーのある番組は少ないので、リレー先がある番組でだけ、サービスと番組を取得する。
 func (r *Resolver) programRelayedTo(ctx context.Context, obj *model.Program) ([]*model.ProgramRelay, error) {
 	relays := make([]*model.ProgramRelay, 0, len(obj.RelayedToKeys))
 	for _, key := range obj.RelayedToKeys {
 		service, err := loadersFrom(ctx).Services.Load(ctx, key.ServiceID)()
-		// 引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+		// リレー先のサービスがまだ同期されていなければ、その項目を除く。
 		if e, ok := errors.AsType[*Error](err); ok && e.Code == CodeNotFound {
 			continue
 		}
@@ -326,8 +326,8 @@ func (r *Resolver) programRelayedTo(ctx context.Context, obj *model.Program) ([]
 	return relays, nil
 }
 
-// relayedProgram は、番組 obj を引き継ぐ先の番組を返す。見つからなければ found が false になる。
-// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがあるので、まだ無いことがある。
+// relayedProgram は、番組 obj のリレー先の番組を返す。見つからなければ found が false になる。
+// リレー先の番組は移った時点で初めて EPG に出ることがあるので、まだ無いことがある。
 // 放送が終わってから猶予を過ぎた番組は programs から消えるので、過去の番組から、obj の終わりの時刻に放送していたものを探す。
 // タイムシフトのバッファで、前に放送した番組を見ているときに使う。
 func (r *Resolver) relayedProgram(ctx context.Context, obj *model.Program, key *domain.RelayedProgram) (*model.Program, bool, error) {
@@ -341,7 +341,7 @@ func (r *Resolver) relayedProgram(ctx context.Context, obj *model.Program, key *
 
 		return program, err == nil, err
 	}
-	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListProgramsInRangeParams{
+	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListArchivedProgramsInRangeParams{
 		ServiceIDs: []int64{key.ServiceID}, FromAt: obj.EndAt, ToAt: obj.EndAt.Add(time.Second),
 	})
 	if err != nil {

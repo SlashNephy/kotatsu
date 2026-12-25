@@ -1,0 +1,21 @@
+/* 雪は、画面の全体に重ねて描く。操作は下の画面に通す。雪を掃くマウスの動きは window で受け取る。 */
+/* ヘッダー (--mantine-z-index-app) より上、小さなプレイヤー (190) とダイアログ (200) より下に置く。 */
+/* color は雪の色、outline-color は雪の影の色。canvas に描くときに、ここから読む。 */
+/* ライトでは地が生成りで、白い雪が見えにくいので、暖かい灰色の影を付ける。ダークでは付けない。 */
+.canvas {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--mantine-z-index-app) + 50);
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--mantine-color-white);
+  outline: 0 none light-dark(var(--mantine-color-gray-6), transparent);
+}
+
+/* 印刷には出さない。 */
+@media print {
+  .canvas {
+    display: none;
+  }
+}

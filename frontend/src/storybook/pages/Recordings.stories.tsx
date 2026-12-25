@@ -4,6 +4,13 @@ import { expect, userEvent, within } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { paginate } from '../../demo/data';
 import { asViewer, call, recordingsWith } from '../conditions';
+import {
+  cycle,
+  longProgramNames,
+  longProgramNamesWithoutMarks,
+  longServiceNames,
+  longTagNames,
+} from '../longText';
 import { failing, holdAll, PageStory } from '../PageStory';
 
 // 録画の一覧 (/recordings) の画面 (#2056)。録画のカードの状態のマーク、ルールで絞った一覧、まとめて消す操作などを並べる。
@@ -30,7 +37,7 @@ export const Empty: Story = { args: { overrides: { recordings: emptyRecordings }
 
 export const Error: Story = { args: { overrides: { recordings: failing() } } };
 
-// カードのマークの出し分け。新しい順に、録画中、ドロップあり、一部のみ、失敗、スクランブル、CM の見分けの注記、サムネイルなし、
+// カードのマークの出し分け。新しい順に、録画中、ドロップあり、途切れあり、失敗、スクランブル、CM の見分けの注記、サムネイルなし、
 // 見かけ (続きから見る位置あり) の録画を並べる。
 // card は、カードのマークを 1 つだけ見せるよう、デモの録画が持つマーク (ドロップ、保護、続きの位置) を外してから patch を当てる。
 const card = (patch: Record<string, unknown>) => ({
@@ -55,6 +62,7 @@ export const CardStates: Story = {
       card({ state: 'RECORDING', recordedUntil: null }),
       card({ state: 'COMPLETED_WITH_ERRORS', drops: 128, errors: 12 }),
       partial,
+      card({ state: 'STOPPED' }),
       card({
         state: 'FAILED',
         recordedUntil: null,
@@ -96,7 +104,7 @@ export const HasMore: Story = {
   },
 };
 
-// 視聴者 (録画を消せない) から見たとき。まとめて消すボタンを出さない。
+// 視聴者ロールのユーザー (録画を消せない) から見たとき。まとめて消すボタンを出さない。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
 // まとめて消す録画を選んでいるとき。
@@ -129,5 +137,60 @@ export const Deleted: Story = {
     const dialog = await within(document.body).findByRole('dialog');
     await userEvent.click(await within(dialog).findByRole('button', { name: '選んだ1件を削除' }));
     await expect(await canvas.findByRole('status')).toBeVisible();
+  },
+};
+
+// withLongService は、録画の局を、名前の長い別の局にする。ID も変え、同じ局のほかの録画の名前で上書きされないようにする。
+const withLongService = (
+  recording: Record<string, unknown>,
+  index: number,
+  patch: Record<string, unknown> = {},
+) => ({
+  service: {
+    ...(recording['service'] as object),
+    id: `Service:long-${index}`,
+    name: cycle(longServiceNames, index),
+    ...patch,
+  },
+});
+
+// 番組名、局名、タグが長く、カードのマークがすべて付くとき。CI で、はみ出しと重なりを検査する (#2967、e2e/storybook/layout.spec.ts)。
+export const LongText: Story = {
+  args: {
+    overrides: recordingsWith(
+      ...Array.from({ length: 6 }, (_, index) => (recording: Record<string, unknown>) => ({
+        name: cycle(longProgramNames, index),
+        ...withLongService(recording, index),
+        tags: longTagNames.map((name) => ({ id: `Tag:${name}`, name })),
+        state: 'PARTIAL',
+        drops: 128,
+        errors: 12,
+        scrambled: 900_000,
+        scrambleWarning: true,
+        scrambledRatio: 0.9,
+        replacedProgramName: cycle(longProgramNames, index + 1),
+        cmDetectionNote: '映像のない区間がありました',
+        cmVideoMissingSeconds: 30,
+        watchPositionMs: 20 * 60_000,
+        watched: true,
+      })),
+    ),
+  },
+};
+
+// 番組名と局名が長く、サムネイル、ロゴ、タグ、マークがないとき。LongText と同じく CI で検査する。
+export const LongTextWithoutOptions: Story = {
+  args: {
+    overrides: recordingsWith(
+      ...Array.from({ length: 6 }, (_, index) => (recording: Record<string, unknown>) => ({
+        ...card({ state: 'COMPLETED' }),
+        name: cycle(longProgramNamesWithoutMarks, index),
+        ...withLongService(recording, index, { logoUrl: null }),
+        tags: [],
+        thumbnailUrl: null,
+        previewUrl: null,
+        watchFrame: null,
+      })),
+    ),
   },
 };

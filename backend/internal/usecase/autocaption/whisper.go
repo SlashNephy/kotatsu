@@ -101,6 +101,44 @@ func threadsOf(configured, cpus int) int {
 	return min(max(cpus/2, 1), maxThreads)
 }
 
+// DataFiles は、whisper.cpp のコマンドとモデルのファイルのうち、データディレクトリ dataDir の下に置くものの、dataDir からのパス (区切りは /) を返す。
+// 既定の場所のモデルのほかに、設定 cfg で dataDir の下に置いたコマンドとモデルを含める。ファイルがあるかは確認しない。
+// DB に記録のないファイルを探すときに、使っているものとして除くのに使う (設計書 5.6)。
+func DataFiles(cfg *config.Captions, dataDir string) []string {
+	files := []string{DefaultModelPath, DefaultVADModelPath}
+	if cfg == nil || dataDir == "" {
+		return files
+	}
+	root, err := filepath.Abs(dataDir)
+	if err != nil {
+		return files
+	}
+	for _, path := range []string{commandPath(cfg.WhisperCommand), cfg.WhisperModel, commandPath(cfg.VADCommand), cfg.VADModel} {
+		if path == "" {
+			continue
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(root, abs); err == nil && filepath.IsLocal(rel) {
+			files = append(files, filepath.ToSlash(rel))
+		}
+	}
+
+	return files
+}
+
+// commandPath は、設定に書いたコマンド command の、実際に動かすファイルのパスを返す。Windows では、省いた拡張子を補う。
+// 見つからなければ、設定に書いたまま返す。
+func commandPath(command string) string {
+	if resolved, err := exec.LookPath(command); err == nil {
+		return resolved
+	}
+
+	return command
+}
+
 // Model は、モデルのファイルの名前を返す。
 func (w *Whisper) Model() string { return filepath.Base(w.model) }
 

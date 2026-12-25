@@ -126,7 +126,9 @@ func (d *LogoDetector) DetectWithMaterial(ctx context.Context, input *Input) ([]
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	material, err := d.measure(ctx, input, video)
+	// 全フレームを読み終えても、ロゴで決められなければ、下の見分け直しでもう一度読む。それまで 100% にしないよう、終わりのまとまりを渡さずにおく。
+	hold := &endHold{progress: input.Progress, end: nil, read: 0}
+	material, err := d.measure(ctx, hold.input(input), video)
 	if err != nil && !errors.Is(err, errLogoUnusable) {
 		return nil, nil, nil, err
 	}
@@ -138,6 +140,8 @@ func (d *LogoDetector) DetectWithMaterial(ctx context.Context, input *Input) ([]
 		var sections []Section
 		sections, duration, err = d.decide(material, input.Program, report)
 		if err == nil {
+			hold.release()
+
 			return sections, report, material, nil
 		}
 	}
@@ -162,6 +166,44 @@ func (d *LogoDetector) DetectWithMaterial(ctx context.Context, input *Input) ([]
 	}
 
 	return sections, report, material, nil
+}
+
+// endHold は、進み具合のうち、FFmpeg が終わったときのまとまり (progress=end) を、release を呼ぶまで渡さずにおく。
+// 終わりのまとまりを渡すと、割合が 1 になり、見分け直しで読み直す間も下がらないので、100% のまま止まって見える。
+// 見分け直すときは release を呼ばず、見分け直しの FFmpeg のまとまりで終わりにする。
+type endHold struct {
+	// progress は、まとまりを渡す先。nil なら渡さない。
+	progress func(b *ffprogress.Block, read int64)
+	// end と read は、渡さずにおいたまとまりと、そのときまでに流したバイト数。まだ届いていなければ、end は nil。
+	end  *ffprogress.Block
+	read int64
+}
+
+// input は、進み具合を h で受け取るようにした、in のコピーを返す。
+func (h *endHold) input(in *Input) *Input {
+	held := *in
+	if h.progress != nil {
+		held.Progress = h.observe
+	}
+
+	return &held
+}
+
+func (h *endHold) observe(b *ffprogress.Block, read int64) {
+	if b.End {
+		h.end, h.read = new(*b), read
+
+		return
+	}
+	h.progress(b, read)
+}
+
+// release は、渡さずにおいた終わりのまとまりを渡す。FFmpeg が終わってから呼ぶ。
+func (h *endHold) release() {
+	if h.end != nil {
+		h.progress(h.end, h.read)
+		h.end = nil
+	}
 }
 
 // Redetect は、材料から、読み直さずに判定し直す (#1507)。ロゴで決められなければ (ロゴの出ていた区間がないか、

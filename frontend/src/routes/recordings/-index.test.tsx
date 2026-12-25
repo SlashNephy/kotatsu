@@ -80,12 +80,12 @@ describe('RecordingsPage', () => {
   });
 
   test('続きの読み込みで足した録画も、ボタンで視聴済みを切り替えられる (#2183)', async () => {
-    // デモの録画は 1 ページに収まるので、5 件ずつ返させる。
+    // デモの録画は 1 ページに収まるので、6 件ずつ返させる。視聴済みの録画は、録画中と 4K の録画を含めて、新しい方から 6 件以内にある。
     const now = Date.now();
     const demo = createRootValue(createEventHub(), now) as {
       recordings: (args: Record<string, unknown>) => unknown;
     };
-    const paged = (args: Record<string, unknown>) => demo.recordings({ ...args, first: 5 });
+    const paged = (args: Record<string, unknown>) => demo.recordings({ ...args, first: 6 });
     const environment = createDemoEnvironment({ recordings: paged }, { now });
     await renderRoute(Route, '/recordings/', '/recordings', environment);
     const mark = { name: /を視聴済みにする$/ };
@@ -102,5 +102,75 @@ describe('RecordingsPage', () => {
 
     fireEvent.click(screen.getAllByRole('button', unmark).at(-1)!);
     await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
+  });
+
+  test('続きを読み込む間に視聴済みにした続きの録画は、読み込んだ後も視聴済みのまま出す', async () => {
+    const now = Date.now();
+    const demo = createRootValue(createEventHub(), now) as {
+      recordings: (args: Record<string, unknown>) => unknown;
+    };
+    // 3 件ずつ返し、3 ページ目は release を呼ぶまで待たせる。
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const loads: unknown[] = [];
+    const paged = async (args: Record<string, unknown>) => {
+      if (args.after != null) {
+        loads.push(args.after);
+        if (loads.length === 2) {
+          await held;
+        }
+      }
+
+      return demo.recordings({ ...args, first: 3 });
+    };
+    const environment = createDemoEnvironment({ recordings: paged }, { now });
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const toggles = { name: /(を視聴済みにする|の視聴済みを取り消す)$/ };
+    const count = () => document.querySelectorAll('[data-recording-id]').length;
+    await screen.findAllByRole('button', toggles);
+    const firstPage = count();
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() => expect(count()).toBeGreaterThan(firstPage));
+    const secondPage = count();
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() => expect(loads).toHaveLength(2));
+    // 2 ページ目の最後の録画の視聴済みを切り替える。
+    const last = () => screen.getAllByRole('button', toggles)[shownToggles - 1]!;
+    const shownToggles = screen.getAllByRole('button', toggles).length;
+    const before = last().getAttribute('aria-label');
+    fireEvent.click(last());
+    await waitFor(() => expect(last().getAttribute('aria-label')).not.toBe(before));
+    const switched = last().getAttribute('aria-label');
+
+    await act(async () => release());
+    await waitFor(() => expect(count()).toBeGreaterThan(secondPage));
+    expect(last().getAttribute('aria-label')).toBe(switched);
+  });
+
+  test('まとめての削除に失敗したら、読み込みではなく、削除の失敗として伝える', async () => {
+    const environment = createDemoEnvironment({
+      deleteRecordings: () => {
+        throw new Error('failed');
+      },
+    });
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    const box = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        '[data-watched-card] [role=checkbox][aria-disabled=false]',
+      );
+      expect(found).not.toBeNull();
+
+      return found!;
+    });
+    fireEvent.click(box);
+    fireEvent.click(await screen.findByRole('button', { name: '選んだ1件を削除' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getAllByRole('button', { name: '選んだ1件を削除' }).at(-1)!);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('削除できませんでした');
   });
 });

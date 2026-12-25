@@ -23,7 +23,7 @@ const (
 	enableExternalPlayerURLs = `mutation { updateSystemSettings(input: {externalPlayerUrlsEnabled: true}) { externalPlayerUrlsEnabled } }`
 )
 
-// TestCreateStreamURL は、視聴者も、サービスと録画の署名付きの映像の URL を発行でき、
+// TestCreateStreamURL は、視聴者ロールのユーザーも、サービスと録画の署名付きの映像の URL を発行でき、
 // その URL が、発行したユーザーで、ライブなら 1 時間、録画なら録画の長さに 1 時間を足した時間だけ通ることを確認する (設計書 7.6、9.6、#1756)。
 func TestCreateStreamURL(t *testing.T) {
 	t.Parallel()
@@ -121,7 +121,7 @@ func TestCreateStreamURLWhileDisabled(t *testing.T) {
 		as   *fixture
 	}{
 		{name: "管理者", as: f.as(t, "stream-admin", domain.RoleAdmin)},
-		{name: "視聴者", as: f.as(t, "yuzu", domain.RoleViewer)},
+		{name: "視聴者ロール", as: f.as(t, "yuzu", domain.RoleViewer)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

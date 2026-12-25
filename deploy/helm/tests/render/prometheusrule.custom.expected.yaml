@@ -1,0 +1,105 @@
+---
+# Source: kotatsu/templates/prometheusrule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kotatsu
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: kotatsu
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: kotatsu
+      rules:
+        # 累計の increase() は、失敗を数える前後ですべての Pod が入れ替わると (Pod が 1 つの all など)、前の値を持つ系列がなく、
+        # 増加を検出できない。DB に残る最後の失敗の時刻で判定する。cancelled は、取り消した録画を「中止」にする前のバージョンが、
+        # 失敗に数えたものなので、通知しない。
+        - alert: KotatsuRecordingFailed
+          expr: |-
+            time() - max by (namespace, reason) (kotatsu_recording_last_failure_timestamp_seconds{job="media/kotatsu", reason!="cancelled"}) < 1209600
+          for: 1m
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: 録画に失敗しました
+            description: 録画に失敗しました（理由は{{ $labels.reason }}）。録画の一覧で、失敗した録画を確認してください。
+        # リーダーでなくなった neko は古い時刻を残すので、最も新しい時刻を使う。まだ照合していなければ 0 なので、起動してから
+        # 一度も照合できないときにも通知する。起動した直後に通知しないよう、for で待つ。
+        - alert: KotatsuEPGSyncStalled
+          expr: |-
+            time() - max by (namespace) (kotatsu_epg_last_full_sync_timestamp_seconds{job="media/kotatsu"}) > 10800
+          for: 30m
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: EPGの同期が止まっています
+            description: EPGの全量の同期が長い間終わっていません。番組の変更が予約に反映されないおそれがあります。チューナーサーバーとnekoのログを確認してください。
+        # Pod ごとの値なので、まとめない。予約の録画を録っている間だけ増える。タイムシフトは除く。
+        - alert: KotatsuDatabaseUnreachable
+          expr: |-
+            kotatsu_mikan_database_unreachable_seconds{job="media/kotatsu", kind="recording"} > 600
+          labels:
+            severity: critical
+            release: kotatsu
+          annotations:
+            summary: mikanがDBに届いていません
+            description: mikan（{{ $labels.pod }}）が{{ $value | humanizeDuration }}の間、DBに届かないか、DBのエラーで書き込めていません。録っている番組の録画は続けています。DBの状態を確認してください。
+        - alert: KotatsuDatabaseUnreachable
+          expr: |-
+            kotatsu_mikan_database_unreachable_seconds{job="media/kotatsu", kind="recording"} > 120
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: mikanがDBに届いていません
+            description: mikan（{{ $labels.pod }}）が{{ $value | humanizeDuration }}の間、DBに届かないか、DBのエラーで書き込めていません。録っている番組の録画は続けています。DBの状態を確認してください。
+        # 閾値が 0 のプールは、空き容量が 0 を下回らないので通知しない。
+        - alert: KotatsuStoragePoolLow
+          expr: |-
+            max by (namespace, pool) (kotatsu_storage_pool_bytes{job="media/kotatsu", kind="available"})
+              < max by (namespace, pool) (kotatsu_storage_pool_threshold_bytes{job="media/kotatsu"})
+          for: 1h
+          labels:
+            severity: critical
+            release: kotatsu
+          annotations:
+            summary: 保存先プールの空き容量が足りません
+            description: 保存先プール{{ $labels.pool }}の空き容量が、閾値を下回ったままです（空きは{{ $value | humanize1024 }}B）。古い録画を消しても空けられていません。
+        - alert: KotatsuStorageCheckStalled
+          expr: |-
+            max by (namespace, pool) (kotatsu_storage_pool_measurement_age_seconds{job="media/kotatsu"}) > 3600
+          for: 5m
+          labels:
+            severity: critical
+            release: kotatsu
+          annotations:
+            summary: 保存先プールの空き容量を検査できていません
+            description: 保存先プール{{ $labels.pool }}の空き容量を、{{ $value | humanizeDuration }}の間検査できていません。空きが足りなくなっても、古い録画を消せません。nekonoteのログを確認してください。
+        - alert: KotatsuReservationConflict
+          expr: |-
+            max by (namespace) (kotatsu_reservations{job="media/kotatsu", state="conflict"}) > 0
+          for: 10m
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: 予約が競合しています
+            description: チューナーが足りず、録画できないおそれのある予約が{{ $value }}件あります。予約の一覧で、競合している予約を確認してください。
+        - alert: KotatsuTunerFault
+          expr: |-
+            max by (namespace) (kotatsu_tuners{job="media/kotatsu", state="fault"}) > 0
+          for: 10m
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: 故障したチューナーがあります
+            description: 故障の状態のチューナーが{{ $value }}台あります。チューナーサーバーの状態を確認してください。
+

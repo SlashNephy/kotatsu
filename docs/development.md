@@ -80,7 +80,7 @@ KOTATSU_DEV_PORT=18080 mise run dev
 KOTATSU_DEV_TUNER_URL=http://192.0.2.10:40772/ KOTATSU_DEV_DB=real mise run dev
 ```
 
-`KOTATSU_DEV_DB=real`なら、DBは`kotatsu-dev_postgres-real`、録画は`kotatsu-dev_recordings-real`のボリュームに置きます。生成物とタイムシフトのバッファも、同じく名前を分けます。
+`KOTATSU_DEV_DB=real`なら、DBは`kotatsu-dev_postgres-real`、録画は`kotatsu-dev_recordings-real`のボリュームに置きます。生成ファイルとタイムシフトのバッファも、同じく名前を分けます。
 渡さなければ、`kotatsu-dev_postgres`と`kotatsu-dev_recordings`を使います。
 モックのチューナーサーバーの番組表と、実際の番組表が混ざらないようにするためです。
 モックのチューナーサーバーのサービスには、実際のサービスと同じIDのものもあります。
@@ -178,6 +178,7 @@ mise run //backend:test:db
 ```
 
 `mise run //backend:test:db`は、Composeの`postgres-test`サービスだけを起動し、そこに向けてテストを流します。
+`mise run //backend:test:db ./internal/usecase/reserve`のようにパッケージを渡すと、そのパッケージだけを流します。
 開発用のスタックは起動しなくても構いません。
 
 `postgres-test`は、テスト専用のPostgreSQLです。
@@ -185,8 +186,9 @@ mise run //backend:test:db
 `postgres-test`は、Composeのprofileの`test`に入れてあるので、`mise run dev`では起動しません。
 
 テストは、テストごとに一時的なDB（`kotatsu_test_*`）を作り、終わると消します。
+マイグレーションを適用したテンプレートのDB（`kotatsu_template_*`）は消さずに残し、次のテストでも複製して使います。マイグレーションの内容が変われば、別のテンプレートを作ります。
 `postgres-test`は、データをメモリ（tmpfs）に置き、ディスクへの書き込みを待ちません。
-テストが途中で止まって`kotatsu_test_*`が残ったときは、次のコマンドで再起動すると消えます。
+テストが途中で止まって`kotatsu_test_*`が残ったときや、古いテンプレートが増えたときは、次のコマンドで再起動すると消えます。
 
 ```bash
 docker compose restart postgres-test
@@ -222,12 +224,15 @@ GitHubのSocial previewに使う`docs/screenshots/social-preview.png`も、番�
 | コマンド | 内容 |
 | --- | --- |
 | `mise run dev` | 開発用のComposeを動かす。ソースを保存すると、その場で反映される |
+| `mise run check` | 変えたファイルに関わる検査（決まり、生成物、lint、型、テスト、ビルド）をまとめて流す。Dockerが要る（[testing.md](testing.md#手元でまとめて流す検査)） |
 | `mise run //backend:generate` | sqlc、gqlgen、GraphQLのスキーマなどの生成物を作り直し、マイグレーションを検証する |
 | `mise run //backend:test` | Goのテストを`-race`付きで実行する |
 | `mise run //backend:test:db` | `postgres-test`を起動し、DBを使うテストも含めてGoのテストを実行する |
 | `mise run //backend:lint` | golangci-lintを実行する |
+| `mise run test:tuner-servers` | 実物のMirakurun、mirakc、MahironをDockerで起動し、クライアントのテストを向ける |
 | `scripts/check-previous-queries.sh` | 直前のリリースの画面のクエリを、今のGraphQLのスキーマで実行できるか確認する |
-| `mise run //frontend:check` | 画面のlintと型を確認する |
+| `mise run //frontend:lint` | 画面のlintと型を確認する |
 | `mise run //frontend:test` | 画面のテストを実行する |
+| `mise run //frontend:storybook:layout` | Storybookをビルドし、長い文字列でも部品がはみ出さず重ならないことを検査する |
 | `mise run //frontend:screenshots` | READMEのスクリーンショットをデモから撮り直し、`docs/screenshots`に出力する |
 | `mise run //backend:db:diff -- <名前>` | `backend/db/schema.sql`の変更からマイグレーションを作る |

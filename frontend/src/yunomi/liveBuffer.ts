@@ -2,7 +2,7 @@
 // video の要素にも React にも触れず、時刻と計測した値を渡されて決めるだけにする。要素を読んで渡すのは useLiveCatchUp。
 // 映像だけの遅れ (#1513) と、MPEG-2 を WASM でデコードする経路 (#1516) も、この制御を使う。
 
-// LiveBufferParams は、制御の値。秒の値は秒、時間の値はミリ秒で持つ。既定値は設計書の付録 A。
+// LiveBufferParams は、制御の値。秒の値は秒、時間の値はミリ秒で持つ。既定値は設計書 付録 A。
 export type LiveBufferParams = {
   // minTarget は、初期の最小量。目標量の初期値で、縮めるときの最小。
   minTarget: number;
@@ -54,7 +54,7 @@ export type LiveBufferParams = {
   chaseEndRatio: number;
 };
 
-// defaultLiveBufferParams は、制御の既定値。どれも初期値で、実機で計測して決め直す (設計書の付録 A)。
+// defaultLiveBufferParams は、制御の既定値。どれも初期値で、実機で計測して決め直す (設計書 付録 A)。
 // 変換の経路の断片は約 0.5 秒 (MPEG-2 の GOP ごと) で、ほぼ 0.5 秒おきに届くことを、開発用の環境で確認した。
 export const defaultLiveBufferParams: LiveBufferParams = {
   // 断片の 2 つ分。止まれば伸びるので、小さい側から始める。

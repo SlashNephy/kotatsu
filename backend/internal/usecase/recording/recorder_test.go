@@ -234,7 +234,7 @@ func (f *fixture) files(t *testing.T, reservationID uuid.UUID) []recordedFile {
 	return files
 }
 
-// session は、Recorder の Session を、割り振りを取ったものとして、別の goroutine で動かす。
+// session は、Recorder の Session を、担当を取ったものとして、別の goroutine で動かす。
 func (f *fixture) session(t *testing.T, recorder *recording.Recorder, reservationID uuid.UUID) (context.CancelCauseFunc, <-chan error) {
 	t.Helper()
 
@@ -243,7 +243,7 @@ func (f *fixture) session(t *testing.T, recorder *recording.Recorder, reservatio
 	})
 }
 
-// sessionWith は、Recorder の Session を、割り振り assignment を取ったものとして、別の goroutine で動かす。
+// sessionWith は、Recorder の Session を、担当 assignment を取ったものとして、別の goroutine で動かす。
 func (f *fixture) sessionWith(t *testing.T, recorder *recording.Recorder, assignment *recording.Assignment) (context.CancelCauseFunc, <-chan error) {
 	t.Helper()
 
@@ -467,45 +467,99 @@ func TestRecorderFinishesWhileDatabaseIsUnreachable(t *testing.T) {
 }
 
 // TestRecorderStartsWhileDatabaseIsUnreachable は、予定の開始に DB に届かなくても、最後に読めた予約で録画を始め、
-// DB が戻ったら、録画とセグメントを、書き始めた時刻で記録することを確認する (#1073)。
+// DB が戻ったら、録画とセグメントを、書き始めた時刻で記録することを確認する (#1073)。開始を待つ間に DB への問い合わせが詰まっても、
+// 待ち続けずに始める。
 func TestRecorderStartsWhileDatabaseIsUnreachable(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	reservationID := f.reserve(t, 0)
-	db := databasetest.NewSwitch(t, f.pool)
-	recorder, dir := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
-	_, done := f.session(t, recorder, reservationID)
-	// 割り振りを取った mikan は、予約を一度読んでから、開始まで待つ。
-	waitForQueries(t, db)
-	db.Down()
-	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	tests := []struct {
+		name   string
+		outage func(db *databasetest.Switch)
+		// noticed は、DB に届かないことに、開始を待つ mikan が気づいたかを返す。
+		noticed func(db *databasetest.Switch) bool
+	}{
+		{name: "connection refused", outage: (*databasetest.Switch).Down, noticed: func(db *databasetest.Switch) bool { return db.Refused() > 0 }},
+		{name: "queries hang", outage: (*databasetest.Switch).Hang, noticed: func(db *databasetest.Switch) bool { return db.Hung() > 0 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// DB に届かなくても、ファイルに書き始める。
-	require.Eventually(t, func() bool {
-		return len(segmentFiles(t, dir)) == 1
-	}, waitTimeout, 10*time.Millisecond)
-	_, started := f.recording(t, reservationID)
-	assert.False(t, started, "the recording is not saved while the database is unreachable")
-	db.Up()
-	// DB が戻ったら、録画が終わるのを待たずに記録する。
-	require.Eventually(t, func() bool {
-		return f.segments(t, reservationID) == 1
-	}, waitTimeout, 10*time.Millisecond)
-	var recordedFrom time.Time
-	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT recorded_from FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordedFrom))
-	assert.True(t, plannedStart().Equal(recordedFrom), "recorded from %s", recordedFrom)
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			db := databasetest.NewSwitch(t, f.pool)
+			recorder, dir := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
+			_, done := f.session(t, recorder, reservationID)
+			// 担当を取った mikan は、予約を一度読んでから、開始まで待つ。
+			waitForQueries(t, db)
+			tt.outage(db)
+			require.Eventually(t, func() bool { return tt.noticed(db) }, waitTimeout, time.Millisecond)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 
-	f.clock.Advance(programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second).Sub(f.clock.Now()))
-	require.NoError(t, wait(t, done))
-	got, _ := f.recording(t, reservationID)
-	assert.Contains(t, []string{string(domain.RecordingStateCompleted), string(domain.RecordingStateCompletedWithErrors)}, got.state)
-	files := f.files(t, reservationID)
-	require.Len(t, files, 1)
-	assert.True(t, files[0].closed)
-	info, err := os.Stat(filepath.Join(dir, files[0].path))
-	require.NoError(t, err)
-	assert.Equal(t, info.Size(), files[0].size)
+			// DB に届かなくても、ファイルに書き始める。
+			require.Eventually(t, func() bool {
+				return len(segmentFiles(t, dir)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			_, started := f.recording(t, reservationID)
+			assert.False(t, started, "the recording is not saved while the database is unreachable")
+			db.Up()
+			// DB が戻ったら、録画が終わるのを待たずに記録する。
+			require.Eventually(t, func() bool {
+				return f.segments(t, reservationID) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			var recordedFrom time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT recorded_from FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordedFrom))
+			assert.True(t, plannedStart().Equal(recordedFrom), "recorded from %s", recordedFrom)
+
+			f.clock.Advance(programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second).Sub(f.clock.Now()))
+			require.NoError(t, wait(t, done))
+			got, _ := f.recording(t, reservationID)
+			assert.Contains(t, []string{string(domain.RecordingStateCompleted), string(domain.RecordingStateCompletedWithErrors)}, got.state)
+			files := f.files(t, reservationID)
+			require.Len(t, files, 1)
+			assert.True(t, files[0].closed)
+			info, err := os.Stat(filepath.Join(dir, files[0].path))
+			require.NoError(t, err)
+			assert.Equal(t, info.Size(), files[0].size)
+		})
+	}
+}
+
+// TestRecorderStopsWhileDatabaseHangs は、録画中に DB への問い合わせが詰まっても、mikan を止めるときと、ほかの mikan に引き継いだときに、
+// DB を待ち続けずに録画をやめることを確認する。やめないと、mikan のプロセスが終わらない。
+func TestRecorderStopsWhileDatabaseHangs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		cause error
+	}{
+		{name: "the mikan stops", cause: context.Canceled},
+		{name: "another mikan took over", cause: recording.ErrHandedOver},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			db := databasetest.NewSwitch(t, f.pool)
+			recorder, _ := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
+			cancel, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return len(f.files(t, reservationID)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+
+			db.Hang()
+			cancel(tt.cause)
+			require.ErrorIs(t, wait(t, done), tt.cause)
+			// 録画は録画中のまま残し、続きを録る mikan に任せる。
+			got, ok := f.recording(t, reservationID)
+			require.True(t, ok)
+			assert.Equal(t, string(domain.RecordingStateRecording), got.state)
+		})
+	}
 }
 
 // TestRecorderReopensWhileDatabaseIsUnreachable は、DB に届かない間にストリームが切れても、DB を待たずに開き直して
@@ -553,7 +607,7 @@ func TestRecorderFailsWhileDatabaseIsUnreachable(t *testing.T) {
 	f := newFixture(t)
 	// 番組に結びつかない時刻予約で録る。番組の予約では、番組の始まりから 30 秒の後に開き直すと EIT[p/f] を読み、
 	// テストの TS には予約した番組が出ないので、遅れた番組として待ち、失敗の理由が変わる (#1046)。
-	reservationID := f.reserveTime(t, 0)
+	reservationID := f.reserveTime(t)
 	db := databasetest.NewSwitch(t, f.pool)
 	full := func(string) (uint64, error) { return 0, nil }
 	logs := newMessageRecorder()
@@ -587,9 +641,9 @@ func waitForQueries(t *testing.T, db *databasetest.Switch) {
 	}, waitTimeout, 10*time.Millisecond)
 }
 
-// TestRecorderFinishesRecordingLeftAfterPlannedEnd は、予定の終わりの後に割り振りを取った mikan が、前の mikan が録り終えたまま
+// TestRecorderFinishesRecordingLeftAfterPlannedEnd は、予定の終わりの後に担当を取った mikan が、前の mikan が録り終えたまま
 // 録画中で残した録画を、予定の終わりで完了にすることを確認する (#1073)。DB が予定の終わりをまたいで止まり、戻った直後に
-// ほかの mikan が割り振りを取ると、前の mikan は録画を完了にできない。
+// ほかの mikan が担当を取ると、前の mikan は録画を完了にできない。
 func TestRecorderFinishesRecordingLeftAfterPlannedEnd(t *testing.T) {
 	t.Parallel()
 
@@ -619,7 +673,7 @@ func TestRecorderFinishesRecordingLeftAfterPlannedEnd(t *testing.T) {
 }
 
 // TestRecorderClosesSegmentLeftOpenJustBeforePlannedEnd は、予定の終わりの間際まで書いて落ちた mikan の録画を、予定の終わりの後に
-// 割り振りを取った mikan が終えるとき、書きかけのセグメントを閉じることを確認する (#2719)。閉じなければ、セグメントは書いている途中の
+// 担当を取った mikan が終えるとき、書きかけのセグメントを閉じることを確認する (#2719)。閉じなければ、セグメントは書いている途中の
 // まま残り、録れなかった終わりの部分を途切れた区間にしない。
 func TestRecorderClosesSegmentLeftOpenJustBeforePlannedEnd(t *testing.T) {
 	t.Parallel()
@@ -769,7 +823,7 @@ func TestRecorderSkipsDisabledReservations(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// cancel は、録画を始める前に予約を取り消す。
+		// cancel は、録画を始める前に予約を無効にするか消す。
 		cancel func(t *testing.T, f *fixture, reservationID uuid.UUID)
 	}{
 		{name: "無効にする", cancel: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
@@ -951,7 +1005,7 @@ func TestRecorderRecordsFailures(t *testing.T) {
 			f := newFixture(t)
 			// 番組に結びつかない時刻予約で録る。番組の予約では、ストリームを開けたまま保存先に書けずにやり直すと、
 			// 予定の終わりを過ぎてから遅れた番組として待ち、失敗の理由が program_not_found に変わることがある (#2235)。
-			reservationID := f.reserveTime(t, 0)
+			reservationID := f.reserveTime(t)
 			logs := newMessageRecorder()
 			recorder, _ := f.newRecorderWithLogger(t, tt.tuner(f), tt.freeSpace, nil, slog.New(logs))
 			_, done := f.session(t, recorder, reservationID)
@@ -1059,7 +1113,7 @@ func TestFinishRecordingCountsFailures(t *testing.T) {
 // onceStream は、TS を 1 回だけ流し、その後は閉じるまで何も流さないストリーム。繰り返しのつなぎ目のドロップを避ける。
 type onceStream struct{ data []byte }
 
-// drainedStream は、onceStream と同じく data を流してから閉じられるまで待つ。開くたびに、録画が data を読み終えたら drained に送る。
+// drainedStream は、onceStream と同じく data を流してから閉じられるまで待つ。開くたびに、録画が data を書き込んで解析し終えたら drained に送る。
 // 書き始める前に止めたり終えたりすると、何も書けていないセグメントになるので、その前にこれを待つ。
 type drainedStream struct {
 	data    []byte
@@ -1073,8 +1127,13 @@ func newDrainedStream(data []byte) *drainedStream {
 func (s *drainedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tunerserver.StreamOptions) (io.ReadCloser, error) {
 	reader, writer := io.Pipe()
 	go func() {
-		// io.Pipe の Write は、読む側がすべて読むまで戻らない。
-		if _, err := writer.Write(s.data); err == nil {
+		// io.Pipe の Write は、読む側がすべて読むまで戻らない。ただし、読んだ側が最後の分を書いて解析する前に戻ることがある。
+		// 読む側は解析を終えてから次を読むので、空の Write が戻る (次の Read が来る) まで待つ。
+		_, err := writer.Write(s.data)
+		if err == nil {
+			_, err = writer.Write(nil)
+		}
+		if err == nil {
 			s.drained <- struct{}{}
 		}
 		<-ctx.Done()
@@ -1084,7 +1143,7 @@ func (s *drainedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tuner
 	return reader, nil
 }
 
-// wait は、ストリームを 1 回読み終えるまで待つ。
+// wait はストリームを 1 回読み終え、読んだ側が解析を終えるまで待つ。
 func (s *drainedStream) wait(t *testing.T) {
 	t.Helper()
 
@@ -1116,7 +1175,7 @@ func TestRecorderDecidesStateFromWholeRecording(t *testing.T) {
 	require.NoError(t, err)
 	tests := []struct {
 		name string
-		// earlierDrops は、引き継ぐ前のセグメントで数えたドロップ。earlierJudgedDrops は、そのうち判定に数えるもの。
+		// earlierDrops は、引き継ぐ前のセグメントで数えたドロップ。earlierJudgedDrops は、そのうち判定対象のもの。
 		earlierDrops       int64
 		earlierJudgedDrops int64
 		// maxDrops は、全体の設定の、録画済みとみなすドロップの上限。nil なら設定の行を作らず、既定値 (0 件) に従う。
@@ -1126,10 +1185,10 @@ func TestRecorderDecidesStateFromWholeRecording(t *testing.T) {
 	}{
 		{name: "どのセグメントにもドロップがない", earlierDrops: 0, earlierJudgedDrops: 0, maxDrops: nil, want: domain.RecordingStateCompleted, wantHistory: true},
 		// 既定では、映像か音声に 1 件でもドロップがあれば、録画履歴に記録しない (付録 A)。
-		{name: "既定の上限で、判定に数えるドロップが 1 件", earlierDrops: 1, earlierJudgedDrops: 1, maxDrops: nil, want: domain.RecordingStateCompletedWithErrors, wantHistory: false},
+		{name: "既定の上限で、判定対象のドロップが 1 件", earlierDrops: 1, earlierJudgedDrops: 1, maxDrops: nil, want: domain.RecordingStateCompletedWithErrors, wantHistory: false},
 		{name: "設定した上限ちょうど", earlierDrops: 4, earlierJudgedDrops: 4, maxDrops: new(4), want: domain.RecordingStateCompletedWithErrors, wantHistory: true},
 		{name: "設定した上限を超える", earlierDrops: 5, earlierJudgedDrops: 5, maxDrops: new(4), want: domain.RecordingStateCompletedWithErrors, wantHistory: false},
-		// 映像と音声のほかの PID のドロップは、判定に数えない (設計書 5.5)。
+		// 映像と音声のほかの PID のドロップは、判定対象にしない (設計書 5.5)。
 		{name: "前のセグメントのドロップが映像と音声のほかの PID だけ", earlierDrops: 6, earlierJudgedDrops: 0, maxDrops: nil, want: domain.RecordingStateCompleted, wantHistory: true},
 	}
 	for _, tt := range tests {
@@ -1169,59 +1228,6 @@ func TestRecorderDecidesStateFromWholeRecording(t *testing.T) {
 	}
 }
 
-// TestRecorderCancelsWhenDisabled は、録画中に予約を無効にしたら、録画を取り消しとして失敗にすることを確認する。
-func TestRecorderCancelsWhenDisabled(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// cancel は、録画中の予約を取り消す。
-		cancel func(t *testing.T, f *fixture, reservationID uuid.UUID)
-	}{
-		{name: "無効にする", cancel: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
-			t.Helper()
-
-			_, err := f.reservations.Update(t.Context(), f.pool, audit.System("test"), reservationID, &reserve.Update{Enabled: new(false)})
-			require.NoError(t, err)
-		}},
-		{name: "消す (#304)", cancel: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
-			t.Helper()
-
-			require.NoError(t, f.reservations.Delete(t.Context(), f.pool, audit.System("test"), reservationID))
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-			reservationID := f.reserve(t, 0)
-			recorder, _ := f.newRecorder(t, f.tuner, nil)
-			_, done := f.session(t, recorder, reservationID)
-			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-			require.Eventually(t, func() bool {
-				return len(f.files(t, reservationID)) == 1
-			}, waitTimeout, 10*time.Millisecond)
-			// 予約を消すと、録画の reservation_id は NULL になるので、録画の ID で追う。
-			var recordingID uuid.UUID
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT id FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordingID))
-
-			tt.cancel(t, f, reservationID)
-			require.NoError(t, wait(t, done))
-			var state string
-			var failureReason *string
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT state, failure_reason FROM recordings WHERE id = $1", recordingID).
-				Scan(&state, &failureReason))
-			assert.Equal(t, string(domain.RecordingStateFailed), state)
-			assert.Equal(t, new(string(domain.RecordingFailureReasonCancelled)), failureReason)
-			var open int
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM recording_files WHERE recording_id = $1 AND ended_at IS NULL",
-				recordingID).Scan(&open))
-			assert.Zero(t, open, "all files are closed")
-		})
-	}
-}
-
 // TestRecorderFailsOnUnmountedPool は、録画設定のプールがこのインスタンスにマウントされておらず、ほかに mikan もいなければ、
 // 予定の終わりまでやり直し、保存先がないとして失敗にすることを確認する。
 func TestRecorderFailsOnUnmountedPool(t *testing.T) {
@@ -1230,7 +1236,7 @@ func TestRecorderFailsOnUnmountedPool(t *testing.T) {
 	f := newFixture(t)
 	// 番組に結びつかない時刻予約で録る。番組の予約では grace の後にやり直して開き直すと、EIT[p/f] を読む前に
 	// 予定の終わりを過ぎたときに遅れた番組として待ち、失敗の理由が program_not_found に変わる (#1046、#2235)。
-	reservationID := f.reserveTime(t, 0)
+	reservationID := f.reserveTime(t)
 	_, err := f.pool.Exec(t.Context(), `UPDATE reservations SET settings = '{"poolId": "elsewhere"}' WHERE id = $1`, reservationID)
 	require.NoError(t, err)
 	logs := newMessageRecorder()
@@ -1558,7 +1564,7 @@ func (r *tickingReader) Close() error {
 }
 
 // TestRecorderReconnects は、予定の終わりの前にストリームが切れたら、開き直して新しいセグメントに書き、
-// 途切れた区間を記録して、録画を一部のみにすることを確認する (設計書 5.2、5.5)。
+// 途切れた区間を記録して、録画を途切れありにすることを確認する (設計書 5.2、5.5)。
 // 分かれたセグメントの名前は、つなぐなら、つないだファイルへの置き換えのジョブが確定させるので、.part を付けたまま残し、
 // つながないなら、録画を終えるときに確定させる (#2449)。
 func TestRecorderReconnects(t *testing.T) {
@@ -1787,6 +1793,64 @@ func TestRecorderCopiesProgramAudios(t *testing.T) {
 	assert.JSONEq(t, `{"codec":"mpeg2","width":720,"height":480,"interlaced":false,"frameRate":29.97002997002997}`, string(video))
 }
 
+// TestRecorderCopiesProgramLinks は、録画を始めたときに、番組とアニメの作品、番組と TMDB の作品の結びつきを録画にコピーし、
+// 時刻予約の録画には、番組と同じ時刻に始まってもコピーしないことを確認する (設計書 3.8、3.9)。
+func TestRecorderCopiesProgramLinks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// reserve は、番組 (eventId 6) と同じ時刻に始まる予約を作る。
+		reserve func(t *testing.T, f *fixture) uuid.UUID
+		want    bool
+	}{
+		{name: "番組予約", reserve: func(t *testing.T, f *fixture) uuid.UUID {
+			t.Helper()
+
+			return f.reserve(t, 0)
+		}, want: true},
+		{name: "番組と同じ時刻に始まる時刻予約", reserve: func(t *testing.T, f *fixture) uuid.UUID {
+			t.Helper()
+
+			return f.reserveTime(t)
+		}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			for _, query := range []string{
+				`INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at) VALUES ($1, $2, 6, now())`,
+				`INSERT INTO program_anime_episodes (service_id, start_at, position, source, syobocal_tid, count_start, count_end, is_first, is_last)
+					VALUES ($1, $2, 0, 'syobocal', 10, 1, 1, false, false)`,
+				`INSERT INTO program_drama_matches (service_id, start_at, event_id, title_key, tmdb_series_id, series_source, matched_at)
+					VALUES ($1, $2, 6, 'key', 100, 'search', now())`,
+			} {
+				_, err := f.pool.Exec(t.Context(), query, grService(0), programStart())
+				require.NoError(t, err)
+			}
+			reservationID := tt.reserve(t, f)
+			recorder, _ := f.newRecorder(t, f.tuner, nil)
+			cancel, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return len(f.files(t, reservationID)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			cancel(recording.ErrLeaseLost)
+			require.ErrorIs(t, wait(t, done), recording.ErrLeaseLost)
+
+			var animeCopied, dramaCopied bool
+			require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT
+				EXISTS (SELECT 1 FROM recording_anime_episodes e WHERE e.recording_id = r.id AND e.syobocal_tid = 10),
+				EXISTS (SELECT 1 FROM recording_drama_matches m WHERE m.recording_id = r.id AND m.tmdb_series_id = 100)
+				FROM recordings r WHERE r.reservation_id = $1`, reservationID).Scan(&animeCopied, &dramaCopied))
+			assert.Equal(t, tt.want, animeCopied, "anime")
+			assert.Equal(t, tt.want, dramaCopied, "drama")
+		})
+	}
+}
+
 // TestRecorderCopiesRuleAndGenres は、録画を始めたときに、予約のジャンルと番組の詳細と、一致したルールのうち最も古いものとその名前を、
 // 録画に残すことを確認する (#468、#1646)。予約やルールを消しても、録画をルールとジャンルで絞り、番組の詳細を出せるようにするため。
 func TestRecorderCopiesRuleAndGenres(t *testing.T) {
@@ -1860,7 +1924,7 @@ func TestRecorderRecordsGapOnResume(t *testing.T) {
 
 	got, _ := f.recording(t, reservationID)
 	assert.Equal(t, string(domain.RecordingStatePartial), got.state)
-	// 続きを録るときは、録画の開始を通知し直さない。一部のみの録画は、録画履歴に記録しない。
+	// 続きを録るときは、録画の開始を通知し直さない。途切れありの録画は、録画履歴に記録しない。
 	events := f.events(t)
 	kinds := make([]string, 0, len(events))
 	for _, e := range events {
@@ -1904,9 +1968,9 @@ func TestRecorderIgnoresEmptyEarlierSegments(t *testing.T) {
 	assert.Equal(t, recorded{state: string(domain.RecordingStateFailed), failureReason: new(string(domain.RecordingFailureReasonTunerServerUnreachable)), drops: 0}, got)
 }
 
-// TestRecorderCopiesEpisodeToHistory は、録り終えた録画の録画履歴に、回を読むための概要と、番組のシリーズの記述子の話数と、
+// TestRecorderCopiesEpisodeToHistory は、録り終えた録画の録画履歴に、エピソードを読むための概要と、番組のシリーズの記述子の話数と、
 // 番組名から読んだシリーズ名をコピーすることを確認する (#1498、#1499)。
-// 録画を消しても、同じ回を録ったことを、番組名だけでなく概要と話数から見分けられるようにするためである。
+// 録画を消しても、同じエピソードを録ったことを、番組名だけでなく概要と話数から見分けられるようにするためである。
 func TestRecorderCopiesEpisodeToHistory(t *testing.T) {
 	t.Parallel()
 
@@ -1936,7 +2000,7 @@ func TestRecorderCopiesEpisodeToHistory(t *testing.T) {
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT name, series, description, series_episode, imported FROM recording_history").
 		Scan(&name, &series, &description, &seriesEpisode, &imported))
 	assert.Equal(t, wantDescription, description)
-	// 前の回を録らない (#1499) ときにシリーズ名で引けるよう、番組名から読んだシリーズ名も書く。
+	// 前のエピソードを録らない (#1499) ときにシリーズ名で検索できるよう、番組名から読んだシリーズ名も書く。
 	assert.Equal(t, new(episode.SeriesOf(name)), series)
 	assert.NotEmpty(t, *series)
 	assert.Equal(t, new(int32(7)), seriesEpisode)
@@ -2036,7 +2100,7 @@ func TestRecorderEmitsEvents(t *testing.T) {
 			case string(domain.RecordingStateFailed):
 				assert.Equal(t, string(domain.RecordingFailureReasonTunerServerUnreachable), last["reason"])
 			default:
-				// Webhook で録画のファイルを示せるよう、完了の通知にはセグメントのプール内のパスを載せる。
+				// Webhook で録画ファイルを示せるよう、完了の通知にはセグメントのプール内のパスを載せる。
 				files, ok := last["files"].([]any)
 				require.True(t, ok)
 				require.Len(t, files, 1)
@@ -2520,7 +2584,7 @@ func TestRecorderHandoverEdgeCases(t *testing.T) {
 	}
 }
 
-// TestRecorderLeavesFinishingToCurrentGeneration は、ほかの mikan が割り振りを取った後に予定の終わりが来ても、
+// TestRecorderLeavesFinishingToCurrentGeneration は、ほかの mikan が担当を取った後に予定の終わりが来ても、
 // 古い世代の mikan は録画を終えず、今の世代の mikan に任せることを確認する。
 func TestRecorderLeavesFinishingToCurrentGeneration(t *testing.T) {
 	t.Parallel()
@@ -2548,8 +2612,8 @@ func TestRecorderLeavesFinishingToCurrentGeneration(t *testing.T) {
 	require.NoError(t, wait(t, done))
 
 	got, _ := f.recording(t, reservationID)
-	assert.Equal(t, string(domain.RecordingStateRecording), got.state, "the current generation finishes the recording")
-	assert.Empty(t, f.events(t)[1:], "the old generation does not notify the completion")
+	assert.Equal(t, string(domain.RecordingStateRecording), got.state, domain.InvariantStaleGenerationRejected)
+	assert.Empty(t, f.events(t)[1:], domain.InvariantStaleGenerationRejected)
 }
 
 // TestRecorderRecordsTrailingGap は、ストリームが切れたまま開き直せずに予定の終わりが来たら、
@@ -2596,7 +2660,7 @@ func (s cutThenFail) OpenServiceStream(ctx context.Context, serviceID int64, opt
 }
 
 // TestRecorderWaitsThroughDatabaseErrors は、録画を始めるのを待つ間に、予約を一時的に読めなくても、録画を諦めないことを確認する (#516)。
-// 諦めると、割り振りが終わったことになり、録画されない。
+// 諦めると、担当が終わったことになり、録画されない。
 func TestRecorderWaitsThroughDatabaseErrors(t *testing.T) {
 	t.Parallel()
 
@@ -2625,7 +2689,7 @@ func TestRecorderWaitsThroughDatabaseErrors(t *testing.T) {
 }
 
 // TestRecorderRecordsLateStartAsGap は、録画を始めるのが予定の開始より 30 秒を超えて遅れたら、冒頭の欠けを途切れた区間にし、
-// 一部のみ (partial) にすることを確認する (#517)。完了にすると録画履歴に載り、重複の回避で再放送も録らなくなる。
+// 途切れあり (partial) にすることを確認する (#517)。完了にすると録画履歴に載り、重複の回避で再放送も録らなくなる。
 func TestRecorderRecordsLateStartAsGap(t *testing.T) {
 	t.Parallel()
 
@@ -2633,7 +2697,7 @@ func TestRecorderRecordsLateStartAsGap(t *testing.T) {
 	require.NoError(t, err)
 	tests := []struct {
 		name string
-		// late は、予定の開始から、mikan が割り振りを取るまでの遅れ。
+		// late は、予定の開始から、mikan が担当を取るまでの遅れ。
 		late      time.Duration
 		wantState domain.RecordingState
 		wantGaps  int
@@ -2773,7 +2837,7 @@ func TestRecorderRetriesSegmentOnResume(t *testing.T) {
 }
 
 // TestRecorderReleasesWhenUnableToRecord は、録画できない理由がこの mikan にあり、ほかに mikan が動いていれば、
-// 録画を失敗にせず、ErrRecorderUnavailable を返して割り振りを手放させることを確認する (#524)。
+// 録画を失敗にせず、ErrRecorderUnavailable を返して担当を手放させることを確認する (#524)。
 // 理由は、ほかの mikan も録れなかったときのために、録画の行に残す。ほかに mikan がいなければ、今までどおり自分で扱う。
 func TestRecorderReleasesWhenUnableToRecord(t *testing.T) {
 	t.Parallel()

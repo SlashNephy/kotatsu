@@ -35,8 +35,8 @@ func (f *recordingFixture) otherFile(t *testing.T, recordingID uuid.UUID, kind, 
 	return fileID
 }
 
-// TestOtherFileHandler は、取り込んだ録画の TS 以外のファイルを、Range に答えながらそのまま流し、
-// ほかの種類のファイルや、ほかの録画のファイルは流さないことを確認する (設計書 6.3、#308)。
+// TestOtherFileHandler は、インポートした録画の TS 以外のファイルを、Range に答えながらそのまま流し、
+// ほかの種類のファイルや、ほかの録画の録画ファイルは流さないことを確認する (設計書 6.3、#308)。
 func TestOtherFileHandler(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +62,7 @@ func TestOtherFileHandler(t *testing.T) {
 		{name: "全体", pools: nil, fileID: mp4, rangeValue: "", wantStatus: http.StatusOK, wantType: "video/mp4", wantBody: "0123456789"},
 		{name: "Range", pools: nil, fileID: mp4, rangeValue: "bytes=2-5", wantStatus: http.StatusPartialContent, wantType: "video/mp4", wantBody: "2345"},
 		{name: "セグメントは流さない", pools: nil, fileID: segment, rangeValue: "", wantStatus: http.StatusNotFound, wantType: "", wantBody: ""},
-		{name: "ほかの録画のファイル", pools: nil, fileID: another, rangeValue: "", wantStatus: http.StatusNotFound, wantType: "", wantBody: ""},
+		{name: "ほかの録画の録画ファイル", pools: nil, fileID: another, rangeValue: "", wantStatus: http.StatusNotFound, wantType: "", wantBody: ""},
 		{name: "ないファイル", pools: nil, fileID: id.New(), rangeValue: "", wantStatus: http.StatusNotFound, wantType: "", wantBody: ""},
 		{
 			name: "HTML はダウンロードさせる", pools: nil, fileID: html, rangeValue: "", wantStatus: http.StatusOK,

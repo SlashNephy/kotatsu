@@ -1,6 +1,7 @@
 package capture_test
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,7 +20,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
@@ -52,10 +53,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	users := map[string]uuid.UUID{}
 	for _, name := range []string{"alice", "bob"} {
@@ -174,6 +174,120 @@ func TestSave(t *testing.T) {
 				assert.Nil(t, got.RecordingID)
 				assert.Nil(t, got.Position)
 			}
+		})
+	}
+}
+
+// lossyDB は、キャプチャの INSERT を実行した後に、接続が切れたことにする DB。
+type lossyDB struct {
+	*pgxpool.Pool
+
+	// before は、INSERT を実行する前に呼ぶ。nil なら呼ばない。
+	before func()
+	// skipInsert は、INSERT を実行せずに、接続が切れたことにするかどうか。
+	skipInsert bool
+	// commitAfter は、INSERT のトランザクションを、接続が切れた後に確定するまでの時間。0 なら、切れる前に確定する。
+	commitAfter time.Duration
+	// insertErr は、INSERT が返すエラー。nil なら、接続が切れたエラーを返す。
+	insertErr error
+	// retryErr は、INSERT の後の問い合わせが返すエラー。nil なら、実際に問い合わせる。
+	retryErr error
+	inserted bool
+}
+
+func (db *lossyDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	switch {
+	case !db.inserted && strings.Contains(sql, "INSERT INTO captures"):
+		db.inserted = true
+		if db.before != nil {
+			db.before()
+
+			return db.Pool.QueryRow(ctx, sql, args...)
+		}
+		if db.commitAfter > 0 {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				return failedRow{err: err}
+			}
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				return failedRow{err: errors.Join(err, tx.Rollback(ctx))}
+			}
+			time.AfterFunc(db.commitAfter, func() { _ = tx.Commit(context.WithoutCancel(ctx)) })
+		} else if !db.skipInsert {
+			if _, err := db.Exec(ctx, sql, args...); err != nil {
+				return failedRow{err: err}
+			}
+		}
+
+		if db.insertErr != nil {
+			return failedRow{err: db.insertErr}
+		}
+
+		return failedRow{err: errors.New("connection reset by peer")}
+	case db.inserted && db.retryErr != nil:
+		return failedRow{err: db.retryErr}
+	default:
+		return db.Pool.QueryRow(ctx, sql, args...)
+	}
+}
+
+// failedRow は、読むと err を返す行。
+type failedRow struct {
+	err error
+}
+
+var _ pgx.Row = new(failedRow)
+
+func (r failedRow) Scan(...any) error { return r.err }
+
+// TestSaveWhenInsertOutcomeIsUnknown は、行を記録した結果が分からなくても、開けないキャプチャを一覧に残さないことを確認する。
+func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		skipInsert  bool
+		commitAfter time.Duration
+		insertErr   error
+		retryErr    error
+		cancel      bool
+		wantErr     bool
+		wantFiles   int
+		wantRows    int
+	}{
+		{name: "記録した後に接続が切れた", wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "サーバーで記録している途中に接続が切れた", commitAfter: 300 * time.Millisecond, wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "記録する前に接続が切れた", skipInsert: true, wantErr: false, wantFiles: 1, wantRows: 1},
+		// 画像だけが残っても、管理者が保存先の画面から消せる。
+		{name: "記録したかどうかも確認できない", retryErr: errors.New("connection refused"), wantErr: true, wantFiles: 1, wantRows: 1},
+		// やり直しが拒否されても、1 回目が記録したかは分からない。
+		{name: "やり直しを DB が打ち切った", retryErr: &pgconn.PgError{Code: "57014"}, wantErr: true, wantFiles: 1, wantRows: 1},
+		{name: "接続プーラーが接続の切断を返した", insertErr: &pgconn.PgError{Code: "08P01"}, wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "DB が記録を拒否した", skipInsert: true, insertErr: &pgconn.PgError{Code: "23503"}, wantErr: true, wantFiles: 0, wantRows: 0},
+		{name: "記録する前に要求が取り消された", cancel: true, wantErr: false, wantFiles: 1, wantRows: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			db := &lossyDB{Pool: f.pool, skipInsert: tt.skipInsert, commitAfter: tt.commitAfter, insertErr: tt.insertErr, retryErr: tt.retryErr}
+			if tt.cancel {
+				db.before = cancel
+			}
+			saved, err := f.captures.Save(ctx, db, f.users["alice"], f.upload())
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, []string{kago.CaptureLocation(f.users["alice"], saved.ID).Path}, f.files(t))
+			}
+			assert.Len(t, f.files(t), tt.wantFiles)
+			var rows int
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM captures").Scan(&rows))
+			assert.Equal(t, tt.wantRows, rows)
 		})
 	}
 }

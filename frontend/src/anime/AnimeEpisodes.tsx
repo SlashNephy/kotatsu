@@ -14,7 +14,7 @@ export type AnimeWorkItem = {
   readonly malUrl: string | null | undefined;
 };
 
-// AnimeEpisodeItem は、番組や録画に結びついた話 (設計書 3.8)。
+// AnimeEpisodeItem は、番組や録画に結びついたエピソード (設計書 3.8)。
 export type AnimeEpisodeItem = {
   readonly syobocalTid: number | null | undefined;
   readonly syobocalUrl: string | null | undefined;
@@ -43,7 +43,7 @@ export function episodeLabel(
   return t('anime.episodeRange', { from: countStart, to: countEnd });
 }
 
-// episodeLinks は、話のリンクを、Annict、AniList、MyAnimeList、しょぼいカレンダーの順に、重ねずに並べる。
+// episodeLinks は、エピソードのリンクを、Annict、AniList、MyAnimeList、しょぼいカレンダーの順に、重ねずに並べる。
 export function episodeLinks(
   t: TFunction,
   episode: AnimeEpisodeItem,
@@ -64,10 +64,10 @@ export function episodeLinks(
   return result;
 }
 
-// AnimeEpisodes は、番組と録画の詳細に、結びついた話の話数とサブタイトル、作品のページへのリンクを出す (設計書 3.8)。
-// 2 話連続の放送のように、1 つの番組が複数の話に結びつけば、1 話ずつ並べる。結びついた話がなければ、何も出さない。
-// record を渡せば、結びついた話を、連携した記録先に手で記録するボタンを置く (#1232)。作品に結びついた話がなければ置かない。
-// 作品のページへのリンクは、話ごとに並べず、最後の 1 行にまとめる。
+// AnimeEpisodes は、番組と録画の詳細に、結びついたエピソードの話数とサブタイトル、作品のページへのリンクを出す (設計書 3.8)。
+// 2 話連続の放送のように、1 つの番組が複数のエピソードに結びつけば、1 話ずつ並べる。結びついたエピソードがなければ、何も出さない。
+// record を渡せば、結びついたエピソードを、連携した記録先に手で記録するボタンを置く (#1232)。作品に結びついたエピソードがなければ置かない。
+// 作品のページへのリンクは、エピソードごとに並べず、最後の 1 行にまとめる。
 export function AnimeEpisodes({
   episodes,
   record,
@@ -81,7 +81,7 @@ export function AnimeEpisodes({
   }
   const recordable =
     record !== undefined && episodes.some((episode) => episode.syobocalUrl != null);
-  // 2 話連続の放送は、同じ作品の話が並ぶので、作品ごとに 1 つ出す。
+  // 2 話連続の放送は、同じ作品のエピソードが並ぶので、作品ごとに 1 つ出す。
   const tids = [...new Set(episodes.flatMap((episode) => episode.syobocalTid ?? []))];
   // 2 話連続の放送は、同じ作品のページを指すので、重ねずに 1 つずつ出す。
   const links = episodes
@@ -95,7 +95,7 @@ export function AnimeEpisodes({
           const label = episodeLabel(t, episode.countStart, episode.countEnd);
 
           return (
-            // 話は ID を持たないので、作品と話数とサブタイトルで見分ける。
+            // エピソードは ID を持たないので、作品と話数とサブタイトルで見分ける。
             <Group
               key={`${episode.syobocalUrl}/${episode.countStart}/${episode.countEnd}/${episode.subtitle}`}
               gap="xs"

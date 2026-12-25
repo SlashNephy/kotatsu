@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 )
@@ -38,7 +39,7 @@ const (
 	// stateRecording は、録画中の録画の状態。
 	stateRecording = "recording"
 	segmentKind    = "segment"
-	// otherKind は、録画ファイルのうち、取り込んだ MP4 のような TS 以外のファイルの種類。
+	// otherKind は、録画ファイルのうち、インポートした MP4 のような TS 以外のファイルの種類。
 	otherKind = "other"
 )
 
@@ -67,15 +68,24 @@ type Library struct {
 	recorder audit.Recorder
 	store    *kago.Store
 	logger   *slog.Logger
+	// captions は、字幕の自動生成の設定。DB にないファイルを探すときに、使っているコマンドとモデルを除くのに使う。nil なら、既定の場所のモデルだけを除く。
+	captions *config.Captions
 }
 
 // New は Library を返す。store は、録画ファイルを消すのに使う、このインスタンスにマウントされたプール。
 func New(clk clock.Clock, recorder audit.Recorder, store *kago.Store, logger *slog.Logger) *Library {
-	return &Library{clock: clk, recorder: recorder, store: store, logger: logger}
+	return &Library{clock: clk, recorder: recorder, store: store, logger: logger, captions: nil}
 }
 
-// Delete は、録画を DB から消し、監査ログに残してから、録画ファイルと生成物を消す。録画履歴は残す。
-// プールにあった TS を取り込んだファイル (kotatsu import files) は消さずに残し、生成物だけを消す (#1734)。
+// WithCaptions は、字幕の自動生成の設定 cfg で、データディレクトリの下に置いたコマンドとモデルを、DB にないファイルとして扱わないようにした l を返す。
+func (l *Library) WithCaptions(cfg *config.Captions) *Library {
+	l.captions = cfg
+
+	return l
+}
+
+// Delete は、録画を DB から消し、監査ログに残してから、録画ファイルと生成ファイルを消す。録画履歴は残す。
+// プールにあった TS をインポートしたファイル (kotatsu import files) は消さずに残し、生成ファイルだけを消す (#1734)。
 // 保護した録画は ErrProtected を、録画中の録画は ErrRecording を返して消さない。reason は、監査ログに残す消した理由。
 // ファイルを先に消すと、DB を書けなかったときに、ファイルのない録画が残るので、DB を先に書く。
 func (l *Library) Delete(ctx context.Context, db Database, actor *audit.Actor, recordingID uuid.UUID, reason string) error {
@@ -105,11 +115,11 @@ func (l *Library) Delete(ctx context.Context, db Database, actor *audit.Actor, r
 		return err
 	}
 	for i := range files {
-		// インデックスや画像は、セグメントのファイルの ID の生成物のディレクトリにあり、録画ファイルと一緒に消す。
+		// インデックスや画像は、セグメントのファイルの ID の生成ファイルのディレクトリにあり、録画ファイルと一緒に消す。
 		if files[i].Kind != segmentKind && files[i].Kind != otherKind {
 			continue
 		}
-		// プールにあった TS を取り込んだファイルは、Kotatsu が書いたものではないので残し、生成物だけを消す (#1734)。
+		// プールにあった TS をインポートしたファイルは、Kotatsu が書いたものではないので残し、生成ファイルだけを消す (#1734)。
 		if files[i].External {
 			if err := l.store.RemoveSegmentDir(files[i].ID); err != nil {
 				l.logger.WarnContext(ctx, "failed to remove the derived files of an imported file", slog.String("path", files[i].Path), slog.Any("error", err))

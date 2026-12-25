@@ -1,7 +1,6 @@
 package sleep_test
 
 import (
-	"log/slog"
 	"testing"
 	"time"
 
@@ -9,23 +8,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/sleep"
 )
 
-// TestDBSource は、録っている割り振り、動いている後処理のジョブ、録画する予定の予約と次の予約の開始を、DB から読むことを確認する。
+// TestDBSource は、録っている担当、動いている後処理のジョブ、録画する予定の予約と次の予約の開始を、DB から読むことを確認する。
 func TestDBSource(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
-	require.NoError(t, jobs.Migrate(t.Context(), logger, pool))
 	now := time.Date(2026, 11, 12, 3, 0, 0, 0, time.UTC)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -60,7 +54,7 @@ func TestDBSource(t *testing.T) {
 	// 次の予約は、開始マージンを前の録画に譲った後の、録画する予定の開始で見る。
 	reserve(true, "partial", new(now.Add(2*time.Hour)), new(now.Add(3*time.Hour)))
 	reserve(true, "ok", new(now.Add(30*time.Minute)), new(now.Add(time.Hour)))
-	// 録っている割り振りと、引き継ぎ待ちの割り振りを数える。待っている割り振りと、終わった割り振りは数えない。
+	// 録っている担当と、引き継ぎ待ちの担当を数える。待っている担当と、終わった担当は数えない。
 	for state, reservationID := range map[string]string{
 		"recording": recording,
 		"handover":  handover,

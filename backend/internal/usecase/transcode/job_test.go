@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -25,7 +27,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
@@ -65,11 +66,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	inserter, err := jobs.NewClient(pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	clk := clocktest.NewFake(time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC))
@@ -117,6 +116,8 @@ type copyEncoder struct {
 	rate     float64
 	diffs    *transcode.FieldDiffs
 	measured []measurement
+	// during は、変換している間に呼ぶ。nil なら何もしない。
+	during func()
 }
 
 // measurement は、MeasureFields に渡されたファイルの名前と位置。
@@ -138,6 +139,9 @@ func (e *copyEncoder) Encode(_ context.Context, src io.Reader, preset *kyusu.Pre
 	}
 	if _, err := io.WriteString(progress, e.progress); err != nil {
 		return err
+	}
+	if e.during != nil {
+		e.during()
 	}
 
 	return os.WriteFile(out, b, 0o600)
@@ -261,6 +265,95 @@ func TestWorker(t *testing.T) {
 	assert.Len(t, f.otherFiles(t, recordingID), 1)
 }
 
+// remove は、録画 recordingID を、録画の削除 (library.Delete) と同じく、DB から消してから、変換した MP4 を消す。
+func (f *fixture) remove(t *testing.T, recordingID uuid.UUID) {
+	t.Helper()
+
+	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+	require.NoError(t, err)
+	if err := os.Remove(filepath.Join(f.dir, outputName)); err != nil {
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
+}
+
+// TestWorkerFileMode は、変換した MP4 を、録画ファイルと同じ権限で作ることを確認する。
+// 一時ファイルの権限 (0600) のままにすると、ほかのユーザーで動くプログラムが読めない。
+func TestWorkerFileMode(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, tsPackets(10))
+	require.NoError(t, work(t, f, new(copyEncoder), recordingID, preset720p))
+	assert.Equal(t, plainFileMode(t), fileMode(t, filepath.Join(f.dir, outputName)))
+}
+
+// plainFileMode は、録画ファイルと同じく、umask を引いた 0644 の権限を返す。
+func plainFileMode(t *testing.T) os.FileMode {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "plain")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+
+	return fileMode(t, path) & 0o644
+}
+
+func fileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+
+	return info.Mode().Perm()
+}
+
+// TestWorkerLongName は、録画ファイルの名前が長さの上限 (250 バイト) いっぱいでも、変換できることを確認する。
+// 画質と拡張子を足すと、ファイルシステムの上限 (255 バイト) を超えるので、名前を切り詰めて置く。
+func TestWorkerLongName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	content := tsPackets(10)
+	recordingID := f.recording(t, content)
+	long := "anime/aa" + strings.Repeat("あ", 81) + ".m2ts"
+	require.NoError(t, os.Rename(filepath.Join(f.dir, segmentName), filepath.Join(f.dir, long)))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $2 WHERE recording_id = $1", recordingID, long)
+	require.NoError(t, err)
+
+	require.NoError(t, work(t, f, new(copyEncoder), recordingID, "1080p-hevc"))
+	files := f.otherFiles(t, recordingID)
+	require.Len(t, files, 1)
+	written, err := os.ReadFile(filepath.Join(f.dir, files[0].path))
+	require.NoError(t, err)
+	assert.Equal(t, content, written)
+	assert.Empty(t, leftovers(t, f.dir))
+}
+
+// TestWorkerRemovesOutputOfDeletedRecording は、変換している間に録画が消されたら、置いた MP4 を残さずに取りやめることを確認する。
+// 前に変換した MP4 を置き換えるときも、消した録画のファイルを作り直したままにしない。
+func TestWorkerRemovesOutputOfDeletedRecording(t *testing.T) {
+	t.Parallel()
+
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprintf("again=%t", again), func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.recording(t, tsPackets(10))
+			if again {
+				require.NoError(t, work(t, f, new(copyEncoder), recordingID, preset720p))
+			}
+			encoder := &copyEncoder{during: func() { f.remove(t, recordingID) }}
+
+			var cancel *river.JobCancelError
+			require.ErrorAs(t, work(t, f, encoder, recordingID, preset720p), &cancel)
+			assert.NoFileExists(t, filepath.Join(f.dir, outputName))
+			assert.Empty(t, leftovers(t, f.dir))
+		})
+	}
+}
+
 // TestWorkerWaitsForJoinedFile は、セグメントをつないだ後、つないだファイルに置き換えるまでは、変換せずに後でやり直すことを確認する (#1719)。
 // 置き換えるまでは、DB の記録は 1 本でも、ディスクの最初のセグメントはまだつなぐ前のままである。
 func TestWorkerWaitsForJoinedFile(t *testing.T) {
@@ -280,6 +373,54 @@ func TestWorkerWaitsForJoinedFile(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, work(t, f, encoder, recordingID, preset720p))
 	assert.Equal(t, []string{preset720p}, encoder.presets)
+}
+
+// TestWorkerWaitsForSettledName は、最初のセグメントの名前が確定するまで (.part が付いている間) は、変換せずに後でやり直し、
+// 確定した後に、確定した名前から作った名前で MP4 を書くことを確認する。
+func TestWorkerWaitsForSettledName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	content := tsPackets(10)
+	recordingID := f.recording(t, content)
+	f.unsettle(t, recordingID)
+	encoder := new(copyEncoder)
+
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, work(t, f, encoder, recordingID, preset720p), &snooze)
+	assert.Empty(t, encoder.presets, "nothing is encoded before the segment name is settled")
+
+	settle := segjoin.NewSettleWorker(f.pool, f.store, slog.New(slog.DiscardHandler))
+	require.NoError(t, settle.Work(t.Context(), &river.Job[segjoin.SettleArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.SettleArgs{RecordingID: recordingID}}))
+	require.NoError(t, work(t, f, encoder, recordingID, preset720p))
+	assert.Equal(t, []otherFile{{path: outputName, size: int64(len(content))}}, f.otherFiles(t, recordingID))
+	assert.FileExists(t, filepath.Join(f.dir, outputName))
+}
+
+// TestWorkerDoesNotWaitForLostSegment は、セグメントのファイルがなく、名前がいつまでも確定しない録画では、待ち続けずに失敗することを確認する。
+func TestWorkerDoesNotWaitForLostSegment(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, tsPackets(10))
+	f.unsettle(t, recordingID)
+	require.NoError(t, os.Remove(filepath.Join(f.dir, segmentName+kago.PartSuffix)))
+
+	err := work(t, f, new(copyEncoder), recordingID, preset720p)
+
+	require.Error(t, err)
+	var snooze *river.JobSnoozeError
+	assert.NotErrorAs(t, err, &snooze)
+	assert.Empty(t, f.otherFiles(t, recordingID))
+}
+
+// unsettle は、録画 recordingID のセグメントを、名前が確定する前の、.part の付いた名前にする。
+func (f *fixture) unsettle(t *testing.T, recordingID uuid.UUID) {
+	t.Helper()
+
+	require.NoError(t, os.Rename(filepath.Join(f.dir, segmentName), filepath.Join(f.dir, segmentName+kago.PartSuffix)))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $2 WHERE recording_id = $1 AND kind = 'segment'", recordingID, segmentName+kago.PartSuffix)
+	require.NoError(t, err)
 }
 
 // enqueueFinalize は、録画 recordingID の、つないだファイルに置き換えるジョブを投入し、その ID を返す。

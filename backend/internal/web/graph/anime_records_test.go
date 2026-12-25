@@ -69,7 +69,7 @@ func TestAnimeRecordApps(t *testing.T) {
 	assert.Equal(t, []string{codeReauthRequired}, admin.query(t, updateAnimeRecordApp, input, nil))
 }
 
-// TestAnimeRecordSettings は、視聴者も自分の記録の設定を変え、連携を始められ、管理者が連携を無効にしている間は始められないことを確認する (#927)。
+// TestAnimeRecordSettings は、視聴者ロールのユーザーも自分の記録の設定を変え、連携を始められ、管理者が連携を無効にしている間は始められないことを確認する (#927)。
 func TestAnimeRecordSettings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)

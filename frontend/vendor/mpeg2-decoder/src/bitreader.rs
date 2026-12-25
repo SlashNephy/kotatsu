@@ -6,6 +6,7 @@
 
 use crate::error::{bail, Result};
 
+#[derive(Clone, Copy)]
 pub struct BitReader<'a> {
     pub data: &'a [u8],
     /// Index of the first byte of `data` that `reservoir` has not been
@@ -65,11 +66,9 @@ impl<'a> BitReader<'a> {
     /// start code, and the last one in a buffer simply stops. MPEG-2 fields
     /// are at most 32 bits, so one refill always satisfies the next read.
     #[inline]
-    fn refill(&mut self) {
+    pub(crate) fn refill(&mut self) {
         let word = match self.data.get(self.next..) {
-            Some(rest) if rest.len() >= 8 => {
-                u64::from_be_bytes(rest[..8].try_into().expect("eight bytes"))
-            }
+            Some(rest) if rest.len() >= 8 => big_endian(rest.first_chunk().expect("eight bytes")),
             _ => tail_word(self.data, self.next),
         };
         self.reservoir |= word >> self.reservoir_bits;
@@ -77,18 +76,6 @@ impl<'a> BitReader<'a> {
         let bytes = (63 - self.reservoir_bits) >> 3;
         self.next += bytes as usize;
         self.reservoir_bits += bytes * 8;
-    }
-
-    /// A copy of the reader at its present position. Syntax that reads in a
-    /// loop works on a copy, which stays in registers, and hands it back.
-    #[inline(always)]
-    pub(crate) fn snapshot(&self) -> Self {
-        Self {
-            data: self.data,
-            next: self.next,
-            reservoir: self.reservoir,
-            reservoir_bits: self.reservoir_bits,
-        }
     }
 
     /// Have at least `n` bits (n <= 56) in the reservoir, for syntax that
@@ -113,6 +100,24 @@ impl<'a> BitReader<'a> {
         debug_assert!(n <= self.reservoir_bits);
         self.reservoir <<= n;
         self.reservoir_bits -= n;
+    }
+
+    /// Read a leading `1` twice, for a code that is shorter by one there than
+    /// elsewhere. What follows has to consume it before the next refill.
+    #[inline(always)]
+    pub(crate) fn double_one(&mut self) {
+        let one = (self.reservoir >> 63) as u32;
+        self.reservoir = (self.reservoir as i64 >> one) as u64;
+        self.reservoir_bits += one;
+    }
+
+    /// Read `n` bits (at most 32) that the reservoir holds.
+    #[inline(always)]
+    pub(crate) fn take(&mut self, n: u32) -> u32 {
+        // In two steps, because no shift by 64 gives zero.
+        let value = (self.reservoir >> 1 >> (63 - n)) as u32;
+        self.consume(n);
+        value
     }
 
     /// Read `n` bits (n <= 32) MSB-first as an unsigned integer.
@@ -169,6 +174,23 @@ impl<'a> BitReader<'a> {
     }
 }
 
+/// WebAssembly has no instruction that reverses the bytes of an integer.
+/// Moving the lanes of a vector takes one where shifts and masks take fifteen.
+#[cfg(target_arch = "wasm32")]
+#[inline(always)]
+fn big_endian(bytes: &[u8; 8]) -> u64 {
+    use std::arch::wasm32::*;
+    let word = u64x2_splat(u64::from_le_bytes(*bytes));
+    let reversed = u8x16_shuffle::<7, 6, 5, 4, 3, 2, 1, 0, 7, 6, 5, 4, 3, 2, 1, 0>(word, word);
+    u64x2_extract_lane::<0>(reversed)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline(always)]
+fn big_endian(bytes: &[u8; 8]) -> u64 {
+    u64::from_be_bytes(*bytes)
+}
+
 /// The eight bytes of `data` from `next`, zero beyond its end.
 #[cold]
 #[inline(never)]
@@ -195,31 +217,57 @@ pub struct StartCode {
 /// practice that one up-front pass is simpler than incremental scanning, and it
 /// lets the header/slice parsers work on known-bounded ranges.
 pub fn find_start_codes(data: &[u8]) -> Vec<StartCode> {
-    let mut out = Vec::new();
-    if data.len() < 4 {
-        return out;
-    }
-    // The third byte decides: above zero it rules out a prefix starting at
-    // this byte and at the next two, and only a zero can start one at the
-    // next byte, so most of the stream is passed three bytes at a time.
-    let mut i = 0;
-    while i < data.len() - 3 {
-        match data[i + 2] {
-            0 => i += 1,
-            1 => {
-                if data[i] == 0 && data[i + 1] == 0 {
-                    out.push(StartCode {
-                        code: data[i + 3],
-                        offset: i,
-                        payload_offset: i + 4,
-                    });
-                }
-                i += 3;
+    let mut from = 0;
+    std::iter::from_fn(|| {
+        let offset = next_start_code(data, from)?;
+        from = offset + 3;
+        Some(StartCode {
+            code: data[from],
+            offset,
+            payload_offset: from + 1,
+        })
+    })
+    .collect()
+}
+
+/// Where the first start code at or after `from` begins, if all four of its
+/// bytes are there.
+pub fn next_start_code(data: &[u8], from: usize) -> Option<usize> {
+    let end = data.len().saturating_sub(3);
+    let mut at = from;
+    while at < end {
+        // Eight places at once. Coded data hardly ever comes this close to a
+        // prefix, so that the look at each byte below is rare.
+        if let Some(bytes) = data.get(at..at + 10) {
+            let word = |i: usize| {
+                bytes[i..]
+                    .first_chunk()
+                    .map_or(0, |w| u64::from_ne_bytes(*w))
+            };
+            let (first, second, third) = (word(0), word(1), word(2));
+            if !has_zero(first | second | third & !ONES) {
+                at += 8;
+                continue;
             }
-            _ => i += 3,
+        }
+        for _ in 0..8 {
+            if at < end && data[at..at + 3] == [0, 0, 1] {
+                return Some(at);
+            }
+            at += 1;
         }
     }
-    out
+    None
+}
+
+/// One in every byte.
+const ONES: u64 = u64::MAX / 0xff;
+
+/// Whether any byte of `word` is zero.
+fn has_zero(word: u64) -> bool {
+    // Taking one from every byte turns on the top bit of the lowest zero, and
+    // otherwise only that of bytes above it or that had it on already.
+    word.wrapping_sub(ONES) & !word & (ONES << 7) != 0
 }
 
 #[cfg(test)]
@@ -253,6 +301,50 @@ mod tests {
         assert_eq!(reader.u(13), reference(&data, 111, 13));
     }
 
+    /// What a motion vector without a residual takes.
+    #[test]
+    fn taking_no_bits_gives_zero_and_stays_in_place() {
+        let mut reader = BitReader::at_bit(&[0xff; 8], 0);
+        reader.ensure(8);
+        assert_eq!((reader.take(0), reader.bit_pos()), (0, 0));
+        assert_eq!((reader.take(8), reader.bit_pos()), (0xff, 8));
+    }
+
+    #[test]
+    fn only_a_leading_one_is_doubled() {
+        for (data, doubled) in [(0b1011_0010, 0b1101_1001), (0b0111_0010, 0b0111_0010)] {
+            let bytes = [data, 0xa5, 0x5a];
+            let mut reader = BitReader::at_bit(&bytes, 0);
+            reader.double_one();
+            assert_eq!(reader.take(8), doubled);
+            let doubled = usize::from(data >> 7);
+            assert_eq!(reader.bit_pos(), 8 - doubled);
+            assert_eq!(reader.u(8 + doubled as u32) & 0xff, 0xa5);
+        }
+    }
+
+    /// The most a refill leaves is 63 bits, and the one more fills the
+    /// reservoir to its end.
+    #[test]
+    fn doubling_loses_nothing_of_a_full_reservoir() {
+        let data: Vec<u8> = (0..24).map(|i| (i * 37 + 0x91) as u8 | 0x80).collect();
+        let mut reader = BitReader::new(&data);
+        // From here a refill has seven whole bytes to add to seven bits.
+        reader.consume(reader.reservoir_bits - 7);
+        let at = reader.bit_pos();
+        reader.refill();
+        assert_eq!(reader.reservoir_bits, 63);
+        assert_eq!(reader.window() >> 63, 1);
+        reader.double_one();
+        reader.consume(2);
+        let mut pos = at + 1;
+        assert_eq!(reader.bit_pos(), pos);
+        for width in [30, 29, 32, 17] {
+            assert_eq!(reader.u(width), reference(&data, pos, width));
+            pos += width as usize;
+        }
+    }
+
     #[test]
     fn reading_past_the_input_still_supplies_zero_bits() {
         let mut reader = BitReader::at_bit(&[0b1010_0000], 4);
@@ -276,5 +368,23 @@ mod tests {
         assert!(expected.len() > 100);
         assert_eq!(found, expected);
         assert!(find_start_codes(&data[..3]).is_empty());
+    }
+
+    /// Most of a stream has no zeros around a start code, at any distance
+    /// from where the search began.
+    #[test]
+    fn a_lone_start_code_is_found_at_any_distance() {
+        for length in 4..40 {
+            for offset in 0..=length - 4 {
+                for filler in [1, 2, 0x80, 0xff] {
+                    let mut data = vec![filler; length];
+                    data[offset..offset + 3].copy_from_slice(&[0, 0, 1]);
+                    for from in 0..length + 4 {
+                        let expected = (from <= offset).then_some(offset);
+                        assert_eq!(next_start_code(&data, from), expected);
+                    }
+                }
+            }
+        }
     }
 }

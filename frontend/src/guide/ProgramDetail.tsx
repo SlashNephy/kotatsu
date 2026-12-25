@@ -16,6 +16,7 @@ import {
   CalendarCheck,
   CalendarPlus,
   CalendarX2,
+  CircleStop,
   ChevronDown,
   Film,
   History,
@@ -31,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
+import { isDramaMatchTarget } from '../drama/DramaEpisode';
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
 import { conditionsFromProgram } from '../conditions/form';
@@ -43,6 +45,7 @@ import type { ProgramDetailQuery } from './__generated__/ProgramDetailQuery.grap
 import type { ProgramDetailReserveMutation } from './__generated__/ProgramDetailReserveMutation.graphql';
 import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
 import { ReservationPeers } from '../reservations/ReservationPeers';
+import { StopRecordingDialog } from '../recordings/StopRecordingDialog';
 import { ReservationSettingsDialog } from '../reservations/ReservationSettingsDialog';
 import { TitleMenu } from './TitleMenu';
 import { ServiceLabel } from './ServiceLabel';
@@ -127,6 +130,10 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
         viewer {
           role
         }
+        # 作品に結びつかなかった番組に「作品を決める」を出すのは、連携を使うときだけにする (#3065)。
+        systemSettings {
+          dramaLinkingEnabled
+        }
         node(id: $id) {
           __typename
           ... on Program {
@@ -162,7 +169,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               lv1
               lv2
             }
-            # TMDB で結びつけた作品と話 (#1651、設計書 3.9)。詳細でだけ引く。
+            # TMDB で結びつけた作品とエピソード (#1651、設計書 3.9)。詳細でだけ引く。
             dramaEpisode {
               series {
                 tmdbId
@@ -178,7 +185,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               url
               watched
             }
-            # しょぼいカレンダーで結びつけた話 (設計書 3.8)。詳細でだけ引く。
+            dramaTitleKey
+            # しょぼいカレンダーで結びつけたエピソード (設計書 3.8)。詳細でだけ引く。
             animeEpisodes {
               syobocalTid
               syobocalUrl
@@ -242,8 +250,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
     }
   `);
   const [result, setResult] = useState<'error' | null>(null);
-  // cancelling は、録画予約を取り消す確認を出しているかどうか。
-  const [cancelling, setCancelling] = useState(false);
+  // cancelling は、録画予約を取り消す確認 (cancel) か、録画中の録画を中止する確認 (stop) を出しているかどうか。
+  const [cancelling, setCancelling] = useState<'cancel' | 'stop' | null>(null);
   // editing は、予約の録画の設定を変えるダイアログを出しているかどうか。
   const [editing, setEditing] = useState(false);
   // configuring は、録画の設定をしてから予約するダイアログを出しているかどうか。
@@ -295,6 +303,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
   const reserved = program.reservation?.enabled === true;
   // 放送中なら、その場でライブ視聴を開けるようにする。
   const onAir = !program.archived && !ended && start <= now;
+  // recordingNow は、いま録画しているかどうか。競合した予約は録れていないので、予約の取り消しとして扱う。
+  const recordingNow = onAir && reserved && program.reservation?.assignment.state !== 'CONFLICT';
   // 視聴予約は、放送が始まる前の番組にだけ付けられる。付けてある番組では、外せるようにボタンを出し続ける。
   const canWatchReserve = !program.archived && (start > now || program.watchReserved);
   // canRecord は、録画予約のボタンを出すかどうか。検索から開いた、放送の終わった番組は予約できない。
@@ -312,7 +322,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       )
     : undefined;
   // createRule は、番組名から読んだ作品名とサービスを条件に引き継いで、ルールの作成画面を開く。番組検索の「この条件でルールを作成」と
-  // 同じ画面。話数やサブタイトルまで入れると、その話にしか一致しないため、作品名だけにする (#1240)。
+  // 同じ画面。話数やサブタイトルまで入れると、そのエピソードにしか一致しないため、作品名だけにする (#1240)。
   const createRule = () =>
     void navigate({
       to: '/rules/$ruleId',
@@ -495,10 +505,18 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
                       <Menu.Divider />
                       <Menu.Item
                         color="red"
-                        leftSection={<CalendarX2 size={16} aria-hidden />}
-                        onClick={() => setCancelling(true)}
+                        leftSection={
+                          recordingNow ? (
+                            <CircleStop size={16} aria-hidden />
+                          ) : (
+                            <CalendarX2 size={16} aria-hidden />
+                          )
+                        }
+                        onClick={() => setCancelling(recordingNow ? 'stop' : 'cancel')}
                       >
-                        {t('guide.detail.cancelReservation')}
+                        {recordingNow
+                          ? t('recordings.stop.title')
+                          : t('guide.detail.cancelReservation')}
                       </Menu.Item>
                     </>
                   ) : (
@@ -522,7 +540,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               </Menu>
             </Button.Group>
           )}
-          {/* 放送の終わった番組は予約できないが、同じ番組名のこれからの回を録るルールは作れる。 */}
+          {/* 放送の終わった番組は予約できないが、同じ番組名のこれからのエピソードを録るルールは作れる。 */}
           {!canRecord && canCreateRule && (
             <Button
               variant="default"
@@ -578,12 +596,22 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       {editing && program.reservation != null && (
         <ReservationSettingsDialog id={program.reservation.id} onClose={() => setEditing(false)} />
       )}
-      {cancelling && program.reservation != null && (
+      {cancelling === 'stop' && program.reservation != null && (
+        <StopRecordingDialog
+          reservationId={program.reservation.id}
+          byRule={program.reservation.kind === 'RULE'}
+          name={program.name}
+          forget
+          onClose={() => setCancelling(null)}
+          onStopped={() => setCancelling(null)}
+        />
+      )}
+      {cancelling === 'cancel' && program.reservation != null && (
         <CancelDialog
           reservationId={program.reservation.id}
           byRule={program.reservation.kind === 'RULE'}
           programName={program.name}
-          onClose={() => setCancelling(false)}
+          onClose={() => setCancelling(null)}
         />
       )}
       {result === 'error' && (
@@ -598,6 +626,11 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
         dramaEpisode={program.dramaEpisode}
         programName={program.name}
         canOverride={data.viewer.role === 'ADMIN'}
+        canLink={
+          data.viewer.role === 'ADMIN' &&
+          data.systemSettings.dramaLinkingEnabled &&
+          isDramaMatchTarget(program)
+        }
       />
       {program.description !== '' && (
         <Text size="sm">
@@ -669,6 +702,7 @@ function CancelDialog({ reservationId, byRule, programName, onClose }: CancelPro
         id
         reservation {
           id
+          kind
           enabled
         }
       }

@@ -35,6 +35,7 @@ import {
   Captions,
   Check,
   ChevronDown,
+  CircleStop,
   Download,
   EllipsisVertical,
   ExternalLink,
@@ -102,6 +103,7 @@ import { useSaveOffline } from '../../offline/SaveOffline';
 import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
+import { StopRecordingDialog } from '../../recordings/StopRecordingDialog';
 
 export const Route = createFileRoute('/recordings/$recordingId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -255,6 +257,7 @@ function Recording({ recordingId }: { recordingId: string }) {
             startAt
             endAt
             state
+            reservationId
             failureReason
             failureDetail
             protected
@@ -378,7 +381,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               lv1
               lv2
             }
-            # 録画を始めたときにコピーした、TMDB で結びつけた作品と話 (#1651、設計書 3.9)。
+            # 録画を始めたときにコピーした、TMDB で結びつけた作品とエピソード (#1651、設計書 3.9)。
             dramaEpisode {
               series {
                 tmdbId
@@ -394,7 +397,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               url
               watched
             }
-            # 録画を始めたときにコピーした、しょぼいカレンダーで結びつけた話 (設計書 3.8)。
+            # 録画を始めたときにコピーした、しょぼいカレンダーで結びつけたエピソード (設計書 3.8)。
             animeEpisodes {
               syobocalTid
               syobocalUrl
@@ -551,6 +554,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   // editedTags は、編集中のタグ。編集していなければ null で、サーバーのタグをそのまま出す。
   const [editedTags, setEditedTags] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // stopping は、録画中の録画を中止する確認を出しているかどうか。
+  const [stopping, setStopping] = useState(false);
   const [unwatching, setUnwatching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
@@ -574,7 +579,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   const tagsChanged = JSON.stringify(tags) !== JSON.stringify(savedTags);
   const segments = recording.files.filter((file) => file.kind === 'SEGMENT');
   const size = segments.reduce((sum, file) => sum + Number(file.size), 0);
-  // others は、EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイル (設計書 6.3)。
+  // others は、EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイル (設計書 6.3)。
   const others = recording.files.filter((file) => file.kind === 'OTHER' && file.url != null);
   const failed = (errors: readonly unknown[] | null | undefined) =>
     errors != null && errors.length > 0;
@@ -603,7 +608,7 @@ function Recording({ recordingId }: { recordingId: string }) {
     data.systemSettings.recordingDownloadsEnabled &&
     recording.cmSections.length > 0;
   // 前に CM の区間を解析したことがあれば、カードの三点のメニューからやり直しを頼む。
-  // まだなら、カードの本文のボタンから頼む。視聴者には、どちらも出さない。
+  // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
   const cmDetected = recording.cmDetection.detectedAt != null;
   const canRedetectCm = canEdit && cmDetected;
   const canDetectCm = canEdit && !cmDetected && !cmDetectionActive(recording.cmDetection.state);
@@ -625,7 +630,7 @@ function Recording({ recordingId }: { recordingId: string }) {
     });
 
   // 前に字幕を生成したことがあれば、字幕のカードの三点のメニューから生成し直しを頼む。
-  // まだなら、カードの本文のボタンから頼む。視聴者には、どちらも出さない。
+  // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
   const captionsGenerated = recording.autoCaptionsStatus.generatedAt != null;
   const canRegenerateCaptions = canEdit && captionsGenerated;
   const canGenerateCaptions =
@@ -676,7 +681,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               }
             />
             {/* 視聴済みは終わりの近くまで見ると付く (#2183)。録画の一覧のカードと同じく、サムネイルの右下にマークを出す。
-                マークを押すと、確認してから視聴済みの記録を消す。自分だけの記録なので、視聴者も消せる。
+                マークを押すと、確認してから視聴済みの記録を消す。自分だけの記録なので、視聴者ロールのユーザーも消せる。
                 手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
               <Badge
@@ -776,6 +781,16 @@ function Recording({ recordingId }: { recordingId: string }) {
                 saveSource={saveSource}
                 videoFormat={recording.videoFormat}
               />
+              {/* 録画中は、ここまでに録れた分を残して止められる。予約のない録画 (タイムシフトからの昇格など) には出さない。 */}
+              {canEdit && recording.state === 'RECORDING' && recording.reservationId != null && (
+                <Button
+                  variant="default"
+                  leftSection={<CircleStop size={16} aria-hidden />}
+                  onClick={() => setStopping(true)}
+                >
+                  {t('recordings.stop.title')}
+                </Button>
+              )}
               {/* 作り直しや解析のような、たまにしか使わない操作は、「再生」の右の三点のメニューにまとめる。 */}
               {canEdit && recording.state !== 'RECORDING' && (
                 <Menu position="bottom-end" withinPortal>
@@ -813,7 +828,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                     >
                       {t('recordings.regenerateImages')}
                     </Menu.Item>
-                    {/* インデックスとドロップなどの集計を、録画のファイルから作り直す。終われば画像も作り直す (#476)。 */}
+                    {/* インデックスとドロップなどの集計を、録画ファイルから作り直す。終われば画像も作り直す (#476)。 */}
                     <Menu.Item
                       leftSection={<ScanSearch size={14} aria-hidden />}
                       onClick={() =>
@@ -854,7 +869,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               )}
             </Text>
           )}
-          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では、「再生」ごと出さない。
+          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない、インポートした録画では、「再生」ごと出さない。
               発行した URL はボタンの並びを押し下げないよう、ダイアログで出す。 */}
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
@@ -875,7 +890,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               service={recording.service}
               label={canEdit ? t('recordings.titleMenu') : undefined}
             >
-              {/* 視聴者には削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
+              {/* 視聴者ロールのユーザーには削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
               {canEdit ? (
                 <Menu.Item
                   color="red"
@@ -1075,6 +1090,11 @@ function Recording({ recordingId }: { recordingId: string }) {
               {recording.replacedProgramName != null && (
                 <Text size="sm" c="amber">
                   {t('recordings.replacedProgram', { name: recording.replacedProgramName })}
+                </Text>
+              )}
+              {recording.state === 'STOPPED' && (
+                <Text size="sm" c="dimmed">
+                  {t('recordings.stop.stopped')}
                 </Text>
               )}
               {/* 失敗の理由とスクランブルの警告は、品質と同じく録画の結果なので、品質のカードの末尾に出す。 */}
@@ -1302,9 +1322,9 @@ function Recording({ recordingId }: { recordingId: string }) {
 
                             return;
                           }
-                          // 保存したら、サーバーが返したタグを出す。
+                          // 保存したら、サーバーが返したタグを出す。応答を待つ間に続けて変えたタグは、保存していないので残す。
                           setError(null);
-                          setEditedTags(null);
+                          setEditedTags((current) => (current === tags ? null : current));
                         },
                         onError: () => setError(t('recordings.actionError')),
                       })
@@ -1380,6 +1400,15 @@ function Recording({ recordingId }: { recordingId: string }) {
             </Group>
           </Stack>
         </Modal>
+      )}
+      {stopping && recording.reservationId != null && (
+        <StopRecordingDialog
+          reservationId={recording.reservationId}
+          byRule={recording.ruleName != null}
+          name={recording.name}
+          onClose={() => setStopping(false)}
+          onStopped={() => setStopping(false)}
+        />
       )}
       {deleting && (
         <Modal opened onClose={() => setDeleting(false)} title={t('recordings.deleteTitle')}>

@@ -17,7 +17,7 @@ function renderView(url: string | null) {
   // jsdom の location.assign は差し替えられないので、assign だけを持つ location に替える。
   vi.stubGlobal('location', { assign });
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <AuthorizeInvalidRequest errorRedirectUrl={url} />
     </MantineProvider>,
   );

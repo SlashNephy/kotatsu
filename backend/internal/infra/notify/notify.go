@@ -39,6 +39,10 @@ const AuditChannel = "audit"
 // DefaultPollInterval は、バージョンをポーリングする既定の間隔。
 const DefaultPollInterval = 5 * time.Second
 
+// pollTimeout は 1 回のポーリングで DB を待つ上限。DB への接続が応答のないまま詰まると、OS が接続を切るまで返らず、
+// その間の変更を通知できないので、打ち切って次のポーリングでやり直す。
+const pollTimeout = 5 * time.Second
+
 // Publish は、db で channel のバージョンを上げて NOTIFY を送り、上げた後のバージョンを返す。
 // db がトランザクションなら、バージョンはコミットしたときに上がり、NOTIFY もコミットしたときに送られる。
 // トランザクションの外で書いた変更は、書いた後に、トランザクションでない db を渡して通知する。
@@ -149,6 +153,8 @@ func (w *Watcher) Run(ctx context.Context) error {
 
 // poll はバージョンを読み、上がったチャンネルがあれば true を返す。
 func (w *Watcher) poll(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
 	rows, err := sqlc.New(w.pool).ListChangeVersions(ctx, w.channels)
 	if err != nil {
 		return false, fmt.Errorf("failed to list change versions: %w", err)

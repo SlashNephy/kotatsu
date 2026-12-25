@@ -28,7 +28,7 @@ type othersBody struct {
 	} `json:"broadcasts"`
 }
 
-// linkOther は、録画を話に結びつけ、同じ話の放送と、チャンネルの対応を足す。
+// linkOther は、録画をエピソードに結びつけ、同じエピソードの放送と、チャンネルの対応を足す。
 func (f *commentsFixture) linkOther(t *testing.T, recordingID uuid.UUID, episodes int) {
 	t.Helper()
 
@@ -57,8 +57,8 @@ func (f *commentsFixture) setMix(t *testing.T, enabled bool) {
 	require.NoError(t, err)
 }
 
-// TestOtherCommentsHandler は、同じ話の別の放送の過去ログを、その放送の始まりからの秒で返すことを確認する。
-// 録画と同じチャンネルの放送、ほかの話、まだ終わっていない放送は返さない。
+// TestOtherCommentsHandler は、同じエピソードの別の放送の過去ログを、その放送の始まりからの秒で返すことを確認する。
+// 録画と同じチャンネルの放送、ほかのエピソード、まだ終わっていない放送は返さない。
 func TestOtherCommentsHandler(t *testing.T) {
 	t.Parallel()
 
@@ -104,7 +104,7 @@ func TestOtherCommentsHandlerNotApplicable(t *testing.T) {
 		{name: "別の放送を混ぜる設定が切れている", mix: false, jikkyo: true, episodes: 1, wantStatus: http.StatusNotFound},
 		{name: "実況を切っている", mix: true, jikkyo: false, episodes: 1, wantStatus: http.StatusNotFound},
 		{name: "2 話に結びついた録画", mix: true, jikkyo: true, episodes: 2, wantStatus: http.StatusOK, wantCache: finishedCache},
-		{name: "話に結びついていない録画", mix: true, jikkyo: true, episodes: 0, wantStatus: http.StatusOK, wantCache: finishedCache},
+		{name: "エピソードに結びついていない録画", mix: true, jikkyo: true, episodes: 0, wantStatus: http.StatusOK, wantCache: finishedCache},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

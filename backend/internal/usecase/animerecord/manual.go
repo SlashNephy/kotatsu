@@ -19,22 +19,22 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
-// manualServiceID は、番組によらず手で記録した話 (視聴管理の画面の作品の次の話。#1232) の、anime_records の service_id。
+// manualServiceID は、番組によらず手で記録したエピソード (視聴管理の画面の作品の次のエピソード。#1232) の、anime_records の service_id。
 // サービスの ID は 0 にならない。start_at には、記録を頼んだ日時を入れる。
 const manualServiceID = 0
 
 var (
-	// ErrNothingToRecord は、記録できる話がないこと (話に結びついていない、話数がない) を表す。
+	// ErrNothingToRecord は、記録できるエピソードがないこと (エピソードに結びついていない、話数がない) を表す。
 	ErrNothingToRecord = errors.New("there is no episode to record")
-	// ErrAlreadyRecorded は、どの記録先にも、同じ話を記録したか、記録しようとしていることを表す。
+	// ErrAlreadyRecorded は、どの記録先にも、同じエピソードを記録したか、記録しようとしていることを表す。
 	ErrAlreadyRecorded = errors.New("the episode is already recorded")
 )
 
-// ManualTarget は、手で記録する話 (#1232)。どれか 1 つを指す。
+// ManualTarget は、手で記録するエピソード (#1232)。どれか 1 つを指す。
 type ManualTarget struct {
-	// Program は、番組 (サービスと開始時刻、番組名)。番組に結びついた話を記録する。番組の詳細から使う。
+	// Program は、番組 (サービスと開始時刻、番組名)。番組に結びついたエピソードを記録する。番組の詳細から使う。
 	Program *ManualProgram
-	// RecordingID は、録画。録画にコピーした結びつきの話を記録する。録画の詳細から使う。
+	// RecordingID は、録画。録画にコピーした結びつきのエピソードを記録する。録画の詳細から使う。
 	RecordingID *uuid.UUID
 	// Work は、作品 (TID) の 1 話。番組によらず記録する。視聴管理の画面のカードから使う。
 	Work *ManualWork
@@ -55,12 +55,12 @@ type ManualWork struct {
 	Title string
 }
 
-// RecordManually は、ユーザー userID が手で選んだ話を、連携した記録先ごとに記録するジョブを入れる (#1232)。
+// RecordManually は、ユーザー userID が手で選んだエピソードを、連携した記録先ごとに記録するジョブを入れる (#1232)。
 // 送るのは、プレイヤーで見た割合から記録するとき (Report) と同じジョブで、結果も同じく、そのユーザーだけに通知する。
-// 番組と録画は、番組 (サービスと開始時刻) と話と記録先の組で 1 回だけ記録するので、後からプレイヤーで見ても二重に記録しない。
-// 作品の 1 話は、同じ話の記録がどの番組にもなければ記録し、後からその話の番組を見ても記録しない。
+// 番組と録画は、番組 (サービスと開始時刻) とエピソードと記録先の組で 1 回だけ記録するので、後からプレイヤーで見ても二重に記録しない。
+// 作品の 1 話は、同じエピソードの記録がどの番組にもなければ記録し、後からそのエピソードの番組を見ても記録しない。
 // 管理者が連携を無効にしていれば ErrUnavailable を、どの記録先とも連携していなければ ErrNotConnected を、
-// 記録できる話がなければ ErrNothingToRecord を、すべて記録済みなら ErrAlreadyRecorded を返す。
+// 記録できるエピソードがなければ ErrNothingToRecord を、すべて記録済みなら ErrAlreadyRecorded を返す。
 func (s *Service) RecordManually(ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, target *ManualTarget) error {
 	connections, p, err := s.manualRecords(ctx, db, userID, target)
 	if err != nil {
@@ -68,7 +68,7 @@ func (s *Service) RecordManually(ctx context.Context, db Database, inserter Inse
 	}
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		// 二度押しやほかのタブから同時に頼まれても、同じ話の記録を二重に作らない。
+		// 二度押しやほかのタブから同時に頼まれても、同じエピソードの記録を二重に作らない。
 		if err := sqlc.New(tx).LockManualAnimeRecords(ctx, userID.String()); err != nil {
 			return fmt.Errorf("failed to lock the manual anime records: %w", err)
 		}
@@ -114,12 +114,12 @@ func (s *Service) manualRecords(ctx context.Context, db Database, userID uuid.UU
 const (
 	// manualSendTimeout は、手で記録するときに、その場で記録先へ送るのを待つ上限。
 	manualSendTimeout = time.Minute
-	// manualJobDelay は、手で記録するときに、その場で送れなかった話を送り直すジョブを始めるまでの時間。
-	// その場で送る間 (manualSendTimeout) にジョブが同じ話を送ると、Annict の記録が二重になるので、それより長くする。
+	// manualJobDelay は、手で記録するときに、その場で送れなかったエピソードを送り直すジョブを始めるまでの時間。
+	// その場で送る間 (manualSendTimeout) にジョブが同じエピソードを送ると、Annict の記録が二重になるので、それより長くする。
 	manualJobDelay = 5 * time.Minute
 )
 
-// ManualResult は、手で記録した話を、記録先ごとにその場で送った結果。
+// ManualResult は、手で記録したエピソードを、記録先ごとにその場で送った結果。
 type ManualResult struct {
 	Destinations []*ManualDestinationResult
 }
@@ -127,7 +127,7 @@ type ManualResult struct {
 // ManualDestinationResult は、1 つの記録先に送った結果。
 type ManualDestinationResult struct {
 	Destination string
-	// Recorded、Failed、Queued は、記録できた話、記録できなかった話、その場で送れずにジョブで送り直す話の数。
+	// Recorded、Failed、Queued は、エピソードの数。順に、記録できたもの、記録できなかったもの、その場で送れずにジョブで送り直すもの。
 	Recorded int
 	Failed   int
 	Queued   int
@@ -138,10 +138,10 @@ type ManualDestinationResult struct {
 
 // RecordManuallyNow は、RecordManually と同じく記録の行を作り、記録先へその場で送って、結果を返す (#2920)。
 // 利用者が押して頼んだ操作なので、ジョブを待たずに結果を見せる。結果を画面に返すので、通知はしない。
-// 一時的に送れなかった話 (記録先の 5xx、429、届かない、送るのを待つ上限を過ぎた) は、manualJobDelay の後に始まるジョブで送り直し、
+// 一時的に送れなかったエピソード (記録先の 5xx、429、届かない、送るのを待つ上限を過ぎた) は、manualJobDelay の後に始まるジョブで送り直し、
 // 結果を、プレイヤーで見た割合から記録するときと同じく通知する。ジョブは記録の行と同じトランザクションで入れるので、送る前に
-// tenban が止まっても、話は送られないまま残らない。同じ番組と記録先のジョブが既にあれば、そのジョブが作った行も送るので、その場では送らない。
-// 記録できなかった話を手で記録し直すと、もう一度送る。エラーは RecordManually と同じ。
+// tenban が止まっても、エピソードは送られないまま残らない。同じ番組と記録先のジョブが既にあれば、そのジョブが作った行も送るので、その場では送らない。
+// 記録できなかったエピソードを手で記録し直すと、もう一度送る。エラーは RecordManually と同じ。
 func (s *Service) RecordManuallyNow(
 	ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, target *ManualTarget,
 ) (*ManualResult, error) {
@@ -151,7 +151,7 @@ func (s *Service) RecordManuallyNow(
 	}
 	var batches []*recordBatch
 	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		// 二度押しやほかのタブから同時に頼まれても、同じ話の記録を二重に作らない。
+		// 二度押しやほかのタブから同時に頼まれても、同じエピソードの記録を二重に作らない。
 		if err := sqlc.New(tx).LockManualAnimeRecords(ctx, userID.String()); err != nil {
 			return fmt.Errorf("failed to lock the manual anime records: %w", err)
 		}
@@ -169,7 +169,7 @@ func (s *Service) RecordManuallyNow(
 		return nil, err
 	}
 
-	// 画面を閉じても、送れた話を記録済みにできるよう、リクエストで取り消さない context で送る。
+	// 画面を閉じても、送れたエピソードを記録済みにできるよう、リクエストで取り消さない context で送る。
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), manualSendTimeout)
 	defer cancel()
 	result := &ManualResult{Destinations: make([]*ManualDestinationResult, 0, len(batches))}
@@ -179,7 +179,7 @@ func (s *Service) RecordManuallyNow(
 			return nil, err
 		}
 		if destination.Queued == 0 {
-			// 送り直す話がなければ、遅らせて入れたジョブを消す。残すと、5 分の間、記録し直しやプレイヤーの報告のジョブが重ならずに待たされる。
+			// 送り直すエピソードがなければ、遅らせて入れたジョブを消す。残すと、5 分の間、記録し直しやプレイヤーの報告のジョブが重ならずに待たされる。
 			if err := s.dropManualJob(context.WithoutCancel(ctx), db, inserter, batch); err != nil {
 				return nil, err
 			}
@@ -206,8 +206,8 @@ func (s *Service) deleteJob(ctx context.Context, deleter JobDeleter, id int64) b
 	return true
 }
 
-// dropManualJob は、手で記録したときに遅らせて入れたジョブを消す。消す前に、同じ番組と記録先の話がプレイヤーの報告などで増え、
-// そのジョブに任されていたら、すぐに始まるジョブを入れ直して送らせる。消せなければ、ジョブを残す (時間が来れば、送る話がなく終わる)。
+// dropManualJob は、手で記録したときに遅らせて入れたジョブを消す。消す前に、同じ番組と記録先のエピソードがプレイヤーの報告などで増え、
+// そのジョブに任されていたら、すぐに始まるジョブを入れ直して送らせる。消せなければ、ジョブを残す (時間が来れば、送るエピソードがなく終わる)。
 func (s *Service) dropManualJob(ctx context.Context, db Database, inserter Inserter, batch *recordBatch) error {
 	deleter, ok := inserter.(JobDeleter)
 	if !ok || batch.jobID == 0 {
@@ -259,7 +259,7 @@ func (s *Service) sendManually(ctx context.Context, db Database, batch *recordBa
 	}
 	rows := slices.DeleteFunc(pending, func(row sqlc.AnimeRecord) bool { return !slices.Contains(batch.ids, row.ID) })
 	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: ""}
-	// 一時的に送れなかった話は、行を pending のまま残し、後で始まるジョブに送り直させる。
+	// 一時的に送れなかったエピソードは、行を pending のまま残し、後で始まるジョブに送り直させる。
 	if err := s.send(ctx, db, destination, &batch.args, rows, false, outcome); err != nil && !s.retryable(err) {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func (s *Service) retryable(err error) bool {
 	return !errors.Is(err, errFinish)
 }
 
-// manualProgram は、手で記録する話を、記録の行を作る番組の形にする。
+// manualProgram は、手で記録するエピソードを、記録の行を作る番組の形にする。
 func (s *Service) manualProgram(ctx context.Context, db sqlc.DBTX, target *ManualTarget) (*program, error) {
 	switch {
 	case target.Program != nil:
@@ -324,7 +324,7 @@ func (s *Service) manualProgram(ctx context.Context, db sqlc.DBTX, target *Manua
 	}
 }
 
-// hasRecordableEpisode は、番組に、記録できる話 (TID に結びついた話) があるかどうかを返す。
+// hasRecordableEpisode は、番組に、記録できるエピソード (TID に結びついたもの) があるかどうかを返す。
 func hasRecordableEpisode(p *program) bool {
 	for _, episode := range p.episodes {
 		if episode.TID != nil {

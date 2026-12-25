@@ -27,8 +27,8 @@ func lighthouseRuleInput() map[string]any {
 	}
 }
 
-// TestSkippedEpisodes は、同じ回のまとめで見送った番組を、理由と、録った局か代わりに録る放送と一緒に返すことと、
-// ルールの同じ回のまとめの設定を保存して返すことを確認する (#1498)。
+// TestSkippedEpisodes は、エピソードのグループ化でスキップした番組を、理由と、録った局か代わりに録る放送と一緒に返すことと、
+// ルールのエピソードのグループ化の設定を保存して返すことを確認する (#1498)。
 func TestSkippedEpisodes(t *testing.T) {
 	t.Parallel()
 
@@ -41,7 +41,7 @@ func TestSkippedEpisodes(t *testing.T) {
 	grService := faketuner.ServiceItemID(grNetworkID, grServiceID)
 	otherService := faketuner.ServiceItemID(grNetworkID+1, 0x0408)
 	bsService := faketuner.ServiceItemID(4, 101)
-	// こたつテスト1 の 13:00 と、こたつテスト2 の 13:30 に同じ回を、こたつテスト1 の 14:00 に、BS で録った回を流す。
+	// こたつテスト1 の 13:00 と、こたつテスト2 の 13:30 に同じエピソードを、こたつテスト1 の 14:00 に、BS で録画済みのエピソードを流す。
 	for _, p := range []struct {
 		serviceID, eventID int64
 		name               string
@@ -50,7 +50,7 @@ func TestSkippedEpisodes(t *testing.T) {
 		require.NoError(t, err)
 	}
 	recordedEnd := testNow().Add(-24 * time.Hour)
-	// 録った録画も残しておき、見送りの理由から開けるようにする (#2559)。
+	// 録った録画も残しておき、スキップの理由から開けるようにする (#2559)。
 	recordingID := id.New()
 	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
 		state, protected, drops, recorded_from, created_at, updated_at)
@@ -128,7 +128,7 @@ func TestSkippedEpisodes(t *testing.T) {
 	assert.Equal(t, graph.GlobalID("Recording", recordingID.String()), recorded.Recorded.Recording.ID)
 	assert.Nil(t, recorded.Instead)
 
-	// 録画を消しても履歴は残るので、見送りの理由は出し続け、録画だけを null にする。
+	// 録画を消しても履歴は残るので、スキップの理由は出し続け、録画だけを null にする。
 	_, err = f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
 	require.NoError(t, err)
 	var deleted result
@@ -139,8 +139,8 @@ func TestSkippedEpisodes(t *testing.T) {
 	assert.Nil(t, deleted.SkippedDuplicates[1].Recorded.Recording)
 }
 
-// TestSkippedEarlierEpisodes は、前の回を録らない設定で見送った番組を、一番大きい話数と一緒に返すことと、
-// ルールの前の回を録らない設定を保存して返し、省けば切になることを確認する (#1499)。
+// TestSkippedEarlierEpisodes は、前のエピソードを録らない設定でスキップした番組を、一番大きい話数と一緒に返すことと、
+// ルールの前のエピソードを録らない設定を保存して返し、省けば切になることを確認する (#1499)。
 func TestSkippedEarlierEpisodes(t *testing.T) {
 	t.Parallel()
 
@@ -177,7 +177,7 @@ func TestSkippedEarlierEpisodes(t *testing.T) {
 	}
 	require.Empty(t, f.query(t, create, map[string]any{varInput: input(nil)}, &omitted))
 	assert.False(t, omitted.CreateRule.SkipEarlierEpisodes)
-	// 省いて作ったルールは前の回も録るので、2 話は見送らない。
+	// 省いて作ったルールは前のエピソードも録るので、2 話はスキップしない。
 	var none struct {
 		SkippedDuplicates []struct {
 			Reason string `json:"reason"`

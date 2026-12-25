@@ -22,7 +22,6 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -44,7 +43,7 @@ const (
 	// timeout は、字幕を生成するジョブの時間の上限。CPU だけで動かすと、録画の尺の 3 割ほどかかる (#1682 の計測、8 スレッド)。
 	// 長い録画 (映画や特番) と、遅い CPU や少ないスレッドのために、録画の変換 (#1253) と同じく長くとる。
 	timeout = 6 * time.Hour
-	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
+	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。
 	finalizingSnooze = time.Minute
@@ -145,7 +144,7 @@ func NewEnqueuer(inserter Inserter, clk clock.Clock) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if !event.RecordingKept() {
 		return nil
 	}
 	recordingID, ok := recordingIDOf(event.Payload)
@@ -356,7 +355,7 @@ func (w *Worker) extract(ctx context.Context, recordingID uuid.UUID, extract Ext
 	return &recording, audios, nil
 }
 
-// segments は、録画のファイルから TS のセグメントを、始まりの順に選ぶ。
+// segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。
 // 一部のセグメントだけで作ると、残りの字幕が抜けたまま記録されるので、マウントされていないプールのセグメントがあれば、取りやめる。
 func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID) ([]segment, error) {
 	files, err := sqlc.New(w.db).ListRecordingFiles(ctx, recordingID)

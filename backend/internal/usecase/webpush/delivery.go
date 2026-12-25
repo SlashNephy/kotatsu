@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 	"uuid"
@@ -74,6 +75,9 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
+	if !slices.Contains(domain.UserNotificationKinds(), event.Kind) {
+		return nil
+	}
 	subscriptions, err := sqlc.New(tx).ListWebPushSubscriptionsForKind(ctx, sqlc.ListWebPushSubscriptionsForKindParams{
 		Kind: event.Kind, Audience: event.Audience.UserIDs, ByRule: event.Audience.ByRule,
 	})
@@ -231,10 +235,8 @@ func (w *DeliverWorker) send(ctx context.Context, subscription *sqlc.WebPushSubs
 		return fmt.Errorf("failed to send the web push: %w", err)
 	}
 	defer resp.Body.Close()
-	// 接続を使い回せるよう、応答の本文は上限まで読み飛ばす。
-	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes)); err != nil {
-		return fmt.Errorf("failed to read the web push response: %w", err)
-	}
+	// 接続を使い回せるよう、応答の本文は上限まで読み飛ばす。受け付けたかはステータスで決まるので、途中で切れても失敗としない。
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
 
 	return w.handle(ctx, subscription, resp)
 }
@@ -267,7 +269,7 @@ func urgency(kind domain.NotificationKind) string {
 	switch kind {
 	case domain.NotificationKindRecordingFailed, domain.NotificationKindStorageLow, domain.NotificationKindTunerServerUnreachable:
 		return "high"
-	case domain.NotificationKindRecordingStarted, domain.NotificationKindRecordingCompleted, domain.NotificationKindReservationConflict,
+	case domain.NotificationKindRecordingStarted, domain.NotificationKindRecordingCompleted, domain.NotificationKindRecordingStopped, domain.NotificationKindReservationConflict,
 		domain.NotificationKindWatchReminder, domain.NotificationKindAnimeRecorded, domain.NotificationKindAnimeRecordFailed,
 		domain.NotificationKindDramaRecorded, domain.NotificationKindDramaRecordFailed, domain.NotificationKindScrambledRecordings, domain.NotificationKindLineupChanged:
 		return "normal"

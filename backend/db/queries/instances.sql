@@ -23,5 +23,5 @@ DELETE FROM instances WHERE heartbeat_at < @before;
 SELECT * FROM instances ORDER BY role, started_at, id;
 
 -- name: SetInstanceAcquirePausedUntil :exec
--- 録画できずに割り振りを手放した mikan が、割り振りを取らずにいる期限を書く (#2200)。
+-- 録画できずに担当を手放した mikan が、担当を取らずにいる期限を書く (#2200)。
 UPDATE instances SET acquire_paused_until = @paused_until WHERE id = @id AND role = @role;

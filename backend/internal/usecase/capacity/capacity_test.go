@@ -18,7 +18,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -74,10 +73,9 @@ func newFixtureWithFreeSpace(t *testing.T, freeSpace kago.FreeSpaceFunc) *fixtur
 func newFixtureWithPools(t *testing.T, freeSpace kago.FreeSpaceFunc, withSubPool bool) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	_, err = pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
 	require.NoError(t, err)
@@ -256,7 +254,7 @@ func TestRunOnceDeletesOldRecordings(t *testing.T) {
 	assert.Equal(t, []string{"保護した録画", "録画中の録画", "新しい録画"}, f.names(t))
 	// 計測した値は、録画を消した後の空き容量を残す (#957)。
 	f.assertMeasured(t, poolID, 7<<20)
-	// 録画ファイルと、生成物のディレクトリを消す。
+	// 録画ファイルと、生成ファイルのディレクトリを消す。
 	_, err := os.Stat(filepath.Join(f.dir, "最も古い録画.m2ts"))
 	require.ErrorIs(t, err, fs.ErrNotExist)
 	_, err = os.Stat(filepath.Join(f.dataRoot, f.segmentIDs["最も古い録画"].String()))
@@ -274,7 +272,7 @@ func TestRunOnceDeletesOldRecordings(t *testing.T) {
 	}, events[0])
 }
 
-// TestRunOnceKeepsRecordingsOfExternalFiles は、プールにあった TS を取り込んだファイル (external) しか持たない録画は、
+// TestRunOnceKeepsRecordingsOfExternalFiles は、プールにあった TS をインポートしたファイル (external) しか持たない録画は、
 // 消しても空かないので消さず、次に古い録画を消すことを確認する (#1734)。
 func TestRunOnceKeepsRecordingsOfExternalFiles(t *testing.T) {
 	t.Parallel()
@@ -466,7 +464,7 @@ func TestRunOnceStopsWhenFreeSpaceDoesNotGrow(t *testing.T) {
 }
 
 // TestRunOnceSkipsRecordingsWithoutFilesAndDeletesNext は、録画ファイルが見つからない録画を飛ばし、その次に古い録画から消すことを確認する。
-// 取り込んだ MP4 のような「その他のファイル」も、録画ファイルとして数える。
+// インポートした MP4 のような「その他のファイル」も、録画ファイルとして数える。
 func TestRunOnceSkipsRecordingsWithoutFilesAndDeletesNext(t *testing.T) {
 	t.Parallel()
 
@@ -487,9 +485,62 @@ func TestRunOnceSkipsRecordingsWithoutFilesAndDeletesNext(t *testing.T) {
 	assert.Equal(t, []string{"見つからない録画", "最後の録画"}, f.names(t))
 }
 
+// TestRunOnceKeepsRecordingsWithUnremovableFiles は、ファイルを消せない録画 (ディレクトリに書き込む権限がないか、読み取り専用で
+// マウントされている) の記録を消さず、消せる録画から消すことを確認する。録画の記録だけを消すと、空きは増えないまま、
+// 確認するたびに次に古い録画の記録を失う。
+func TestRunOnceKeepsRecordingsWithUnremovableFiles(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() <= 0 {
+		t.Skip("the permissions of a directory do not restrict root, and Windows does not have them")
+	}
+	f := newFixture(t)
+	readOnly := filepath.Join(f.dir, "消せない")
+	require.NoError(t, os.Mkdir(readOnly, 0o755))
+	f.recording(t, "消せない/古い録画", "completed", false)
+	f.recording(t, "消せない/次の録画", "completed", false)
+	f.recording(t, "消せる録画", "completed", false)
+	require.NoError(t, os.Chmod(readOnly, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o755) })
+	f.setThreshold(t, diskSize)
+
+	for _, deleted := range []int{1, 0} {
+		results := f.runOnce(t)
+		require.Len(t, results, 1)
+		assert.Equal(t, &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize - 2*fileSize, Deleted: deleted, Low: true}, results[0])
+		assert.Equal(t, []string{"消せない/古い録画", "消せない/次の録画"}, f.names(t))
+	}
+}
+
+// TestRunOnceKeepsRecordingsWithUnreadableDirectory は、ファイルの 1 つが、入る権限のないディレクトリにある録画を消さないことを確認する。
+// あるかどうかも分からないファイルを、ないものとして数えると、ほかのファイルと録画の記録だけを消し、そのファイルを残す。
+func TestRunOnceKeepsRecordingsWithUnreadableDirectory(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() <= 0 {
+		t.Skip("the permissions of a directory do not restrict root, and Windows does not have them")
+	}
+	f := newFixtureWithFreeSpace(t, func(string) (uint64, error) { return 0, nil })
+	hidden := filepath.Join(f.dir, "入れない")
+	require.NoError(t, os.Mkdir(hidden, 0o755))
+	recordingID := f.recording(t, "録画", "completed", false)
+	require.NoError(t, os.WriteFile(filepath.Join(hidden, "録画.mp4"), []byte("mp4"), 0o600))
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'other', $3, '入れない/録画.mp4', 3, $4, $4, $4)`, id.New(), recordingID, poolID, f.clock.Now())
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(hidden, 0o600))
+	t.Cleanup(func() { _ = os.Chmod(hidden, 0o755) })
+	f.setThreshold(t, diskSize)
+
+	f.runOnce(t)
+
+	assert.Equal(t, []string{"録画"}, f.names(t))
+	assert.FileExists(t, filepath.Join(f.dir, "録画.m2ts"))
+}
+
 // TestRunOnceKeepsRecordingsWithoutFilesInPool は、セグメントがほかのプールにもまたがる録画を、閾値を下回ったプールにファイルが見つかるときだけ消すことを確認する (#2307)。
 // ほかのプールのファイルだけが見つかる録画を消しても、閾値を下回ったプールの空きは増えず、ほかのプールのファイルと録画の記録を失う。
-// 録画を消しても残す取り込んだファイル (external) も、見つかったファイルとして数えない。
+// 録画を消しても残すインポートしたファイル (external) も、見つかったファイルとして数えない。
 func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 	t.Parallel()
 
@@ -497,7 +548,7 @@ func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 		name string
 		// removeFile は、閾値を下回ったプールの録画ファイルを外から消すかどうか。
 		removeFile bool
-		// externalFile は、閾値を下回ったプールに取り込んだファイル (external) を足すかどうか。
+		// externalFile は、閾値を下回ったプールにインポートしたファイル (external) を足すかどうか。
 		externalFile bool
 		threshold    int64
 		want         *capacity.PoolResult
@@ -512,10 +563,10 @@ func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 			wantNames: []string{"またがる録画"},
 		},
 		{
-			name:         "閾値を下回ったプールに取り込んだファイルだけが見つかる",
+			name:         "閾値を下回ったプールにインポートしたファイルだけが見つかる",
 			removeFile:   true,
 			externalFile: true,
-			// 取り込んだファイルが 1 つあるので、空き容量はディスクの大きさより 1 MiB 小さい。
+			// インポートしたファイルが 1 つあるので、空き容量はディスクの大きさより 1 MiB 小さい。
 			threshold: diskSize,
 			want:      &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize - fileSize, Deleted: 0, Low: true},
 			wantNames: []string{"またがる録画"},

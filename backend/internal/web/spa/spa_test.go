@@ -100,6 +100,48 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+// TestCrossOriginIsolation は、画面を crossOriginIsolated にするヘッダーを確認する (設計書 10.4)。
+func TestCrossOriginIsolation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string
+		// keepsOpener は、開いた側とのつながりを残す (COOP を返さない) か。
+		keepsOpener bool
+	}{
+		{name: "home is isolated", path: "/"},
+		{name: "client route is isolated", path: "/play/live/1"},
+		{name: "path that only starts like login is isolated", path: "/logins"},
+		// MCP のクライアントは、認可の画面をポップアップで開き、終わるまで見ていることがある。
+		{name: "authorization keeps the opener", path: "/authorize", keepsOpener: true},
+		{name: "login keeps the opener", path: "/login", keepsOpener: true},
+		{name: "second factor keeps the opener", path: "/login/second-factor", keepsOpener: true},
+		{name: "return from OIDC keeps the opener", path: "/login/return", keepsOpener: true},
+		{name: "login with a trailing slash keeps the opener", path: "/login/", keepsOpener: true},
+		// worker のスクリプトは、文書と同じ COEP がないと、ブラウザが読み込まない。COOP は、文書にだけ意味がある。
+		{name: "asset can be loaded as a worker", path: "/assets/app.js", keepsOpener: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler, err := spa.NewHandler(builtApp(), slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, "require-corp", rec.Header().Get("Cross-Origin-Embedder-Policy"))
+			var wantOpener string
+			if !tt.keepsOpener {
+				wantOpener = "same-origin"
+			}
+			assert.Equal(t, wantOpener, rec.Header().Get("Cross-Origin-Opener-Policy"))
+		})
+	}
+}
+
 // TestNonceChangesPerResponse は、index.html を返すたびに、別の nonce を使うことを確認する。
 func TestNonceChangesPerResponse(t *testing.T) {
 	t.Parallel()

@@ -4,6 +4,7 @@
 
 import type { BroadcastRatesSnapshot } from './broadcastRates';
 import type { DualMonoChannel } from './decodeAudio';
+import type { DecodeHelp } from './decodeHelpers';
 import type { FallbackReason } from './decodeJudge';
 import type { SuperResolutionMethod, SuperResolutionStrength } from './pictureUpscaler';
 import type { VideoDecoderName } from './videoDecoder';
@@ -20,12 +21,22 @@ export type ToDecodeWorker =
       videoDecoder: VideoDecoderName;
       timeOrigin: number;
     }
+  // helping は、help で頼まれた worker の 1 つが、デコードを手伝えるようになった。
+  | { type: 'helping' }
   // load は、url の TS を読み始める。前の読み込みは止める。serviceId は、選ぶ番組 (null なら最初の番組)。
   | { type: 'load'; load: number; url: string; serviceId: number | null }
   // stop は、読み込みを止め、待っているものを破棄する。
   | { type: 'stop' }
   // clock は、いま耳に届いている音の PTS と、その時の performance の時刻の組。rate は、その時の再生の速さ (#2884)。
-  | { type: 'clock'; load: number; pts: number; perf: number; rate: number }
+  // 音が止まっている間は 0。finished は、予約した音を鳴らし終えて止まっているか。
+  | {
+      type: 'clock';
+      load: number;
+      pts: number;
+      perf: number;
+      rate: number;
+      finished: boolean;
+    }
   // vsync は、映しているウィンドウの画面が切り替わった時刻 (requestAnimationFrame の時刻)。
   | { type: 'vsync'; time: number }
   // visible は、映像が見えているか。見えていない間は、映像をデコードしない。
@@ -74,6 +85,8 @@ export type DecodeStats = {
   bytesRead: number;
   // skippingB は、間に合わないために B フレームのデコードを省いているか。
   skippingB: boolean;
+  // decoder は、映像に使っているデコーダと、そのスレッドの数。
+  decoder: DecoderInUse;
   // picture は、映している映像の様子 (再生の情報の「放送の映像」に出す)。まだデコードしていなければ null。
   picture: DecodePictureStats | null;
   // lag は、映像だけの遅れの様子 (#1513)。
@@ -81,6 +94,9 @@ export type DecodeStats = {
   // shownFps は、直近の数秒に映したフィールドとフレームの、再生位置の進みあたりの数。まだ計測できなければ null。
   shownFps: number | null;
 };
+
+// DecoderInUse は、映像に使っているデコーダと、今デコードしているスレッドの数。
+export type DecoderInUse = { name: VideoDecoderName; threads: number };
 
 // DecodePictureStats は、映している放送の映像と、描き方の様子。
 export type DecodePictureStats = {
@@ -109,6 +125,8 @@ export type DecodeLagStats = { lag: number | null; maxLag: number; jumps: number
 export type FromDecodeWorker =
   // ready は、デコーダと描画の用意ができた。
   | { type: 'ready' }
+  // help は、デコードを手伝う worker を立ててほしい。
+  | { type: 'help'; help: DecodeHelp }
   // audioTracks は、番組の音声の ES と、鳴らしている ES (current) とデュアルモノの振り分け (#2165)。
   // 番組の構成が変わったとき、ES がデュアルモノと分かったとき、選び直したときに送る。
   | {

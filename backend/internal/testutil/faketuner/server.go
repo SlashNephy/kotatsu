@@ -307,6 +307,16 @@ func (s *Server) ForgetProgram(id int64) error {
 	return nil
 }
 
+// ForgetPrograms はイベントを送らずに、サービスの番組をすべて消す。DefaultOptions の番組がテストで足す番組と重ならないようにするのに使う。
+func (s *Server) ForgetPrograms(networkID, serviceID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	maps.DeleteFunc(s.programs, func(_ int64, program *Program) bool {
+		return program.NetworkID == networkID && program.ServiceID == serviceID
+	})
+}
+
 // EventSubscribers は、イベントストリームを購読している接続の数を返す。テストで購読を待つのに使う。
 func (s *Server) EventSubscribers() int {
 	s.mu.Lock()

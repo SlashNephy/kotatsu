@@ -17,42 +17,42 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
-// LeaseStore は、Worker が割り振りのリースを取り、延長し、手放すための DB 操作。
-// 録画の割り振りと、タイムシフトの割り振りで、Worker を共有するために切り出している。
-// 割り振りの行は、世代番号 (Generation) と持ち主 (holder) が合うときだけ書き換える。合わなければ、行数 0 を返す。
+// LeaseStore は、Worker が担当のリースを取り、延長し、手放すための DB 操作。
+// 録画の担当と、タイムシフトの担当で、Worker を共有するために切り出している。
+// 担当の行は、世代番号 (Generation) と持ち主 (holder) が合うときだけ書き換える。合わなければ、行数 0 を返す。
 type LeaseStore interface {
-	// Channel は、割り振りの変更を通知する通知のチャンネル。Worker はこれを LISTEN する。
+	// Channel は、担当の行の変更を通知する通知のチャンネル。Worker はこれを LISTEN する。
 	Channel() string
-	// Acquire は、取れる割り振りを 1 つ取る。なければ false を返す。now は取る時刻で、引き継ぎかどうかの判断に使う。
-	// active は、この mikan が録っている割り振り。リースの期限が切れていても取らない。
+	// Acquire は、取れる担当を 1 つ取る。なければ false を返す。now は取る時刻で、引き継ぎかどうかの判断に使う。
+	// active は、この mikan が録っている担当。リースの期限が切れていても取らない。
 	Acquire(ctx context.Context, holder uuid.UUID, now, expiresAt time.Time, active []uuid.UUID) (*Assignment, bool, error)
 	// Renew は、リースを expiresAt まで延ばす。延ばせた行の数を返す。
 	Renew(ctx context.Context, a *Assignment, holder uuid.UUID, now, expiresAt time.Time) (int64, error)
-	// MarkHandover は、割り振りに引き継ぎ待ちのフラグを立て、ほかの mikan に通知する。フラグを立てたら true を返す。
+	// MarkHandover は、担当に引き継ぎ待ちのフラグを立て、ほかの mikan に通知する。フラグを立てたら true を返す。
 	// フラグと通知を 1 つのトランザクションで行うので、トランザクションはこのメソッドの中に閉じる。
 	MarkHandover(ctx context.Context, clk clock.Clock, a *Assignment, holder uuid.UUID) (bool, error)
-	// Release は、止まる mikan が、割り振りを手放す。再起動した mikan がすぐに取れる。
+	// Release は、止まる mikan が、担当を手放す。再起動した mikan がすぐに取れる。
 	Release(ctx context.Context, now time.Time, a *Assignment, holder uuid.UUID) error
-	// ReleaseUnrecordable は、録画できない理由がこの mikan にあるので、割り振りを手放す。
+	// ReleaseUnrecordable は、録画できない理由がこの mikan にあるので、担当を手放す。
 	ReleaseUnrecordable(ctx context.Context, now time.Time, a *Assignment, holder uuid.UUID) error
-	// DeleteUnrecorded は、録画を始めずに終えた割り振りを消す。消した行の数を返す。
+	// DeleteUnrecorded は、録画を始めずに終えた担当の行を消す。消した行の数を返す。
 	// 録画は、始めていれば Finish で終え、始めていなければ消す。タイムシフトでは、終えることは消すことなので、常に消す。
 	DeleteUnrecorded(ctx context.Context, a *Assignment, holder uuid.UUID) (int64, error)
-	// Finish は、割り振りを終わったことにする。終えた行の数を返す。
+	// Finish は、担当を終わったことにする。終えた行の数を返す。
 	Finish(ctx context.Context, now time.Time, a *Assignment, holder uuid.UUID) (int64, error)
-	// Exists は、割り振りが DB に残っているかどうかを返す。
+	// Exists は、担当の行が DB に残っているかどうかを返す。
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
-	// Stream は、割り振りの今の世代番号と、ストリームを開いた世代番号を返す。引き継ぐ mikan がストリームを開いたかを確認するのに使う。
+	// Stream は、担当の今の世代番号と、ストリームを開いた世代番号を返す。引き継ぐ mikan がストリームを開いたかを確認するのに使う。
 	Stream(ctx context.Context, id uuid.UUID) (*AssignmentStream, error)
 }
 
-// AssignmentStream は、割り振りの今の世代番号と、ストリームを開いた世代番号。
+// AssignmentStream は、担当の今の世代番号と、ストリームを開いた世代番号。
 type AssignmentStream struct {
 	Generation       int64
 	StreamGeneration int64
 }
 
-// recordingLeases は、録画の割り振り (recording_assignments) の LeaseStore。
+// recordingLeases は、録画の担当 (recording_assignments) の LeaseStore。
 type recordingLeases struct {
 	pool *pgxpool.Pool
 }
@@ -60,16 +60,16 @@ type recordingLeases struct {
 var _ LeaseStore = new(recordingLeases)
 
 const (
-	// PeerPreferenceWait は、まだ誰も取っていない割り振りと引き継ぎ待ちのタイムシフトの割り振りを、同じサービスの録画かタイムシフトを
+	// PeerPreferenceWait は、まだ誰も取っていない担当と引き継ぎ待ちのタイムシフトの担当を、同じサービスの録画かタイムシフトを
 	// 録る mikan に任せる時間 (付録 A、#2664)。過ぎたら、どの mikan も取る。同じ mikan が 1 本のストリームを分け合うためである。
-	// 任された mikan は、変更の通知か、割り振りを探す間隔 (DefaultAcquireInterval) ごとの確認で取る。その確認が間に合うよう、間隔より長くする。
+	// 任された mikan は、変更の通知か、担当を探す間隔 (DefaultAcquireInterval) ごとの確認で取る。その確認が間に合うよう、間隔より長くする。
 	PeerPreferenceWait = 2 * DefaultAcquireInterval
-	// PeerPreferenceStartMargin は、まだ誰も取っていない録画の割り振りを任せる、予定の開始までの時間の下限。任せる時間と、割り振りを
-	// 探す間隔と、予定の開始より早くストリームを開く時間 (DefaultTuningTime) の後でも、開始に間に合う割り振りだけを任せる。
+	// PeerPreferenceStartMargin は、まだ誰も取っていない録画の担当を任せる、予定の開始までの時間の下限。任せる時間と、担当を
+	// 探す間隔と、予定の開始より早くストリームを開く時間 (DefaultTuningTime) の後でも、開始に間に合う担当だけを任せる。
 	PeerPreferenceStartMargin = PeerPreferenceWait + DefaultAcquireInterval + DefaultTuningTime + 5*time.Second
 )
 
-// NewRecordingLeases は、録画の割り振りの LeaseStore を返す。
+// NewRecordingLeases は、録画の担当の LeaseStore を返す。
 func NewRecordingLeases(pool *pgxpool.Pool) LeaseStore {
 	return &recordingLeases{pool: pool}
 }

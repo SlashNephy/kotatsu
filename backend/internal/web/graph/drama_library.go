@@ -16,7 +16,7 @@ import (
 // dramaLibraryWorkType は、ドラマの視聴管理の画面の作品の ID の種類。
 const dramaLibraryWorkType = "DramaLibraryWork"
 
-// dramaLibrary は、ログイン中のユーザーが見ているドラマの作品を、次の話と次の放送と録画と並べて返す (#1652)。
+// dramaLibrary は、ログイン中のユーザーが見ているドラマの作品を、次のエピソードと次の放送と録画と並べて返す (#1652)。
 // 管理者が TMDB との連携を無効にしていれば、何も引かずに、無効であることだけを返す。
 func (r *Resolver) dramaLibrary(ctx context.Context) (*model.DramaLibrary, error) {
 	principal, err := viewer(ctx)
@@ -172,7 +172,7 @@ func dramaWatchStatusOf(status *model.DramaWatchStatus) string {
 	}
 }
 
-// dramaNumberOf は、GraphQL の Int を、TMDB のシーズンや話の番号にする。int32 に収まらなければ BAD_USER_INPUT を返す。
+// dramaNumberOf は、GraphQL の Int を、TMDB のシーズンやエピソードの番号にする。int32 に収まらなければ BAD_USER_INPUT を返す。
 func dramaNumberOf(value int) (int32, error) {
 	if value < 0 || value > math.MaxInt32 {
 		return 0, NewError(CodeBadUserInput, "season and episode numbers must be non-negative")
@@ -181,7 +181,7 @@ func dramaNumberOf(value int) (int32, error) {
 	return int32(value), nil
 }
 
-// dramaLibraryError は、見ている作品と見た話のエラーを、エラーコードを持つエラーにする。
+// dramaLibraryError は、見ている作品と見たエピソードのエラーを、エラーコードを持つエラーにする。
 func dramaLibraryError(err error) error {
 	switch {
 	case errors.Is(err, dramalibrary.ErrUnavailable):
@@ -219,7 +219,7 @@ func (r *Resolver) setDramaWatchStatus(ctx context.Context, seriesID int, status
 	return series, nil
 }
 
-// setDramaEpisodeWatched は、ログイン中のユーザーが話を見たことを、手で付けるか外す。
+// setDramaEpisodeWatched は、ログイン中のユーザーがエピソードを見たことを、手で付けるか外す。
 func (r *Resolver) setDramaEpisodeWatched(ctx context.Context, seriesID, seasonNumber, episodeNumber int, watched bool) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
@@ -263,7 +263,7 @@ func (r *Resolver) dramaSeriesWatchStatus(ctx context.Context, series *model.Dra
 	return new(dramaWatchStatusModel(status)), nil
 }
 
-// dramaEpisodeWatched は、ログイン中のユーザーが、話を見たかどうかを返す。話を決められなければ false を返す。
+// dramaEpisodeWatched は、ログイン中のユーザーが、エピソードを見たかどうかを返す。エピソードを決められなければ false を返す。
 func (r *Resolver) dramaEpisodeWatched(ctx context.Context, episode *model.DramaEpisode) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {

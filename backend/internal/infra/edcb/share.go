@@ -61,19 +61,21 @@ type broadcast struct {
 	done chan struct{}
 }
 
-// active は、service の NetworkTV を開いているか、開いている途中かを返す。閉じている途中なら false を返す。
-func (s *sharedStreams) active(service ServiceKey) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b := s.streams[service]
+// hasRecording は、受け手に録画がいるかを返す。sharedStreams の mu を取ってから呼ぶ。
+func (b *broadcast) hasRecording() bool {
+	for sub := range b.subs {
+		if !sub.viewing {
+			return true
+		}
+	}
 
-	return b != nil && !b.closing
+	return false
 }
 
-// open は、service の TS を受け取る受け手を返す。開いていなければ開く。
-func (s *sharedStreams) open(ctx context.Context, service ServiceKey) (io.ReadCloser, error) {
+// open は、service の TS を受け取る受け手を返す。開いていなければ開く。viewing は、受け手が録画でない (ライブ視聴など) かどうか。
+func (s *sharedStreams) open(ctx context.Context, service ServiceKey, viewing bool) (io.ReadCloser, error) {
 	sub := &subscriber{
-		shared: s, b: nil, limit: s.bufferSize,
+		shared: s, b: nil, limit: s.bufferSize, viewing: viewing,
 		mu: sync.Mutex{}, signal: make(chan struct{}, 1), queue: [][]byte{}, head: nil, queued: 0, err: nil, closed: false,
 		closeErr: nil, stopWatch: func() bool { return false },
 	}
@@ -89,7 +91,7 @@ func (s *sharedStreams) open(ctx context.Context, service ServiceKey) (io.ReadCl
 			s.streams[service] = b
 			s.mu.Unlock()
 			// 受け手の context の値 (トレースなど) は引き継ぎ、止まることは引き継がない。
-			go s.start(context.WithoutCancel(ctx), b)
+			go s.start(context.WithoutCancel(ctx), b, viewing)
 
 			break
 		}
@@ -132,11 +134,20 @@ func (s *sharedStreams) open(ctx context.Context, service ServiceKey) (io.ReadCl
 // start は、b の NetworkTV を開き、TS を受け手に配信し始める。開いている間に受け手がいなくなったら、閉じる。
 // 開くのは受け手の context ではなく、b が持つ context で行う。最初の受け手が待ちきれずに去っても、ほかの受け手の開きを止めない。
 // 開く処理の時間は、CtrlCmd と中継のやり直しの上限 (RequestTimeout、relayRetryTimeout) で限られる。
-func (s *sharedStreams) start(base context.Context, b *broadcast) {
+//
+// 最初の受け手が録画でなければ (viewing)、EPG の取得のためにチューナーを空けておくかを確認する (#1536)。空けておく間は、
+// ほかのインスタンスが開いている NetworkTV に加わることだけを試し (#1850)、加われなければ拒否する。
+func (s *sharedStreams) start(base context.Context, b *broadcast, viewing bool) {
 	ctx, cancel := context.WithCancel(base)
-	upstream, err := s.server.openNetworkTV(ctx, b.key)
+	upstream, err := s.server.openNetworkTV(ctx, b.key, viewing && s.server.keepsTunerForEPG(ctx))
 
 	s.mu.Lock()
+	if errors.Is(err, errEPGCapture) && b.hasRecording() {
+		// 加われないと分かるまでの間に、録画が受け手に加わった。録画のときはチューナーを空けておかないので、新しく開く。
+		s.mu.Unlock()
+		upstream, err = s.server.openNetworkTV(ctx, b.key, false)
+		s.mu.Lock()
+	}
 	if err != nil {
 		cancel()
 		b.openErr, b.closing = err, true
@@ -259,6 +270,8 @@ type subscriber struct {
 	shared *sharedStreams
 	b      *broadcast
 	limit  int
+	// viewing は、録画でない (ライブ視聴、kyusu、タイムシフト) かどうか。
+	viewing bool
 
 	mu sync.Mutex
 	// signal は、データが届いたか、終わったことを、待っている Read に通知する。

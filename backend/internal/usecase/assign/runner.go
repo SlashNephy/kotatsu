@@ -139,6 +139,7 @@ func (r *Runner) RunOnce(ctx context.Context) (*Result, error) {
 		rows, reservations, tuners := in.Rows, in.Reservations, in.Tuners
 
 		assignments := Assign(reservations, tuners)
+		r.logViolations(ctx, Violations(reservations, tuners, assignments))
 		peers := Peers(reservations, tuners, assignments)
 		for i, a := range assignments {
 			changed, conflicted, err := update(ctx, q, &rows[i], a, peers[i])
@@ -168,6 +169,18 @@ func (r *Runner) RunOnce(ctx context.Context) (*Result, error) {
 	}
 
 	return result, nil
+}
+
+// logViolations は、守る条件 (設計書 0.7) に反した割り当てをログに出す。割り当ての不具合なので、error で出す。
+// 結果は、そのまま DB に書く。書かずに止めると、違反に関わらない予約の割り当ても更新されなくなるためである。
+func (r *Runner) logViolations(ctx context.Context, violations []*Violation) {
+	for _, v := range violations {
+		attrs := []slog.Attr{v.Invariant.Attr(), slog.String("reservation_id", v.ReservationID.String()), slog.Int("tuner", v.Tuner)}
+		if v.OtherID != uuid.Nil() {
+			attrs = append(attrs, slog.String("other_reservation_id", v.OtherID.String()))
+		}
+		r.logger.LogAttrs(ctx, slog.LevelError, "tuner assignment violates an invariant", attrs...)
+	}
 }
 
 // conflictRenotifyAfter は、同じ予約の競合を、もう一度通知するまでの時間 (付録 A)。

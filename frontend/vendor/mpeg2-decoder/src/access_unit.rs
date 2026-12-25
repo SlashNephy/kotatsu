@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use crate::bitreader::next_start_code;
 use crate::mpeg2::constants::start_code;
 
 /// Bytes held without finding the end of a picture before they are given up
@@ -78,19 +79,7 @@ impl AccessUnitSplitter {
     }
 
     fn scan(&mut self) {
-        // A start code is four bytes; one cut short is looked at again when
-        // the rest of it arrives.
-        while self.scanned + 3 < self.buffer.len() {
-            let at = self.scanned;
-            let third = self.buffer[at + 2];
-            if third > 1 {
-                self.scanned += 3;
-                continue;
-            }
-            if third != 1 || self.buffer[at] != 0 || self.buffer[at + 1] != 0 {
-                self.scanned += 1;
-                continue;
-            }
+        while let Some(at) = next_start_code(&self.buffer, self.scanned) {
             let code = self.buffer[at + 3];
             let begins_picture = matches!(
                 code,
@@ -105,8 +94,11 @@ impl AccessUnitSplitter {
             if code == start_code::PICTURE {
                 self.picture = Some(at);
             }
-            self.scanned += 4;
+            self.scanned = at + 4;
         }
+        // A start code is four bytes; one cut short is looked at again when
+        // the rest of it arrives.
+        self.scanned = self.scanned.max(self.buffer.len().saturating_sub(3));
     }
 
     /// End the unit being gathered at `end`.

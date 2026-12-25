@@ -9,6 +9,7 @@ import { createTestEnvironment } from '../test/route';
 import {
   DramaEpisode,
   dramaEpisodeLabel,
+  isDramaMatchTarget,
   parseTMDBSeriesId,
   TMDB_NOTICE,
   type DramaEpisodeItem,
@@ -41,7 +42,7 @@ function episode(overrides: Partial<DramaEpisodeItem> = {}): DramaEpisodeItem {
 function renderEpisode(item: DramaEpisodeItem | null, canOverride: boolean) {
   return render(
     <RelayEnvironmentProvider environment={createTestEnvironment(() => undefined)}>
-      <MantineProvider>
+      <MantineProvider env="test">
         <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride={canOverride} />
       </MantineProvider>
     </RelayEnvironmentProvider>,
@@ -50,13 +51,44 @@ function renderEpisode(item: DramaEpisodeItem | null, canOverride: boolean) {
 
 describe('dramaEpisodeLabel', () => {
   test.each([
-    { name: 'シーズンと話を並べる', season: 7, number: 7, want: 'シーズン7 第7話' },
+    { name: 'シーズンとエピソードを並べる', season: 7, number: 7, want: 'シーズン7 第7話' },
     { name: 'シーズン 0 は特別編', season: 0, number: 1, want: '特別編 第1話' },
-    { name: '話がなければ出さない', season: null, number: null, want: null },
+    { name: 'エピソードがなければ出さない', season: null, number: null, want: null },
   ])('$name', ({ season, number, want }) => {
     expect(dramaEpisodeLabel(t, episode({ seasonNumber: season, episodeNumber: number }))).toBe(
       want,
     );
+  });
+});
+
+describe('isDramaMatchTarget は、照合する番組だけを選ぶ (設計書 3.9)', () => {
+  const program = {
+    archived: false,
+    startAt: '2026-10-10T12:00:00Z',
+    endAt: '2026-10-10T12:10:00Z',
+    endUndecided: false,
+    genres: [{ lv1: 0x3 }],
+    dramaTitleKey: 'もうパパ',
+  };
+
+  test.each([
+    { name: '10 分ちょうどのドラマ', change: {}, want: true },
+    { name: '10 分より短い', change: { endAt: '2026-10-10T12:09:59Z' }, want: false },
+    {
+      name: '終わりが未定',
+      change: { endAt: program.startAt, endUndecided: true },
+      want: true,
+    },
+    { name: 'ジャンルがない', change: { genres: [] }, want: false },
+    {
+      name: 'ドラマが 2 つ目のジャンル',
+      change: { genres: [{ lv1: 0x0 }, { lv1: 0x3 }] },
+      want: false,
+    },
+    { name: '作品名を読めない', change: { dramaTitleKey: '' }, want: false },
+    { name: 'アーカイブに移した', change: { archived: true }, want: false },
+  ])('$name', ({ change, want }) => {
+    expect(isDramaMatchTarget({ ...program, ...change })).toBe(want);
   });
 });
 
@@ -69,7 +101,7 @@ describe('parseTMDBSeriesId', () => {
       want: 331304,
     },
     {
-      name: '話のページの URL',
+      name: 'エピソードのページの URL',
       value: 'https://www.themoviedb.org/tv/202396/season/7/episode/7',
       want: 202396,
     },
@@ -83,7 +115,7 @@ describe('parseTMDBSeriesId', () => {
 });
 
 describe('DramaEpisode', () => {
-  test('作品名、シーズンと話、話の名前と、TMDB の話のページを出す', () => {
+  test('作品名、シーズンとエピソード、エピソードの名前と、TMDB のエピソードのページを出す', () => {
     renderEpisode(episode(), false);
 
     expect(screen.getByText('もうパパ！')).toBeDefined();
@@ -99,7 +131,7 @@ describe('DramaEpisode', () => {
     expect(screen.queryByRole('button', { name: '作品を直す' })).toBeNull();
   });
 
-  test('話を決められなければ、作品のページだけを出す', () => {
+  test('エピソードを決められなければ、作品のページだけを出す', () => {
     renderEpisode(
       episode({
         seasonNumber: null,
@@ -116,14 +148,14 @@ describe('DramaEpisode', () => {
     );
   });
 
-  test('話の名前が話数だけの仮の名前なら、話の名前を出さない', () => {
+  test('エピソードの名前が話数だけの仮の名前なら、その名前を出さない', () => {
     renderEpisode(episode({ episodeName: '第7話' }), false);
 
     expect(screen.getByText('シーズン1 第7話')).toBeDefined();
     expect(screen.queryByText('「第7話」')).toBeNull();
   });
 
-  test('日本語の名前がなく、英語の仮の名前になった話も、話の名前を出さない', () => {
+  test('日本語の名前がなく、英語の仮の名前になったエピソードも、その名前を出さない', () => {
     renderEpisode(episode({ episodeName: 'Episode 7' }), false);
 
     expect(screen.queryByText('「Episode 7」')).toBeNull();
@@ -140,7 +172,7 @@ describe('DramaEpisode', () => {
     }
   });
 
-  test('話の名前が別の話数の形なら、仮の名前とみなさずに出す', () => {
+  test('エピソードの名前が別の話数の形なら、仮の名前とみなさずに出す', () => {
     renderEpisode(episode({ episodeName: '第8話' }), false);
 
     expect(screen.getByText('「第8話」')).toBeDefined();
@@ -179,7 +211,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
               },
             };
           }
-          // 見たことを変えた後に読み直す作品の状態。最後の話を見たことにすると、サーバーが見たにする。
+          // 見たことを変えた後に読み直す作品の状態。最後のエピソードを見たことにすると、サーバーが見たにする。
           if (request.name === 'DramaEpisodeWatchStatusQuery') {
             return { data: { dramaWatchStatus: statusAfterWatched } };
           }
@@ -187,7 +219,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
           return { data: { setDramaEpisodeWatched: variables['watched'] } };
         })}
       >
-        <MantineProvider>
+        <MantineProvider env="test">
           <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride={false} />
         </MantineProvider>
       </RelayEnvironmentProvider>,
@@ -200,7 +232,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     expect(screen.queryByRole('button', { name: '視聴管理に足す' })).toBeNull();
   });
 
-  test('作品を見ている作品に足し、話を見たことにして、取り消せる', async () => {
+  test('作品を見ている作品に足し、エピソードを見たことにして、取り消せる', async () => {
     const user = userEvent.setup();
     const requests: Record<string, unknown>[] = [];
     renderTracked(
@@ -213,8 +245,8 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     expect(await screen.findByRole('button', { name: '見ている' })).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: '見たことにする' }));
-    expect(await screen.findByRole('button', { name: 'この話は見た' })).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'この話は見た' }));
+    expect(await screen.findByRole('button', { name: 'このエピソードは見た' })).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'このエピソードは見た' }));
     expect(await screen.findByRole('button', { name: '見たことにする' })).toBeDefined();
 
     const episodeKey = { seriesId: 331304, seasonNumber: 1, episodeNumber: 7 };
@@ -246,7 +278,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     ]);
   });
 
-  test('最後の話を見たことにすると、読み直した作品の状態 (見た) を出す', async () => {
+  test('最後のエピソードを見たことにすると、読み直した作品の状態 (見た) を出す', async () => {
     const user = userEvent.setup();
     const requests: Record<string, unknown>[] = [];
     renderTracked(

@@ -113,11 +113,19 @@ function sameWatchRule(a: WatchRuleForm, b: WatchRuleForm) {
 }
 
 // WatchRuleEditor は、視聴ルールを編集するフォームと、条件に一致する番組のプレビュー (設計書 4.8)。
-// 条件の入力とプレビューは、録画のルールの編集の画面と同じものを使う。
+// 条件の入力とプレビューは、録画ルールの編集の画面と同じものを使う。
 export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { form, outdated, set: setFields, reload } = useSyncedForm(initial, sameWatchRule);
+  const {
+    form,
+    outdated,
+    dirty,
+    set: setFields,
+    markSent,
+    forgetSent,
+    reload,
+  } = useSyncedForm(initial, sameWatchRule);
   const [result, setResult] = useState<'saved' | 'error' | 'limit' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [create, creating] = useMutation<WatchRuleEditorCreateMutation>(graphql`
@@ -174,10 +182,19 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
         onError,
       });
     } else {
+      markSent();
       update({
         variables: { id: watchRuleId, input },
-        onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
-        onError,
+        onCompleted: (_response, errors) => {
+          if (failed(errors)) {
+            forgetSent();
+          }
+          setResult(failed(errors) ? 'error' : 'saved');
+        },
+        onError: (error) => {
+          forgetSent();
+          onError(error);
+        },
       });
     }
   };
@@ -233,7 +250,8 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
                 </Group>
               </Alert>
             )}
-            {result === 'saved' && (
+            {/* 応答を待つ間に入力を続けたら、続きは保存していないので、保存したとは伝えない。 */}
+            {result === 'saved' && !dirty && (
               <Alert color="teal" role="status">
                 {t('watchRules.saved')}
               </Alert>

@@ -116,7 +116,7 @@ func (r *Resolver) siteSearchRecordings(ctx context.Context, s *model.SiteSearch
 	return r.listRecordings(ctx, first, nil, filter, model.RecordingOrderNewestFirst)
 }
 
-// siteSearchRules は、名前、メモ、条件のキーワードに語のすべてを含む録画のルールを、作った順に返す。
+// siteSearchRules は、名前、メモ、条件のキーワードに語のすべてを含む録画ルールを、作った順に返す。
 func (r *Resolver) siteSearchRules(ctx context.Context, s *model.SiteSearch, first int) (*model.SiteSearchRules, error) {
 	if err := checkSiteSearchFirst(first); err != nil {
 		return nil, err

@@ -50,25 +50,28 @@ export function LineupBanner() {
   );
 }
 
+// lineupBannerQuery は、お知らせに出す、まだ読んでいない通知を、新しい順に読む。システムの状態の画面が、残りを既読にするのにも使う。
+export const lineupBannerQuery = graphql`
+  query LineupBannerQuery {
+    notifications(first: 5, unreadOnly: true, kinds: [LINEUP_CHANGED]) {
+      edges {
+        node {
+          id
+          message
+          occurredAt
+          readAt
+        }
+      }
+    }
+  }
+`;
+
 function LineupBannerContent() {
   const { t } = useTranslation();
   // 未読の通知の数が変わったら (通知が届いたか、既読にしたら)、読み直す。画面を移るだけでは読み直さない。
   const unread = useUnreadNotificationCount();
   const data = useLazyLoadQuery<LineupBannerQuery>(
-    graphql`
-      query LineupBannerQuery {
-        notifications(first: 5, unreadOnly: true, kinds: [LINEUP_CHANGED]) {
-          edges {
-            node {
-              id
-              message
-              occurredAt
-              readAt
-            }
-          }
-        }
-      }
-    `,
+    lineupBannerQuery,
     {},
     { fetchKey: unread ?? -1, fetchPolicy: 'store-and-network' },
   );

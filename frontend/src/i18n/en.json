@@ -85,13 +85,13 @@
     "permissionDenied": "Notifications from this site are blocked in this browser. Allow them in the browser's site settings to subscribe.",
     "permissionDismissed": "Web Push was not subscribed because notifications were not allowed. Allow them when asked to subscribe.",
     "unsubscribeError": "Could not unsubscribe from Web Push. Please try again later.",
-    "preferenceError": "Could not change the notification settings. Please try again later.",
     "preferenceNote": "Web Push is delivered only to subscribed devices. Subscribe on each device where you want to receive notifications.",
     "ruleReservations": "Rule reservations",
     "recipientsNote": "Recording and conflict notifications go to the person who made the reservation for manual reservations, and to the person who created the rule for rule reservations. Turn off \"Rule reservations\" to stop receiving those for rule reservations.",
     "kind": {
       "RECORDING_STARTED": "Recording started",
       "RECORDING_COMPLETED": "Recording completed",
+      "RECORDING_STOPPED": "Recording stopped",
       "RECORDING_FAILED": "Recording failed",
       "RESERVATION_CONFLICT": "Reservation conflict",
       "STORAGE_LOW": "Low storage space",
@@ -275,7 +275,7 @@
       "showAll": "Show all comments even if they overlap",
       "showAllHelp": "When off, up to 40 comments are shown on screen at once, and older ones are hidden",
       "mixOtherBroadcasts": "Also show past comments from other broadcasts of the same episode",
-      "mixOtherBroadcastsHelp": "For recordings linked to an episode, comments from other stations are aligned using program part markers. Broadcasts without enough markers are not mixed.",
+      "mixOtherBroadcastsHelp": "For recordings linked to an episode, comments from other channels are aligned using program part markers. Broadcasts without enough markers are not mixed.",
       "mutedKeywords": "Muted keywords",
       "keyword": "Keyword",
       "match": "Match type",
@@ -299,7 +299,7 @@
     },
     "shortcutKeys": {
       "title": "Key, gamepad, and mouse bindings",
-      "description": "Change the keys and gamepad buttons bound to player actions on this device. Press \"Add key\" or \"Add button\", then press the key or button you want to bind (press Esc to cancel a key). Anything already bound to another action is removed from it. Remotes that appear as keyboards can also be used once bound here. A gamepad becomes available after you press any of its buttons once.",
+      "description": "Change the keys and gamepad buttons bound to player actions. Press \"Add key\" or \"Add button\", then press the key or button you want to bind (press Esc to cancel a key). Anything already bound to another action is removed from it. Remotes that appear as keyboards can also be used once bound here. A gamepad becomes available after you press any of its buttons once.",
       "add": "Add key",
       "waiting": "Press a key",
       "remove": "Remove {{key}}",
@@ -359,6 +359,11 @@
         "hachiware": "Tuxedo"
       }
     },
+    "seasonalEffects": {
+      "title": "Seasonal effects",
+      "label": "Show seasonal effects",
+      "help": "In winter, snow falls and piles up on the screen. Saved on this device only. Not shown on devices set to reduce motion or on the playback screen."
+    },
     "pages": {
       "player": {
         "title": "Player",
@@ -368,9 +373,9 @@
         "title": "Guide",
         "summary": "Change the guide's density and genre colors"
       },
-      "icon": {
-        "title": "Icon",
-        "summary": "Choose the cat shown in the header logo"
+      "appearance": {
+        "title": "Appearance",
+        "summary": "Change how the app looks"
       },
       "security": {
         "title": "Security",
@@ -402,8 +407,8 @@
       "captions": "Show captions",
       "dataBroadcastPreload": "Preload data broadcasting",
       "captureFileName": "Capture file name",
-      "captureFileNameDefault": "Date and time - Service name - Program name",
-      "captureFileNameHelp": "Write it the same way as recording file names: {{items}}. The TVTest-style macros ({{macros}}) also work. If empty, \"Date and time - Service name - Program name\" is used. Example: {{example}}",
+      "captureFileNameDefault": "Date and time - Channel name - Program name",
+      "captureFileNameHelp": "Write it the same way as recording file names: {{items}}. The TVTest-style macros ({{macros}}) also work. If empty, \"Date and time - Channel name - Program name\" is used. Example: {{example}}",
       "lowLatency": "Watch live with low latency",
       "superimposeLive": "Show superimposed text in live",
       "superimposeRecorded": "Show superimposed text in recordings",
@@ -662,9 +667,9 @@
     "channelWeek": "Weekly guide for {{name}}",
     "channel": {
       "title": "Weekly guide",
-      "notFound": "Service not found"
+      "notFound": "Channel not found"
     },
-    "sharedProgram": "Same program as the main channel ({{name}})",
+    "sharedProgram": "Same broadcast as the main channel ({{name}})",
     "title": "Guide",
     "previousDay": "Previous day",
     "nextDay": "Next day",
@@ -718,21 +723,21 @@
       "create": "Create view",
       "edit": "Edit view",
       "createTitle": "Create guide view",
-      "createHint": "Create a guide view to focus on the services and genres you want to watch.",
+      "createHint": "Create a guide view to focus on the channels and genres you want to watch.",
       "editTitle": "Edit guide view",
       "name": "Title",
       "genres": "Genres to include",
       "excludeGenres": "Genres to exclude",
       "minDuration": "Minimum program length (min)",
       "minutes": "min",
-      "services": "Service order",
-      "servicesDescription": "Shown from the left in the selected order. Services not listed follow in the default order.",
-      "hideEmpty": "Hide services with no programs",
+      "services": "Channel order",
+      "servicesDescription": "Shown from the left in the selected order. Channels not listed follow in the default order.",
+      "hideEmpty": "Hide channels with no programs",
       "freeOnly": "Show free-to-air programs only",
       "save": "Save",
       "delete": "Delete",
       "deleteTitle": "Delete guide view",
-      "deleteConfirm": "\"{{name}}\" will be deleted. Its service order and conditions can't be restored",
+      "deleteConfirm": "\"{{name}}\" will be deleted. Its channel order and conditions can't be restored",
       "deleteCancel": "Cancel",
       "discardTitle": "You have unsaved changes",
       "discardDescription": "If you close now, your changes will be lost",
@@ -977,7 +982,7 @@
     "pin": "Add {{name}} to favorites",
     "unpin": "Remove {{name}} from favorites",
     "tab": "Favorites",
-    "empty": "No favorite services"
+    "empty": "No favorite channels"
   },
   "reservations": {
     "wishlist": {
@@ -1086,7 +1091,7 @@
       "createTitle": "Create time reservation",
       "editTitle": "Change the time and name of the time reservation",
       "edit": "Change time and name",
-      "service": "Service",
+      "service": "Channel",
       "startAt": "Start",
       "endAt": "End",
       "endAtDescription": "Enter times in {{zone}}. The length can be up to 24 hours.",
@@ -1094,7 +1099,7 @@
       "create": "Create",
       "save": "Save",
       "cancel": "Cancel",
-      "loadError": "Could not load services",
+      "loadError": "Could not load channels",
       "saveError": "Could not save the time reservation",
       "error": {
         "missing": "Enter the start and end",
@@ -1346,9 +1351,9 @@
     "keywordRowError": "This keyword is not valid: {{reason}}",
     "addKeyword": "Add keyword",
     "channelTypes": "Channel types",
-    "services": "Services",
-    "excludeServices": "Services to exclude",
-    "excludeServicesDescription": "Programs on the services selected here are excluded, even if they are targeted by channel type or service",
+    "services": "Channels",
+    "excludeServices": "Channels to exclude",
+    "excludeServicesDescription": "Programs on the channels selected here are excluded, even if they are targeted by channel type or channel",
     "goneService": "{{name}} (removed from the tuner server)",
     "genres": "Genres to include",
     "excludeGenres": "Genres to exclude",
@@ -1402,7 +1407,7 @@
     "transcodeFrameRateAuto": "Auto (30 or 60 from the video)",
     "transcodeFrameRateFixed": "{{rate}} fps",
     "noConditions": "A rule without conditions would match every program, so it cannot be saved",
-    "noTargets": "Enter a keyword, channel type, service, genre, or included mark. Filters such as time slots, weekdays, or durations alone would record every station in that time, so the rule cannot be saved.",
+    "noTargets": "Enter a keyword, channel type, channel, genre, or included mark. Filters such as time slots, weekdays, or durations alone would record every channel in that time, so the rule cannot be saved.",
     "save": "Save",
     "saved": "Saved. Matching programs will be reserved in the next matching run",
     "outdated": "This rule was changed after you started editing. Saving will overwrite those changes",
@@ -1422,7 +1427,7 @@
       "error": "Could not load the preview",
       "staleResults": "These programs match the previous conditions. The preview for the current conditions failed",
       "empty": "No matching programs",
-      "emptyHint": "Review the keyword, service, and genre conditions.",
+      "emptyHint": "Review the keyword, channel, and genre conditions.",
       "more": "More programs also match",
       "slowTitle": "Some keywords make rule matching slow",
       "slowKeyword": "The keyword \"{{text}}\" is a regular expression with no required literal text, so it searches even the details.",
@@ -1434,7 +1439,7 @@
     "section": {
       "basic": "Basic",
       "keywords": "Keywords",
-      "broadcast": "Broadcasters",
+      "broadcast": "Channel types and channels",
       "genres": "Genres",
       "schedule": "Schedule",
       "recording": "Reservation options"
@@ -1529,7 +1534,7 @@
     "captionMatchesLess": "Show less",
     "tags": "Tags",
     "states": "States",
-    "services": "Services",
+    "services": "Channels",
     "from": "Broadcast date (from)",
     "to": "Broadcast date (to)",
     "order": "Sort order",
@@ -1558,10 +1563,19 @@
       "RECORDING": "Recording",
       "COMPLETED": "Completed",
       "COMPLETED_WITH_ERRORS": "With drops",
-      "PARTIAL": "Partial",
+      "PARTIAL": "With gaps",
+      "STOPPED": "Stopped",
       "FAILED": "Failed"
     },
     "notFound": "Recording not found",
+    "stop": {
+      "title": "Stop recording",
+      "description": "Recording stops now. What has been recorded so far is kept.",
+      "ruleDescription": "Recording stops now. What has been recorded so far is kept, and so is the rule.",
+      "confirm": "Stop",
+      "error": "Could not stop the recording. Please try again later",
+      "stopped": "This recording was stopped partway"
+    },
     "failure": {
       "TUNER_UNAVAILABLE": "Could not acquire a tuner",
       "TUNER_SERVER_UNREACHABLE": "Could not connect to the tuner server",
@@ -1801,6 +1815,12 @@
       "now": "Now",
       "secondsAgo": "{{seconds}} s ago",
       "source": "Broadcast video",
+      "decoder": "Video decoder",
+      "decoders": {
+        "builtin_one": "Built-in ({{count}} thread)",
+        "builtin_other": "Built-in ({{count}} threads)",
+        "ffmpeg": "FFmpeg"
+      },
       "film": "{{picture}} (pulldown detected, shown at 24p)",
       "unfiltered": "{{picture}} (not deinterlaced: WebGL2 is unavailable)",
       "fieldRateDropped": "{{picture}} (shown per frame: the display could not keep up)",
@@ -1958,7 +1978,7 @@
     "audio": "Audio",
     "audioLanguage": {
       "label": "Preferred language",
-      "description": "If audio in this language is available, it plays until you choose another audio track (remembered on this device).",
+      "description": "If audio in this language is available, it plays until you choose another audio track (synced across devices).",
       "none": "None (main audio)"
     },
     "audioMain": "Main audio",
@@ -1983,7 +2003,8 @@
     "decoded": "Original (decoded on this device)",
     "preset": "{{name}}",
     "presetHevc": "{{name}} (HEVC)",
-    "passthrough": "Original (4K, HEVC)",
+    "remuxed": "Original (4K, HEVC)",
+    "passthrough": "Original (4K, HEVC, kyusu)",
     "auto": "Auto",
     "autoWith": "Auto ({{detail}})",
     "originalShort": "Original",
@@ -2002,7 +2023,7 @@
       "title": "Cannot play on this device",
       "noTranscoder": "This device cannot convert video in the browser, and server-side transcoding is not available. Install FFmpeg and tsreadex on the server to play via kyusu.",
       "noPlayer": "This device's browser does not support Media Source Extensions, so video cannot be played.",
-      "uhdNoTranscoder": "BS4K programs cannot be converted in the browser and require server-side transcoding. Install FFmpeg and tsreadex on the server to play via kyusu.",
+      "uhdNoTranscoder": "This device's browser cannot play BS4K video (HEVC), so server-side transcoding is required. Install FFmpeg and tsreadex on the server to play via kyusu.",
       "shv": "8K programs cannot be played in the browser."
     },
     "languages": {
@@ -2082,20 +2103,20 @@
       "endUndecided": "End time undecided",
       "next": "Next › {{range}}"
     },
-    "switchChannel": "Watch another service",
+    "switchChannel": "Watch another channel",
     "recentChannels": "Recent",
     "moreActions": "More actions",
     "tuneRequest": {
-      "title": "Switch service?",
+      "title": "Switch channel?",
       "body": "Data broadcasting is requesting a switch to “{{name}}”.",
       "go": "Switch",
       "stay": "Keep watching"
     },
     "title": "Live",
-    "empty": "No services available to watch",
+    "empty": "No channels available to watch",
     "emptyHint": "Check that your tuner server is working correctly.",
     "noProgram": "No program information",
-    "notFound": "Service not found",
+    "notFound": "Channel not found",
     "disconnected": "Playback stopped",
     "tunerTaken": "Playback stopped because the tuner is needed for recording. Recording: {{recordings}}",
     "streamEnded": "Disconnected from the tuner server",
@@ -2309,20 +2330,20 @@
       "poolMinFreeDescription": "When free space falls below this, the oldest unprotected recordings are deleted. 0 means nothing is deleted.",
       "channelTypes": "Channel type display",
       "channelTypeColumn": "Channel type",
-      "serviceColumn": "Service",
+      "serviceColumn": "Channel",
       "channelTypeName": "Display name",
       "channelTypeOrder": "Order",
-      "services": "Service display",
-      "servicesDescription": "Choose services to hide from the guide and live, and change their order. Within the same channel type, lower values come first.",
+      "services": "Channel display",
+      "servicesDescription": "Choose channels to hide from the guide and live, and change their order. Within the same channel type, lower values come first.",
       "serviceHidden": "Hide",
       "serviceGone": "Not on the tuner server",
-      "serviceGoneDescription": "This service has been missing from the tuner server for 24 hours. It is not shown in the guide or in the choices",
+      "serviceGoneDescription": "This channel has been missing from the tuner server for 24 hours. It is not shown in the guide or in the choices",
       "serviceOrder": "Order",
       "serviceOrderDefault": "Default",
       "activeRecordings": "Recordings in progress",
       "noActiveRecordings": "No recordings in progress",
       "activeRecordingName": "Program",
-      "activeRecordingService": "Service",
+      "activeRecordingService": "Channel",
       "activeRecordingBitrate": "Recent bitrate",
       "inspect": {
         "title": "Inspect a channel's TS",
@@ -2336,11 +2357,11 @@
         "others": "PIDs not in the PMT (SI, ECM, EMM, etc.)"
       },
       "animeChannels": "Syobocal and Annict channels",
-      "animeChannelsDescription": "The mapping from services to Syobocal channel IDs and Annict channels, used to match anime programs. Leave a field empty to use the mapping imported from saya-definitions (shown dimmed)",
+      "animeChannelsDescription": "The mapping from channels to Syobocal channel IDs and Annict channels, used to match anime programs. Leave a field empty to use the mapping imported from saya-definitions (shown dimmed)",
       "animeChannelsDisabled": "Linking is disabled. Enable it on the Integrations page to match programs with this mapping",
       "animeChannelNone": "None",
       "jikkyoChannels": "Niconico Jikkyo channels",
-      "jikkyoChannelsDescription": "Sets the Niconico Jikkyo channel whose comments are shown for each service. Use it for services missing from the bundled table or to use another channel. Leave it empty to go back to the bundled table. Other Kotatsu instances pick up a change within about 10 seconds.",
+      "jikkyoChannelsDescription": "Sets the Niconico Jikkyo channel whose comments are shown for each channel. Use it for channels missing from the bundled table or to use another Jikkyo channel. Leave it empty to go back to the bundled table. Other Kotatsu instances pick up a change within about 10 seconds.",
       "jikkyoChannel": "Jikkyo channel (such as jk1)",
       "jikkyoChannelBundled": "From the bundled table",
       "jikkyoChannelInvalid": "Enter jk followed by a number, such as jk1.",
@@ -2348,7 +2369,7 @@
       "annictChannel": "Annict channel",
       "lineup": {
         "title": "Channel lineup changes",
-        "description": "The stations on the air no longer match the channels of the tuner server, or some channels keep failing to tune. Rescan the channels on the tuner server. Stations you left out of the tuner server on purpose keep showing up here.",
+        "description": "The channel lineup on the air no longer matches the channels of the tuner server, or some channels keep failing to tune. Rescan the channels on the tuner server. Channels you left out of the tuner server on purpose keep showing up here.",
         "occurredAt": "Time",
         "message": "Details"
       },
@@ -2357,7 +2378,7 @@
       "poolMinFreeConfirmCancel": "Cancel",
       "channelTypeEnabled": "Use",
       "channelTypeEnabledOf": "Use {{type}}",
-      "channelTypesDescription": "Services of unused broadcast types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue."
+      "channelTypesDescription": "Channels of unused channel types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue."
     },
     "users": {
       "title": "Users",
@@ -2481,11 +2502,19 @@
       },
       "kinds": {
         "anime_import": "Import integration data",
+        "anime_following_import": "Import watch status of the people you follow",
         "anime_match": "Match anime programs",
+        "anime_nicolog": "Find screening comments",
         "anime_record": "Record watched anime",
         "anime_watch_progress_prune": "Prune anime watch progress",
         "anime_wishlist_import": "Import wishlists",
         "audit_prune": "Prune audit log",
+        "backup": "Backup",
+        "drama_match": "Match drama programs",
+        "drama_record": "Record watched dramas",
+        "drama_record_prune": "Prune unfinished drama connections",
+        "drama_watchlist_import": "Import drama watchlists",
+        "network_activity_prune": "Prune network activity record",
         "notification_dispatch": "Dispatch notifications",
         "notification_prune": "Prune notifications",
         "oauth_prune": "Prune MCP tokens",
@@ -2496,7 +2525,10 @@
         "recording_cm_detect": "Commercial sections",
         "recording_join": "Join segments",
         "recording_join_finalize": "Clean up after joining",
+        "recording_settle": "Finalize recording file names",
+        "recording_settle_sweep": "Find recording files without a final name",
         "recording_transcode": "Transcode recording",
+        "recording_tvtplay_chapters": "TvtPlay chapter file",
         "session_prune": "Prune sessions",
         "storage_capacity_check": "Manage capacity",
         "thumbnail_generate": "Thumbnail",
@@ -2505,6 +2537,7 @@
         "timeshift_promote_reap": "Clean up timeshift promotions",
         "timeshift_prune": "Discard timeshift",
         "watch_notify": "Watch reservation notification",
+        "watch_progress_prune": "Prune recording watch positions",
         "web_push_deliver": "Deliver Web Push",
         "webhook_deliver": "Deliver webhook",
         "caption_model_download": "Download caption model",
@@ -2625,7 +2658,7 @@
       "generateCaptions": "Generate captions after recording",
       "generateCaptionsHelp": "Transcribes the recording's audio with whisper.cpp and shows it as \"Auto-generated\" captions in the player. Download the model in \"Models for auto-generated captions\" below on this page. On a CPU alone it takes about 30% of the recording's length. Recordings whose reservation or rule chooses Generate or Don't generate follow that setting.",
       "cmDetector": "How to detect commercial breaks",
-      "cmDetectorHelp": "The station logo method treats the parts where the station logo in the corner is missing as commercials. It is more accurate than silence and scene changes, but it reads every frame, so it takes more time and CPU. Recordings whose logo cannot be learned (such as shopping slots without a station logo) are detected by silence and scene changes. If a station hides its logo during an opening, that part is also treated as a commercial. Changing this keeps the previous result until a recording is detected again.",
+      "cmDetectorHelp": "The station logo method treats the parts where the station logo in the corner is missing as commercials. It is more accurate than silence and scene changes, but it reads every frame, so it takes more time and CPU. Recordings whose logo cannot be learned (such as shopping slots without a station logo) are detected by silence and scene changes. If a channel hides its logo during an opening, that part is also treated as a commercial. Changing this keeps the previous result until a recording is detected again.",
       "cmDetectorFfmpeg": "Silence and scene changes",
       "cmDetectorLogo": "Station logo (high accuracy)",
       "detectCmHelp": "Reads the recording with FFmpeg and marks the sections considered commercials on the seek bar. Recordings whose reservation or rule chooses Detect or Don't detect follow that setting. Turning this off keeps sections already detected.",
@@ -2749,30 +2782,30 @@
       "summary": "Change recording settings not overridden by a rule or reservation, and the values prefilled when creating a rule"
     },
     "services": {
-      "title": "Services",
-      "summary": "Change channel type display names, and which services appear in the guide and live and in what order"
+      "title": "Channels",
+      "summary": "Change channel type display names, and which channels appear in the guide and live and in what order"
     },
     "timeshift": {
       "title": "Time shift",
-      "summary": "Continuously record the selected services and keep them for the retention time",
-      "services": "Services to record",
-      "description": "Continuously records the selected services and keeps them for the retention time. When a reservation recording or live needs a tuner, time shift stops and gives it up.",
+      "summary": "Continuously record the selected channels and keep them for the retention time",
+      "services": "Channels to record",
+      "description": "Continuously records the selected channels and keeps them for the retention time. When a reservation recording or live needs a tuner, time shift stops and gives it up.",
       "unavailable": "No time shift directory is configured for this tenban. To use it, set an absolute path in storage.timeshift_dir (environment variable KOTATSU_STORAGE_TIMESHIFT_DIR) and restart. The recording mikan needs the same setting.",
-      "empty": "No services are recorded for time shift",
+      "empty": "No channels are recorded for time shift",
       "recording": "Recording",
       "stopped": "Stopped",
       "buffer": "Buffer: {{from}} – {{until}}",
       "noBuffer": "No buffer yet",
       "retention": "Retention (hours)",
-      "service": "Service",
-      "servicePlaceholder": "Select a service",
+      "service": "Channel",
+      "servicePlaceholder": "Select a channel",
       "add": "Add",
       "remove": "Remove",
       "cancel": "Cancel",
       "confirmRemove": "Remove {{name}} from time shift. The recorded buffer will be deleted.",
-      "whileWatching": "Services being watched",
+      "whileWatching": "Channels being watched",
       "whileWatchingLabel": "Record only while watching live",
-      "whileWatchingHelp": "Lets viewers seek back through what was received since they started watching, even on services not selected above. Recording stops when viewing ends, and the buffer is deleted 5 minutes later. While recording, this uses the time shift directory (about 7.5 GB per hour for terrestrial)."
+      "whileWatchingHelp": "Lets viewers seek back through what was received since they started watching, even on channels not selected above. Recording stops when viewing ends, and the buffer is deleted 5 minutes later. While recording, this uses the time shift directory (about 7.5 GB per hour for terrestrial)."
     },
     "storage": {
       "title": "Storage",
@@ -2816,7 +2849,7 @@
     },
     "retention": {
       "title": "Retention",
-      "summary": "Change how many days to keep programs that have finished airing and in-app notifications"
+      "summary": "Change how many days to keep programs that have finished airing, in-app notifications, recording watch positions, the network activity record, and the audit log"
     },
     "backup": {
       "title": "Backup",
@@ -2980,7 +3013,7 @@
   "captures": {
     "title": "Captures",
     "description": "Captures you take are saved on the server, newest first. Only you can see them, from any device.",
-    "search": "Search by program, service name, or caption",
+    "search": "Search by program, channel name, or caption",
     "empty": "No captures yet",
     "emptyHint": "Take a capture with the camera button on the player or the s key, and it will appear here.",
     "noMatch": "No matching captures",
@@ -3194,8 +3227,10 @@
     "unknownSeries": "Series name not fetched yet",
     "overridden": "Set by an administrator",
     "attributionNote": "Series and episode data is provided by TMDB",
+    "unlinked": "Not linked to a TMDB series",
     "override": {
       "button": "Fix series",
+      "decide": "Choose series",
       "help": "Links every program with the same title to this series. It takes effect at the next matching run.",
       "series": "TMDB series ID or URL",
       "invalid": "Enter a TMDB series ID or URL (a number after /tv/)",
@@ -3270,7 +3305,7 @@
     "purposes": {
       "JIKKYO_CHANNELS": {
         "title": "Jikkyo channel list",
-        "body": "Fetched the channel list to check which stations have live comments"
+        "body": "Fetched the channel list to check which channels have live comments"
       },
       "JIKKYO_COMMENTS": {
         "title": "Jikkyo live comments",

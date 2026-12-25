@@ -24,6 +24,9 @@ export function PreferencesSync() {
   const data = useLazyLoadQuery<PreferencesSyncQuery>(
     graphql`
       query PreferencesSyncQuery {
+        viewer {
+          id
+        }
         playerSettings {
           preferences {
             key
@@ -45,6 +48,8 @@ export function PreferencesSync() {
       }
     }
   `);
+
+  const user = data.viewer.id;
 
   // 送り直しても送れずにあきらめたときだけ、ほかの端末に反映できなかったと通知する (#2529)。途中の失敗は出さない。
   // この端末では変えた値を使い続けているので、閉じるまで残すだけにし、操作は求めない。
@@ -72,8 +77,8 @@ export function PreferencesSync() {
           onCompleted: (_response, errors) => done(errors == null || errors.length === 0),
           onError: () => done(false),
         });
-      }),
-    [commit],
+      }, user),
+    [commit, user],
   );
 
   const preferences = data.playerSettings.preferences;

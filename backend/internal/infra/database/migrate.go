@@ -291,7 +291,7 @@ func fillAutoCaptionSearchGrams(ctx context.Context, logger *slog.Logger, pool *
 }
 
 // fillRecordingHistorySeries は、シリーズ名のカラムがない録画履歴のカラムを埋める (#1499、設計書 4.4)。
-// シリーズ名は Go の回の読み方 (episode.Parse) で読むので、SQL では書けず、Go で埋める。
+// シリーズ名は Go のエピソードの読み方 (episode.Parse) で読むので、SQL では書けず、Go で埋める。
 // カラムを足す前の履歴と、カラムを知らない古いバイナリがローリング更新の間に書いた履歴を、次の kotatsu migrate で埋める。
 // シリーズ名を読めない番組名の履歴には空を書き、次の migrate で読み直さないようにする。
 func fillRecordingHistorySeries(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error {

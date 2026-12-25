@@ -12,7 +12,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -50,10 +49,9 @@ func grTV(serviceID int) *tunerserver.Service {
 func TestTerrestrialCollector(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	q := sqlc.New(pool)
 	clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
 	collector := lineup.NewTerrestrialCollector(clk, slog.New(slog.DiscardHandler))
@@ -92,10 +90,9 @@ func TestTerrestrialCollector(t *testing.T) {
 func TestCheckerTerrestrial(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	q := sqlc.New(pool)
 	clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
 	createAdmin(t, pool, clk)
@@ -127,4 +124,73 @@ func TestCheckerTerrestrial(t *testing.T) {
 	tuner.set(grTV(1024))
 	require.NoError(t, checker.Check(t.Context()))
 	assert.Len(t, lineupNotifications(t, pool), 2)
+}
+
+// TestCheckerTerrestrialRescanned は、スキャンし直して増えた局を、その後に放送を読むまで、終わった局と通知しないことを確認する。
+// 放送を読んでも載っていなければ、通知する。
+func TestCheckerTerrestrialRescanned(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		// observe は、チューナーサーバーの一覧を読む前に、放送から読むサービス。nil なら読まない。
+		observe []uint16
+		tuner   []*tunerserver.Service
+		// want は、この回までに届いた通知の数。
+		want int
+	}
+	tests := []struct {
+		name  string
+		steps []step
+	}{
+		{name: "a service is added", steps: []step{
+			{observe: []uint16{1024}, tuner: []*tunerserver.Service{grTV(1024)}, want: 0},
+			{observe: nil, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 0},
+			{observe: nil, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 0},
+			{observe: []uint16{1024}, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 1},
+		}},
+		{name: "a network is added", steps: []step{
+			{observe: []uint16{1024}, tuner: []*tunerserver.Service{bsTV(101)}, want: 0},
+			{observe: nil, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 0},
+			{observe: []uint16{1024}, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 1},
+		}},
+		{name: "a network comes back", steps: []step{
+			{observe: []uint16{1024, 1025}, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 0},
+			{observe: []uint16{1024}, tuner: []*tunerserver.Service{bsTV(101)}, want: 0},
+			{observe: nil, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 0},
+		}},
+		{name: "a service is lost by the rescan", steps: []step{
+			{observe: []uint16{1024, 1025}, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 0},
+			{observe: nil, tuner: []*tunerserver.Service{grTV(1024)}, want: 1},
+		}},
+		{name: "a service ended before the rescan", steps: []step{
+			{observe: []uint16{1024}, tuner: []*tunerserver.Service{grTV(1024), grTV(1025)}, want: 1},
+			// 別の局が増えても、同じ食い違いを通知し直さない。
+			{observe: nil, tuner: []*tunerserver.Service{grTV(1024), grTV(1025), grTV(1026)}, want: 1},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+			clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
+			createAdmin(t, pool, clk)
+			tuner := new(fakeServices)
+			checker := lineup.NewChecker(pool, tuner, clk, slog.New(slog.DiscardHandler), 0)
+			for i, s := range tt.steps {
+				clk.Advance(time.Hour)
+				if s.observe != nil {
+					collector := lineup.NewTerrestrialCollector(clk, slog.New(slog.DiscardHandler))
+					collector.Observe(sdtSection(0, 0, s.observe...))
+					collector.Flush(t.Context(), sqlc.New(pool))
+					clk.Advance(time.Minute)
+				}
+				tuner.set(s.tuner...)
+				require.NoError(t, checker.Check(t.Context()))
+				assert.Len(t, lineupNotifications(t, pool), s.want, "step %d", i)
+			}
+		})
+	}
 }

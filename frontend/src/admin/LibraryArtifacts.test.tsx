@@ -75,7 +75,7 @@ describe('LibraryArtifacts (#1896)', () => {
     const sent = await renderArtifacts({ data: { libraryArtifacts: { size: 0, files: 0 } } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
 
-    expect(await screen.findByText('片付ける生成物はありません')).toBeDefined();
+    expect(await screen.findByText('片付ける生成ファイルはありません')).toBeDefined();
     expect(screen.getByRole('button', { name: '消す' })).toHaveProperty('disabled', true);
     expect(sent()).toBe(0);
   });
@@ -125,7 +125,7 @@ describe('LibraryArtifacts (#1896)', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      '生成物の量を数えられませんでした。時間をおいてやり直してください',
+      '生成ファイルの量を数えられませんでした。時間をおいてやり直してください',
     );
   });
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -34,6 +35,11 @@ type Event struct {
 	Payload map[string]any
 	// Audience は、受け取るユーザーの絞り込み。
 	Audience Audience
+}
+
+// RecordingKept は、録れた録画を残して終えたイベント (完了か中止) かどうかを返す。後処理 (つなぐ、画像、CM、字幕、変換) を始めるのに使う。
+func (e *Event) RecordingKept() bool {
+	return e.Kind == domain.NotificationKindRecordingCompleted || e.Kind == domain.NotificationKindRecordingStopped
 }
 
 // Hook は、イベントを配信するトランザクションの中で、イベントごとに呼ぶ処理。Webhook の配信のジョブの投入などに使う。
@@ -105,11 +111,15 @@ func (d *Dispatcher) dispatchBatch(ctx context.Context) (int, error) {
 // 受け取るユーザーは、種類ごとの設定と、イベントの絞り込み (Audience) で決まる。
 func (d *Dispatcher) dispatchEvent(ctx context.Context, tx pgx.Tx, row *sqlc.NotificationEvent, now time.Time) error {
 	q := sqlc.New(tx)
-	recipients, err := q.ListNotificationRecipients(ctx, sqlc.ListNotificationRecipientsParams{
-		Kind: row.Kind, Audience: row.Audience, ByRule: row.ByRule,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to list notification recipients: %w", err)
+	recipients := []uuid.UUID{}
+	if slices.Contains(domain.UserNotificationKinds(), row.Kind) {
+		var err error
+		recipients, err = q.ListNotificationRecipients(ctx, sqlc.ListNotificationRecipientsParams{
+			Kind: row.Kind, Audience: row.Audience, ByRule: row.ByRule,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to list notification recipients: %w", err)
+		}
 	}
 	if len(recipients) > 0 {
 		ids := make([]uuid.UUID, 0, len(recipients))

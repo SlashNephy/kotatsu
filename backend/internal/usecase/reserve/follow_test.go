@@ -18,14 +18,14 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
 )
 
-// subServiceID は、こたつテスト1 と同じチャンネルのサブチャンネル。イベントリレーの引き継ぎ先に使う。
+// subServiceID は、こたつテスト1 と同じチャンネルのサブチャンネル。リレー先に使う。
 const subServiceID = 0x0401
 
 func (f *fixture) follower() *reserve.Follower {
 	return reserve.NewFollower(f.pool, func(context.Context, pgx.Tx) error { return nil }, slog.New(slog.DiscardHandler), f.reservations, nil)
 }
 
-// addRelayingProgram は、こたつテスト1 の番組 (eventId 6) を、start から 30 分、サブチャンネルの eventId 7 に引き継ぐ番組にする。
+// addRelayingProgram は、こたつテスト1 の番組 (eventId 6) を、start から 30 分、イベントリレーでサブチャンネルの eventId 7 に続く番組にする。
 func (f *fixture) addRelayingProgram(start time.Time) {
 	f.fake.AddProgram(&faketuner.Program{
 		ID: faketuner.ProgramID(grNetworkID, grServiceID, futureEvent), EventID: futureEvent, ServiceID: grServiceID, NetworkID: grNetworkID,
@@ -164,7 +164,7 @@ func TestFollowerUpdatesRescheduledPrograms(t *testing.T) {
 	}
 }
 
-// TestFollowerCreatesRelayedReservations は、イベントリレーの引き継ぎ先の予約を、追従が有効な予約にだけ作ることを確認する。
+// TestFollowerCreatesRelayedReservations は、リレー予約を、追従が有効な予約にだけ作ることを確認する。
 func TestFollowerCreatesRelayedReservations(t *testing.T) {
 	t.Parallel()
 
@@ -193,13 +193,13 @@ func TestFollowerCreatesRelayedReservations(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			// こたつテスト1 の eventId 6 が、サブチャンネルの eventId 7 に引き継がれる。
+			// こたつテスト1 の eventId 6 が、イベントリレーでサブチャンネルの eventId 7 に続く。
 			start := time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC)
 			f.addRelayingProgram(start)
 			f.syncEPG(t)
 
 			assert.Equal(t, tt.wantRelayed, f.follow(t).Relayed)
-			// 何度追従しても、引き継ぎ先の予約は 1 件のまま。
+			// 何度追従しても、リレー予約は 1 件のまま。
 			assert.Zero(t, f.follow(t).Relayed)
 
 			var count int
@@ -213,25 +213,25 @@ func TestFollowerCreatesRelayedReservations(t *testing.T) {
 			var priority int
 			require.NoError(t, f.pool.QueryRow(t.Context(),
 				"SELECT (settings ->> 'priority')::int FROM reservations WHERE relayed_from = $1", original.ID).Scan(&priority))
-			// 引き継ぎ先は、元の予約の録画設定を引き継ぐ。
+			// リレー予約は、リレー元の予約の録画設定を引き継ぐ。
 			assert.Equal(t, 3, priority)
 		})
 	}
 }
 
-// TestFollowerRelaysAfterTheEnd は、引き継ぎ先の番組が、元の番組の終わりの後に EPG に出ても、引き継ぎ先の予約を作ることを確認する (#639)。
+// TestFollowerRelaysAfterTheEnd は、リレー先の番組が、リレー元の番組の終わりの後に EPG に出ても、リレー予約を作ることを確認する (#639)。
 // 延長で臨時のサブチャンネルへ移るときは、移る先の番組が、移った時点で初めて EPG に出ることがある。
 func TestFollowerRelaysAfterTheEnd(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// after は、元の番組 (13:30〜14:00) の予定の終わりから、引き継ぎ先の番組が EPG に出るまでの時間。
+		// after は、リレー元の番組 (13:30〜14:00) の予定の終わりから、リレー先の番組が EPG に出るまでの時間。
 		after       time.Duration
 		wantRelayed int
 	}{
-		{name: "終わりの直後に出たら、引き継ぐ", after: 10 * time.Minute, wantRelayed: 1},
-		{name: "終わってから 1 時間を過ぎて出たら、引き継がない", after: 90 * time.Minute, wantRelayed: 0},
+		{name: "終わりの直後に出たら、リレー予約を作る", after: 10 * time.Minute, wantRelayed: 1},
+		{name: "終わってから 1 時間を過ぎて出たら、リレー予約を作らない", after: 90 * time.Minute, wantRelayed: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -244,14 +244,14 @@ func TestFollowerRelaysAfterTheEnd(t *testing.T) {
 			_, err = f.pool.Exec(t.Context(), "UPDATE reservations SET assignment_state = 'ok', planned_start_at = $2, planned_end_at = $3 WHERE id = $1",
 				original.ID, time.Date(2026, 10, 10, 13, 29, 45, 0, time.UTC), plannedEnd)
 			require.NoError(t, err)
-			// 引き継ぎ先の番組は、まだ EPG にない。
+			// リレー先の番組は、まだ EPG にない。
 			f.addRelayingProgram(time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC))
 			relayedID := faketuner.ProgramID(grNetworkID, subServiceID, 7)
 			require.NoError(t, f.fake.ForgetProgram(relayedID))
 			f.syncEPG(t)
 			assert.Zero(t, f.follow(t).Relayed)
 
-			// 予定の終わりを過ぎてから、サブチャンネルで放送が始まり、引き継ぎ先の番組が EPG に出た。
+			// 予定の終わりを過ぎてから、サブチャンネルで放送が始まり、リレー先の番組が EPG に出た。
 			f.clock.Advance(plannedEnd.Add(tt.after).Sub(f.clock.Now()))
 			f.fake.AddProgram(&faketuner.Program{
 				ID: relayedID, EventID: 7, ServiceID: subServiceID, NetworkID: grNetworkID,
@@ -269,7 +269,7 @@ func TestFollowerRelaysAfterTheEnd(t *testing.T) {
 	}
 }
 
-// TestFollowerRelaysRuleSettings は、ルール予約を引き継ぐとき、一致したルールの録画設定に予約ごとの上書きを重ねて引き継ぐことを確認する (#2303)。
+// TestFollowerRelaysRuleSettings は、ルール予約からリレー予約を作るとき、一致したルールの録画設定に予約ごとの上書きを重ねて引き継ぐことを確認する (#2303)。
 func TestFollowerRelaysRuleSettings(t *testing.T) {
 	t.Parallel()
 
@@ -343,14 +343,14 @@ func TestFollowerRelaysRuleSettings(t *testing.T) {
 func TestFollowerRemovesFinishedReservations(t *testing.T) {
 	t.Parallel()
 
-	// recording は、録画中の割り振りと録画の状態。
+	// recording は、録画中の担当の状態と録画の状態。
 	const recording = "recording"
 
 	tests := []struct {
 		name string
 		// elapsed は、予約を作ってから追従するまでに進める時間。予約の番組は 13:30〜14:00 で、今は 12:10。
 		elapsed time.Duration
-		// assignment は、録画の割り振りの状態。空なら割り振りを作らない。
+		// assignment は、録画の担当の状態。空なら担当の行を作らない。
 		assignment string
 		// recording は、録画の行の状態。空なら録画の行を作らない。
 		recording   string
@@ -557,7 +557,7 @@ func TestFollowerKeepsReservationsOfVanishedPrograms(t *testing.T) {
 	}
 }
 
-// TestReservationsOfUndecidedPrograms は、終了時刻が未定の番組からも、引き継ぎと手動で予約を作れることを確認する (#521)。
+// TestReservationsOfUndecidedPrograms は、終了時刻が未定の番組からも、イベントリレーへの追従と手動のどちらでも予約を作れることを確認する (#521)。
 // Mahiron は未定の長さを 0 で返すので、番組の終わりをコピーすると、予約の始まりと終わりが同じになり、制約に違反していた。
 // 予約の終わりは、始まりから 1 時間にしておき、終了時刻が決まったら追従で直す。
 func TestReservationsOfUndecidedPrograms(t *testing.T) {
@@ -578,7 +578,7 @@ func TestReservationsOfUndecidedPrograms(t *testing.T) {
 			f := newFixture(t)
 			original, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
 			require.NoError(t, err)
-			// 引き継ぎ先 (サブチャンネルの eventId 7) は、終了時刻が未定。
+			// リレー先 (サブチャンネルの eventId 7) は、終了時刻が未定。
 			start := time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC)
 			relayedStart := time.Date(2026, 10, 10, 14, 0, 0, 0, time.UTC)
 			f.addRelayingProgram(start)
@@ -613,8 +613,8 @@ func TestReservationsOfUndecidedPrograms(t *testing.T) {
 	}
 }
 
-// TestDeletingRelayedReservationDisablesIt は、イベントリレーで引き継いだ予約を消す操作では、予約を消さずに無効にし、
-// 追従で作り直さないことを確認する (#522)。消すと、引き継ぎ元がある限り、次の追従でまた作られていた。
+// TestDeletingRelayedReservationDisablesIt は、リレー予約を消す操作では、予約を消さずに無効にし、
+// 追従で作り直さないことを確認する (#522)。消すと、リレー元がある限り、次の追従でまた作られていた。
 func TestDeletingRelayedReservationDisablesIt(t *testing.T) {
 	t.Parallel()
 

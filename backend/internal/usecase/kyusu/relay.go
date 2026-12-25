@@ -31,13 +31,13 @@ type Instances interface {
 
 var _ Instances = new(registry.Registry)
 
-// Relay は、tenban で、HLS を担当の kyusu にプロキシする (設計書 7.3)。
+// Relay は、tenban で、HLS を受け持つ kyusu にプロキシする (設計書 7.3)。
 // ライブ視聴は GET /internal/streams/services/{id}/hls/{preset}/{audio}/{file}、録画は GET /internal/streams/recordings/{id}/hls/{preset}/{audio}/{file}、
 // タイムシフトのバッファは GET /internal/streams/timeshift/{id}/hls/{preset}/{audio}/{file}、ライブラリのファイルは
 // GET /internal/streams/library/{id}/hls/{preset}/{audio}/{file} で受け付ける。
 //
 // 同じものを同じ画質と音声で見る視聴者が 1 つのエンコーダーを共有できるよう、(サービスか録画, 画質, 音声) から決まった kyusu にプロキシする。
-// kyusu が増えたり減ったりして担当が変わると、見ている視聴者は新しい担当のエンコーダーに移る。
+// kyusu が増えたり減ったりして受け持つ kyusu が変わると、見ている視聴者は新しい kyusu のエンコーダーに移る。
 type Relay struct {
 	instances Instances
 	token     *Token
@@ -165,7 +165,7 @@ func (h *Relay) relay(w http.ResponseWriter, r *http.Request, target *url.URL) e
 	return err
 }
 
-// sessionPath は、kyusu のセッションのパスを返す。担当の kyusu も、これから決める。
+// sessionPath は、kyusu のセッションのパスを返す。受け持つ kyusu も、これから決める。
 // id には、canonical が返した ID を渡す。同じセッションには、どこから引いても同じ文字列を返す。
 func sessionPath(prefix, id, preset, audio string) string {
 	return prefix + id + "/" + preset + "/" + audio
@@ -173,7 +173,7 @@ func sessionPath(prefix, id, preset, audio string) string {
 
 // pick は、key から決まるインスタンスを選ぶ (rendezvous hashing)。インスタンスごとに、key とインスタンスの ID のハッシュを求め、
 // 最も大きいものを選ぶ。どの tenban からでも、同じ key には同じインスタンスを選び、インスタンスが増減しても、
-// 担当が変わるのは、増えたインスタンスに移る key と、減ったインスタンスが受け持っていた key だけになる。
+// 受け持つ kyusu が変わるのは、増えたインスタンスに移る key と、減ったインスタンスが受け持っていた key だけになる。
 func pick(instances []*registry.Instance, key string) *registry.Instance {
 	var best *registry.Instance
 	var bestScore uint64

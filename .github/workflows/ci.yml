@@ -1,6 +1,6 @@
 name: CI
 
-# PR と main への push で走るものを、この workflow にまとめる (#1939、設計書 11.6)。
+# PR と main への push で走るものを、この workflow にまとめる (#1939、docs/testing.md)。
 # テスト、lint、生成物の確認、E2E、イメージ (image.yml)、CodeQL、依存の脆弱性、マニフェストの設定、スクリーンショットを確認する。
 # 走らせるかどうかは changes のジョブで決め、workflow の paths では絞らない。必須のチェックは、結果をまとめる ci のジョブだけにする。
 # 定期の検査 (公開済みのイメージ、毎日の依存とマニフェスト、毎週の CodeQL) は scan.yml、リリースは release.yml が動かす。
@@ -39,6 +39,8 @@ jobs:
       pnpm-audit: ${{ steps.changes.outputs.pnpm-audit }}
       kube-linter: ${{ steps.changes.outputs.kube-linter }}
       codeql: ${{ steps.changes.outputs.codeql }}
+      mutation: ${{ steps.changes.outputs.mutation }}
+      tuner-servers: ${{ steps.changes.outputs.tuner-servers }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -71,12 +73,12 @@ jobs:
         include:
           - db: oldest
             postgres: postgres:17@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f # renovate: oldest
-            mysql: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 # renovate: oldest
-            mariadb: mariadb:11.8@sha256:d36f18d65a0459510b8b0f643b226a6d299e3206486e2b64ff20754a6d291707 # renovate: oldest
+            mysql: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea # renovate: oldest
+            mariadb: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8 # renovate: oldest
           - db: latest
             postgres: postgres:18@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42 # renovate: latest
             mysql: mysql:26.10@sha256:3819b2b23835c4a73c8b022fafc33c8095c0f81c929a8b7a84613d2fba6c52f5 # renovate: latest
-            mariadb: mariadb:13.0@sha256:54f493ea0d60b621a5bff84e5b20100f8b86b6efa6b79158e04756c5194a5e4d # renovate: latest
+            mariadb: mariadb:13.1@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c # renovate: latest
     services:
       postgres:
         image: ${{ matrix.postgres }}
@@ -119,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       # mise install は、そのディレクトリの config root のツールだけを入れる。backend/ のツール (golangci-lint、sqlc、atlas) も入れるよう、backend/ で動かす。
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
       - uses: $/.github/actions/go-cache
@@ -158,7 +160,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -251,7 +253,7 @@ jobs:
         with:
           persist-credentials: false
       # テストには Go だけを使う。golangci-lint、sqlc、atlas は入れない。
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
@@ -271,7 +273,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
       - uses: $/.github/actions/go-cache
@@ -298,7 +300,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
       - run: mise run deploy:manifests
       - run: mise run deploy:test
       - run: git diff --exit-code deploy/
@@ -319,7 +321,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: frontend
       - run: mise run //frontend:mpeg2toh264
@@ -339,12 +341,28 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: frontend
       - run: mise run //frontend:mpeg2-decoder:check
       - run: mise run //frontend:mpeg2-decoder
+      - run: mise run //frontend:mpeg2-decoder:threads
       - run: git add -N frontend/vendor/mpeg2-decoder frontend/public/mpeg2-decoder && git diff --exit-code frontend/vendor/mpeg2-decoder frontend/public/mpeg2-decoder
+      # 適合性の試験と、壊れた入力の検査 (frontend/bench/mpeg2-decoder/README.md)。ISO の配布元に毎回取りに行かないよう、キャッシュする。
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            frontend/bench/mpeg2-decoder/.work/streams
+            frontend/bench/mpeg2-decoder/.work/mpeg2decode.bin
+          key: mpeg2-conformance-${{ runner.os }}-${{ hashFiles('frontend/bench/mpeg2-decoder/streams.json', 'frontend/bench/mpeg2-decoder/fetch.mjs') }}
+      - run: mise run //frontend:mpeg2-bench:fetch
+      - run: mise run //frontend:mpeg2-bench:conformance --decoder builtin
+      - run: mise run //frontend:mpeg2-bench:robustness
+      - run: mise run //frontend:mpeg2-bench:checked
+      - run: mise run //frontend:mpeg2-bench:robustness --rounds 4 --build bench/mpeg2-decoder/.work/checked
+      # 複数のスレッドでデコードするもの。
+      - run: mise run //frontend:mpeg2-bench:conformance --decoder builtin --threads 4
+      - run: mise run //frontend:mpeg2-bench:robustness --rounds 4 --threads 4
 
   # ブラウザ内でデコードする経路の WASM の FFmpeg を、固定したバージョンと emscripten のイメージで組み直し、
   # リポジトリに置いたものと差分がないことを確認する (設計書 7.2、#1516)。組むのは Docker の中で行う。
@@ -369,7 +387,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
       - uses: $/.github/actions/go-cache
@@ -379,8 +397,10 @@ jobs:
       - run: mise run //backend:generate
       # 生成物や未生成のマイグレーションがあれば、新しいファイルも含めて差分として検出する。
       - run: git add -N . && git diff --exit-code
+      # 設計書 付録 A の既定値が、実装の既定値と食い違っていないかを確認する (#2960)。
+      - run: mise run //backend:check:defaults
 
-  # フロントエンド (設計書 10.1)。整形、lint、型検査、Vitest、Storybook のビルド、E2E テストを行う。
+  # フロントエンド (設計書 10.1)。整形、lint、型検査、Vitest、Storybook のビルドと表示の検査、E2E テストを行う。
   # ルーティングと Relay の定義はビルドで生成するので、コミットしたものと食い違っていないかも確認する。
   web:
     needs: changes
@@ -390,9 +410,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
-      - run: mise run //frontend:check
+      - run: mise run //frontend:lint
       # Vitest はカバレッジを計測して流す。合計はジョブの要約に、HTML の報告は成果物に残す。
       - run: mise run //frontend:test:coverage
       - if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
@@ -405,7 +425,6 @@ jobs:
           name: frontend-coverage
           path: frontend/coverage/
           retention-days: 7
-      - run: mise run //frontend:storybook
       - run: mise run //frontend:build
       # デモ (#832) も、スキーマや画面の変更でビルドが通らなくなっていないかを確認する。
       - run: mise run //frontend:demo
@@ -413,9 +432,11 @@ jobs:
       # Playwright のブラウザは、frontend/package.json で固定した @playwright/test のバージョンに合わせて入れる。
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: frontend
+      # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないことを検査する (#2967)。
+      - run: mise run //frontend:storybook:layout
       - run: mise run //frontend:e2e
 
-  # モックのチューナーサーバーと Kotatsu を立てて、主な流れを E2E で確認する (#508、設計書 11.6)。
+  # モックのチューナーサーバーと Kotatsu を立てて、主な流れを E2E で確認する (#508、docs/testing.md)。
   # 画面と Go のどちらが変わっても流す。web のジョブと並べて走らせ、CI の待ち時間を延ばさない。
   e2e-stack:
     needs: changes
@@ -425,7 +446,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: kotatsu
@@ -440,7 +461,7 @@ jobs:
       KOTATSU_DATABASE_URL: postgres://postgres:postgres@localhost:5432/kotatsu?sslmode=disable
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
       - uses: $/.github/actions/go-cache
         with:
@@ -457,7 +478,7 @@ jobs:
           path: frontend/test-results/
           retention-days: 7
 
-  # 録画中に mikan を入れ替える場面を、neko と複数の mikan を別のプロセスで立てて確認する (#2195、設計書 11.6)。
+  # 録画中に mikan を入れ替える場面を、neko と複数の mikan を別のプロセスで立てて確認する (#2195、docs/testing.md)。
   # 画面は使わないので、Go が変わったときだけ流す。
   e2e-recording:
     needs: changes
@@ -467,7 +488,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -481,7 +502,7 @@ jobs:
       KOTATSU_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/go-cache
         with:
           name: ${{ github.job }}
@@ -500,140 +521,25 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
-      - run: mise run release:snapshot
-      # 埋め込んだ画面の中で、返せることを確認するファイル (字幕のフォントと、ブラウザ内での変換の WebAssembly) のパス。
-      - name: List the embedded files to check
-        run: |
-          (cd backend/internal/web/webui/dist/app && find . -type f \( -name '*.wasm' -o -name 'rounded-mplus-1m-wadalab-mix*' \) | sed 's|^\.||' | sort) > dist/smoke-assets.txt
-          test -s dist/smoke-assets.txt
-          cat dist/smoke-assets.txt
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: archives
-          path: |
-            dist/kotatsu_*_windows_amd64.zip
-            dist/kotatsu_*_darwin_arm64.tar.gz
-            dist/smoke-assets.txt
-          retention-days: 3
-          if-no-files-found: error
+      - uses: jdx/mise-action@v5.6.2
+      - uses: $/.github/actions/archives
 
-  # 配布するアーカイブを Windows と macOS のランナーで開き、バイナリが起動して、画面と埋め込んだファイルを返すことを確認する (#1523、設計書 11.6)。
+  # 配布するアーカイブを Windows と macOS のランナーで開いて確認する (smoke.yml)。
   # macOS のランナーは混むと長く待たされ、空きがないと取り消されるので、まとめの ci の needs に入れず、PR を止めない。
-  # 失敗したら、その OS で壊れたということなので、見て直す。
-  # macOS では、Go を変えたときに、DB を使わないテスト (test-os と同じもの) もこのジョブで流す (#1691)。
+  # macOS は最新のバージョンだけに対応する (設計書 11.7)。macOS 27 のランナーは、xcode-27 の名前だけで選べる (2026 年 12 月)。
+  # 失敗したら、その OS で壊れたということなので、見て直す。取り消されて確認できなかった変更は、macos.yml が毎日 main で確認する。
   smoke-os:
     needs: [changes, archives]
-    name: smoke (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            archive: windows_amd64.zip
-            sleep: windows
-          - os: macos-latest
-            archive: darwin_arm64.tar.gz
-            sleep: macos
-    runs-on: ${{ matrix.os }}
-    # 時間の上限は、計測した時間 (ジョブは 1 分半ほど、PostgreSQL の用意は 15 秒まで、起動のステップは 20 秒ほど、macOS のテストは 3 分半ほど) に
-    # ゆとりを足したもの。固まったステップで、ジョブ全体の上限を使い切らないよう、ステップごとにも上限を設ける。
-    timeout-minutes: 30
     permissions:
       contents: read
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # モックのチューナーサーバーを立てるのに、Go だけを使う。
-      - uses: jdx/mise-action@v5.6.0
-        with:
-          install_args: go
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: archives
-          path: ${{ runner.temp }}/archives
-      # Windows のランナーには、PostgreSQL が入っている (止まっている)。macOS では Homebrew で入れる。
-      - name: Start PostgreSQL (Windows)
-        if: runner.os == 'Windows'
-        timeout-minutes: 5
-        run: |
-          # 管理者の権限で pg_ctl を動かすと拒否されることがあるので、入っているサービスとして起動する。
-          pwsh -NoProfile -Command 'Get-Service -Name "postgresql*" | Set-Service -StartupType Manual -PassThru | Start-Service'
-          pg_bin="$(cygpath "$PGBIN")"
-          for _ in $(seq 1 30); do "$pg_bin/pg_isready" -h 127.0.0.1 && break; sleep 1; done
-          PGPASSWORD=root "$pg_bin/createdb" -h 127.0.0.1 -U postgres kotatsu_smoke
-          echo "KOTATSU_DATABASE_URL=postgres://postgres:root@127.0.0.1:5432/kotatsu_smoke?sslmode=disable" >>"$GITHUB_ENV"
-          echo "KOTATSU_SMOKE_PSQL=$pg_bin/psql" >>"$GITHUB_ENV"
-      - name: Start PostgreSQL (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
-        run: |
-          brew install postgresql@17
-          brew services start postgresql@17
-          pg_bin="$(brew --prefix postgresql@17)/bin"
-          for _ in $(seq 1 30); do "$pg_bin/pg_isready" -h 127.0.0.1 && break; sleep 1; done
-          "$pg_bin/createdb" -h 127.0.0.1 kotatsu_smoke
-          echo "KOTATSU_DATABASE_URL=postgres://$(whoami)@127.0.0.1:5432/kotatsu_smoke?sslmode=disable" >>"$GITHUB_ENV"
-          echo "KOTATSU_SMOKE_PSQL=$pg_bin/psql" >>"$GITHUB_ENV"
-      # スリープの抑止と起こす予約が OS に届き、外せることも確認する (#1522、設計書 11.7)。Windows のランナーは管理者で動き、
-      # macOS では Kotatsu を sudo で動かす。どちらも、判定の間隔 (30 秒) の 3 回分まで待つステップが 4 つあるので、上限を延ばす。
-      - name: Start the archive
-        timeout-minutes: 10
-        env:
-          # 起動 (マイグレーションを含む) は、どちらのランナーでも 1 秒で済んだ。混んだランナーの揺れを見込んで、60 秒まで待つ。
-          KOTATSU_SMOKE_START_TIMEOUT: "60"
-          KOTATSU_SMOKE_SLEEP: ${{ matrix.sleep }}
-          ARCHIVES: ${{ runner.temp }}/archives
-          ARCHIVE: ${{ matrix.archive }}
-          EXPECTED_COMMIT: ${{ github.sha }}
-        run: scripts/ci-smoke-archive.sh "$(ls "$ARCHIVES"/kotatsu_*_"$ARCHIVE")" "$ARCHIVES/smoke-assets.txt"
-      # FFmpeg を入れ、Kotatsu が FFmpeg を使う経路 (代表画像、CM の区間の見分け、録画の変換、MP4 のチャプター) のテストを流す (#1523)。
-      # 配布するアーカイブには FFmpeg を同梱しないので、利用者と同じく、OS のパッケージ管理で入れたものを使う。-ffmpeg のイメージの
-      # FFmpeg では test-ffmpeg が流すので、ここは Windows と macOS の FFmpeg で確認する場になる。必須のチェックではないので、
-      # 落ちても PR を止めない。DB を使うテストは、test-os と同じく飛ばす。
-      - name: Install FFmpeg
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            choco install ffmpeg --no-progress -y
-            echo "C:\\ProgramData\\chocolatey\\bin" >>"$GITHUB_PATH"
-          else
-            brew install ffmpeg
-          fi
-      - name: Test the FFmpeg paths
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        working-directory: backend
-        env:
-          KOTATSU_TEST_SKIP_DATABASE: "1"
-        run: |
-          ffmpeg -hide_banner -version | head -n 1
-          ffprobe -hide_banner -version | head -n 1
-          # 飛ばしたテストを数え、FFmpeg が見つからずに飛んだテストがあれば落とす。入れたつもりで確認していない、を防ぐ。
-          go test -v ./internal/usecase/thumbnail/... ./internal/usecase/transcode/... ./internal/usecase/cmdetect/... ./internal/usecase/autocaption/... | tee "$RUNNER_TEMP/ffmpeg-tests.log"
-          if grep -n "FFmpeg is not installed" "$RUNNER_TEMP/ffmpeg-tests.log"; then
-            echo "::error::FFmpeg was installed but the tests could not find it"
-            exit 1
-          fi
-      # macOS のテストは、起動を確認した後に流す。起動を確認するのに使った PostgreSQL は使わず、test-os と同じく DB を使うテストは飛ばす。
-      - uses: $/.github/actions/go-cache
-        if: ${{ !cancelled() && runner.os == 'macOS' && needs.changes.outputs.go == 'true' }}
-        with:
-          name: test-os
-          extra-paths: |
-            ~/Library/Caches/go-build
-      - name: Test (macOS)
-        if: ${{ !cancelled() && runner.os == 'macOS' && needs.changes.outputs.go == 'true' }}
-        timeout-minutes: 15
-        working-directory: backend
-        env:
-          KOTATSU_TEST_SKIP_DATABASE: "1"
-        run: go test ./...
+    uses: ./.github/workflows/smoke.yml
+    with:
+      go-tests: ${{ needs.changes.outputs.go == 'true' }}
+      include: |
+        [
+          {"os": "windows-latest", "archive": "windows_amd64.zip", "sleep": "windows"},
+          {"os": "xcode-27", "archive": "darwin_arm64.tar.gz", "sleep": "macos"}
+        ]
 
   # Docker のイメージを作り、起動と脆弱性 (Trivy) を確認する。main への push では ghcr.io に edge として公開する (image.yml)。
   image:
@@ -667,7 +573,7 @@ jobs:
           persist-credentials: false
       # Go は、ビルドを見て解析する。go.mod より古い Go で autobuild がバージョンを落としに行かないよう、mise で同じバージョンを入れる。
       - if: matrix.language == 'go'
-        uses: jdx/mise-action@v5.6.0
+        uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
@@ -692,7 +598,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
@@ -712,7 +618,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           install_args: node pnpm
       - run: pnpm audit --audit-level high
@@ -731,12 +637,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           install_args: aqua:stackrox/kube-linter
       - run: kube-linter lint deploy/kubernetes/all.yaml deploy/kubernetes/split.yaml
 
-  # README のスクリーンショット (docs/screenshots) を、静的なデモから撮り直す (#621、設計書 11.6)。
+  # README のスクリーンショット (docs/screenshots) を、静的なデモから撮り直す (#621、docs/testing.md)。
   # PR では、撮れることだけを確認し、撮った画像を artifact に置く。
   # 撮影は docs/screenshots と比較し、許容差を超えて変わった画像だけを書き換える (frontend/playwright.screenshots.config.ts)。
   # main への push では、docs/screenshots と差があれば、bot が画像を差し替える PR を作り (あれば更新し)、auto-merge を有効にする。
@@ -751,7 +657,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
       # 日本語のフォント。撮るたびに同じ PNG になるよう、ランナーに入れたものに揃える。
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
@@ -827,6 +733,132 @@ jobs:
           git -C "$RUNNER_TEMP/yomiyasu" checkout -q --detach FETCH_HEAD
           python3 scripts/check-words.py "$RUNNER_TEMP/yomiyasu/skills/yomiyasu" HEAD^1
 
+  # リポジトリの決まりの検査 (scripts/checks/) をまとめて流す (#2979、scripts/check.py、docs/testing.md)。
+  # 検査を足すときは scripts/checks/ にファイルを置くだけでよく、このジョブは変えない。
+  # 検査の対象は文書にもコードにもあるので、変わったファイルで絞らず、いつも走らせる。main への push では、差分と PR の本文が要る検査を飛ばす。
+  checks:
+    needs: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test the checks
+        run: python3 -m unittest discover -s scripts -t scripts
+      # PR の本文は、修正してからジョブを流し直せば通るよう、イベントの内容ではなく今のものを読む。
+      # ボットの PR (Renovate など) はテンプレートを使わないので、本文を渡さず、本文の検査を飛ばす。
+      - if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+      - name: Run the checks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          args=(--no-base)
+          if [ "$EVENT_NAME" = pull_request ]; then
+            args=(--base HEAD^1 --comment-dir "$RUNNER_TEMP/comments")
+          fi
+          if [ -f "$RUNNER_TEMP/pr-body.md" ]; then
+            args+=(--pr-body "$RUNNER_TEMP/pr-body.md")
+          fi
+          python3 scripts/check.py "${args[@]}"
+      # コメントは、検査ごとに PR に 1 件だけ書き、次からは同じコメントを書き換える。本文が空なら書かず、前のコメントがあれば消す。
+      # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。検査が落ちたときも書く。
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          shopt -s nullglob
+          for body in "$RUNNER_TEMP"/comments/*.md; do
+            scripts/update-pr-comment.sh "$(basename "$body" .md)" "$body"
+          done
+      # 対象のコードの変更を取り消して mutation のジョブが走らなくなったら、前に書いたコメントを消す。
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.mutation != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/update-pr-comment.sh list-surviving-mutants /dev/null
+
+  # PR で変えた Go のコードに小さな変異を加え、テストが落ちなかったものを、ジョブの要約と PR のコメントに一覧で出す
+  # (#2963、scripts/list-surviving-mutants.py)。一覧に出すだけで、見つけても、時間切れでも、失敗にしない。
+  mutation:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    services:
+      postgres:
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      MISE_ENV: mutation
+      KOTATSU_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          working_directory: backend
+          install_args: go github:go-gremlins/gremlins
+      - uses: $/.github/actions/go-cache
+        with:
+          name: ${{ github.job }}
+      # 対象のコードを変えない PR (ツールのバージョンだけを上げる PR など) でも、ツールが動くことを確認する。
+      - run: gremlins --version
+        working-directory: backend
+      - run: ../scripts/list-surviving-mutants.py HEAD^1 "$RUNNER_TEMP/comment.md"
+        working-directory: backend
+      # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/update-pr-comment.sh list-surviving-mutants "$RUNNER_TEMP/comment.md"
+
+  # 実物のチューナーサーバー (Mirakurun、mirakc、Mahiron) を起動し、クライアントのテストを向ける (#2966、docs/testing.md)。
+  # Renovate がサーバーのイメージを上げる PR では、このジョブで互換性を確認する。
+  tuner-servers:
+    needs: changes
+    if: needs.changes.outputs.tuner-servers == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # テストには Go だけを使う。golangci-lint、sqlc、atlas は入れない。
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          working_directory: backend
+          install_args: go
+      - uses: $/.github/actions/go-cache
+        with:
+          name: ${{ github.job }}
+      - run: scripts/test-tuner-servers.sh
+
   # workflow が使う actions が、.github/workflows/actions.lock に固定した commit と合っているかを確認する (#790)。
   # actions は、uses: にタグで書き、commit はロックファイルで固定する。Renovate が actions を上げるときに、ロックファイルも作り直す。
   actions-lock:
@@ -872,6 +904,9 @@ jobs:
       - kube-linter
       - screenshots
       - words
+      - checks
+      - mutation
+      - tuner-servers
       - actions-lock
     runs-on: ubuntu-latest
     permissions: {}

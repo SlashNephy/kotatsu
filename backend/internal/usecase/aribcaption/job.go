@@ -46,7 +46,7 @@ const (
 	maxAttempts = 3
 	// timeout は、字幕の文を取り出すジョブの時間の上限。録画を読み通すだけなので、CM の区間の見分けより短くとる。
 	timeout = time.Hour
-	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
+	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。
 	finalizingSnooze = time.Minute
@@ -109,7 +109,7 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if !event.RecordingKept() {
 		return nil
 	}
 	recordingID, ok := recordingIDOf(event.Payload)
@@ -280,7 +280,7 @@ func (w *Worker) load(ctx context.Context, recordingID uuid.UUID) (*sqlc.Recordi
 	return &recording, sid, segments, nil
 }
 
-// segments は、録画のファイルから TS のセグメントを、始まりの順に選ぶ。
+// segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。
 // 一部のセグメントだけで書くと、残りの字幕が抜けたまま記録されるので、マウントされていないプールのセグメントがあれば、取りやめる。
 func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID) ([]segment, error) {
 	files, err := sqlc.New(w.db).ListRecordingFiles(ctx, recordingID)

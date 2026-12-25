@@ -14,8 +14,13 @@ import (
 )
 
 const addRecordingStats = `-- name: AddRecordingStats :exec
-UPDATE recordings SET drops = drops + $1, judged_drops = judged_drops + $2, errors = errors + $3, scrambled = scrambled + $4, updated_at = $5
-WHERE id = $6
+WITH counted AS (
+  UPDATE recording_files SET pid_stats = $6 WHERE recording_files.id = $7 AND pid_stats IS NULL
+  RETURNING recording_id
+)
+UPDATE recordings r SET drops = r.drops + $1, judged_drops = r.judged_drops + $2, errors = r.errors + $3,
+  scrambled = r.scrambled + $4, updated_at = $5
+FROM counted WHERE r.id = counted.recording_id
 `
 
 type AddRecordingStatsParams struct {
@@ -24,10 +29,13 @@ type AddRecordingStatsParams struct {
 	Errors      int64
 	Scrambled   int64
 	Now         time.Time
-	ID          uuid.UUID
+	PIDStats    []byte
+	FileID      uuid.UUID
 }
 
-// 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定に数えるドロップ (設計書 5.3)。
+// 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定対象のドロップ (設計書 5.3)。
+// DB の応答だけが失われると、同じ書き込みをやり直す。二重に足さないよう、セグメントの PID ごとの集計 (#473) を同じ文で書き、
+// 書いてあれば足さない。
 func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsParams) error {
 	_, err := q.db.Exec(ctx, addRecordingStats,
 		arg.Drops,
@@ -35,7 +43,8 @@ func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsPa
 		arg.Errors,
 		arg.Scrambled,
 		arg.Now,
-		arg.ID,
+		arg.PIDStats,
+		arg.FileID,
 	)
 	return err
 }
@@ -173,7 +182,7 @@ type DeleteRecordingFilesParams struct {
 	Ids         []uuid.UUID
 }
 
-// 録画のファイルの記録を消す。セグメントを 1 つにつないだあとで、つないだ元のセグメントとインデックスの記録を消すのに使う。
+// 録画ファイルの記録を消す。セグメントを 1 つにつないだあとで、つないだ元のセグメントとインデックスの記録を消すのに使う。
 func (q *Queries) DeleteRecordingFiles(ctx context.Context, arg DeleteRecordingFilesParams) error {
 	_, err := q.db.Exec(ctx, deleteRecordingFiles, arg.RecordingID, arg.Ids)
 	return err
@@ -226,9 +235,11 @@ func (q *Queries) DeleteRecordingSegments(ctx context.Context, recordingID uuid.
 const failStuckRecordings = `-- name: FailStuckRecordings :many
 WITH failed AS (
   UPDATE recordings r SET
-    state = 'failed',
-    -- 録画できずに割り振りを手放した mikan が理由を残していれば、それを使う (#524)。エラーの本文 (#1467) も、残したものをそのまま使う。
-    failure_reason = coalesce(r.failure_reason, 'stream_interrupted'),
+    state = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled) THEN 'failed' ELSE 'stopped' END,
+    failure_detail = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled) THEN r.failure_detail END,
+    -- 録画できずに担当を手放した mikan が理由を残していれば、それを使う (#524)。エラーの本文 (#1467) も、残したものをそのまま使う。
+    failure_reason = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled)
+      THEN coalesce(r.failure_reason, 'stream_interrupted') END,
     recorded_until = coalesce(
       (SELECT max(coalesce(f.ended_at, f.started_at)) FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment'),
       r.recorded_from
@@ -243,13 +254,13 @@ WITH failed AS (
     )
     -- タイムシフトのバッファから昇格している録画は、nekonote のジョブが終える (#1057)。
     AND NOT EXISTS (SELECT 1 FROM timeshift_promotions p WHERE p.recording_id = r.id)
-  RETURNING r.id, r.reservation_id, r.name, r.start_at, r.end_at, s.name AS service_name, r.failure_reason
+  RETURNING r.id, r.reservation_id, r.name, r.start_at, r.end_at, s.name AS service_name, r.state, r.failure_reason
 ), counted AS (
   UPDATE recording_failure_counts c SET count = c.count + f.n, last_failed_at = $1
-  FROM (SELECT failure_reason, count(*) AS n FROM failed GROUP BY failure_reason) AS f
+  FROM (SELECT failure_reason, count(*) AS n FROM failed WHERE state = 'failed' GROUP BY failure_reason) AS f
   WHERE c.reason = f.failure_reason
 )
-SELECT id, reservation_id, name, start_at, end_at, service_name, failure_reason FROM failed
+SELECT id, reservation_id, name, start_at, end_at, service_name, state, failure_reason FROM failed
 `
 
 type FailStuckRecordingsParams struct {
@@ -264,13 +275,15 @@ type FailStuckRecordingsRow struct {
 	StartAt       time.Time
 	EndAt         time.Time
 	ServiceName   string
+	State         string
 	FailureReason *string
 }
 
-// 番組の終わりが before より前に過ぎても「録画中」のままで、録画している割り振り (終わっていないもの) もない録画を、失敗にする。
-// 録画していた mikan がいなくなったか、予約を消して割り振りが消えたもので、ほかに録画を終える人がいない (#516)。
+// 番組の終わりが before より前に過ぎても「録画中」のままで、録画している担当 (終わっていないもの) もない録画を、失敗にする。
+// 録画していた mikan がいなくなったか、予約を消して担当の行が消えたもので、ほかに録画を終える人がいない (#516)。
 // 録画した時間の終わりは、書いたセグメントの終わりにする。失敗にした録画は、同じ文で失敗の累計に足す (#960)。
 // 失敗にした理由も返し、失敗の通知に使う (#2312)。
+// 予約を消したか無効にした録画は、ユーザーが中止したものなので、失敗ではなく中止にする (設計書 5.5)。失敗の累計には足さない。
 func (q *Queries) FailStuckRecordings(ctx context.Context, arg FailStuckRecordingsParams) ([]FailStuckRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, failStuckRecordings, arg.Now, arg.Before)
 	if err != nil {
@@ -287,6 +300,7 @@ func (q *Queries) FailStuckRecordings(ctx context.Context, arg FailStuckRecordin
 			&i.StartAt,
 			&i.EndAt,
 			&i.ServiceName,
+			&i.State,
 			&i.FailureReason,
 		); err != nil {
 			return nil, err
@@ -322,7 +336,7 @@ type FinishRecordingParams struct {
 }
 
 // 録画を state で終える。失敗のエラーの本文 (#1467) は、失敗でなければ NULL を渡して消す。失敗に変わったときは、同じ文で失敗の累計に足す (#960)。すでに失敗の録画を、もう一度失敗で終えても足さない。
-// prev には FOR UPDATE を付けない。付けると、同じ文の UPDATE がその行を飛ばす。同じ録画を同時に終えないことは、呼び出し側が割り振りの世代のロックで守る。
+// prev には FOR UPDATE を付けない。付けると、同じ文の UPDATE がその行を飛ばす。同じ録画を同時に終えないことは、呼び出し側が担当の世代のロックで守る。
 func (q *Queries) FinishRecording(ctx context.Context, arg FinishRecordingParams) error {
 	_, err := q.db.Exec(ctx, finishRecording,
 		arg.Now,
@@ -418,7 +432,7 @@ func (q *Queries) GetProgramEnd(ctx context.Context, arg GetProgramEndParams) (G
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
 `
 
 func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, error) {
@@ -458,6 +472,7 @@ func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, er
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -505,7 +520,7 @@ type GetRecordingFileOwnerRow struct {
 	Kind        string
 }
 
-// プールの中のパスを使っている録画のファイルの、録画と種類を取得する。録画を変換した MP4 を書く前に、ほかのファイルを上書きしないか確認する (#1253)。
+// プールの中のパスを使っている録画ファイルの、録画と種類を取得する。録画を変換した MP4 を書く前に、ほかのファイルを上書きしないか確認する (#1253)。
 func (q *Queries) GetRecordingFileOwner(ctx context.Context, arg GetRecordingFileOwnerParams) (GetRecordingFileOwnerRow, error) {
 	row := q.db.QueryRow(ctx, getRecordingFileOwner, arg.PoolID, arg.Path)
 	var i GetRecordingFileOwnerRow
@@ -514,10 +529,10 @@ func (q *Queries) GetRecordingFileOwner(ctx context.Context, arg GetRecordingFil
 }
 
 const getRecordingInProgressByReservation = `-- name: GetRecordingInProgressByReservation :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
 `
 
-// 予約の、録画中のままの録画。予定の終わりの後に割り振りを取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
+// 予約の、録画中のままの録画。予定の終わりの後に担当を取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
 func (q *Queries) GetRecordingInProgressByReservation(ctx context.Context, reservationID *uuid.UUID) (Recording, error) {
 	row := q.db.QueryRow(ctx, getRecordingInProgressByReservation, reservationID)
 	var i Recording
@@ -555,6 +570,7 @@ func (q *Queries) GetRecordingInProgressByReservation(ctx context.Context, reser
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -626,6 +642,18 @@ func (q *Queries) GetRecordingJoinShift(ctx context.Context, fileID uuid.UUID) (
 	return i, err
 }
 
+const getRecordingJudgedDrops = `-- name: GetRecordingJudgedDrops :one
+SELECT judged_drops FROM recordings WHERE id = $1
+`
+
+// 録画の状態を決めるための、判定対象のドロップ。古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
+func (q *Queries) GetRecordingJudgedDrops(ctx context.Context, id uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getRecordingJudgedDrops, id)
+	var judged_drops int64
+	err := row.Scan(&judged_drops)
+	return judged_drops, err
+}
+
 const getRecordingLiveStats = `-- name: GetRecordingLiveStats :one
 SELECT l.recording_id, l.bytes, l.drops, l.errors, l.scrambled, l.bitrate, l.updated_at FROM recording_live_stats l JOIN recordings r ON r.id = l.recording_id
 WHERE l.recording_id = $1 AND r.state = 'recording' AND l.updated_at > $2
@@ -653,6 +681,34 @@ func (q *Queries) GetRecordingLiveStats(ctx context.Context, arg GetRecordingLiv
 	return i, err
 }
 
+const getRecordingOvertime = `-- name: GetRecordingOvertime :one
+SELECT rec.overtime_until, rec.broadcast_ended_at, p.end_at AS program_end_at, coalesce(p.end_undecided, false)::boolean AS end_undecided
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND NOT (p.vanished_at IS NOT NULL AND p.end_at = p.vanished_at)
+WHERE rec.reservation_id = $1 AND rec.state = 'recording'
+`
+
+type GetRecordingOvertimeRow struct {
+	OvertimeUntil    *time.Time
+	BroadcastEndedAt *time.Time
+	ProgramEndAt     *time.Time
+	EndUndecided     bool
+}
+
+// 録画中の録画の、延長や繰り下げで決まっている終わり、放送の終わった日時と、番組表の番組の終わり。
+// 予定の終わりの後に担当を取った mikan が、続きを録るかを決めるのに使う。番組表に番組がなければ、番組の終わりは NULL にする。
+func (q *Queries) GetRecordingOvertime(ctx context.Context, reservationID *uuid.UUID) (GetRecordingOvertimeRow, error) {
+	row := q.db.QueryRow(ctx, getRecordingOvertime, reservationID)
+	var i GetRecordingOvertimeRow
+	err := row.Scan(
+		&i.OvertimeUntil,
+		&i.BroadcastEndedAt,
+		&i.ProgramEndAt,
+		&i.EndUndecided,
+	)
+	return i, err
+}
+
 const getRecordingSID = `-- name: GetRecordingSID :one
 SELECT s.sid FROM recordings r JOIN services s ON s.id = r.service_id WHERE r.id = $1
 `
@@ -666,7 +722,7 @@ func (q *Queries) GetRecordingSID(ctx context.Context, id uuid.UUID) (int64, err
 }
 
 const getRecordingWithService = `-- name: GetRecordingWithService :one
-SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
+SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
 FROM recordings
 JOIN services s ON s.id = recordings.service_id
 WHERE recordings.id = $1
@@ -715,6 +771,7 @@ func (q *Queries) GetRecordingWithService(ctx context.Context, id uuid.UUID) (Ge
 		&i.Recording.ProgramLost,
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
+		&i.Recording.OvertimeUntil,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -771,7 +828,7 @@ type InsertMissedRecordingParams struct {
 	RecordedFrom          time.Time
 }
 
-// 録り始めなかった予約の録画を、失敗として記録する。mikan が取らなかった割り振り (#517、recorder_unavailable) と、
+// 録り始めなかった予約の録画を、失敗として記録する。mikan が取らなかった担当 (#517、recorder_unavailable) と、
 // チューナーを奪えない EDCB で録りに行かなかった競合した予約 (#1536、tuner_unavailable) に使う。
 // 録画した時間はないので、始まりと終わりを予定の開始にする。
 // 同じ予約の録画がすでにあれば何もせず、0 を返す。記録したときは、同じ文で失敗の累計に足す (#960)。
@@ -805,7 +862,7 @@ INSERT INTO recordings (id, reservation_id, service_id, event_id, name, descript
 VALUES ($1, NULL, $2, $3, $4, $5, $6, $7,
   $8, $9, 'recording', NULL,
   false, 0, 0, 0, $10, $11, $12, $13, NULL, NULL, $14, NULL, $15, $15)
-RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
+RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
 `
 
 type InsertPromotedRecordingParams struct {
@@ -881,6 +938,7 @@ func (q *Queries) InsertPromotedRecording(ctx context.Context, arg InsertPromote
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -965,7 +1023,7 @@ type InsertRecordingHistoryParams struct {
 	Now       time.Time
 }
 
-// ほかの録画ソフトから引き継いだ録画履歴を記録する (設計書 4.4)。番組名しか持たないので、概要は空にし、録画は NULL にする。
+// ほかの録画ソフトからインポートした録画履歴を記録する (設計書 4.4)。番組名しか持たないので、概要は空にし、録画は NULL にする。
 // series は、番組名から読んだシリーズ名 (#1499)。
 func (q *Queries) InsertRecordingHistory(ctx context.Context, arg InsertRecordingHistoryParams) error {
 	_, err := q.db.Exec(ctx, insertRecordingHistory,
@@ -1014,10 +1072,10 @@ type InsertRecordingHistoryFromRecordingParams struct {
 }
 
 // 重複の回避に使う録画履歴を、録り終えた録画から記録する (設計書 4.4)。録画を削除しても残す。
-// 同じ回をまとめる (#1498) ときに回を読めるよう、概要と、番組のシリーズの記述子の話数と、1 つの話に結びついたときの TID と話数もコピーする。
+// 同じエピソードをまとめる (#1498) ときにエピソードを読み取れるよう、概要と、番組のシリーズの記述子の話数と、1 つのエピソードに結びついたときの TID と話数もコピーする。
 // 解析し直してスクランブルの警告が変わったときに直せるよう、録画も持つ (#1517)。
-// series は、録画の番組名から読んだシリーズ名。前の回を録らない (#1499) ときに、シリーズ名で検索するのに使う。
-// ドラマの続きの放送 (#1564) で録った話を外せるよう、録画が結びついた TMDB の作品とシーズンと話の番号もコピーする。
+// series は、録画の番組名から読んだシリーズ名。前のエピソードを録らない (#1499) ときに、シリーズ名で検索するのに使う。
+// ドラマの続きの放送 (#1564) で録画済みのエピソードを外せるよう、録画が結びついた TMDB の作品とシーズンとエピソードの番号もコピーする。
 func (q *Queries) InsertRecordingHistoryFromRecording(ctx context.Context, arg InsertRecordingHistoryFromRecordingParams) error {
 	_, err := q.db.Exec(ctx, insertRecordingHistoryFromRecording,
 		arg.ID,
@@ -1047,6 +1105,19 @@ func (q *Queries) InsertRecordingJoinShift(ctx context.Context, arg InsertRecord
 	return err
 }
 
+const isRecordingStopRequested = `-- name: IsRecordingStopRequested :one
+SELECT (NOT EXISTS (SELECT 1 FROM reservations WHERE id = $1 AND enabled))::boolean AS stopped
+`
+
+// 録画を終えるときに、ユーザーが録画を中止したか (予約を消したか、無効にしたか) を確認する (設計書 5.5)。
+// 古いバイナリが読めないカラムがあっても終えられるよう (#2195)、使うカラムだけを読む。
+func (q *Queries) IsRecordingStopRequested(ctx context.Context, reservationID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isRecordingStopRequested, reservationID)
+	var stopped bool
+	err := row.Scan(&stopped)
+	return stopped, err
+}
+
 const listAnalyzableRecordingSegments = `-- name: ListAnalyzableRecordingSegments :many
 SELECT r.id AS recording_id, f.id,
   EXISTS (SELECT 1 FROM import_sources i WHERE i.source = 'epgstation' AND i.kind = 'recorded' AND i.target_id = r.id)::boolean AS imported
@@ -1062,7 +1133,7 @@ type ListAnalyzableRecordingSegmentsRow struct {
 }
 
 // 録画中でない録画の、書いたもののあるセグメントを、録画を始めた日時の新しい順、セグメントの始まりの順に返す。
-// 生成物のない録画を探して、解析し直すのに使う (#897)。imported は、EPGStation から取り込んだ録画かどうか (#2680)。
+// 生成ファイルのない録画を探して、解析し直すのに使う (#897)。imported は、EPGStation からインポートした録画かどうか (#2680)。
 func (q *Queries) ListAnalyzableRecordingSegments(ctx context.Context) ([]ListAnalyzableRecordingSegmentsRow, error) {
 	rows, err := q.db.Query(ctx, listAnalyzableRecordingSegments)
 	if err != nil {
@@ -1651,8 +1722,8 @@ type ListTuningOutcomesRow struct {
 	Received     bool
 }
 
-// 続けて選局できないチャンネルの判定 (#1519) の材料に、since より後に始めた録画のうち、受信できたもの (完了、エラーあり完了、一部のみ) と、
-// 選局を拒否されて失敗したもの (tuning_refused) を、始めた順で返す。ほかの理由の失敗 (チューナーの空きがないなど) は数えない。
+// 続けて選局できないチャンネルの判定 (#1519) の材料に、since より後に始めた録画のうち、受信できたもの (完了、ドロップあり、途切れあり) と、
+// 選局を拒否されて失敗したもの (tuning_refused) を、始めた順で返す。中止した録画と、ほかの理由の失敗 (チューナーの空きがないなど) は数えない。
 // 消した録画も、録画履歴 (設計書 4.4) に残っていれば、受信できたものに数える。消した録画を抜くと、その前後の失敗が続いて見えるため。
 func (q *Queries) ListTuningOutcomes(ctx context.Context, since time.Time) ([]ListTuningOutcomesRow, error) {
 	rows, err := q.db.Query(ctx, listTuningOutcomes, since)
@@ -1677,6 +1748,49 @@ func (q *Queries) ListTuningOutcomes(ctx context.Context, since time.Time) ([]Li
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRecordingFilePath = `-- name: LockRecordingFilePath :one
+SELECT path FROM recording_files WHERE id = $1 FOR UPDATE
+`
+
+// ファイルの記録をロックして、パスを読む。コミットの結果が分からないときに、確定したかどうかを確認する (#2968)。
+// 名前を移したトランザクションがまだ終わっていなければ、終わるのを待つ。
+func (q *Queries) LockRecordingFilePath(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockRecordingFilePath, id)
+	var path string
+	err := row.Scan(&path)
+	return path, err
+}
+
+const lockRecordingFinish = `-- name: LockRecordingFinish :one
+SELECT state, recorded_until FROM recordings WHERE id = $1 FOR UPDATE
+`
+
+type LockRecordingFinishRow struct {
+	State         domain.RecordingState
+	RecordedUntil *time.Time
+}
+
+// 録画を終えるときに、すでに終えているかを確認する (#2968)。録画を終えるトランザクションがまだ終わっていなければ、終わるのを待つ。
+// 古いバイナリが読めないカラムがあっても終えられるよう (#2195)、使うカラムだけを読む。
+func (q *Queries) LockRecordingFinish(ctx context.Context, id uuid.UUID) (LockRecordingFinishRow, error) {
+	row := q.db.QueryRow(ctx, lockRecordingFinish, id)
+	var i LockRecordingFinishRow
+	err := row.Scan(&i.State, &i.RecordedUntil)
+	return i, err
+}
+
+const lockRecordingState = `-- name: LockRecordingState :one
+SELECT state FROM recordings WHERE id = $1 FOR UPDATE
+`
+
+// 録画の状態を決め直す前に、今の状態を読む。書き換えるまでに状態が変わらないよう、行をロックする。
+func (q *Queries) LockRecordingState(ctx context.Context, id uuid.UUID) (domain.RecordingState, error) {
+	row := q.db.QueryRow(ctx, lockRecordingState, id)
+	var state domain.RecordingState
+	err := row.Scan(&state)
+	return state, err
 }
 
 const markRecordingNotBroadcast = `-- name: MarkRecordingNotBroadcast :exec
@@ -1771,28 +1885,6 @@ func (q *Queries) ResetRecordingLiveStats(ctx context.Context, arg ResetRecordin
 	return err
 }
 
-const setImportedRecordingGaps = `-- name: SetImportedRecordingGaps :exec
-UPDATE recordings SET gaps = $1,
-  state = CASE WHEN state IN ('completed', 'completed_with_errors', 'partial')
-    THEN CASE WHEN jsonb_array_length($1::jsonb) > 0 THEN 'partial' WHEN judged_drops > 0 THEN 'completed_with_errors' ELSE 'completed' END
-    ELSE state END,
-  updated_at = $2
-WHERE id = $3
-`
-
-type SetImportedRecordingGapsParams struct {
-	Gaps []byte
-	Now  time.Time
-	ID   uuid.UUID
-}
-
-// 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。録画を終えた録画は、区間があれば一部のみの録画にし、
-// なければ、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。SetRecordingStats の後に呼ぶ。
-func (q *Queries) SetImportedRecordingGaps(ctx context.Context, arg SetImportedRecordingGapsParams) error {
-	_, err := q.db.Exec(ctx, setImportedRecordingGaps, arg.Gaps, arg.Now, arg.ID)
-	return err
-}
-
 const setJoinedRecordingFile = `-- name: SetJoinedRecordingFile :execrows
 UPDATE recording_files SET size = $1, ended_at = $2 WHERE id = $3
 `
@@ -1870,7 +1962,7 @@ type SetRecordingFailureHintParams struct {
 	ID            uuid.UUID
 }
 
-// 録画中の録画に、録画できなかった理由とエラーの本文 (#1467) を残す。割り振りを手放した後、ほかの mikan も録れなければ、この理由で失敗にする (#524)。
+// 録画中の録画に、録画できなかった理由とエラーの本文 (#1467) を残す。担当を手放した後、ほかの mikan も録れなければ、この理由で失敗にする (#524)。
 func (q *Queries) SetRecordingFailureHint(ctx context.Context, arg SetRecordingFailureHintParams) error {
 	_, err := q.db.Exec(ctx, setRecordingFailureHint,
 		arg.FailureReason,
@@ -1935,9 +2027,47 @@ type SetRecordingGapsParams struct {
 	ID   uuid.UUID
 }
 
-// 録画を終えるときに、セグメントの時間の範囲から求めた途切れた区間を記録する。
+// 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。インポートした録画では、解析して求める (#2680)。
 func (q *Queries) SetRecordingGaps(ctx context.Context, arg SetRecordingGapsParams) error {
 	_, err := q.db.Exec(ctx, setRecordingGaps, arg.Gaps, arg.Now, arg.ID)
+	return err
+}
+
+const setRecordingGapsAndState = `-- name: SetRecordingGapsAndState :exec
+UPDATE recordings SET gaps = $1, state = $2, updated_at = $3 WHERE id = $4
+`
+
+type SetRecordingGapsAndStateParams struct {
+	Gaps  []byte
+	State domain.RecordingState
+	Now   time.Time
+	ID    uuid.UUID
+}
+
+// 録画のセグメントの記録を消したときに、途切れた区間と、それで決め直した状態を記録する。
+func (q *Queries) SetRecordingGapsAndState(ctx context.Context, arg SetRecordingGapsAndStateParams) error {
+	_, err := q.db.Exec(ctx, setRecordingGapsAndState,
+		arg.Gaps,
+		arg.State,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
+const setRecordingOvertimeUntil = `-- name: SetRecordingOvertimeUntil :exec
+UPDATE recordings SET overtime_until = $1, updated_at = $2 WHERE id = $3
+`
+
+type SetRecordingOvertimeUntilParams struct {
+	Until *time.Time
+	Now   time.Time
+	ID    uuid.UUID
+}
+
+// 延長や繰り下げで、予定の終わりを過ぎて録っている録画の、今決まっている終わりを記録する。
+func (q *Queries) SetRecordingOvertimeUntil(ctx context.Context, arg SetRecordingOvertimeUntilParams) error {
+	_, err := q.db.Exec(ctx, setRecordingOvertimeUntil, arg.Until, arg.Now, arg.ID)
 	return err
 }
 
@@ -1984,11 +2114,8 @@ func (q *Queries) SetRecordingScramble(ctx context.Context, arg SetRecordingScra
 
 const setRecordingStats = `-- name: SetRecordingStats :exec
 UPDATE recordings SET drops = $1, judged_drops = $2, errors = $3, scrambled = $4,
-  state = CASE WHEN state IN ('completed', 'completed_with_errors')
-    THEN CASE WHEN $2::bigint > 0 THEN 'completed_with_errors' ELSE 'completed' END
-    ELSE state END,
-  updated_at = $5
-WHERE id = $6
+  state = $5, updated_at = $6
+WHERE id = $7
 `
 
 type SetRecordingStatsParams struct {
@@ -1996,18 +2123,20 @@ type SetRecordingStatsParams struct {
 	JudgedDrops int64
 	Errors      int64
 	Scrambled   int64
+	State       domain.RecordingState
 	Now         time.Time
 	ID          uuid.UUID
 }
 
 // 録画を終えた後に解析したドロップ、エラー、スクランブルで、録画の集計を置き換える。
-// 完了した録画は、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。
+// 状態は、LockRecordingState で読んだものから domain.RejudgeRecordingState で決め直したものを渡す。
 func (q *Queries) SetRecordingStats(ctx context.Context, arg SetRecordingStatsParams) error {
 	_, err := q.db.Exec(ctx, setRecordingStats,
 		arg.Drops,
 		arg.JudgedDrops,
 		arg.Errors,
 		arg.Scrambled,
+		arg.State,
 		arg.Now,
 		arg.ID,
 	)
@@ -2055,7 +2184,7 @@ const startRecording = `-- name: StartRecording :one
 INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at,
   reserved_name)
-SELECT $1, $2, $3, $4, $5, $6, $7, $8,
+SELECT $1, (SELECT res.id FROM reservations res WHERE res.id = $2), $3, $4, $5, $6, $7, $8,
   $9, $10, 'recording', NULL,
   false, 0, 0, 0,
   COALESCE((SELECT p.audios FROM programs p WHERE p.service_id = $3 AND p.event_id = $4), '[]'::jsonb),
@@ -2073,12 +2202,12 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) AS m ON true
 ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at
-RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
+RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
 `
 
 type StartRecordingParams struct {
 	ID                    uuid.UUID
-	ReservationID         *uuid.UUID
+	ReservationID         uuid.UUID
 	ServiceID             int64
 	EventID               *int64
 	Name                  string
@@ -2101,6 +2230,7 @@ type StartRecordingRow struct {
 // ジャンルと、一致したルール (最も古いもの) とその名前も、予約からコピーする。予約やルールを消しても、録画を絞れるようにする (#468)。
 // 番組の詳細も予約からコピーする。予約を消しても、録画の画面で番組の詳細を出せるようにする (#1646)。
 // 予約を作ったときの番組名 (reserved_name) もコピーし、録り終えたときに、本来の番組が録画されたかを見分ける (#2908)。
+// DB に届かずに始めた録画を記録するまでに予約を消されていれば、予約のない録画にする。録れたファイルを残すためである。
 // recorded_from は、録画ファイルに書き始める時刻。チューニングのために早く開いたストリームは、予定の開始まで破棄するので (#847)、now より後になることがある。
 func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) (StartRecordingRow, error) {
 	row := q.db.QueryRow(ctx, startRecording,
@@ -2152,6 +2282,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.Recording.ProgramLost,
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
+		&i.Recording.OvertimeUntil,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -2162,6 +2293,21 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.Inserted,
 	)
 	return i, err
+}
+
+const stopCancelledRecordings = `-- name: StopCancelledRecordings :execrows
+UPDATE recordings SET state = 'stopped', failure_reason = NULL, failure_detail = NULL, updated_at = $1
+WHERE state = 'failed' AND failure_reason = 'cancelled'
+`
+
+// 「中止」の状態を足す前のバイナリが、録画の取り消しを失敗 (cancelled) として書いた録画を、中止に直す。
+// マイグレーションで直すと、更新の途中で動いている古いバイナリが書いたものが残る。失敗の累計は変えない。
+func (q *Queries) StopCancelledRecordings(ctx context.Context, now time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, stopCancelledRecordings, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const tryLockRecordingJoin = `-- name: TryLockRecordingJoin :one

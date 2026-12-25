@@ -64,7 +64,7 @@ Kotatsu はテレビ番組を予約、録画、視聴できる Web アプリケ�
 
 次の前提要件が必要です。
 
-- OS: Linux、macOS、Windows のいずれか
+- OS: Linux、macOS（最新のバージョン）、Windows のいずれか
 - データベース: PostgreSQL
 - チューナーサーバー: [Mirakurun](https://github.com/Chinachu/Mirakurun)、[mirakc](https://github.com/mirakc/mirakc)、[Mahiron](https://github.com/rokoucha/Mahiron)、[EDCB](https://github.com/xtne6f/EDCB) のいずれか
 

@@ -243,7 +243,12 @@ export function keywordErrorsOf(
 // 内容のないキーワードの行と、曜日のない時間帯の行は、編集の途中とみなして送らない。
 export function toConditionsInput(form: ConditionsForm) {
   const keywords = (rows: KeywordRow[]) =>
-    rows.filter(sentKeywordRow).map((row) => ({ ...row, text: row.text.trim() }));
+    rows.filter(sentKeywordRow).map((row) => ({
+      ...row,
+      text: row.text.trim(),
+      // 選んだ順で違う入力にならないよう、読むとき (copyKeyword) と同じ順に並べる。
+      fields: keywordFields.filter((field) => row.fields.includes(field)),
+    }));
 
   return {
     keywords: keywords(form.keywords),
@@ -263,7 +268,7 @@ export function toConditionsInput(form: ConditionsForm) {
   };
 }
 
-// hasRuleTargets は、録画のルールとして番組を選ぶ条件 (含めるキーワード、チャンネル種別、サービス、ジャンル、含める囲み文字) があるかどうかを返す (#1501)。
+// hasRuleTargets は、録画ルールとして番組を選ぶ条件 (含めるキーワード、チャンネル種別、サービス、ジャンル、含める囲み文字) があるかどうかを返す (#1501)。
 // 時間帯と曜日、長さ、無料放送、除外の条件は絞り込みとしてだけ効き、それだけのルールは、その時間の全局を録ってディスクを埋めるので、
 // 「条件なし」として保存させない。tenban も同じ条件で拒み、照合でも当てない。
 export function hasRuleTargets(form: ConditionsForm): boolean {

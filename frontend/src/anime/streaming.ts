@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import { preferenceChanged } from '../settings/syncedPreferences';
 
-// 配信サービスで作品を探すリンク (設計書 3.8、#1235)。録画がない話を配信で見るときのため、作品名で検索する URL を作る。
+// 配信サービスで作品を探すリンク (設計書 3.8、#1235)。録画がないエピソードを配信で見るときのため、作品名で検索する URL を作る。
 // URL の形は annict-tracker と同じにする。
 
 // StreamingService は、作品を探せる配信サービス。

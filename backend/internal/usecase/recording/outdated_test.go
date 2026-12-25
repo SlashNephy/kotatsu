@@ -15,7 +15,7 @@ import (
 )
 
 // TestWorkerDefersToCompatiblePeers は、DB のスキーマがこのバイナリより新しく (動かしてよいバイナリの下限より古い)、下限を満たす
-// mikan がほかに動いていれば、割り振りを取らずに任せることを確認する (#2195)。任せる先がいなければ、古いバイナリでも取る。
+// mikan がほかに動いていれば、担当を取らずに任せることを確認する (#2195)。任せる先がいなければ、古いバイナリでも取る。
 func TestWorkerDefersToCompatiblePeers(t *testing.T) {
 	t.Parallel()
 
@@ -28,7 +28,7 @@ func TestWorkerDefersToCompatiblePeers(t *testing.T) {
 		peerVersion *int64
 		// peerStale は、ほかの mikan のハートビートが途絶えているかどうか。
 		peerStale bool
-		// peerPaused は、ほかの mikan が、録画できずに割り振りを手放し、取らずにいるかどうか (#2200)。
+		// peerPaused は、ほかの mikan が、録画できずに担当を手放し、取らずにいるかどうか (#2200)。
 		peerPaused  bool
 		wantAcquire bool
 	}{
@@ -49,7 +49,7 @@ func TestWorkerDefersToCompatiblePeers(t *testing.T) {
 				_, err := f.pool.Exec(t.Context(), "UPDATE schema_compatibility SET min_binary_version = $1", latest+1)
 				require.NoError(t, err)
 			}
-			// 割り振りを書く時刻まで時計を進めてから、ほかの mikan のハートビートを書く。
+			// 担当の行を書く時刻まで時計を進めてから、ほかの mikan のハートビートを書く。
 			reservationID := f.assignOne(t)
 			heartbeat := f.clock.Now()
 			if tt.peerStale {
@@ -67,7 +67,7 @@ func TestWorkerDefersToCompatiblePeers(t *testing.T) {
 			acquired := make(chan struct{}, 1)
 			_, _ = f.startWorkerWithOptions(t, holder, recording.NewRecordingLeases(f.pool), &recording.WorkerOptions{
 				LeaseTTL: 10 * time.Second, RenewInterval: 20 * time.Millisecond, AcquireInterval: 50 * time.Millisecond,
-				HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: 0, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
+				HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: 0, DatabaseTimeout: 0, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
 				DeferAcquire: recording.DeferToCompatiblePeers(f.pool, f.clock, holder, latest), OnCooldown: nil,
 			}, func(ctx context.Context, _ *recording.Assignment) error {
 				acquired <- struct{}{}
@@ -89,8 +89,8 @@ func TestWorkerDefersToCompatiblePeers(t *testing.T) {
 	}
 }
 
-// TestWorkerRecordsAcquirePause は、録画できずに割り振りを手放したら、割り振りを取らずにいる期限を登録簿に書くことを確認する (#2200)。
-// 古いバイナリの mikan は、これを見て、この mikan を割り振りを任せる先に数えない。
+// TestWorkerRecordsAcquirePause は、録画できずに担当を手放したら、担当を取らずにいる期限を登録簿に書くことを確認する (#2200)。
+// 古いバイナリの mikan は、これを見て、この mikan を、担当を任せる先に数えない。
 func TestWorkerRecordsAcquirePause(t *testing.T) {
 	t.Parallel()
 
@@ -102,7 +102,7 @@ func TestWorkerRecordsAcquirePause(t *testing.T) {
 	require.NoError(t, err)
 	_, _ = f.startWorkerWithOptions(t, holder, recording.NewRecordingLeases(f.pool), &recording.WorkerOptions{
 		LeaseTTL: 10 * time.Second, RenewInterval: 20 * time.Millisecond, AcquireInterval: 50 * time.Millisecond,
-		HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: time.Minute, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
+		HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: time.Minute, DatabaseTimeout: 0, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
 		DeferAcquire: nil, OnCooldown: recording.PauseAcquiring(f.pool, holder),
 	}, func(context.Context, *recording.Assignment) error {
 		return recording.ErrRecorderUnavailable
@@ -114,7 +114,7 @@ func TestWorkerRecordsAcquirePause(t *testing.T) {
 
 		return pausedUntil != nil && pausedUntil.Equal(f.clock.Now().Add(time.Minute))
 	}, waitTimeout, 10*time.Millisecond)
-	// 期限を書いてから、割り振りを手放す。
+	// 期限を書いてから、担当を手放す。
 	require.Eventually(t, func() bool {
 		return f.assignment(t, reservationID).holder == nil
 	}, waitTimeout, 10*time.Millisecond)

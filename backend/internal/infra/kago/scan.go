@@ -14,17 +14,17 @@ import (
 // lostAndFound は、ext4 などがファイルシステムの直下に作るディレクトリ。プールの内容ではないので確認しない。
 const lostAndFound = "lost+found"
 
-// Entry は、プールを走査して見つけたファイルか、生成物のディレクトリ。
+// Entry は、プールを走査して見つけたファイルか、生成ファイルのディレクトリ。
 type Entry struct {
 	// Path は、プール内の相対パス (/ 区切り)。
 	Path string
-	// SegmentDir は、データディレクトリの、セグメントのファイルの ID の生成物のディレクトリかどうか。そうなら、Size と ModifiedAt は中のファイルから求める。
+	// SegmentDir は、データディレクトリの、セグメントのファイルの ID の生成ファイルのディレクトリかどうか。そうなら、Size と ModifiedAt は中のファイルから求める。
 	SegmentDir bool
-	// Size は、ファイルの大きさ (バイト)。生成物のディレクトリでは、中のファイルの合計。
+	// Size は、ファイルの大きさ (バイト)。生成ファイルのディレクトリでは、中のファイルの合計。
 	Size int64
-	// ModifiedAt は、ファイルを最後に書いた日時。生成物のディレクトリでは、中のファイルのうち最も新しいもの。
+	// ModifiedAt は、ファイルを最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。
 	ModifiedAt time.Time
-	// ChangedAt は、書いたか、名前を変えたかで、ファイルを最後に変えた日時。生成物のディレクトリでは、中のものも含めて最も新しいもの。
+	// ChangedAt は、書いたか、名前を変えたかで、ファイルを最後に変えた日時。生成ファイルのディレクトリでは、中のものも含めて最も新しいもの。
 	// 名前を変えても更新日時は変わらないので、移したばかりのファイルを見分けるのに使う。
 	ChangedAt time.Time
 }
@@ -52,8 +52,9 @@ func (s *Store) ScanPoolIDs() []string {
 	return ids
 }
 
-// Scan は、プールの中のファイルと、生成物のディレクトリを返す。生成物のディレクトリの中には入らず、1 つとして返す。
+// Scan は、プールの中のファイルと、生成ファイルのディレクトリを返す。生成ファイルのディレクトリの中には入らず、1 つとして返す。
 // 隠しファイル (. で始まる名前) と lost+found、シンボリックリンクのような普通のファイルでないものは返さない。
+// 走査している間に消えたファイルとディレクトリは返さない。
 // プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。
 func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	mount, ok := s.mounts[poolID]
@@ -67,9 +68,9 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	defer root.Close()
 
 	entries := []*Entry{}
-	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(scanFS{FS: root.FS()}, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return ignoreRemoved(err, rel == ".")
 		}
 		if rel == "." {
 			return nil
@@ -84,8 +85,8 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 		switch {
 		case d.IsDir() && IsSegmentDir(poolID, rel):
 			entry, err := segmentDirEntry(root, rel)
-			// 中にディレクトリのあるものは、生成物のディレクトリとしては消せないので、返さない。
-			if errors.Is(err, ErrInvalidPath) {
+			// 中にディレクトリのあるものは、生成ファイルのディレクトリとしては消せないので、返さない。走査している間に消えたものも返さない。
+			if errors.Is(err, ErrInvalidPath) || errors.Is(err, fs.ErrNotExist) {
 				return fs.SkipDir
 			}
 			if err != nil {
@@ -97,7 +98,7 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 		case d.Type().IsRegular():
 			info, err := d.Info()
 			if err != nil {
-				return err
+				return ignoreRemoved(err, false)
 			}
 			entries = append(entries, newEntry(root, rel, info))
 		}
@@ -111,20 +112,59 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	return entries, nil
 }
 
-// segmentDirEntry は、生成物のディレクトリ dir の中のファイルの大きさの合計と、最も新しい日時を返す。
-// 中にディレクトリがあれば、生成物のディレクトリではない (removeSegmentDir で消せない) ので、ErrInvalidPath を返す。
+// scanFS は、走査するファイルシステム。Windows では、消えかけのディレクトリを読むと、見つからないエラーではなく、アクセスを拒否されたエラーになる。
+// 消え終わるか、同じ名前で作り直されるまで、少し待って読み直す。権限がないときとは区別できないので、待っても読めなければ、そのエラーのままにする。
+type scanFS struct {
+	fs.FS
+}
+
+var (
+	_ fs.ReadDirFS = scanFS{FS: nil}
+	_ fs.StatFS    = scanFS{FS: nil}
+)
+
+func (f scanFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	for attempt := 1; ; attempt++ {
+		entries, err := fs.ReadDir(f.FS, name)
+		if !waitForRemoval(err, attempt) {
+			return entries, err
+		}
+	}
+}
+
+func (f scanFS) Stat(name string) (fs.FileInfo, error) {
+	for attempt := 1; ; attempt++ {
+		info, err := fs.Stat(f.FS, name)
+		if !waitForRemoval(err, attempt) {
+			return info, err
+		}
+	}
+}
+
+// ignoreRemoved は、走査の途中のエラー err が、走査している間に消えたことを表すなら nil を返し、ほかのエラーはそのまま返す。
+// 走査の始まりのディレクトリ (start) がなければ、走査できていないので、エラーのままにする。
+func ignoreRemoved(err error, start bool) error {
+	if !start && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	return err
+}
+
+// segmentDirEntry は、生成ファイルのディレクトリ dir の中のファイルの大きさの合計と、最も新しい日時を返す。
+// 中にディレクトリがあれば、生成ファイルのディレクトリではない (removeSegmentDir で消せない) ので、ErrInvalidPath を返す。
 func segmentDirEntry(root *os.Root, dir string) (*Entry, error) {
 	entry := &Entry{Path: dir, SegmentDir: true, Size: 0, ModifiedAt: time.Time{}, ChangedAt: time.Time{}}
-	err := fs.WalkDir(root.FS(), dir, func(rel string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(scanFS{FS: root.FS()}, dir, func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return ignoreRemoved(err, rel == dir)
 		}
 		if d.IsDir() && rel != dir {
 			return fmt.Errorf("%w: %q contains a directory", ErrInvalidPath, dir)
 		}
 		info, err := d.Info()
 		if err != nil {
-			return err
+			return ignoreRemoved(err, rel == dir)
 		}
 		if d.Type().IsRegular() {
 			entry.Size += info.Size()
@@ -141,15 +181,15 @@ func segmentDirEntry(root *os.Root, dir string) (*Entry, error) {
 	return entry, nil
 }
 
-// IsSegmentDir は、プール poolID の相対パス rel が、生成物のディレクトリかどうかを返す。
-// 生成物のディレクトリは、データディレクトリ (DataPoolID) の直下の、セグメントのファイルの ID の名前のもの。
+// IsSegmentDir は、プール poolID の相対パス rel が、生成ファイルのディレクトリかどうかを返す。
+// 生成ファイルのディレクトリは、データディレクトリ (DataPoolID) の直下の、セグメントのファイルの ID の名前のもの。
 func IsSegmentDir(poolID, rel string) bool {
 	_, err := SegmentDirOwner(poolID, rel)
 
 	return err == nil
 }
 
-// SegmentDirOwner は、生成物のディレクトリ (プール poolID の dir) を持つセグメントのファイルの ID を返す。
+// SegmentDirOwner は、生成ファイルのディレクトリ (プール poolID の dir) を持つセグメントのファイルの ID を返す。
 func SegmentDirOwner(poolID, dir string) (uuid.UUID, error) {
 	id, err := uuid.Parse(dir)
 	if poolID != DataPoolID || err != nil || id.String() != dir {
@@ -159,8 +199,8 @@ func SegmentDirOwner(poolID, dir string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// RemoveEntry は、Scan が返したファイルか生成物のディレクトリを消し、空になったディレクトリをプールの直下まで遡って消す。
-// DB にないファイルの ID は分からないので、ファイルを消すときに、生成物のディレクトリは消さない。
+// RemoveEntry は、Scan が返したファイルか生成ファイルのディレクトリを消し、空になったディレクトリをプールの直下まで遡って消す。
+// DB にないファイルの ID は分からないので、ファイルを消すときに、生成ファイルのディレクトリは消さない。
 func (s *Store) RemoveEntry(poolID, rel string, segmentDir bool) error {
 	if _, err := s.Path(poolID, rel); err != nil {
 		return err
@@ -184,7 +224,7 @@ func (s *Store) RemoveEntry(poolID, rel string, segmentDir bool) error {
 	return nil
 }
 
-// Inspect は、Scan が返すものと同じ形で、プールのファイルか生成物のディレクトリ rel を確認し直す。
+// Inspect は、Scan が返すものと同じ形で、プールのファイルか生成ファイルのディレクトリ rel を確認し直す。
 // Scan が返さないもの (隠しファイル、lost+found、普通のファイルでないもの、segmentDir と種類の合わないもの) なら ErrInvalidPath を返す。
 // なければ os.ErrNotExist を包んで返す。
 func (s *Store) Inspect(poolID, rel string, segmentDir bool) (*Entry, error) {
@@ -192,7 +232,7 @@ func (s *Store) Inspect(poolID, rel string, segmentDir bool) (*Entry, error) {
 		return nil, err
 	}
 	rel = filepath.ToSlash(filepath.Clean(rel))
-	// Scan が返すものだけを受け付ける。隠しファイルと、生成物のディレクトリの中は返さない。
+	// Scan が返すものだけを受け付ける。隠しファイルと、生成ファイルのディレクトリの中は返さない。
 	parts := strings.Split(rel, "/")
 	for _, part := range parts {
 		if strings.HasPrefix(part, ".") {

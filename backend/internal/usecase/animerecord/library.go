@@ -12,7 +12,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
-// Library は、ユーザーの見たいリストの作品を、作品ごとに、次の話と次の放送と録画と並べたもの (視聴管理の画面。#1231)。
+// Library は、ユーザーの見たいリストの作品を、作品ごとに、次のエピソードと次の放送と録画と並べたもの (視聴管理の画面。#1231)。
 type Library struct {
 	// Imports は、連携した記録先ごとの、見たいリストを取り込んだ様子。
 	Imports []*WishlistImport
@@ -36,13 +36,13 @@ type LibraryWork struct {
 	// SeasonYear と SeasonName は、作品の放送の時期。Annict の値を先に選ぶ。
 	SeasonYear *int32
 	SeasonName string
-	// NextEpisode は、次に見る話。Annict が示した次の話があればそれを、なければ見終えた話数の次の話数だけを持つ。分からなければ nil。
+	// NextEpisode は、次に見るエピソード。Annict が示した次のエピソードがあればそれを、なければ見終えた話数の次の話数だけを持つ。分からなければ nil。
 	NextEpisode *WishlistEpisode
 	// Broadcasts は、これからの放送 (放送中を含む)。放送の早い順に並べる。
 	Broadcasts []*LibraryBroadcast
-	// NextBroadcast は、次の放送。見終えた話数より後の話の放送のうち最も早いもの。なければ、最も早い放送。放送がなければ nil。
+	// NextBroadcast は、次の放送。見終えた話数より後のエピソードの放送のうち最も早いもの。なければ、最も早い放送。放送がなければ nil。
 	NextBroadcast *LibraryBroadcast
-	// RecordedEpisodes は、録画のある話。話数の順に並べる。
+	// RecordedEpisodes は、録画のあるエピソード。話数の順に並べる。
 	RecordedEpisodes []*LibraryRecordedEpisode
 	// RecentBroadcasts は、この 1 週間に始まった放送 (#1233)。新しい順に並べる。
 	RecentBroadcasts []*LibraryPastBroadcast
@@ -100,19 +100,19 @@ type LibraryBroadcast struct {
 	Last  bool
 }
 
-// LibraryRecordedEpisode は、録画のある話。
+// LibraryRecordedEpisode は、録画のあるエピソード。
 type LibraryRecordedEpisode struct {
 	// CountStart と CountEnd は、話数の範囲。1 話だけなら同じ値。
 	CountStart float64
 	CountEnd   float64
 	Subtitle   *string
-	// RecordingIDs は、その話の録画。番組表と同じサービスの並び順 (#2501) で並べ、同じサービスの中では新しく録ったものを先に並べる。
+	// RecordingIDs は、そのエピソードの録画。番組表と同じサービスの並び順 (#2501) で並べ、同じサービスの中では新しく録ったものを先に並べる。
 	RecordingIDs []uuid.UUID
-	// Watched は、見終えた話数までの話かどうか。見終えた話数が分からなければ nil。
+	// Watched は、見終えた話数までのエピソードかどうか。見終えた話数が分からなければ nil。
 	Watched *bool
 }
 
-// Library は、ユーザー userID の見たいリストの作品を、作品ごとに、次の話と次の放送と録画と並べて返す (#1231)。
+// Library は、ユーザー userID の見たいリストの作品を、作品ごとに、次のエピソードと次の放送と録画と並べて返す (#1231)。
 // 放送は、今から WishlistHorizon の間に始まるもの (放送中を含む) を、番組の結びつき (設計書 3.8) で検索する。
 // 録画は、録画にコピーした結びつきで検索し、録れなかった録画と、話数のない録画は外す。
 func (s *Service) Library(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) (*Library, error) {
@@ -125,10 +125,11 @@ func (s *Service) Library(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
-	works, err := libraryWorks(ctx, q, rows)
+	mappings, err := wishlistMappings(ctx, q, rows)
 	if err != nil {
 		return nil, err
 	}
+	works := groupLibraryWorks(rows, mappings)
 	tids := make([]int32, 0, len(works))
 	for _, work := range works {
 		if work.TID != nil {
@@ -175,25 +176,9 @@ func wishlistImports(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, row
 	return imports, nil
 }
 
-// libraryWorks は、見たいリストの作品を、TID ごとにまとめる。TID に対応しない作品は、記録先の作品ごとに 1 つにする。
+// groupLibraryWorks は、見たいリストの作品 rows を、作品 ID の対応 mappings で TID ごとにまとめる。TID に対応しない作品は、記録先の作品ごとに 1 つにする。
 // 分割して登録された作品のように、1 つの記録先の作品が複数の TID に対応すれば、TID ごとのどの作品にも入れる。
-func libraryWorks(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlistEntry) ([]*LibraryWork, error) {
-	if len(rows) == 0 {
-		return []*LibraryWork{}, nil
-	}
-	annict, anilist := []int32{}, []int32{}
-	for i := range rows {
-		switch rows[i].Destination {
-		case DestinationAnnict:
-			annict = append(annict, rows[i].WorkID)
-		case DestinationAniList:
-			anilist = append(anilist, rows[i].WorkID)
-		}
-	}
-	mappings, err := q.ListAnimeWorksByExternalIDs(ctx, sqlc.ListAnimeWorksByExternalIDsParams{AnnictWorkIds: annict, AnilistIds: anilist})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the anime works of the wishlist: %w", err)
-	}
+func groupLibraryWorks(rows []sqlc.AnimeWishlistEntry, mappings []sqlc.ListAnimeWorksByExternalIDsRow) []*LibraryWork {
 	tidsOf := map[string][]int32{}
 	addTID := func(destination string, id *int32, tid int32) {
 		if id == nil {
@@ -234,7 +219,7 @@ func libraryWorks(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlis
 		finishLibraryWork(work)
 	}
 
-	return works, nil
+	return works
 }
 
 // newLibraryWork は、記録先をまだ持たない作品を返す。
@@ -256,7 +241,7 @@ func addLibrarySource(work *LibraryWork, row *sqlc.AnimeWishlistEntry) {
 	}
 	work.Progress = maxOf(work.Progress, row.Progress)
 	work.EpisodesCount = maxOf(work.EpisodesCount, row.EpisodesCount)
-	// 時期と次の話は、Annict の値を先に選ぶ。記録先は Annict を先に取り込むとは限らないので、後から来た Annict の値で上書きする。
+	// 時期と次のエピソードは、Annict の値を先に選ぶ。記録先は Annict を先に取り込むとは限らないので、後から来た Annict の値で上書きする。
 	annict := row.Destination == DestinationAnnict
 	if row.SeasonYear != nil && (work.SeasonYear == nil || annict) {
 		work.SeasonYear = row.SeasonYear
@@ -272,7 +257,7 @@ func addLibrarySource(work *LibraryWork, row *sqlc.AnimeWishlistEntry) {
 	}
 }
 
-// finishLibraryWork は、記録先を並べ、作品名と次の話を決める。
+// finishLibraryWork は、記録先を並べ、作品名と次のエピソードを決める。
 func finishLibraryWork(work *LibraryWork) {
 	slices.SortFunc(work.Sources, func(a, b *LibrarySource) int {
 		return cmp.Or(cmp.Compare(destinationOrder(a.Destination), destinationOrder(b.Destination)), cmp.Compare(a.WorkID, b.WorkID))
@@ -284,7 +269,7 @@ func finishLibraryWork(work *LibraryWork) {
 			break
 		}
 	}
-	// 記録先が次の話を示さなければ、見終えた話数の次の話数だけを持つ。示した次の話が、ほかの記録先で見終えた話なら、使わない。
+	// 記録先が次のエピソードを示さなければ、見終えた話数の次の話数だけを持つ。示した次のエピソードが、ほかの記録先で見終えたものなら、使わない。
 	if work.NextEpisode != nil && work.NextEpisode.Number != nil && work.Progress != nil && *work.NextEpisode.Number <= *work.Progress {
 		work.NextEpisode = nil
 	}
@@ -293,7 +278,7 @@ func finishLibraryWork(work *LibraryWork) {
 	}
 }
 
-// arrangeLibrary は、作品に、これからの放送と録画のある話を足し、次の放送の早い順に並べる。
+// arrangeLibrary は、作品に、これからの放送と録画のあるエピソードを足し、次の放送の早い順に並べる。
 func arrangeLibrary(
 	works []*LibraryWork, programs []sqlc.ListAnimeLibraryProgramsRow, recordings []sqlc.ListAnimeLibraryRecordingsRow,
 	recent []sqlc.ListAnimeLibraryRecentBroadcastsRow,
@@ -321,7 +306,7 @@ func arrangeLibrary(
 		if !ok {
 			continue
 		}
-		// 同じ話の録画は続けて返ってくるので、前の話と同じなら、その話に足す。
+		// 同じエピソードの録画は続けて返ってくるので、前の録画と同じエピソードなら、そこに足す。
 		if n := len(work.RecordedEpisodes); n > 0 && work.RecordedEpisodes[n-1].CountStart == row.CountStart &&
 			work.RecordedEpisodes[n-1].CountEnd == row.CountEnd {
 			last := work.RecordedEpisodes[n-1]
@@ -367,8 +352,8 @@ func arrangeLibrary(
 	return works
 }
 
-// nextBroadcast は、作品の次の放送を返す。見終えた話数より後の話の放送のうち最も早いものを選び、なければ最も早い放送を選ぶ。
-// 再放送や、見終えた話の放送が先にあっても、次に見る話の放送を示すため。
+// nextBroadcast は、作品の次の放送を返す。見終えた話数より後のエピソードの放送のうち最も早いものを選び、なければ最も早い放送を選ぶ。
+// 再放送や、見終えたエピソードの放送が先にあっても、次に見るエピソードの放送を示すため。
 func nextBroadcast(work *LibraryWork) *LibraryBroadcast {
 	if len(work.Broadcasts) == 0 {
 		return nil

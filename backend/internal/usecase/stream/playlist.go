@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"slices"
 	"time"
 	"uuid"
 
@@ -50,7 +51,7 @@ type piece struct {
 // 後のセグメントは、最初の I フレームから配信する。前のセグメントに P 以上の I フレームがなければ、前のセグメントは終わりまで配信する。
 //
 // start は、最も近い手前の I フレームに丸める。時間は、途切れた区間を含めない再生の時間 (walk) で表す。
-// start より手前に I フレームがなければ、最初から配信する。
+// start より手前に I フレームがなければ、最初の I フレームから配信する。
 func plan(segments []*segment, start time.Duration) ([]*piece, time.Duration) {
 	pieces := trim(segments)
 	if len(pieces) == 0 {
@@ -99,12 +100,8 @@ func trim(segments []*segment) []*piece {
 		if i > 0 && !seg.continues && len(seg.index) > 0 && len(segments[i-1].index) > 0 {
 			prev := pieces[i-1]
 			first := seg.index[0]
-			for _, entry := range segments[i-1].index {
-				if entry.Offset >= prev.from && ts.PTSDiff(first.PTS, entry.PTS) >= 0 {
-					prev.to = entry.Offset
-
-					break
-				}
+			if offset, ok := overlap(prev, seg); ok {
+				prev.to = offset
 			}
 			p.from = first.Offset
 		}
@@ -114,15 +111,43 @@ func trim(segments []*segment) []*piece {
 	return pieces
 }
 
+// maxClockSkew は、セグメントを書いた mikan どうしの時計のずれとして見込む上限。
+const maxClockSkew = time.Minute
+
+// overlap は、prev のうち next と重なる区間の始まりの、バイトの位置を返す。重なりがなければ false を返す。
+// PTS は約 26.5 時間で一周するので、半周を超えて離れると前後が逆に見える。途切れた間に放送局の PTS が戻ることもある。
+// そこで、重なりは prev の終わりから数え、セグメントの時刻から求めた長さに時計のずれを足したものより長ければ、重なっていないとみなす。
+func overlap(prev *piece, next *segment) (int64, bool) {
+	first := next.index[0].PTS
+	index := prev.segment.index
+	length := time.Duration(ts.PTSDiff(first, index[len(index)-1].PTS)) * time.Second / ts.PTSClock
+	if endedAt := prev.segment.endedAt; endedAt != nil && length > endedAt.Sub(next.startedAt)+maxClockSkew {
+		return 0, false
+	}
+	offset, found := int64(0), false
+	for _, entry := range slices.Backward(index) {
+		if entry.Offset < prev.from || ts.PTSDiff(first, entry.PTS) < 0 {
+			break
+		}
+		offset, found = entry.Offset, true
+	}
+
+	return offset, found
+}
+
 // seek は、再生の時間で start の位置に最も近い手前の I フレームを探し、その範囲の添え字と、バイト位置と、時間を返す。
 // 配信しない範囲 (切り詰めた区間) の I フレームは使わない。インデックスのないセグメントには、始まりからしか入れない。
+// start より手前に I フレームがなければ、最初の I フレームを返す。タイムシフトのチャンクは GOP の途中から始まることがあるので、
+// ファイルの先頭から流すと、最初の I フレームまでを復号できない。
 func seek(pieces []*piece, start time.Duration) (int, int64, time.Duration) {
 	best, bestOffset := 0, pieces[0].from
 	var bestAt time.Duration
+	first := true
 	walk(pieces, func(i int, offset int64, at time.Duration, _ int64) {
 		// 時間は増えていくので、start までのうち最後のものが、最も近い手前の I フレーム。
-		if at <= start {
+		if first || at <= start {
 			best, bestOffset, bestAt = i, offset, at
+			first = false
 		}
 	})
 

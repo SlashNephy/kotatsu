@@ -66,7 +66,7 @@ type animeLibraryResult struct {
 	} `json:"animeLibrary"`
 }
 
-// TestAnimeLibrary は、視聴管理の画面の作品を、ユーザーごとに自分の分だけ、次の放送と録画のある話と返すことを確認する (#1231)。
+// TestAnimeLibrary は、視聴管理の画面の作品を、ユーザーごとに自分の分だけ、次の放送と録画のあるエピソードと一緒に返すことを確認する (#1231)。
 func TestAnimeLibrary(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
@@ -107,7 +107,7 @@ func TestAnimeLibrary(t *testing.T) {
 	assert.Empty(t, got.AnimeLibrary.Works)
 	require.Empty(t, admin.query(t, enableAnimeLinking, nil, nil))
 
-	// 視聴者も、自分の作品は見られる。
+	// 視聴者ロールのユーザーも、自分の作品は見られる。
 	require.Empty(t, viewer.query(t, animeLibraryQuery, nil, &got))
 	require.True(t, got.AnimeLibrary.Enabled)
 	require.Len(t, got.AnimeLibrary.Imports, 1)

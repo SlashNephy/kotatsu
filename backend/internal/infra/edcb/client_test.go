@@ -416,12 +416,57 @@ func TestNetworkTVProcess(t *testing.T) {
 	}
 }
 
+// TestLastStarts は、サービスごとの (マスク, キー) を並べて送り、応答の組の 2 つ目を、同じ順で返すことを確認する。
+func TestLastStarts(t *testing.T) {
+	t.Parallel()
+
+	s := newFakeServer(t, map[uint32]reply{1028: {status: 1, payload: vector(
+		payload{}.u64(1), payload{}.u64(5), payload{}.u64(2), payload{}.u64(6)), stream: nil, hold: false, drop: false}})
+	got, err := s.client(t).LastStarts(t.Context(), []edcb.ServiceKey{{ONID: 4, TSID: 0x4010, SID: 101}, {ONID: 4, TSID: 0x4090, SID: 101}})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{5, 6}, got)
+	assert.Equal(t, []request{{command: 1028, body: fromHex(t, "2800000004000000"+
+		"0000000000000000"+"6500104004000000"+"0000000000000000"+"6500904004000000")}}, s.received())
+}
+
 func TestCloseNetworkTV(t *testing.T) {
 	t.Parallel()
 
-	s := newFakeServer(t, map[uint32]reply{1074: {status: 1, payload: nil, stream: nil, hold: false, drop: false}})
-	require.NoError(t, s.client(t).CloseNetworkTV(t.Context(), 900))
-	assert.Equal(t, []request{{command: 1074, body: fromHex(t, "84030000")}}, s.received())
+	const closeCommand, setChCommand = 1074, 1073
+	ok := reply{status: 1, payload: nil, stream: nil, hold: false, drop: false}
+	failed := reply{status: 0, payload: nil, stream: nil, hold: false, drop: false}
+	busy := reply{status: 208, payload: nil, stream: nil, hold: false, drop: false}
+	invalid := reply{status: 204, payload: nil, stream: nil, hold: false, drop: false}
+	stillOpen := reply{status: 1, payload: fromHex(t, "1b000000"), stream: nil, hold: false, drop: false}
+
+	tests := []struct {
+		name    string
+		replies map[uint32]reply
+		want    error
+	}{
+		{name: "closed", replies: map[uint32]reply{closeCommand: ok}, want: nil},
+		// EpgTimerSrv は、開いていない ID を閉じようとしても CMD_ERR を返す。もう閉じているので、成功とする。
+		{name: "not open", replies: map[uint32]reply{closeCommand: failed, setChCommand: failed}, want: nil},
+		{name: "still open", replies: map[uint32]reply{closeCommand: failed, setChCommand: stillOpen}, want: edcb.ErrFailed},
+		{name: "unknown whether it is open", replies: map[uint32]reply{closeCommand: failed, setChCommand: busy}, want: edcb.ErrFailed},
+		{name: "busy", replies: map[uint32]reply{closeCommand: busy, setChCommand: failed}, want: edcb.ErrBusy},
+		// 引数の誤りは、開いていないこととは別なので、開いているかを問い合わせずに返す。
+		{name: "invalid argument", replies: map[uint32]reply{closeCommand: invalid, setChCommand: failed}, want: edcb.ErrFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newFakeServer(t, tt.replies)
+			err := s.client(t).CloseNetworkTV(t.Context(), 900)
+			if tt.want == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.want)
+			}
+			assert.Equal(t, request{command: closeCommand, body: fromHex(t, "84030000")}, s.received()[0])
+		})
+	}
 }
 
 func TestRelayStream(t *testing.T) {

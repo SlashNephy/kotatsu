@@ -54,7 +54,8 @@ type Result struct {
 	ServicesPresenceChanged int
 	ProgramsUpserted        int
 	ProgramsDeleted         int
-	// ProgramsEnded は、上流が消した放送中の番組のうち、消えたと分かった時刻に終わったものとした数 (#2607)。
+	// ProgramsEnded は、上流が消した放送中の番組のうち、終わったものとした数 (#2607)。終了時刻の決まった番組は消えたと分かった時刻に、
+	// 終了時刻が未定の番組は上流の番組から推し量った時刻に終わらせる (#2910)。
 	ProgramsEnded int
 	// Version は、変更を通知したときのバージョン。変更が無く、通知しなかったときは 0。
 	Version int64
@@ -158,7 +159,7 @@ func (r *Reconciler) SyncServiceList(ctx context.Context) (*Result, []int64, err
 		changed = append(changed, service.ID)
 	}
 	result, err := r.apply(ctx, services, &programDiff{
-		upserts: []*program{}, deletes: []*program{}, previous: map[programKey]*program{}, fillSeries: false,
+		upserts: []*program{}, deletes: []*program{}, previous: map[programKey]*program{}, upstream: map[int64][]slot{}, fillSeries: false,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -316,15 +317,11 @@ func (r *Reconciler) apply(ctx context.Context, services *serviceDiff, programs 
 				return err
 			}
 		}
-		deleted, err := deletePrograms(ctx, q, programs.deletes, now)
+		deleted, ended, err := writeVanished(ctx, q, programs, now)
 		if err != nil {
 			return err
 		}
 		result.ProgramsDeleted = len(deleted)
-		ended, err := endVanishedPrograms(ctx, q, programs.deletes, now)
-		if err != nil {
-			return err
-		}
 		result.ProgramsEnded = len(ended)
 
 		ranges := changedRanges(programs, append(deleted, ended...))
@@ -622,6 +619,8 @@ type programDiff struct {
 	deletes []*program
 	// previous は、upserts の番組の更新前の内容。追加した番組は含まない。変わった時間帯を求めるのに使う。
 	previous map[programKey]*program
+	// upstream は、サービスごとの上流の番組の放送時間。上流から消えた番組が放送されたかを判断するのに使う (設計書 3.3、#2910)。
+	upstream map[int64][]slot
 	// fillSeries は、シリーズ名と話数のカラムを埋めていない番組を埋めるかどうか (#1564)。全量の照合のときだけ埋める。
 	fillSeries bool
 }
@@ -658,15 +657,24 @@ func diffPrograms(upstream []*tunerserver.Program, current []sqlc.ListProgramsRo
 		byKey[p.key()] = p
 	}
 
-	diff := &programDiff{upserts: []*program{}, deletes: []*program{}, previous: map[programKey]*program{}, fillSeries: false}
+	diff := &programDiff{upserts: []*program{}, deletes: []*program{}, previous: map[programKey]*program{}, upstream: map[int64][]slot{}, fillSeries: false}
 	seen := map[programKey]bool{}
 	for _, up := range upstream {
 		p := fromUpstream(up)
 		seen[p.key()] = true
+		old, ok := byKey[p.key()]
+		switch {
+		case !ok || !ended(old, now) || !ended(p, now):
+			diff.upstream[p.ServiceID] = append(diff.upstream[p.ServiceID], p.slot())
+		case !old.Vanished:
+			// 放送の後に届いた時刻は書かないので、放送されたかの判断にも DB の時刻を使う (#2909)。
+			diff.upstream[p.ServiceID] = append(diff.upstream[p.ServiceID], old.slot())
+		default:
+			// 消えた時刻で終わらせた番組の終わりは、放送の終わりとは限らないので、判断に使わない。
+		}
 		if p.archivable(cutoff) {
 			continue
 		}
-		old, ok := byKey[p.key()]
 		if ok && (reflect.DeepEqual(old, p) || ended(old, now) && ended(p, now)) {
 			continue
 		}
@@ -790,23 +798,111 @@ func deletePrograms(ctx context.Context, q *sqlc.Queries, programs []*program, n
 	return deleted, nil
 }
 
-// endVanishedPrograms は、上流が消した番組のうち、放送中の番組を、now に終わったものとし、その番組を返す (設計書 3.3)。
+// writeVanished は、上流から消えた番組を書く (設計書 3.3)。放送の始まっていない番組と、放送されなかったとみなした番組を消し (#2910)、
+// 残る放送中の番組を終わらせる。消した番組と、終わらせた番組を返す。
+func writeVanished(ctx context.Context, q *sqlc.Queries, programs *programDiff, now time.Time) ([]*program, []*program, error) {
+	deleted, err := deletePrograms(ctx, q, programs.deletes, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	plan := planVanished(programs.deletes, programs.upstream, now)
+	notBroadcast, err := deleteNotBroadcastPrograms(ctx, q, plan.notBroadcast, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	gone := map[programKey]bool{}
+	for _, p := range notBroadcast {
+		gone[p.key()] = true
+	}
+	if err := markVanishedPrograms(ctx, q, plan.notBroadcast, gone, now); err != nil {
+		return nil, nil, err
+	}
+	remaining := slices.DeleteFunc(slices.Clone(programs.deletes), func(p *program) bool { return gone[p.key()] })
+	ended, err := endVanishedPrograms(ctx, q, remaining, plan.ends, now)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return append(deleted, notBroadcast...), ended, nil
+}
+
+// deleteNotBroadcastPrograms は、放送が始まった後に上流から消え、放送されなかったとみなした番組を消し、消した番組を返す (設計書 3.3、#2910)。
+// 予約か録画のある番組は消さない。
+func deleteNotBroadcastPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, now time.Time) ([]*program, error) {
+	deleted := []*program{}
+	if len(programs) == 0 {
+		return deleted, nil
+	}
+
+	params := sqlc.DeleteNotBroadcastProgramsParams{
+		ServiceIds: make([]int64, 0, len(programs)),
+		EventIds:   make([]int64, 0, len(programs)),
+		Now:        now,
+	}
+	byKey := make(map[programKey]*program, len(programs))
+	for _, p := range programs {
+		params.ServiceIds = append(params.ServiceIds, p.ServiceID)
+		params.EventIds = append(params.EventIds, p.EventID)
+		byKey[p.key()] = p
+	}
+	rows, err := q.DeleteNotBroadcastPrograms(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to delete programs not broadcast: %w", err)
+	}
+	for _, row := range rows {
+		if p, ok := byKey[programKey{serviceID: row.ServiceID, eventID: row.EventID}]; ok {
+			deleted = append(deleted, p)
+		}
+	}
+
+	return deleted, nil
+}
+
+// markVanishedPrograms は、放送されなかったとみなした番組 programs のうち、予約か録画があって消さなかった (deleted にない)、
+// 放送の終わった番組に、消えた時刻を残す (設計書 3.3、#2910)。後に始まる番組が放送されたかの判断に使わないためである。
+func markVanishedPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, deleted map[programKey]bool, now time.Time) error {
+	params := []sqlc.MarkVanishedProgramsParams{}
+	for _, p := range programs {
+		if deleted[p.key()] || p.Vanished || p.EndUndecided || p.EndAt.After(now) {
+			continue
+		}
+		params = append(params, sqlc.MarkVanishedProgramsParams{Now: now, ServiceID: p.ServiceID, EventID: p.EventID})
+	}
+	if len(params) == 0 {
+		return nil
+	}
+	errs := []error{}
+	q.MarkVanishedPrograms(ctx, params).Exec(func(i int, err error) {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to mark program %d/%d vanished: %w", params[i].ServiceID, params[i].EventID, err))
+		}
+	})
+
+	return errors.Join(errs...)
+}
+
+// endVanishedPrograms は、上流が消した番組のうち、放送中の番組を終わったものとし、その番組を返す (設計書 3.3)。
+// 終了時刻の決まった番組は now に終わらせる。終了時刻が未定の番組は、ends にある推し量った終わりに終わらせる (#2910)。
 // 上流は、終了時刻が未定の番組 (緊急のニュースなど) が終わったことを、終了時刻を決めずに番組表から消して表すことがある (ARIB TR-B14、#2607)。
 // 終了時刻の決まった番組は、局が番組表を組み直したとき (ニュースの延長などで別の番組に差し替えたときや、別の時刻に移したとき) に消す。
-// 消えた時刻は照合で消えたと分かった時刻で、放送の終わりとは限らない。放送されなかった番組も、消えた時刻まで放送されたものとして残る (#2910)。
+// 消えた時刻は照合で消えたと分かった時刻で、放送の終わりとは限らない。放送されなかったとみなした番組は、writeVanished が先に消す (#2910)。
 // 終わったものとしないと、アーカイブへ移すまで放送中として残り、組み直した後の番組と重なる。番組表と視聴予約と録画が放送中とみなし続け、
-// ライブ視聴は先に始まった古い番組の説明を出す。行は消さずに残す。予約の追従とイベントリレーの引き継ぎは、番組の行を読んで動くからである。
+// ライブ視聴は先に始まった古い番組の説明を出す。行は消さずに残す。予約の追従と、イベントリレーに追従してリレー予約を作る処理は、番組の行を読んで動くからである。
 // 終了時刻の決まった番組には消えた時刻 (vanished_at) を残す。予約の追従はその番組の予約の終わりを縮めず、録画は番組を見失ったものとして
 // 予定の終わりまで録る (設計書 5.1)。同じ番組をイベント ID だけ替えて出し直したときに、録画を途中で止めないためである。
 // 返す番組の時間帯は変わった時間帯の記録に使うので、始まりから、元の終わりと now の遅いほうまでにする。
-func endVanishedPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, now time.Time) ([]*program, error) {
+func endVanishedPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, ends map[programKey]time.Time, now time.Time) ([]*program, error) {
 	ended := []*program{}
 	params := []sqlc.EndVanishedProgramsParams{}
 	for _, p := range programs {
 		if p.StartAt.After(now) || (!p.EndUndecided && !p.EndAt.After(now)) {
 			continue
 		}
-		params = append(params, sqlc.EndVanishedProgramsParams{ServiceID: p.ServiceID, EventID: p.EventID, Now: now})
+		end := now
+		if inferred, ok := ends[p.key()]; ok && p.EndUndecided {
+			end = inferred
+		}
+		params = append(params, sqlc.EndVanishedProgramsParams{EndAt: end, Now: now, ServiceID: p.ServiceID, EventID: p.EventID})
 		e := *p
 		e.EndAt, e.EndUndecided = latest(p.EndAt, now), false
 		ended = append(ended, &e)

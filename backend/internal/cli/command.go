@@ -237,7 +237,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	// 字幕の自動生成も、録画と同じ部品で、頼まれたときに生成する。
 	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer))
 	// 管理者が連携を有効にしていれば、アニメの番組と作品を結びつけるための連携先の情報を、1 日ごとに取り込む (設計書 3.8)。
-	// 番組を、しょぼいカレンダーで作品と話に結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
+	// 番組を、しょぼいカレンダーで作品とエピソードに結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
 	// Annict と AniList に記録する (#927)。
 	animeJobs, err := newAnimeJobParts(deps, logger, inserter)
 	if err != nil {
@@ -252,7 +252,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, animerecord.NewWishlistWorker(animeJobs.records, deps.DB))
 	// フォロー中のユーザーの視聴状況を、画面を開いたときに、記録の連携のトークンで取得する (#1372)。
 	river.AddWorker(workers, animerecord.NewFollowingWorker(animeJobs.records, deps.DB))
-	// 管理者が連携を有効にし、連携の画面で TMDB のトークンを入れていれば、ドラマの番組を TMDB の作品と話に結びつける (#1651、設計書 3.9)。
+	// 管理者が連携を有効にし、連携の画面で TMDB のトークンを入れていれば、ドラマの番組を TMDB の作品とエピソードに結びつける (#1651、設計書 3.9)。
 	dramaMatcher, err := newDramaMatcher(deps, logger)
 	if err != nil {
 		return nil, nil, err
@@ -732,6 +732,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	}
 	// tenban は、止まる前に、流している視聴者に、新しい接続を張ってから切り替えてもらう (設計書 11.4、#1085)。
 	// 通知は変更の購読 (SSE) で届けるので、HTTP サーバーと変更の購読は、視聴者がつなぎ直すまで止めない。
+	apiServer := httpserver.NewServer(logger.With(slog.String("server", "api")), handler)
 	apiCtx := ctx
 	if api != nil {
 		var stopAPI context.CancelFunc
@@ -740,13 +741,15 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 			defer stopAPI()
 			<-ctx.Done()
 			logger.InfoContext(apiCtx, "asking viewers to reconnect before stopping")
+			// 開けたままの接続を使い回すと、つなぎ直しても、この tenban にまたつながる。通知する前に閉じる。
+			apiServer.DisableKeepAlives()
 			api.drainer.Drain(apiCtx, streamapi.DrainTimeout)
 
 			return nil
 		})
 	}
 	eg.Go(func() error {
-		return httpserver.Serve(apiCtx, logger.With(slog.String("server", "api")), apiListener, handler)
+		return apiServer.Serve(apiCtx, apiListener)
 	})
 	if api != nil {
 		eg.Go(func() error {
@@ -772,7 +775,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	eg.Go(func() error {
 		names := registeredRoles(deps, roles, live)
 
-		return opts.RunRegistry(ctx, logger, deps, names, apiListener.Addr().String())
+		return opts.RunRegistry(ctx, logger.With(slog.Any("roles", displayNames(roles, names))), deps, names, apiListener.Addr().String())
 	})
 	eg.Go(func() error {
 		return httpserver.Serve(ctx, metricsLogger, metricsListener, metricsHandler)
@@ -806,6 +809,18 @@ func registeredRoles(deps *Deps, roles []*Role, live *kyusu.Live) []string {
 	}
 
 	return names
+}
+
+// displayNames は、roles のうち names にあるロールの、ログに出す名前を返す。
+func displayNames(roles []*Role, names []string) []string {
+	result := make([]string, 0, len(names))
+	for _, role := range roles {
+		if slices.Contains(names, role.Name) {
+			result = append(result, role.DisplayName())
+		}
+	}
+
+	return result
 }
 
 // newAPI は、tenban の API と SPA のハンドラーを返す。
@@ -1244,7 +1259,7 @@ func newStreamRoutes(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
 	// 画質を上げる前に回線の余裕を確認する、プローブのデータ (設計書 7.3、#1513)。配信ではないので、streams に数えない。
 	routes.add(http.MethodGet, streamapi.ProbePath, authorizer.SessionStream(streamapi.NewProbeHandler(deps.Clock)))
-	// 取り込んだ録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
+	// インポートした録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/files/:file", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindRecording, streamapi.NewOtherFileHandler(deps.DB, storeOf(deps.Config), streamLogger)))))
 
@@ -1336,7 +1351,7 @@ func newMediaRoutes(
 	// ライブラリのファイルの代表画像とプレビュー画像も、データディレクトリから配信する (設計書 5.8)。
 	routes.add(http.MethodGet, "/internal/media/library/:id/:file",
 		authorizer.Session(filelib.NewImageHandler(libraries.source, libraries.indexer, streamLogger)))
-	// 同じ話の別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
+	// 同じエピソードの別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
 	// 上映会のコメント (NICOLOG) も、tenban が取得してプロキシする (#1363)。
 	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.NicologCommentsFileName, authorizer.Session(jikkyoapi.NewNicologCommentsHandler(jikkyoComments,
 		nicolog.NewClient(&nicolog.Options{HTTPClient: nicolog.NewHTTPClient(deps.Network), URL: ""}))))

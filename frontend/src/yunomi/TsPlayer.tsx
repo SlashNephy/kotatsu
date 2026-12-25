@@ -1,11 +1,5 @@
 import type { BroadcastRatesSnapshot } from './broadcastRates';
-import type {
-  AudioTracks,
-  Mpeg2TsPlayer,
-  PlayerState,
-  PrivateStream,
-  Stats,
-} from '@mpeg2toh264/player';
+import type { AudioTracks, PlayerState, PrivateStream, Stats } from '@mpeg2toh264/player';
 import type { Deinterlacer, DeinterlaceStats } from '@mpeg2toh264/yadif';
 import {
   useEffect,
@@ -42,6 +36,7 @@ import {
   useSuperResolutionMethod,
   useSuperResolutionStrength,
 } from './superResolution';
+import type { StreamPlayer } from './remuxPlayer';
 import classes from './TsPlayer.module.css';
 import { createYadifInterpolation, type YadifInterpolation } from './yadifInterpolation';
 import { mediaOf, type PlayerMedia } from './playerMedia';
@@ -64,10 +59,12 @@ function userPaused(video: HTMLVideoElement): boolean {
 type Props = {
   // url は、流す TS の URL。null なら、何も読まない。
   url: string | null;
+  // engine は、MPEG-2 を変換して映すか (convert)、HEVC を詰め替えて映すか (remux)。
+  engine?: 'convert' | 'remux';
   // handover は、URL が変わったときに、今の映像を流したまま裏で読み込み、映像が出てから切り替えるかどうか (#1083)。
   handover?: boolean;
   // keepPaused は、読み直す前に利用者が一時停止していたら、読み直しても止まったまま待つかどうか (#2565)。
-  // 録画の再生で、止めたままシークしたときに、勝手に再生を始めない。ライブは、読み直したら再生する。
+  // 録画とタイムシフトの再生で、止めたままシークしたときに、勝手に再生を始めない。ライブは、読み直したら再生する。
   keepPaused?: boolean;
   // handoverScope は、裏で読み込んで切り替えてよい範囲。前の読み込みと範囲が違えば、handover でもすぐ読み直す (#1729)。
   // ライブ視聴で、タイムシフトのバッファとライブを行き来するのは、つなぎ直しではなくシークなので、範囲を分ける。
@@ -97,7 +94,9 @@ type Props = {
   // base は、裏で読み込んだ映像の最初のフレームの時刻。今の映像が進んだ分だけ進め、切り替えで巻き戻らないようにする。
   // null なら進めない。
   handoverTarget?: (base: number) => number | null;
-  // overlay は、映像の上に重ねるもの (実況のコメント)。
+  // underlay は、映像の上で、蓋 (coverRef) の下に重ねるもの (録画のデータ放送の層)。
+  underlay?: ReactNode;
+  // overlay は、映像と蓋の上に重ねるもの (実況のコメント)。
   overlay?: ReactNode;
   // controls は、映像の上に重ねる操作バー。重ねたもの (overlay) より上に置き、操作を受ける。
   controls?: ReactNode;
@@ -105,6 +104,8 @@ type Props = {
   onMedia?: (media: PlayerMedia | null) => void;
   // onAudio は、番組の音声と、今どれを聞いているかが分かったとき、変わったときに呼ぶ。
   onAudio?: (tracks: AudioTracks) => void;
+  // onUnsupportedAudio は、聞いている音声を、今の engine では鳴らせないと分かったときに呼ぶ (remux だけ)。
+  onUnsupportedAudio?: () => void;
   // audio は、聞く音声 (audioChoices の値)。null なら、プレイヤーに任せる。
   audio?: string | null;
   // onReading は、映っている組の読み込みが進んだときに、読んだバイト数と放送の形式を受け取る (#828)。
@@ -144,7 +145,7 @@ type Slot = {
   video: HTMLVideoElement;
   captions: Captions;
   // player は、変換のプレイヤー。モジュールを読み終えるまでは null。
-  player: Mpeg2TsPlayer | null;
+  player: StreamPlayer | null;
   // load は、読み込みを見分ける番号。読み直すたびに変わる。
   load: number;
   // pictured は、この読み込みで映像を出したか。止まったときの見張りは、映像を出した後から始める。
@@ -191,7 +192,7 @@ function bufferedEnd(video: HTMLVideoElement): number {
 
 // sourcePicture は、今の位置で映している放送の映像の大きさと走査の方式を、yadif が持つ映像の切り替わりのテーブルから読む。
 function sourcePicture(
-  player: Mpeg2TsPlayer,
+  player: StreamPlayer,
   {
     film,
     shownFps,
@@ -201,6 +202,22 @@ function sourcePicture(
     upscaler,
   }: Pick<Slot, 'film' | 'shownFps' | 'unfiltered' | 'fieldRateDropped' | 'yadif' | 'upscaler'>,
 ): SourcePicture | null {
+  // 詰め替えの経路は、プログレッシブの映像をそのまま映し、yadif を通さない。
+  if (player.picture != null) {
+    return {
+      ...player.picture,
+      interlaced: false,
+      film: false,
+      shownFps: null,
+      unfiltered: false,
+      fieldRateDropped: false,
+      interpolated: false,
+      upscaled: null,
+      upscaledWithAnime4K: false,
+      hdr: false,
+      notUpscaled: null,
+    };
+  }
   const timeline = player.deinterlacer?.videoTimeline ?? [];
   const now = player.video.currentTime;
   const state = timeline.findLast((entry) => entry.start <= now) ?? timeline[0];
@@ -241,17 +258,57 @@ function sourcePicture(
   };
 }
 
-// loadModules は、変換のプレイヤーと yadif を読む。yadif は LGPL なので、別のチャンクとして読む。
-const loadModules = () =>
-  Promise.all([import('@mpeg2toh264/player'), import('@mpeg2toh264/yadif')] as const);
+// CreatePlayer は、組のプレイヤーを作る。createYadif は、読み終えた yadif から、組に合わせて設定したものを作る。
+type CreatePlayer = (
+  slot: Slot,
+  createYadif: (Yadif: typeof Deinterlacer, element: HTMLVideoElement) => Deinterlacer,
+) => StreamPlayer;
 
-// TsPlayer は、MPEG-2 の TS をブラウザの中で H.264 に変換して再生する (設計書 7.2)。
-// 1080i のインターレースは、yadif で解除する。
+// loadConvertPlayer は、変換のプレイヤーと yadif を読む。yadif は LGPL なので、別のチャンクとして読む。
+async function loadConvertPlayer(): Promise<CreatePlayer> {
+  const [{ Mpeg2TsPlayer: Player }, { Deinterlacer: Yadif }] = await Promise.all([
+    import('@mpeg2toh264/player'),
+    import('@mpeg2toh264/yadif'),
+  ] as const);
+
+  return (slot, createYadif) =>
+    new Player(slot.video, {
+      wasmUrl: wasmURL,
+      // iPhone のように MediaSource がなく ManagedMediaSource だけがある端末では、ManagedMediaSource で再生する (#1256)。
+      preferManagedMediaSource: prefersManagedMediaSource(),
+      deinterlace: true,
+      deinterlacer: (element) => {
+        // WebGL2 がなければ yadif を作れない。投げるとプレイヤーがエラーとして通知し、画面はつなぎ直しを繰り返すので、
+        // 解除せずに再生を続け、再生の情報で通知する (#1617)。フラグは、次の読み込みの通知 (progress) で画面に届く。
+        const created = createDeinterlacer(() => createYadif(Yadif, element));
+        slot.unfiltered = !created.available;
+
+        return created.deinterlacer;
+      },
+    });
+}
+
+// loadRemuxPlayer は、詰め替えのプレイヤーを読む。4K の番組でしか使わないので、別のチャンクとして読む。
+async function loadRemuxPlayer(onUnsupportedAudio: (slot: Slot) => void): Promise<CreatePlayer> {
+  const { RemuxPlayer } = await import('./remuxPlayer');
+
+  return (slot) =>
+    new RemuxPlayer(slot.video, {
+      preferManagedMediaSource: prefersManagedMediaSource(),
+      onUnsupportedAudio: () => onUnsupportedAudio(slot),
+    });
+}
+
+// TsPlayer は、放送の TS をブラウザの中で <video> が再生できる形にして再生する (設計書 7.2)。
+// engine が convert (既定) なら MPEG-2 を H.264 に変換し、1080i のインターレースは yadif で解除する。
+// remux なら HEVC を変換せずに fMP4 に詰め替える。プログレッシブなので、yadif も、yadif に載せた補間と拡大も使わない。
+// どちらでも、字幕、音声の選択、つなぎ直しは同じように扱う。engine は、途中で変えない。
 //
 // handover なら、URL が変わったときに、今の映像を流したまま、裏で新しい URL を読み込み、映像が出てから切り替える (#1083)。
 // つなぎ直しで、映像が途切れたり黒くなったりしないようにする。今の映像が出ていなければ (切れて空になったときなど)、すぐ読み直す。
 export function TsPlayer({
   url,
+  engine = 'convert',
   handover = false,
   keepPaused = false,
   handoverScope = '',
@@ -265,10 +322,12 @@ export function TsPlayer({
   onState,
   onError,
   onLoaded,
+  underlay,
   overlay,
   controls,
   onMedia,
   onAudio,
+  onUnsupportedAudio,
   audio = null,
   onReading,
   onBroadcastRates,
@@ -305,6 +364,7 @@ export function TsPlayer({
     onError,
     onLoaded,
     onAudio,
+    onUnsupportedAudio,
     onMedia,
     onReading,
     onBroadcastRates,
@@ -318,6 +378,7 @@ export function TsPlayer({
       onError,
       onLoaded,
       onAudio,
+      onUnsupportedAudio,
       onMedia,
       onReading,
       onBroadcastRates,
@@ -407,6 +468,8 @@ export function TsPlayer({
   // pausedBeforeReload は、前の読み込みを止める直前に、利用者が一時停止していたか (#2565)。
   // 止めると、映像の要素は空になり、再生したことも一時停止していたことも読めなくなるので、止める前に見ておく。
   const pausedBeforeReload = useRef(false);
+  // attachFailed は、最初の組に、プレイヤーを付けられなかったか。
+  const attachFailed = useRef(false);
   const scopeRef = useRef(handoverScope);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
@@ -523,19 +586,26 @@ export function TsPlayer({
 
   // attachPlayer は、組の変換のプレイヤーを作る。モジュールを読み終えるまで待つ。
   // effect からだけ呼び、依存に入れずに最新の状態を読む (#2626)。
-  const attachPlayer = useEffectEvent(async (slot: Slot): Promise<Mpeg2TsPlayer | null> => {
-    const [{ Mpeg2TsPlayer: Player }, { Deinterlacer }] = await loadModules();
+  const attachPlayer = useEffectEvent(async (slot: Slot): Promise<StreamPlayer | null> => {
+    const createPlayer =
+      engine === 'remux'
+        ? await loadRemuxPlayer((slot) => {
+            if (activeRef.current === slot) {
+              handlers.current.onUnsupportedAudio?.();
+            }
+          })
+        : await loadConvertPlayer();
     if (slot.destroyed) {
       return null;
     }
     const isActive = () => activeRef.current === slot;
-    const createYadif = (element: HTMLVideoElement) => {
+    const createYadif = (Yadif: typeof Deinterlacer, element: HTMLVideoElement) => {
       const lateWatch = createLateWatch();
       // reported は、最後に通知したときの、戻したフラグと、yadif がフレームを出す時刻を決めていたか。
       // 戻したときと設定を切ったときは、24p でもなくなり、progress も来ない (読み込みを終えた録画) ことがあるので、
       // 変わったことを見て通知する。設定の切り替えは、組を直に書き換えるので、次の通知でここが拾う。
       let reported = { dropped: false, scheduled: false };
-      const deinterlacer: Deinterlacer = new Deinterlacer(element, {
+      const deinterlacer: Deinterlacer = new Yadif(element, {
         // 1080i を、フィールドごとに 1 フレームにして 59.94p で出す (#1655)。放送そのものの動きのなめらかさになる。
         doubleRate: fieldRateRef.current,
         // 24p と 29.97p のフレームの間を補間する (#1655)。補間するフレームは、yadif が 1 枚遅らせて出す。
@@ -587,20 +657,7 @@ export function TsPlayer({
 
       return deinterlacer;
     };
-    const player = new Player(slot.video, {
-      wasmUrl: wasmURL,
-      // iPhone のように MediaSource がなく ManagedMediaSource だけがある端末では、ManagedMediaSource で再生する (#1256)。
-      preferManagedMediaSource: prefersManagedMediaSource(),
-      deinterlace: true,
-      deinterlacer: (element) => {
-        // WebGL2 がなければ yadif を作れない。投げるとプレイヤーがエラーとして通知し、画面はつなぎ直しを繰り返すので、
-        // 解除せずに再生を続け、再生の情報で通知する (#1617)。フラグは、次の読み込みの通知 (progress) で画面に届く。
-        const created = createDeinterlacer(() => createYadif(element));
-        slot.unfiltered = !created.available;
-
-        return created.deinterlacer;
-      },
-    });
+    const player = createPlayer(slot, createYadif);
     player.addEventListener('statechange', (event) => {
       // プレイヤーはエラーのとき、状態を error にした直後に error のイベントも出す。画面が 1 回のエラーで
       // 2 回つなぎ直しに進まないよう、エラーは error のイベントだけで通知する (#2333)。
@@ -632,6 +689,7 @@ export function TsPlayer({
                   scrambled: slot.stats.scrambled,
                 },
           source: sourcePicture(player, slot),
+          decoder: null,
         });
       }
     };
@@ -737,13 +795,19 @@ export function TsPlayer({
     slot.container.remove();
   };
 
-  // promote は、裏で読み込んだ組を映し、それまで映っていた組を破棄する。音量と再生の速さは、前の映像から引き継ぐ。
+  // promote は、裏で読み込んだ組を映し、それまで映っていた組を破棄する。音量、再生の速さ、一時停止は、前の映像から引き継ぐ。
   const promote = useEffectEvent((slot: Slot) => {
     const previous = activeRef.current;
     if (previous !== null) {
       slot.video.volume = previous.video.volume;
       slot.video.muted = previous.video.muted;
       slot.video.playbackRate = previous.video.playbackRate;
+      // 裏で読み込んでいる間に利用者が一時停止したら、止めたまま待つ (#2565)。裏の映像は、再生しながら待っているか、
+      // これから再生を始めるところなので、自動再生も切る。
+      if (keepPausedRef.current && userPaused(previous.video)) {
+        slot.video.autoplay = false;
+        slot.video.pause();
+      }
     } else {
       slot.video.muted = false;
     }
@@ -769,6 +833,26 @@ export function TsPlayer({
     }
   });
 
+  // startPlayer は、最初の組にプレイヤーを付ける。プレイヤーのコードを読めなければ (通信が切れたときなど)、切れたときと同じく
+  // 通知し、画面につなぎ直させる。つなぎ直しで URL が変わったら、読み込みからやり直す。
+  const startPlayer = useEffectEvent((slot: Slot) => {
+    attachFailed.current = false;
+    attachPlayer(slot).then(
+      (player) => {
+        if (player !== null) {
+          setReady(true);
+        }
+      },
+      (error: unknown) => {
+        if (slot.destroyed) {
+          return;
+        }
+        attachFailed.current = true;
+        handlers.current.onError?.(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+
   useEffect(() => {
     const box = boxRef.current;
     if (box === null) {
@@ -778,11 +862,7 @@ export function TsPlayer({
     activeRef.current = slot;
     mediaRef.current = mediaOf(slot.video);
     handlers.current.onMedia?.(mediaRef.current);
-    void attachPlayer(slot).then((player) => {
-      if (player !== null) {
-        setReady(true);
-      }
-    });
+    startPlayer(slot);
 
     return () => {
       for (const current of [pendingRef.current, activeRef.current]) {
@@ -819,10 +899,15 @@ export function TsPlayer({
 
   // 聞く音声を選ぶ。切り替えは、これから変換する部分から効く (設計書 12 章のデュアルモノ)。
   // 読み直すとプレイヤーが既定の音声に戻ることがあるので、読み直すたびにも選び直す。
+  // 裏で読み込んでいる組にも選ばせる。選ばせないと、切り替えたときに前の音声に戻る。
   useEffect(() => {
-    const player = activeRef.current?.player ?? null;
-    if (ready && player !== null) {
-      selectAudio(player, audio);
+    if (!ready) {
+      return;
+    }
+    for (const slot of [activeRef.current, pendingRef.current]) {
+      if (slot !== null && slot.player !== null) {
+        selectAudio(slot.player, audio);
+      }
     }
   }, [ready, audio]);
 
@@ -831,6 +916,11 @@ export function TsPlayer({
     const active = activeRef.current;
     const player = active?.player ?? null;
     const box = boxRef.current;
+    if (attachFailed.current && active !== null && url !== null) {
+      startPlayer(active);
+
+      return;
+    }
     if (!ready || active === null || player === null || box === null) {
       return;
     }
@@ -992,10 +1082,12 @@ export function TsPlayer({
           className={classes.media}
           style={{ ...cropStyle(crop), ...brightnessStyle(brightness) }}
         />
-        {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。 */}
-        <div ref={coverElementRef} className={classes.cover} hidden>
-          <canvas />
-        </div>
+      </div>
+      {underlay !== undefined && <div className={classes.overlay}>{underlay}</div>}
+      {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。データ放送を出している間は、
+          映像がデータ放送の層 (underlay) の中へ移るので、その層より上に重ねる (#2270)。 */}
+      <div ref={coverElementRef} className={classes.cover} hidden>
+        <canvas />
       </div>
       {overlay !== undefined && <div className={classes.overlay}>{overlay}</div>}
       {controls}
@@ -1013,7 +1105,7 @@ const handoverTimeoutMs = 15_000;
 
 // failureBeforePicture は、裏で読み込んでいるプレイヤーが、失敗するか、流し終えるか、handoverTimeoutMs が過ぎたら、失敗で終わる。
 // 映像が出る前に終わったら、待ち続けずに、通知を出して間隔を延ばすほうに回す。
-function failureBeforePicture(player: Mpeg2TsPlayer): Promise<never> {
+function failureBeforePicture(player: StreamPlayer): Promise<never> {
   return new Promise((_, reject) => {
     const timer = setTimeout(
       () => reject(new Error('the new stream did not show a picture in time')),
@@ -1044,7 +1136,7 @@ function firstPicture(video: HTMLVideoElement): Promise<void> {
 }
 
 // selectAudio は、audioChoices の値 choice の音声を、プレイヤーに選ばせる。null なら、何もしない。
-function selectAudio(player: Mpeg2TsPlayer, choice: string | null): void {
+function selectAudio(player: StreamPlayer, choice: string | null): void {
   if (choice === null) {
     return;
   }

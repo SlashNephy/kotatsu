@@ -141,7 +141,7 @@ type pending struct {
 //   - version_number を (種別、network_id) ごとに「確認済み」として保存し、同じ version の NIT が来たら比較するのを省く。
 //   - 食い違いを初めて見たら、その version と時刻を保存するだけで、通知しない。同じ version の食い違いを、
 //     間隔 (interval) 以上あけてもう一度読んだら、通知する。放送に古い構成の情報が混ざることがあるからである。
-//     間隔より前に読んだものは、2 回目に数えない。version が変わったら、数え直す。
+//     間隔より前に読んだものは、2 回目に数えない。version が変わるか、間に確認済みの構成を読んだら、数え直す。
 //   - 読めたトランスポートストリームが 1 つもない構成は使わない。読み違いで、全部が消えたと判断しないためである。
 //
 // 比較するのは 1 つずつ順に行う。2 つの経路から同時に来ても、二重に通知しないためである。
@@ -150,7 +150,7 @@ type Comparer struct {
 	interval time.Duration
 	mu       sync.Mutex
 	// checked は、確認済みの構成の指紋。指紋は、version と、比較するテレビのサービスの集合から作る。
-	// 番組のないサービス (#2034) が変わると、version が同じでも比較するサービスが変わるので、比較し直す。
+	// 番組の有無 (#2034) が変わると、version が同じでも比較するサービスが変わるので、比較し直す。
 	checked map[key]string
 	pending map[key]pending
 }
@@ -180,6 +180,9 @@ func (c *Comparer) Observe(obs *Observation, known []Known) (*Change, bool) {
 	k := key{kind: obs.Kind, networkID: obs.NetworkID}
 	sig := signatureOf(obs.Version, broadcast)
 	if signature, ok := c.checked[k]; ok && signature == sig {
+		// 確認済みの構成を読み直せたので、間に読んだ食い違いは、混ざった古い構成とみなして数え直す。
+		delete(c.pending, k)
+
 		return nil, false
 	}
 	change := compare(obs, broadcast, known)
@@ -263,12 +266,18 @@ func signatureOf(version uint8, broadcast map[uint16]bool) string {
 	return fmt.Sprint(version, ids)
 }
 
-// WithoutIdle は、obs から、番組のないサービス idle (#2034) のうち、チューナーサーバーの known にないものを除いた構成を返す。
-// obs は変えない。NIT に載っていても、放送していないサービスは、チューナーサーバーが登録しないので、新しい局と数えない。
+// WithoutUnconfirmed は、obs から、チューナーサーバーの known にないサービスのうち、新しい局と確認できないものを除いた構成を返す。
+// obs は変えない。activities は、最後に読んだ番組の有無 (#2034) で、一度も読んでいないサービスは載せない。除くのは次のサービスである。
+//
+//   - 番組のないサービス。NIT に載っていても放送していないので、チューナーサーバーは登録しない。
+//   - 番組の有無を一度も読んでいないサービスで、同じトランスポートストリームに known のサービスがあるもの。
+//     NIT にはどの中継器でもネットワークの全体が載るが、番組の有無はそのトランスポートストリームを受けるまで分からないので、読むまで保留する。
+//
+// known のサービスが 1 つもないトランスポートストリームは、受けて確認することができないので、読んでいないサービスも除かない。
 // known にあるサービスは除かない。除くと、登録済みのサービスに番組のない間、終わった局と数えてしまうからである。
-func WithoutIdle(obs *Observation, idle map[Known]bool, known []Known) *Observation {
-	if obs == nil || len(idle) == 0 {
-		return obs
+func WithoutUnconfirmed(obs *Observation, activities map[Known]bool, known []Known) *Observation {
+	if obs == nil {
+		return nil
 	}
 	registered := map[Known]bool{}
 	for _, service := range known {
@@ -277,10 +286,14 @@ func WithoutIdle(obs *Observation, idle map[Known]bool, known []Known) *Observat
 	out := *obs
 	out.Streams = make([]Stream, 0, len(obs.Streams))
 	for _, stream := range obs.Streams {
+		receivable := slices.ContainsFunc(stream.Services, func(service Service) bool {
+			return registered[Known{NetworkID: obs.NetworkID, ServiceID: service.ServiceID}]
+		})
 		services := make([]Service, 0, len(stream.Services))
 		for _, service := range stream.Services {
 			k := Known{NetworkID: obs.NetworkID, ServiceID: service.ServiceID}
-			if !idle[k] || registered[k] {
+			hasEvents, observed := activities[k]
+			if registered[k] || hasEvents || (!observed && !receivable) {
 				services = append(services, service)
 			}
 		}

@@ -198,7 +198,7 @@ export const ValidityInvalid: Story = {
   },
 };
 
-// 視聴者から見たとき。入力欄を変えられず、保存と削除のボタンを出さない。
+// 視聴者ロールのユーザーから見たとき。入力欄を変えられず、保存と削除のボタンを出さない。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
 // 保存したとき。

@@ -2,7 +2,7 @@
 
 # Kotatsu のコンテナイメージ (設計書 2.4、11.1、付録 B)。
 #
-#   - static: distroless の static イメージ。tenban、neko、mikan 向け。
+#   - static: distroless の static イメージ。tenban、neko、mikan、nabe 向け。
 #   - ffmpeg: distroless の base-nossl に、FFmpeg と tsreadex と whisper.cpp と、それらが使う Debian のライブラリを足したイメージ。
 #     kyusu、nekonote、all 向け。
 #
@@ -316,7 +316,7 @@ RUN <<EOF
   apt-get install -y --no-install-recommends git libatomic1
   rm -rf /var/lib/apt/lists/*
 EOF
-COPY --from=docker.io/jdxcode/mise:2026.12.7@sha256:c3f74f2603aebb39f07537398680b099767730ee9cac702948c47a11aeaeeaa0 /usr/local/bin/mise /usr/local/bin/mise
+COPY --from=docker.io/jdxcode/mise:2026.12.10@sha256:0749d41c00102a3ae7030fd96789974dab72838b69d013541c651a77b38045ed /usr/local/bin/mise /usr/local/bin/mise
 ARG UID="1000"
 ARG GID="1000"
 # 名前付きボリュームは、最初にマウントしたときに、イメージのディレクトリの持ち主を引き継ぐ。

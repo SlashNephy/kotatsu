@@ -79,9 +79,9 @@ WHERE user_id = @user_id AND service_id = @service_id AND start_at = @start_at;
 DELETE FROM anime_watch_progress WHERE updated_at < @before;
 
 -- name: InsertAnimeRecord :execrows
--- 同じユーザー、番組、話、記録先の組は、1 回だけ記録する。既にあれば何もしない。
--- 番組によらず手で記録した話 (service_id が 0。#1232) と同じ話は、記録できなかったもののほかにあれば、番組を見ても記録しない。
--- 手で記録するときも、同じ話の記録があれば記録しない。
+-- 同じユーザー、番組、エピソード、記録先の組は、1 回だけ記録する。既にあれば何もしない。
+-- 番組によらず手で記録したエピソード (service_id が 0。#1232) と同じエピソードは、記録できなかったもののほかにあれば、番組を見ても記録しない。
+-- 手で記録するときも、同じエピソードの記録があれば記録しない。
 INSERT INTO anime_records (
   id, user_id, service_id, start_at, destination, syobocal_tid, episode_number, subtitle, is_first, is_last,
   program_name, state, created_at, updated_at
@@ -97,12 +97,12 @@ WHERE NOT EXISTS (
 ON CONFLICT (user_id, service_id, start_at, destination, syobocal_tid, episode_number) DO NOTHING;
 
 -- name: RetryFailedAnimeRecord :many
--- 記録できなかった (failed の) 同じユーザー、番組、話、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
+-- 記録できなかった (failed の) 同じユーザー、番組、エピソード、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
 UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, updated_at = @now
 WHERE f.user_id = @user_id AND f.service_id = @service_id AND f.start_at = @start_at AND f.destination = @destination
   AND f.syobocal_tid = @syobocal_tid AND f.episode_number IS NOT DISTINCT FROM sqlc.narg(episode_number)::double precision
   AND f.state = 'failed'
-  -- InsertAnimeRecord と同じく、番組によらず手で記録した同じ話が記録済みか送る途中なら、戻さない。
+  -- InsertAnimeRecord と同じく、番組によらず手で記録した同じエピソードが記録済みか送る途中なら、戻さない。
   AND NOT EXISTS (
     SELECT 1 FROM anime_records r
     WHERE r.user_id = @user_id AND r.destination = @destination AND r.syobocal_tid = @syobocal_tid

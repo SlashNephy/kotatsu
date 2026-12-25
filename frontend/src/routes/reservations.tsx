@@ -21,6 +21,7 @@ import {
   CalendarX,
   CirclePause,
   CirclePlay,
+  CircleStop,
   Clock,
   EllipsisVertical,
   ListChecks,
@@ -50,6 +51,7 @@ import {
 } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
+import { StopRecordingDialog } from '../recordings/StopRecordingDialog';
 import { groupByDay, needsAttention } from '../reservations/timeline';
 import type { reservationsDeleteManyMutation } from './__generated__/reservationsDeleteManyMutation.graphql';
 import type { reservationsDeleteMutation } from './__generated__/reservationsDeleteMutation.graphql';
@@ -142,15 +144,15 @@ const query = graphql`
 `;
 
 type ReservationsSearch = {
-  // watch は、録画の予約の代わりに、視聴予約の一覧を出すかどうか (設計書 4.8)。
+  // watch は、録画予約の代わりに、視聴予約の一覧を出すかどうか (設計書 4.8)。
   watch?: boolean;
-  // skipped は、録画の予約の代わりに、重複の回避で予約しなかった番組の一覧を出すかどうか (設計書 4.4、#469)。
+  // skipped は、録画予約の代わりに、重複の回避で予約しなかった番組の一覧を出すかどうか (設計書 4.4、#469)。
   skipped?: boolean;
-  // wishlist は、録画の予約の代わりに、見たいリストの作品の放送の候補を出すかどうか (設計書 3.8、#928)。
+  // wishlist は、録画予約の代わりに、見たいリストの作品の放送の候補を出すかどうか (設計書 3.8、#928)。
   wishlist?: boolean;
-  // following は、録画の予約の代わりに、フォロー中の人が見ている作品の放送の候補を出すかどうか (設計書 3.8、#1968)。
+  // following は、録画予約の代わりに、フォロー中の人が見ている作品の放送の候補を出すかどうか (設計書 3.8、#1968)。
   following?: boolean;
-  // time は、録画の予約のうち、時刻予約だけを、期間を区切らずに出すかどうか (#2558)。
+  // time は、録画予約のうち、時刻予約だけを、期間を区切らずに出すかどうか (#2558)。
   time?: boolean;
   // problems は、録画が欠ける見込みの予約だけを出すかどうか。
   problems?: boolean;
@@ -211,7 +213,7 @@ const timeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// kinds は、予約の種類ごとの、行の先頭のアイコンと名前。ルール予約と手動の予約を見分けられるようにする。
+// kinds は、予約の種類ごとの、行の先頭のアイコンと名前。ルール予約とそれ以外の予約を見分けられるようにする。
 // ルール予約は、ルールの画面と同じアイコンにする。
 const kinds: Record<
   string,
@@ -275,7 +277,7 @@ function ReservationsPage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('reservations.title')}</Title>
-      {/* 録画の予約は家族で共有し、視聴予約はユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
+      {/* 録画予約は家族で共有し、視聴予約はユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
       <Tabs
         value={tab}
         onChange={(value) =>
@@ -362,7 +364,7 @@ function WishlistTab() {
   );
 }
 
-// Reservations は、録画の予約の一覧。kinds を渡すと、その種類の予約だけを出す (時刻予約のタブ。#2558)。
+// Reservations は、録画予約の一覧。kinds を渡すと、その種類の予約だけを出す (時刻予約のタブ。#2558)。
 function Reservations({
   range,
   kinds,
@@ -408,9 +410,12 @@ function Reservations({
   } | null>('more', null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
+  // reloads は、一覧を読み直した回数。続きを読み込む間に読み直したら、読み込んだ続きを破棄する。
+  const reloads = useRef(0);
   // reload は、一覧を読み直す。時刻予約を作ったり時刻を変えたりすると、並びと割り当てが変わる。
   // 読み込んだ続きは、読み直しで並びが変わるので破棄する。
   const reload = () => {
+    reloads.current++;
     setMore(null);
     startTransition(() => setFetchKey((key) => key + 1));
   };
@@ -430,6 +435,7 @@ function Reservations({
   const next = extra !== null ? extra.next : (data.reservations.pageInfo.endCursor ?? null);
   const hasMore = extra !== null ? extra.next !== null : data.reservations.pageInfo.hasNextPage;
   const loadMore = async () => {
+    const reloaded = reloads.current;
     setLoadingMore(true);
     setMoreError(false);
     try {
@@ -438,13 +444,22 @@ function Reservations({
         first: pageSize,
         after: next,
       }).toPromise();
-      if (page !== undefined) {
-        setMore({
-          key: filterKey,
-          nodes: [...(extra?.nodes ?? []), ...page.reservations.edges.map((edge) => edge.node)],
-          next: page.reservations.pageInfo.hasNextPage
-            ? (page.reservations.pageInfo.endCursor ?? null)
-            : null,
+      if (page !== undefined && reloaded === reloads.current) {
+        // 読み込む間に切り替えた有効と無効を戻さないよう、押したときの続きではなく、今の続きに足す。
+        // 読み込む間に続きを破棄していたら、間の予約が抜けるので足さない。
+        setMore((current) => {
+          const shown = current?.key === filterKey ? current : null;
+          if (shown?.next !== extra?.next) {
+            return current;
+          }
+
+          return {
+            key: filterKey,
+            nodes: [...(shown?.nodes ?? []), ...page.reservations.edges.map((edge) => edge.node)],
+            next: page.reservations.pageInfo.hasNextPage
+              ? (page.reservations.pageInfo.endCursor ?? null)
+              : null,
+          };
         });
       }
     } catch {
@@ -454,6 +469,9 @@ function Reservations({
     }
   };
   const [deleting, setDeleting] = useState<Reservation | null>(null);
+  // dialog は、行のメニューから開いたダイアログと、その予約。読み直しで行が外れたり、放送が始まって別の見出しの下へ移ったりしても、
+  // 入力を失わないよう、行ではなくここで持つ。
+  const [dialog, setDialog] = useState<{ kind: RowDialog; reservation: Reservation } | null>(null);
   const canEdit = data.viewer.role !== 'VIEWER';
   // selecting は、まとめて操作する予約を選んでいるかどうか。selected は、選んだ予約の ID (#471)。
   const [selecting, setSelecting] = useState(false);
@@ -570,7 +588,7 @@ function Reservations({
       onAir={reservation.startMs <= now}
       canEdit={canEdit}
       onChanged={(enabled) => setEnabled(reservation.id, enabled)}
-      onRescheduled={reload}
+      onOpen={(kind) => setDialog({ kind, reservation })}
       onDelete={() => setDeleting(reservation)}
       selection={
         selecting
@@ -750,7 +768,7 @@ function Reservations({
                 ? t('reservations.empty')
                 : t('reservations.timeEmpty')
           }
-          // 視聴者は予約を作れないので、作成を勧めない (#2546)。
+          // 視聴者ロールのユーザーは予約を作れないので、作成を勧めない (#2546)。
           hint={
             problems
               ? undefined
@@ -793,12 +811,45 @@ function Reservations({
           {t('reservations.more')}
         </Button>
       )}
+      {dialog?.kind === 'settings' && (
+        <ReservationSettingsDialog id={dialog.reservation.id} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'time' && (
+        <TimeReservationDialog
+          reservation={dialog.reservation}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === 'stop' && (
+        <StopRecordingDialog
+          reservationId={dialog.reservation.id}
+          byRule={dialog.reservation.kind === 'RULE'}
+          name={dialog.reservation.name}
+          onClose={() => setDialog(null)}
+          onStopped={(kept) => {
+            setDialog(null);
+            if (kept) {
+              setEnabled(dialog.reservation.id, false);
+            } else {
+              setRemoved((current) => new Set(current).add(dialog.reservation.id));
+            }
+          }}
+        />
+      )}
       {deleting !== null && (
         <DeleteDialog
           reservation={deleting}
           onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            setRemoved((current) => new Set(current).add(deleting.id));
+          onDeleted={(kept) => {
+            if (kept) {
+              reload();
+            } else {
+              setRemoved((current) => new Set(current).add(deleting.id));
+            }
             setDeleting(null);
           }}
         />
@@ -807,13 +858,15 @@ function Reservations({
   );
 }
 
+// RowDialog は、行のメニューから開くダイアログ。録画の設定、時刻予約の時刻と名前の変更、録画の中止の確認。
+type RowDialog = 'settings' | 'time' | 'stop';
+
 type RowProps = {
   reservation: Reservation;
   onAir: boolean;
   canEdit: boolean;
   onChanged: (enabled: boolean) => void;
-  // onRescheduled は、時刻予約の時刻を変えたときに呼ぶ。並びと割り当てが変わるので、一覧を読み直す。
-  onRescheduled: () => void;
+  onOpen: (dialog: RowDialog) => void;
   onDelete: () => void;
   // selection は、まとめて操作する予約を選んでいるときの、この行の選択 (#471)。選んでいなければ undefined。
   selection?: { checked: boolean; onToggle: () => void };
@@ -842,7 +895,7 @@ function ReservationRow({
   onAir,
   canEdit,
   onChanged,
-  onRescheduled,
+  onOpen,
   onDelete,
   selection,
 }: RowProps) {
@@ -856,9 +909,6 @@ function ReservationRow({
     }
   `);
   const [toggleError, setToggleError] = useState(false);
-  const [editing, setEditing] = useState(false);
-  // editingTime は、時刻予約の時刻と名前を変えるダイアログを出しているかどうか。
-  const [editingTime, setEditingTime] = useState(false);
   const state = reservation.assignment.state;
   const attention = needsAttention(state, reservation.enabled);
   const planned = plannedRange(reservation);
@@ -988,7 +1038,7 @@ function ReservationRow({
             <Menu.Dropdown>
               <Menu.Item
                 leftSection={<SlidersHorizontal size={14} aria-hidden />}
-                onClick={() => setEditing(true)}
+                onClick={() => onOpen('settings')}
               >
                 {t('reservations.settings.open')}
               </Menu.Item>
@@ -996,25 +1046,37 @@ function ReservationRow({
               {reservation.kind === 'TIME' && (
                 <Menu.Item
                   leftSection={<PencilLine size={14} aria-hidden />}
-                  onClick={() => setEditingTime(true)}
+                  onClick={() => onOpen('time')}
                 >
                   {t('reservations.time.edit')}
                 </Menu.Item>
               )}
-              <Menu.Item
-                leftSection={
-                  reservation.enabled ? (
-                    <CirclePause size={14} aria-hidden />
-                  ) : (
-                    <CirclePlay size={14} aria-hidden />
-                  )
-                }
-                onClick={toggle}
-              >
-                {t(reservation.enabled ? 'reservations.disable' : 'reservations.enable')}
-              </Menu.Item>
+              {/* 録画中の予約は、無効にするか消すと録画が止まるので、「録画を中止」にまとめて、確認してから止める。 */}
+              {recording && (
+                <Menu.Item
+                  color="red"
+                  leftSection={<CircleStop size={14} aria-hidden />}
+                  onClick={() => onOpen('stop')}
+                >
+                  {t('recordings.stop.title')}
+                </Menu.Item>
+              )}
+              {!recording && (
+                <Menu.Item
+                  leftSection={
+                    reservation.enabled ? (
+                      <CirclePause size={14} aria-hidden />
+                    ) : (
+                      <CirclePlay size={14} aria-hidden />
+                    )
+                  }
+                  onClick={toggle}
+                >
+                  {t(reservation.enabled ? 'reservations.disable' : 'reservations.enable')}
+                </Menu.Item>
+              )}
               {/* ルール予約は、消しても次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。 */}
-              {reservation.kind !== 'RULE' && (
+              {!recording && reservation.kind !== 'RULE' && (
                 <Menu.Item
                   color="red"
                   leftSection={<Trash2 size={14} aria-hidden />}
@@ -1035,7 +1097,7 @@ function ReservationRow({
       {reservation.enabled && attention && (
         <ConflictCompareLink reservationId={reservation.id} className={classes.peers} />
       )}
-      {/* 録り始めに同じ回を録画済みと分かって、Kotatsu が無効にした予約は、理由を番組名の下に出す (#1500)。 */}
+      {/* 録り始めに同じエピソードを録画済みと分かって、Kotatsu が無効にした予約は、理由を番組名の下に出す (#1500)。 */}
       {!reservation.enabled && reservation.disabledReason === 'RECORDED_EPISODE' && (
         <Text size="xs" c="dimmed" className={classes.reason}>
           {reservation.disabledService == null
@@ -1050,19 +1112,6 @@ function ReservationRow({
           {t('reservations.toggleError')}
         </Text>
       )}
-      {editing && (
-        <ReservationSettingsDialog id={reservation.id} onClose={() => setEditing(false)} />
-      )}
-      {editingTime && (
-        <TimeReservationDialog
-          reservation={reservation}
-          onClose={() => setEditingTime(false)}
-          onSaved={() => {
-            setEditingTime(false);
-            onRescheduled();
-          }}
-        />
-      )}
     </Box>
   );
 }
@@ -1070,7 +1119,8 @@ function ReservationRow({
 type DeleteProps = {
   reservation: Reservation;
   onClose: () => void;
-  onDeleted: () => void;
+  // onDeleted の kept は、ルールに一致する予約などで、消さずに無効にしたかどうか。
+  onDeleted: (kept: boolean) => void;
 };
 
 // DeleteDialog は、番組予約や時刻予約を消す前に確認する。ルール予約は、行のスイッチで無効にする。
@@ -1083,6 +1133,7 @@ function DeleteDialog({ reservation, onClose, onDeleted }: DeleteProps) {
         id
         reservation {
           id
+          kind
           enabled
         }
       }
@@ -1116,8 +1167,10 @@ function DeleteDialog({ reservation, onClose, onDeleted }: DeleteProps) {
             onClick={() =>
               commit({
                 variables: { id: reservation.id },
-                onCompleted: (_response, errors) =>
-                  errors != null && errors.length > 0 ? setError(true) : onDeleted(),
+                onCompleted: (response, errors) =>
+                  errors != null && errors.length > 0
+                    ? setError(true)
+                    : onDeleted(response.deleteReservation.reservation != null),
                 onError: () => setError(true),
               })
             }

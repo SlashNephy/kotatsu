@@ -1,7 +1,7 @@
 // Package dramarecord は、Kotatsu で見たドラマを Simkl に記録し、Simkl のウォッチリストを取り込む (#1649、設計書 3.9)。
 //
 // アニメの記録 (animerecord) と同じく、管理者が記録先に登録したアプリで、利用者が自分のアカウントを OAuth で繋ぐ。
-// 作品と話は、番組と録画に結びついた TMDB の作品とシーズンと話 (#1651) で指す。アニメの記録先はしょぼいカレンダーの作品と話数で
+// 作品とエピソードは、番組と録画に結びついた TMDB の作品とシーズンとエピソード (#1651) で指す。アニメの記録先はしょぼいカレンダーの作品と話数で
 // 記録するので、記録先の interface は分け、ドラマの記録先は Destination の裏に置く。
 package dramarecord
 
@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	// ErrPermanent は、送り直しても変わらないこと (作品や話が見つからない、トークンが使えないなど) を表す。
+	// ErrPermanent は、送り直しても変わらないこと (作品やエピソードが見つからない、トークンが使えないなど) を表す。
 	ErrPermanent = errors.New("the request cannot be completed")
 	// ErrUnknownDestination は、知らない記録先であることを表す。
 	ErrUnknownDestination = errors.New("unknown destination")
@@ -55,7 +55,7 @@ type Token struct {
 	ExpiresIn time.Duration
 }
 
-// Episode は、記録する 1 話。TMDB のシーズンと話の番号で指す。
+// Episode は、記録するエピソード 1 つ。TMDB のシーズンとエピソードの番号で指す。
 type Episode struct {
 	Season int32
 	Number int32
@@ -63,7 +63,7 @@ type Episode struct {
 	WatchedAt time.Time
 }
 
-// EpisodeKey は、シーズンと話の番号の組。
+// EpisodeKey は、シーズンとエピソードの番号の組。
 type EpisodeKey struct {
 	Season int32
 	Number int32
@@ -73,7 +73,7 @@ type EpisodeKey struct {
 type Recorded struct {
 	// URL は、記録した作品の、記録先のページ。分からなければ空。
 	URL string
-	// NotFound は、記録先が見つけられなかった話。作品が見つからなければ、送ったすべての話。
+	// NotFound は、記録先が見つけられなかったエピソード。作品が見つからなければ、送ったすべてのエピソード。
 	NotFound []EpisodeKey
 	// Status は、記録先が作品を置いたウォッチリストの状態 (watching など)。分からなければ空。
 	Status string
@@ -122,7 +122,7 @@ type Destination interface {
 	AccountName(ctx context.Context, app *App, accessToken string) (string, error)
 	// Revoke は、トークンを無効にする。
 	Revoke(ctx context.Context, app *App, token string) error
-	// RecordEpisodes は、TMDB の作品 seriesID の話 episodes を見たことを、1 回の問い合わせで記録する。
+	// RecordEpisodes は、TMDB の作品 seriesID のエピソード episodes を見たことを、1 回の問い合わせで記録する。
 	RecordEpisodes(ctx context.Context, app *App, accessToken string, seriesID int32, episodes []*Episode) (*Recorded, error)
 	// Activities は、ウォッチリストが最後に変わった日時を返す。
 	Activities(ctx context.Context, app *App, accessToken string) (*Activities, error)

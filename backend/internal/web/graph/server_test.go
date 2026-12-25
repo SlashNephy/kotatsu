@@ -24,7 +24,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/lib/password"
 	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
@@ -136,10 +135,9 @@ func startChanges(tb testing.TB, pool *pgxpool.Pool) *notify.Broadcaster {
 func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixture {
 	tb.Helper()
 
-	pool, err := database.Open(tb.Context(), databasetest.New(tb))
+	pool, err := database.Open(tb.Context(), databasetest.NewMigrated(tb))
 	require.NoError(tb, err)
 	tb.Cleanup(pool.Close)
-	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	clk := clocktest.NewFake(testNow())
 	user, err := auth.NewUsers(clk).Create(tb.Context(), pool, &auth.NewUser{
@@ -672,12 +670,15 @@ func TestQueryTokensAreLimited(t *testing.T) {
 	}
 }
 
-// TestSubscriptionOverSSE は、subscription が SSE で届くことを確認する。
+// TestSubscriptionOverSSE は、subscription が SSE で届き、送るものがない間も、接続を保つためのコメントが一定の間隔で届くことを確認する (#3069)。
+// 何も送らないと、無通信の接続を切るリバースプロキシが購読を切る。
 func TestSubscriptionOverSSE(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond})
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { heartbeat }"}`))
+	f := newFixtureWith(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond}, true)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { viewerSettingsChanged }"}`))
 	require.NoError(t, err)
 	r.Header.Set("Content-Type", contentTypeJSON)
 	r.Header.Set("Accept", "text/event-stream")
@@ -690,16 +691,20 @@ func TestSubscriptionOverSSE(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Contains(t, resp.Header.Get("Content-Type"), "text/event-stream")
 
-	// 2 回分の時刻が、SSE の next イベントとして届く。
+	// 今のバージョンが SSE の next イベントとして 1 回届いた後は、設定が変わらないので、コメントだけが届く。
 	scanner := bufio.NewScanner(resp.Body)
-	events := 0
-	for scanner.Scan() && events < 2 {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "data: ") && strings.Contains(line, `"heartbeat":"2026-10-10T12:10:00Z"`) {
+	events, pings := 0, 0
+	for pings < 2 && scanner.Scan() {
+		switch line := scanner.Text(); {
+		case strings.HasPrefix(line, "data: "):
+			assert.Contains(t, line, `"viewerSettingsChanged":0`)
 			events++
+		case line == ": ping" && events > 0:
+			pings++
 		}
 	}
-	assert.Equal(t, 2, events)
+	assert.Equal(t, 1, events)
+	assert.Equal(t, 2, pings)
 }
 
 // TestSubscriptionEndsWhenSessionIsRevoked は、接続中の subscription (SSE) が、セッションを失効させたら切れることを確認する。
@@ -718,10 +723,10 @@ func TestSubscriptionEndsWhenSessionIsRevoked(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			f := newFixture(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond})
+			f := newFixtureWith(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond}, true)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			r, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { heartbeat }"}`))
+			r, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { viewerSettingsChanged }"}`))
 			require.NoError(t, err)
 			r.Header.Set("Content-Type", contentTypeJSON)
 			r.Header.Set("Accept", "text/event-stream")

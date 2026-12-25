@@ -35,7 +35,8 @@ const (
 	// 前に問い合わせてからこの長さがたっていなければ、取り込み直さない。タブの切り替えや読み込み直しで続けて開いても、
 	// 記録先への問い合わせを 1 回にまとめるためである。
 	WishlistOpenInterval = time.Minute
-	// WishlistNotifyChannel は、見たいリストか、フォローしている人が見ている作品を取り込み終えたことを通知するチャンネル (#2298)。
+	// WishlistNotifyChannel は、見たいリストか、フォローしている人が見ている作品を取り込み終えたことと (#2298)、
+	// エピソードを記録して見たいリストの進み具合を進めたことを通知するチャンネル。
 	// 視聴管理の画面と、予約の画面の「見たいリスト」「フォロー中の人が見ている」のタブが、読み直すのに使う。
 	WishlistNotifyChannel = "anime_wishlist"
 	// WishlistRetryInterval は、取り込めなかった見たいリストを、問い合わせ直すまでの間隔 (付録 A)。
@@ -90,7 +91,7 @@ type WishlistBroadcast struct {
 	Name      string
 	// Preferred は、録るのに選ぶサービスの放送かどうか。作品の最初の放送のサービスを選ぶ。
 	// 予約のある作品 (WishlistWork.Covered) では、どの放送も選ばない。録る放送は、もう決まっているため。
-	// 重複の回避 (設計書 4.4) を付けたルールで録ると、最初に録った放送のほかは、同じ番組名を録画済みとして見送るため。
+	// 重複の回避 (設計書 4.4) を付けたルールで録ると、最初に録った放送のほかは、同じ番組名を録画済みとしてスキップするため。
 	Preferred bool
 }
 
@@ -105,7 +106,7 @@ type WishlistWork struct {
 	Broadcasts []*WishlistBroadcast
 	// ReservedBroadcasts は、予約のある放送の数。候補からは外す。
 	ReservedBroadcasts int
-	// Covered は、これからの放送のどれかに予約 (ルール予約か手動の予約) があるか、放送のどれかから作るルールと同じ
+	// Covered は、これからの放送のどれかに予約 (ルール予約、番組予約、リレー予約) があるか、放送のどれかから作るルールと同じ
 	// キーワードとサービスのルール (無効なものも含む) がもうあるかどうか。予約済みの作品からは、ルールを作らせない。
 	// 同じ作品のルールを二重に作らないため。ルールの照合が予約を作る前や、重複の回避で予約しなかった放送でも、ルールで見分ける。
 	Covered bool
@@ -482,11 +483,11 @@ func (s *Service) Wishlist(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	sources, err := wishlistSources(ctx, q, rows)
+	mappings, err := wishlistMappings(ctx, q, rows)
 	if err != nil {
 		return nil, err
 	}
-	works, err := s.candidateWorks(ctx, q, sources)
+	works, err := s.candidateWorks(ctx, q, groupWishlistSources(rows, mappings))
 	if err != nil {
 		return nil, err
 	}
@@ -519,28 +520,35 @@ func (s *Service) candidateWorks(ctx context.Context, q *sqlc.Queries, sources m
 	return pickWishlistWorks(sources, programs, reserved, rules), nil
 }
 
-// wishlistSources は、見たいリストの作品を、TID ごとにまとめる。対応のない作品は外す。
-func wishlistSources(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlistEntry) (map[int32][]*WishlistSource, error) {
-	annict, anilist := []int32{}, []int32{}
-	byKey := map[string]*sqlc.AnimeWishlistEntry{}
-	for i := range rows {
-		row := &rows[i]
-		switch row.Destination {
-		case DestinationAnnict:
-			annict = append(annict, row.WorkID)
-		case DestinationAniList:
-			anilist = append(anilist, row.WorkID)
-		}
-		byKey[wishlistKey(row.Destination, row.WorkID)] = row
-	}
-	sources := map[int32][]*WishlistSource{}
+// wishlistMappings は、見たいリストの作品 rows の、作品 ID と TID の対応を返す。
+func wishlistMappings(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlistEntry) ([]sqlc.ListAnimeWorksByExternalIDsRow, error) {
 	if len(rows) == 0 {
-		return sources, nil
+		return []sqlc.ListAnimeWorksByExternalIDsRow{}, nil
 	}
-	works, err := q.ListAnimeWorksByExternalIDs(ctx, sqlc.ListAnimeWorksByExternalIDsParams{AnnictWorkIds: annict, AnilistIds: anilist})
+	annict, anilist := []int32{}, []int32{}
+	for i := range rows {
+		switch rows[i].Destination {
+		case DestinationAnnict:
+			annict = append(annict, rows[i].WorkID)
+		case DestinationAniList:
+			anilist = append(anilist, rows[i].WorkID)
+		}
+	}
+	mappings, err := q.ListAnimeWorksByExternalIDs(ctx, sqlc.ListAnimeWorksByExternalIDsParams{AnnictWorkIds: annict, AnilistIds: anilist})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the anime works of the wishlist: %w", err)
 	}
+
+	return mappings, nil
+}
+
+// groupWishlistSources は、見たいリストの作品 rows を、作品 ID の対応 mappings で TID ごとにまとめる。対応のない作品は外す。
+func groupWishlistSources(rows []sqlc.AnimeWishlistEntry, mappings []sqlc.ListAnimeWorksByExternalIDsRow) map[int32][]*WishlistSource {
+	byKey := map[string]*sqlc.AnimeWishlistEntry{}
+	for i := range rows {
+		byKey[wishlistKey(rows[i].Destination, rows[i].WorkID)] = &rows[i]
+	}
+	sources := map[int32][]*WishlistSource{}
 	add := func(tid int32, destination string, id *int32) {
 		if id == nil {
 			return
@@ -555,9 +563,9 @@ func wishlistSources(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWish
 		}
 		sources[tid] = append(sources[tid], &WishlistSource{Destination: destination, WorkID: *id, Status: row.Status, Title: row.Title})
 	}
-	for i := range works {
-		add(works[i].SyobocalTid, DestinationAnnict, works[i].AnnictWorkID)
-		add(works[i].SyobocalTid, DestinationAniList, works[i].AnilistID)
+	for i := range mappings {
+		add(mappings[i].SyobocalTid, DestinationAnnict, mappings[i].AnnictWorkID)
+		add(mappings[i].SyobocalTid, DestinationAniList, mappings[i].AnilistID)
 	}
 	for _, list := range sources {
 		slices.SortFunc(list, func(a, b *WishlistSource) int {
@@ -565,7 +573,7 @@ func wishlistSources(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWish
 		})
 	}
 
-	return sources, nil
+	return sources
 }
 
 func wishlistKey(destination string, workID int32) string {
@@ -623,7 +631,7 @@ func reservedWishlistPrograms(ctx context.Context, q *sqlc.Queries, programs []s
 //   - 同じイベントを共有する番組 (メインチャンネルとサブチャンネルなど) が並んだら、ルールの照合 (設計書 4.4) と同じく、
 //     サービス ID の最も小さい 1 つだけを残す。
 //   - 放送の早い順 (同じ時刻なら番組表と同じサービスの並び順。#2501) に並べ、最初の放送のサービスを、録るのに選ぶサービスにする。
-//     重複の回避を付けたルールは、最初に録った放送のほかを、同じ番組名を録画済みとして見送るため。
+//     重複の回避を付けたルールは、最初に録った放送のほかを、同じ番組名を録画済みとしてスキップするため。
 //   - 予約のある放送が 1 つでもある作品と、放送のどれかから作るルールと同じキーワードとサービスのルールが rules にある作品は、
 //     予約済み (Covered) とし、録るサービスを選ばない。録る放送は、もう決まっているため。
 //   - 予約していない放送のない作品は、候補にしない。
@@ -719,7 +727,7 @@ func workTitle(sources []*WishlistSource, first *WishlistBroadcast) string {
 var bracketedMarks = regexp.MustCompile(`\[[^\[\]]{1,3}\]`)
 
 // ruleKeyword は、ルールのキーワードにする作品名を、番組名から読む。話数の前を作品名にし (設計書 3.8 の番組名の解析)、
-// 話数が書かれていなければ、マークを除いた番組名をそのまま使う。話数まで入れると、その話にしか一致しないので、話数は入れない。
+// 話数が書かれていなければ、マークを除いた番組名をそのまま使う。話数まで入れると、そのエピソードにしか一致しないので、話数は入れない。
 //
 // マークを除いた番組名が、正規化した番組名のひと続きの部分でなければ (途中にマークがある、空白が続くなど)、元の番組に一致しないので、
 // 正規化した番組名をマークで区切った、最初の空でない部分を使う (#1984)。ひと続きの部分になるときは、作ったルールとの照合
@@ -824,7 +832,7 @@ func (s *Service) CreateWishlistRule(
 
 // RuleCandidate は、候補 wishlist から、ルールを作る TID tid の作品を返す。
 // 候補になければ ErrWishlistWorkNotFound を、放送のどれかに予約があれば ErrWishlistWorkCovered を返す。
-// 予約済みの作品 (WishlistWork.Covered) には、ルールか手動の予約で録る放送が決まっているので、ルールを重ねて作らせない。
+// 予約済みの作品 (WishlistWork.Covered) には、ルールか予約で録る放送が決まっているので、ルールを重ねて作らせない。
 func RuleCandidate(wishlist *Wishlist, tid int32) (*WishlistWork, error) {
 	for _, work := range wishlist.Works {
 		if work.TID != tid {
@@ -843,7 +851,7 @@ func RuleCandidate(wishlist *Wishlist, tid int32) (*WishlistWork, error) {
 // WishlistRuleInput は、候補の作品 work を録るルールの入力を作る (#928)。条件は、最初の放送から決める。
 //
 // ルールは作品 (TID) では照合できない (ルールの条件は番組の項目だけを見る。設計書 4.2) ので、最初の放送の番組名から読んだ作品名を
-// 番組名のキーワードにし、最初の放送のサービスに限る。重複の回避、その期間、イベントリレーへの追従、同じ回をまとめるかどうかは、
+// 番組名のキーワードにし、最初の放送のサービスに限る。重複の回避、その期間、イベントリレーへの追従、同じエピソードをまとめるかどうかは、
 // ルールを作るときの既定値 (設計書 4.2) に従う。時間帯は、放送の延期や特番で外れると録り逃すので、条件に入れない。
 func WishlistRuleInput(work *WishlistWork, defaults *settings.RuleDefaults) *rule.Input {
 	first := work.Broadcasts[0]
@@ -860,9 +868,9 @@ func WishlistRuleInput(work *WishlistWork, defaults *settings.RuleDefaults) *rul
 		ValidFrom: nil, ValidUntil: nil,
 		AvoidDuplicates: defaults.AvoidDuplicates, DuplicateWindowDays: defaults.DuplicateWindowDays, FollowEventRelay: defaults.FollowEventRelay,
 		BundleSameEpisodes: defaults.BundleSameEpisodes,
-		// 前の回を録らない設定は、ルールを作るときの既定値に持たず、切で作る (#1499)。
+		// 前のエピソードを録らない設定は、ルールを作るときの既定値に持たず、切で作る (#1499)。
 		SkipEarlierEpisodes: false,
-		// 取り込んだルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
+		// インポートしたルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
 		GroupID:   nil,
 		KeepGroup: false,
 	}

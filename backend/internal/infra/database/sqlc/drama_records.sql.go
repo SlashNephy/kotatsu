@@ -326,7 +326,7 @@ type InsertDramaRecordParams struct {
 	Now           time.Time
 }
 
-// 同じユーザー、番組、話、記録先の組は、1 回だけ記録する。既にあれば何もしない。
+// 同じユーザー、番組、エピソード、記録先の組は、1 回だけ記録する。既にあれば何もしない。
 func (q *Queries) InsertDramaRecord(ctx context.Context, arg InsertDramaRecordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertDramaRecord,
 		arg.ID,
@@ -595,7 +595,8 @@ func (q *Queries) ListPendingDramaRecords(ctx context.Context, arg ListPendingDr
 
 const listPendingDramaWatchlistImports = `-- name: ListPendingDramaWatchlistImports :many
 SELECT i.user_id, i.destination, i.tmdb_series_id, i.simkl_id, i.status, i.applied, i.updated_at, (EXISTS (SELECT 1 FROM program_drama_matches p WHERE p.tmdb_series_id = i.tmdb_series_id)
-  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked
+  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked,
+  EXISTS (SELECT 1 FROM drama_watchlist_entries e WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id) AS listed
 FROM drama_watchlist_imports i
 WHERE i.user_id = $1 AND i.destination = $2 AND NOT i.applied
 ORDER BY i.tmdb_series_id
@@ -615,9 +616,10 @@ type ListPendingDramaWatchlistImportsRow struct {
 	Applied      bool
 	UpdatedAt    time.Time
 	Linked       bool
+	Listed       bool
 }
 
-// まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうかも返す。
+// まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうか (linked) と、既に見ている作品にあるかどうか (listed) も返す。
 func (q *Queries) ListPendingDramaWatchlistImports(ctx context.Context, arg ListPendingDramaWatchlistImportsParams) ([]ListPendingDramaWatchlistImportsRow, error) {
 	rows, err := q.db.Query(ctx, listPendingDramaWatchlistImports, arg.UserID, arg.Destination)
 	if err != nil {
@@ -636,6 +638,7 @@ func (q *Queries) ListPendingDramaWatchlistImports(ctx context.Context, arg List
 			&i.Applied,
 			&i.UpdatedAt,
 			&i.Linked,
+			&i.Listed,
 		); err != nil {
 			return nil, err
 		}
@@ -781,6 +784,38 @@ func (q *Queries) UpdateDramaRecordTokens(ctx context.Context, arg UpdateDramaRe
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateDramaWatchlistImportAfterRecord = `-- name: UpdateDramaWatchlistImportAfterRecord :exec
+UPDATE drama_watchlist_imports i SET status = $1, updated_at = $2
+WHERE i.user_id = $3 AND i.destination = $4 AND i.tmdb_series_id = $5 AND i.applied
+  AND NOT EXISTS (
+    SELECT 1 FROM drama_watchlist_entries e
+    WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id
+      AND e.status = CASE i.status WHEN 'watching' THEN 'watching' WHEN 'plantowatch' THEN 'wanna_watch' END
+  )
+`
+
+type UpdateDramaWatchlistImportAfterRecordParams struct {
+	Status       string
+	Now          time.Time
+	UserID       uuid.UUID
+	Destination  string
+	TmdbSeriesID int32
+}
+
+// Kotatsu から記録して、もう取り込んだ作品の状態を Simkl が変えたとき (中断した作品を「見ている」に戻すなど)、変わった状態を
+// 読んだことにする。次の取り込みで、見ただけの作品を、見ている作品に足さないため。
+// 見ている作品にコピーしたまま残っている作品と、まだコピーしていない作品は変えず、次の取り込みで、変わった状態をコピーする。
+func (q *Queries) UpdateDramaWatchlistImportAfterRecord(ctx context.Context, arg UpdateDramaWatchlistImportAfterRecordParams) error {
+	_, err := q.db.Exec(ctx, updateDramaWatchlistImportAfterRecord,
+		arg.Status,
+		arg.Now,
+		arg.UserID,
+		arg.Destination,
+		arg.TmdbSeriesID,
+	)
+	return err
 }
 
 const upsertDramaRecordApp = `-- name: UpsertDramaRecordApp :exec

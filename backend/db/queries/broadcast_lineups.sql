@@ -22,9 +22,8 @@ ON CONFLICT (network_id, service_id) DO UPDATE SET
   has_events = excluded.has_events,
   observed_at = excluded.observed_at;
 
--- name: ListIdleBroadcastServices :many
--- 最後に読んだとき番組のなかった衛星のサービスを返す (#2034)。
-SELECT network_id, service_id
+-- name: ListBroadcastServiceActivities :many
+-- 衛星のサービスの、最後に読んだ番組の有無を返す (#2034)。
+SELECT network_id, service_id, has_events
 FROM broadcast_service_activities
-WHERE NOT has_events
 ORDER BY network_id, service_id;

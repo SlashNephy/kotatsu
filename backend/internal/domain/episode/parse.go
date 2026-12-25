@@ -10,16 +10,16 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 )
 
-// Source は、回を読む元の、放送か録画の項目。
+// Source は、エピソードを読む元の、放送か録画の項目。
 type Source struct {
 	// Name と Description は、正規化する前の番組名と概要。
 	Name        string
 	Description string
 	// Extended は、詳細の本文をつないだもの。概要が空のときだけ、概要の代わりに読む。
 	Extended string
-	// SeriesEpisode は、シリーズの記述子の話数。局が回として送っている値なので、番組名の話数より先に使う。
+	// SeriesEpisode は、シリーズの記述子の話数。局がエピソードの番号として送っている値なので、番組名の話数より先に使う。
 	SeriesEpisode *int32
-	// Anime は、しょぼいカレンダーの作品と話数 (設計書 3.8)。1 つの話に結びついたときだけ渡す。
+	// Anime は、しょぼいカレンダーの作品と話数 (設計書 3.8)。1 つのエピソードに結びついたときだけ渡す。
 	Anime *Anime
 }
 
@@ -29,7 +29,7 @@ type Anime struct {
 	Count float64
 }
 
-// Episode は、番組名と概要から読んだ回。文字列は、半角に寄せ、小文字にし、空白を除いて揃えたもの。
+// Episode は、番組名と概要から読んだエピソード。文字列は、半角に寄せ、小文字にし、空白を除いて揃えたもの。
 type Episode struct {
 	// Series は、作品名と編を揃えたもの (シリーズ名)。
 	Series string
@@ -48,15 +48,15 @@ type Episode struct {
 	UncertainSubtitle bool
 	// Fingerprint は、揃えた概要。概要が短ければ空。
 	Fingerprint string
-	// Key は、飾りのマークを除いて揃えた番組名。回の分からない放送を、同時刻の同じ番組名でまとめるのに使う。
+	// Key は、飾りのマークを除いて揃えた番組名。エピソードの分からない放送を、同時刻の同じ番組名でまとめるのに使う。
 	Key string
-	// Special は、番組名か概要に、総集編や特別編のような、通常の回でないマークがあるかどうか。
+	// Special は、番組名か概要に、総集編や特別編のような、通常のエピソードでないマークがあるかどうか。
 	Special bool
 	// Anime は、しょぼいカレンダーの作品と話数。なければ nil。
 	Anime *Anime
 }
 
-// Known は、回が分かる (話数かサブタイトルを読めたか、しょぼいカレンダーの話に結びついた) かどうかを返す。
+// Known は、エピソードが分かる (話数かサブタイトルを読めたか、しょぼいカレンダーのエピソードに結びついた) かどうかを返す。
 func (e *Episode) Known() bool {
 	return e.knownByTitle() || e.Anime != nil
 }
@@ -91,7 +91,7 @@ var (
 	trailingArcPattern = regexp.MustCompile(`\s(\S+編)$`)
 	// workFramePattern は、作品名の先頭の「アニメ」「ドラマ」の枠。地上波と BS で、先頭の枠名だけが違う局に合わせる。
 	workFramePattern = regexp.MustCompile(`^(?:アニメ|ドラマ)[A-Za-z]?(?:・|\s)+`)
-	// specialPattern は、通常の回でないマーク。大文字と小文字は区別しない。SP は前後に英字がないときだけ見る。
+	// specialPattern は、通常のエピソードでないマーク。大文字と小文字は区別しない。SP は前後に英字がないときだけ見る。
 	specialPattern = regexp.MustCompile(`(?i)総集編|特別[編篇版回]|番外|一挙|振り返り|スペシャル`)
 	spPattern      = regexp.MustCompile(`(?i)sp`)
 	// captionPattern は、字幕付きのマーク。
@@ -109,7 +109,7 @@ const (
 	kanjiDigits = "〇一二三四五六七八九"
 )
 
-// Parse は、番組名、概要、記述子の話数から、回を読む。
+// Parse は、番組名、概要、記述子の話数から、エピソードを読む。
 func Parse(src *Source) *Episode {
 	name := normalizeName(src.Name)
 	stripped := decorationPattern.ReplaceAllString(name, " ")
@@ -170,7 +170,7 @@ func normalizeName(name string) string {
 }
 
 // normalizeText は、番組名や概要を半角に寄せ、波ダッシュとダッシュの書き方を揃える (#2039)。
-// 局や回、チューナーサーバーで書き方が違うと、同じ作品の回が別のシリーズになり、概要の指紋やサブタイトルも一致しないからである。
+// 局やエピソード、チューナーサーバーで書き方が違うと、同じ作品のエピソードが別のシリーズになり、概要の指紋やサブタイトルも一致しないからである。
 //
 // NFKC は全角チルダ (U+FF5E) を ~ に、全角ハイフンマイナス (U+FF0D) を - にするが、波ダッシュ (U+301C) とダッシュの類は残す。
 // 波ダッシュは、EPGStation (StrUtil.toHalf) と同じく ~ にする。ダッシュの類は - にする。

@@ -1441,6 +1441,7 @@ type ComplexityRoot struct {
 		Recordings               func(childComplexity int, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) int
 		ReservationConflict      func(childComplexity int, reservation string, changes []*model.ReservationConflictChange) int
 		Reservations             func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) int
+		RuleConnection           func(childComplexity int, first int, after *string) int
 		RuleGroups               func(childComplexity int) int
 		RuleWarnings             func(childComplexity int, input model.RuleInput) int
 		Rules                    func(childComplexity int) int
@@ -1514,6 +1515,7 @@ type ComplexityRoot struct {
 		RecordedFrom             func(childComplexity int) int
 		RecordedUntil            func(childComplexity int) int
 		ReplacedProgramName      func(childComplexity int) int
+		ReservationID            func(childComplexity int) int
 		Rule                     func(childComplexity int) int
 		RuleName                 func(childComplexity int) int
 		ScrambleWarning          func(childComplexity int) int
@@ -1771,11 +1773,21 @@ type ComplexityRoot struct {
 		ValidUntil               func(childComplexity int) int
 	}
 
+	RuleConnection struct {
+		Edges    func(childComplexity int) int
+		PageInfo func(childComplexity int) int
+	}
+
 	RuleDefaults struct {
 		AvoidDuplicates     func(childComplexity int) int
 		BundleSameEpisodes  func(childComplexity int) int
 		DuplicateWindowDays func(childComplexity int) int
 		FollowEventRelay    func(childComplexity int) int
+	}
+
+	RuleEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	RuleGroup struct {
@@ -2025,7 +2037,6 @@ type ComplexityRoot struct {
 
 	Subscription struct {
 		DataChanged             func(childComplexity int) int
-		Heartbeat               func(childComplexity int) int
 		LiveStreamRates         func(childComplexity int, service string, session *model.LiveStreamSessionInput) int
 		PlayerCommands          func(childComplexity int, id string, after *string) int
 		PlayersChanged          func(childComplexity int) int
@@ -2492,6 +2503,7 @@ type QueryResolver interface {
 	ReservationConflict(ctx context.Context, reservation string, changes []*model.ReservationConflictChange) (*model.ReservationConflict, error)
 	Reservations(ctx context.Context, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) (*model.ReservationConnection, error)
 	Rules(ctx context.Context) ([]*model.Rule, error)
+	RuleConnection(ctx context.Context, first int, after *string) (*model.RuleConnection, error)
 	RuleGroups(ctx context.Context) ([]*model.RuleGroup, error)
 	RuleWarnings(ctx context.Context, input model.RuleInput) ([]*model.RuleWarning, error)
 	PreviewRule(ctx context.Context, input model.RuleInput, first int, after *string) (*model.ProgramConnection, error)
@@ -2581,7 +2593,6 @@ type SiteSearchResolver interface {
 	WatchReservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchReservations, error)
 }
 type SubscriptionResolver interface {
-	Heartbeat(ctx context.Context) (<-chan *time.Time, error)
 	ViewerEvents(ctx context.Context) (<-chan *model.ViewerEvent, error)
 	DataChanged(ctx context.Context) (<-chan *model.DataChange, error)
 	UnreadNotificationCount(ctx context.Context) (<-chan int, error)
@@ -8934,6 +8945,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Reservations(childComplexity, args["from"].(time.Time), args["to"].(time.Time), args["states"].([]domain.AssignmentState), args["kinds"].([]domain.ReservationKind), args["enabled"].(*bool), args["rule"].(*string), args["first"].(int), args["after"].(*string)), true
+	case "Query.ruleConnection":
+		if e.ComplexityRoot.Query.RuleConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Query_ruleConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.RuleConnection(childComplexity, args["first"].(int), args["after"].(*string)), true
 	case "Query.ruleGroups":
 		if e.ComplexityRoot.Query.RuleGroups == nil {
 			break
@@ -9385,6 +9407,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.ReplacedProgramName(childComplexity), true
+	case "Recording.reservationId":
+		if e.ComplexityRoot.Recording.ReservationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.ReservationID(childComplexity), true
 	case "Recording.rule":
 		if e.ComplexityRoot.Recording.Rule == nil {
 			break
@@ -10423,6 +10451,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Rule.ValidUntil(childComplexity), true
 
+	case "RuleConnection.edges":
+		if e.ComplexityRoot.RuleConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleConnection.Edges(childComplexity), true
+	case "RuleConnection.pageInfo":
+		if e.ComplexityRoot.RuleConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleConnection.PageInfo(childComplexity), true
+
 	case "RuleDefaults.avoidDuplicates":
 		if e.ComplexityRoot.RuleDefaults.AvoidDuplicates == nil {
 			break
@@ -10447,6 +10488,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RuleDefaults.FollowEventRelay(childComplexity), true
+
+	case "RuleEdge.cursor":
+		if e.ComplexityRoot.RuleEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleEdge.Cursor(childComplexity), true
+	case "RuleEdge.node":
+		if e.ComplexityRoot.RuleEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleEdge.Node(childComplexity), true
 
 	case "RuleGroup.createdAt":
 		if e.ComplexityRoot.RuleGroup.CreatedAt == nil {
@@ -11381,12 +11435,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.DataChanged(childComplexity), true
-	case "Subscription.heartbeat":
-		if e.ComplexityRoot.Subscription.Heartbeat == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Subscription.Heartbeat(childComplexity), true
 	case "Subscription.liveStreamRates":
 		if e.ComplexityRoot.Subscription.LiveStreamRates == nil {
 			break
@@ -12737,7 +12785,7 @@ type AnimeChannel {
   syobocalChannelIdOverride: Int
   "管理者が上書きした、Annict のチャンネルの ID。上書きしていなければ null。"
   annictChannelIdOverride: Int
-  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、このサービスの番組は照合しない。"
+  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、しょぼいカレンダーには問い合わせず、番組名の解析だけで結びつける。"
   syobocalChannelId: Int
   "使う、Annict のチャンネルの ID。"
   annictChannelId: Int
@@ -12797,7 +12845,7 @@ input AnimeChannelInput {
 }
 
 """
-番組や録画に結びついた話を、どこから結びつけたか (設計書 3.8)。
+番組や録画に結びついたエピソードを、どこから結びつけたか (設計書 3.8)。
 """
 enum AnimeEpisodeSource {
   "しょぼいカレンダーの放送時間データ"
@@ -12822,7 +12870,7 @@ type AnimeWork {
 }
 
 """
-番組や録画に結びついた話 (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数の話に結びつくことがある。
+番組や録画に結びついたエピソード (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数のエピソードに結びつくことがある。
 """
 type AnimeEpisode {
   source: AnimeEpisodeSource!
@@ -12845,12 +12893,12 @@ type AnimeEpisode {
 }
 
 extend type Program {
-  "結びついた話 (設計書 3.8)。照合していないか、どの話にも結びつかなければ空。番組の詳細で使い、一覧では引かない。"
+  "結びついたエピソード (設計書 3.8)。照合していないか、どのエピソードにも結びつかなければ空。番組の詳細で使い、一覧では引かない。"
   animeEpisodes: [AnimeEpisode!]!
 }
 
 extend type Recording {
-  "結びついた話 (設計書 3.8)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。"
+  "結びついたエピソード (設計書 3.8)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。"
   animeEpisodes: [AnimeEpisode!]!
 }
 
@@ -12928,14 +12976,14 @@ type AnimeFollowingViewings {
 }
 
 extend type Query {
-  "ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況を返す (#1372)。視聴者も使える。"
+  "ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況を返す (#1372)。視聴者ロールのユーザーも使える。"
   animeFollowingViewings(tid: Int!): AnimeFollowingViewings!
 }
 
 extend type Mutation {
   """
   ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況の取得を頼む (#1372)。取得はジョブで行うので、終わるのを待たない。
-  終わったら DataChannel の ANIME_FOLLOWING で通知する。問い合わせる時期が来ていなければ、何もせずに false を返す。視聴者も使える。
+  終わったら DataChannel の ANIME_FOLLOWING で通知する。問い合わせる時期が来ていなければ、何もせずに false を返す。視聴者ロールのユーザーも使える。
   """
   refreshAnimeFollowingViewings(tid: Int!): Boolean!
 }
@@ -12983,7 +13031,7 @@ type AnimeFollowingWatching {
 extend type Query {
   """
   ログイン中のユーザーがフォローしている人が「見てる」にした作品の、これからの放送を返す (#1968)。見たいリストと一緒に取り込んだものを返し、
-  外部には問い合わせない。視聴者も使える。
+  外部には問い合わせない。視聴者ロールのユーザーも使える。
   """
   animeFollowingWatching: AnimeFollowingWatching!
 }
@@ -12991,7 +13039,7 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーがフォローしている人が見ている作品 tid を録るルールを作る (#1968)。ルールの作り方は、createAnimeWishlistRule と同じ。
-  視聴者は使えない。候補にない作品なら NOT_FOUND を、予約済みの作品なら CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
+  視聴者ロールのユーザーは使えない。候補にない作品なら NOT_FOUND を、予約済みの作品なら CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
   """
   createAnimeFollowingWatchingRule(tid: Int!): Rule!
 }
@@ -13021,7 +13069,7 @@ type AnimeLibrarySource {
 }
 
 """
-作品の次に見る話 (#1231)。
+作品の次に見るエピソード (#1231)。
 """
 type AnimeLibraryEpisode {
   "話数。分からなければ null。"
@@ -13051,7 +13099,7 @@ type AnimeLibraryBroadcast {
 """
 type AnimeLibraryPastBroadcast {
   startAt: Time!
-  "話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えた話の放送を、放送の時期のバッジから除くのに使う。"
+  "話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えたエピソードの放送を、放送の時期のバッジから除くのに使う。"
   countEnd: Float
   "再放送かどうか。"
   rerun: Boolean!
@@ -13060,20 +13108,20 @@ type AnimeLibraryPastBroadcast {
 }
 
 """
-作品の、録画のある話 (#1231)。
+作品の、録画のあるエピソード (#1231)。
 """
 type AnimeLibraryRecordedEpisode {
   "話数の範囲。1 話だけなら同じ値。"
   countStart: Float!
   countEnd: Float!
   subtitle: String
-  "その話の録画のうち、最も新しく録ったもの。"
+  "そのエピソードの録画のうち、最も新しく録ったもの。"
   recording: Recording!
-  "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
+  "そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
-  "その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。"
+  "そのエピソードの録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。"
   recordings: [Recording!]!
-  "見終えた話数までの話かどうか。見終えた話数が分からなければ null。"
+  "見終えた話数までのエピソードかどうか。見終えた話数が分からなければ null。"
   watched: Boolean
 }
 
@@ -13103,21 +13151,21 @@ type AnimeLibraryWork {
   seasonYear: Int
   "放送のシーズン。分からなければ null。"
   season: AnimeSeason
-  "次に見る話。Annict が示した次の話があればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。"
+  "次に見るエピソード。Annict が示した次のエピソードがあればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。"
   nextEpisode: AnimeLibraryEpisode
   """
-  次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後の話の放送で最も早いもの。なければ、最も早い放送。
+  次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後のエピソードの放送で最も早いもの。なければ、最も早い放送。
   放送がなければ null。
   """
   nextBroadcast: AnimeLibraryBroadcast
   "これから 1 週間の放送 (放送中を含む)。放送の早い順に並べる。"
   broadcasts: [AnimeLibraryBroadcast!]!
-  "録画のある話。話数の順に並べる。"
+  "録画のあるエピソード。話数の順に並べる。"
   recordedEpisodes: [AnimeLibraryRecordedEpisode!]!
   "この 1 週間に始まった放送 (#1233)。新しい順に並べる。"
   recentBroadcasts: [AnimeLibraryPastBroadcast!]!
   """
-  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
+  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次のエピソードが放送されたかを決めるのに使う。局によって放送が遅れるので、
   最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。
   """
   recentMaxEpisode: Float
@@ -13136,7 +13184,7 @@ type AnimeLibrary {
 }
 
 extend type Query {
-  "ログイン中のユーザーの見たいリストの作品を、次の話と次の放送と録画と並べて返す (#1231)。ほかのユーザーの見たいリストは見えない。視聴者も使える。"
+  "ログイン中のユーザーの見たいリストの作品を、次のエピソードと次の放送と録画と並べて返す (#1231)。ほかのユーザーの見たいリストは見えない。視聴者ロールのユーザーも使える。"
   animeLibrary: AnimeLibrary!
 }
 `, BuiltIn: false},
@@ -13209,7 +13257,7 @@ type AnimeRecordSettings {
   watchedOnLast: Boolean!
   """
   見たいリストの作品の放送を、視聴予約で通知するかどうか (#1234)。通知するなら、見たいリストの作品のこれからの本放送のうち、
-  見終えた話数より後の話ごとに最も早い放送に、ルールの照合で視聴予約を付け、作品が見たいリストから外れたら外す。
+  見終えた話数より後のエピソードごとに最も早い放送に、ルールの照合で視聴予約を付け、作品が見たいリストから外れたら外す。
   """
   notifyWishlist: Boolean!
   destinations: [AnimeRecordDestinationStatus!]!
@@ -13235,7 +13283,7 @@ input PlaybackIntervalInput {
 extend type Query {
   "記録先ごとに、管理者が登録したアプリを返す (#927)。管理者だけが使える。"
   animeRecordApps: [AnimeRecordApp!]!
-  "ログイン中のユーザーの、見たアニメの記録の設定と連携を返す (#927)。視聴者も使える。"
+  "ログイン中のユーザーの、見たアニメの記録の設定と連携を返す (#927)。視聴者ロールのユーザーも使える。"
   animeRecordSettings: AnimeRecordSettings!
 }
 
@@ -13260,7 +13308,7 @@ extend type Mutation {
   ライブラリのファイルの再生では libraryFileId を渡す (#2930)。ライブラリのファイルは、ファイルの中の番組の放送時間で記録する。
   ネットワークか番組を読めなかったファイルは、記録の対象にせず false を返す。
   区間は、番組ごとに重ねずにまとめるので、同じ区間を送り直しても、複数のタブから送っても、多く数えない。
-  番組の長さのうち、決めた割合を見たら、結びついた話を記録する。TMDB の話に結びついたドラマの番組なら、見たドラマの話にする (#1652)。
+  番組の長さのうち、決めた割合を見たら、結びついたエピソードを記録する。TMDB のエピソードに結びついたドラマの番組なら、見たドラマのエピソードにする (#1652)。
   記録の対象でなければ (アニメの連携が無効か連携しておらず、TMDB との連携も無効) false を返す。
   anime と drama は、この端末で見たアニメと見たドラマを記録するか (端末ごとの設定。#1283、#1649)。false のほうは記録しない。
   """
@@ -13275,14 +13323,14 @@ extend type Mutation {
 }
 
 """
-手で記録する話 (#1232)。program、recording、tid のどれか 1 つを指す。
+手で記録するエピソード (#1232)。program、recording、tid のどれか 1 つを指す。
 """
 input RecordAnimeEpisodesInput {
-  "番組。番組に結びついた話を記録する (番組の詳細から)。"
+  "番組。番組に結びついたエピソードを記録する (番組の詳細から)。"
   program: ID
-  "録画。録画にコピーした結びつきの話を記録する (録画の詳細から)。"
+  "録画。録画にコピーした結びつきのエピソードを記録する (録画の詳細から)。"
   recording: ID
-  "作品のしょぼいカレンダーの TID。episode の話を、番組によらず記録する (視聴管理の画面から)。"
+  "作品のしょぼいカレンダーの TID。話数が episode のエピソードを、番組によらず記録する (視聴管理の画面から)。"
   tid: Int
   "tid の話数。"
   episode: Float
@@ -13292,38 +13340,38 @@ input RecordAnimeEpisodesInput {
 
 extend type Mutation {
   """
-  ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに記録する (#1232)。プレイヤーで見た割合から記録するときと同じジョブで送り、
-  結果は、そのユーザーだけに通知する。送るのを待たずに返す。視聴者も使える。
-  番組と録画は、番組と話と記録先の組で 1 回だけ記録し、作品の話は、同じ話の記録がどこにもなければ記録する。
-  管理者が連携を無効にしていれば CONFLICT を、連携していなければ NOT_FOUND を、記録できる話がなければ BAD_USER_INPUT を、
+  ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに記録する (#1232)。プレイヤーで見た割合から記録するときと同じジョブで送り、
+  結果は、そのユーザーだけに通知する。送るのを待たずに返す。視聴者ロールのユーザーも使える。
+  番組と録画は、番組とエピソードと記録先の組で 1 回だけ記録し、作品のエピソードは、同じエピソードの記録がどこにもなければ記録する。
+  管理者が連携を無効にしていれば CONFLICT を、連携していなければ NOT_FOUND を、記録できるエピソードがなければ BAD_USER_INPUT を、
   すべて記録済みなら CONFLICT を返す。
   """
   recordAnimeEpisodes(input: RecordAnimeEpisodesInput!): Boolean!
   """
-  ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに、その場で記録して結果を返す (#2920)。結果を返すので、通知はしない。
-  記録先が一時的に答えない (5xx、429、届かない) か、送るのに 1 分を超えた話は、5 分後に始まるジョブで送り直し、結果を通知する。
-  同じ番組と記録先のジョブが既にあれば、その場では送らず、そのジョブで送る。記録できなかった話を記録し直すと、もう一度送る。視聴者も使える。
-  管理者が連携を無効にしていれば FORBIDDEN を、連携していなければ NOT_FOUND を、記録できる話がなければ BAD_USER_INPUT を、
+  ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに、その場で記録して結果を返す (#2920)。結果を返すので、通知はしない。
+  記録先が一時的に答えない (5xx、429、届かない) か、送るのに 1 分を超えたエピソードは、5 分後に始まるジョブで送り直し、結果を通知する。
+  同じ番組と記録先のジョブが既にあれば、その場では送らず、そのジョブで送る。記録できなかったエピソードを記録し直すと、もう一度送る。視聴者ロールのユーザーも使える。
+  管理者が連携を無効にしていれば FORBIDDEN を、連携していなければ NOT_FOUND を、記録できるエピソードがなければ BAD_USER_INPUT を、
   すべて記録済みなら CONFLICT を返す。
   """
   recordAnimeEpisodesNow(input: RecordAnimeEpisodesInput!): AnimeManualRecordResult!
 }
 
-"手で記録した話を、その場で送った結果 (#2920)。"
+"手で記録したエピソードを、その場で送った結果 (#2920)。"
 type AnimeManualRecordResult {
   "記録先ごとの結果。この操作で記録の行を作った記録先だけを並べる。"
   destinations: [AnimeManualRecordDestination!]!
 }
 
-"1 つの記録先に、手で記録した話を送った結果。"
+"1 つの記録先に、手で記録したエピソードを送った結果。"
 type AnimeManualRecordDestination {
   "記録先の名前 (annict、anilist)。"
   destination: String!
-  "記録できた話の数。"
+  "記録できたエピソードの数。"
   recorded: Int!
-  "記録できなかった話の数。送り直しても記録できないもの (話が記録先にない、連携が使えないなど)。"
+  "記録できなかったエピソードの数。送り直しても記録できないもの (エピソードが記録先にない、連携が使えないなど)。"
   failed: Int!
-  "その場で送れず、ジョブで送り直す話の数。結果は通知する。"
+  "その場で送れず、ジョブで送り直すエピソードの数。結果は通知する。"
   queued: Int!
   "最初に記録した作品かエピソードのページ。なければ null。"
   url: String
@@ -13375,7 +13423,7 @@ type AnimeWishlistBroadcast {
   program: Program!
   """
   録るのに選ぶサービスの放送かどうか。作品の最初の放送のサービスを選ぶ。重複の回避 (設計書 4.4) を付けたルールは、
-  最初に録った放送のほかを、同じ番組名を録画済みとして見送るため。予約済みの作品 (covered) では、どの放送も選ばない。
+  最初に録った放送のほかを、同じ番組名を録画済みとしてスキップするため。予約済みの作品 (covered) では、どの放送も選ばない。
   """
   preferred: Boolean!
 }
@@ -13394,7 +13442,7 @@ type AnimeWishlistWork {
   "予約のある放送の数。候補からは外している。"
   reservedBroadcasts: Int!
   """
-  予約済みかどうか。これからの放送のどれかに予約 (ルール予約か手動の予約) があるか、放送のどれかから作るルールと同じ
+  予約済みかどうか。これからの放送のどれかに予約 (種類は問わない) があるか、放送のどれかから作るルールと同じ
   キーワードとサービスのルール (無効なものも含む) がもうあれば予約済みとする。予約済みの作品は、録る放送が決まっているので、
   録るサービス (preferred) を選ばず、ルールも作れない。
   """
@@ -13414,14 +13462,14 @@ type AnimeWishlist {
 }
 
 extend type Query {
-  "ログイン中のユーザーの、見たいリストの作品の放送の候補を返す (#928)。ほかのユーザーの見たいリストは見えない。視聴者も使える。"
+  "ログイン中のユーザーの、見たいリストの作品の放送の候補を返す (#928)。ほかのユーザーの見たいリストは見えない。視聴者ロールのユーザーも使える。"
   animeWishlist: AnimeWishlist!
 }
 
 extend type Mutation {
   """
   ログイン中のユーザーの見たいリストを、定期的な取り込みを待たずに取り込み直す (#928)。取り込みはジョブで行うので、終わるのを待たない。
-  視聴者も使える。管理者が連携を無効にしていれば CONFLICT を返す。
+  視聴者ロールのユーザーも使える。管理者が連携を無効にしていれば CONFLICT を返す。
   force を false にすると、前に問い合わせてから 1 分たった連携だけを取り込み直す (#2298)。視聴管理の画面と、予約の画面の
   「見たいリスト」「フォロー中の人が見ている」のタブを開いたときに呼ぶ。取り込めなかった連携は、問い合わせ直す日時まで取り込まない。
   このときは、ジョブを入れたら true を返し、管理者が連携を無効にしているか、取り込み直す連携がなければ false を返す。
@@ -13431,7 +13479,7 @@ extend type Mutation {
   """
   ログイン中のユーザーの候補の作品 tid を録るルールを作る (#928)。ルールの条件は、作品の最初の放送から決める
   (番組名から読んだ作品名をキーワードにし、そのサービスに限る)。ルールの重複の回避とイベントリレーへの追従は、
-  ルールを作るときの既定値に従う。視聴者は使えない。候補にない作品なら NOT_FOUND を、
+  ルールを作るときの既定値に従う。視聴者ロールのユーザーは使えない。候補にない作品なら NOT_FOUND を、
   予約済みの作品 (covered) なら、ルールを二重に作らないよう CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
   """
   createAnimeWishlistRule(tid: Int!): Rule!
@@ -13807,7 +13855,7 @@ type CaptureConnection {
 extend type Query {
   """
   ログイン中のユーザーのキャプチャを、残した新しい順に first 件まで返す。
-  keyword を渡すと、空白で区切ったすべての語を、番組名かサービス名に含むものだけを返す。全角と半角、大文字と小文字は区別しない。
+  keyword を渡すと、空白で区切ったすべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。全角と半角、大文字と小文字は区別しない。
   """
   captures(first: Int! = 50, after: String, keyword: String): CaptureConnection!
   "このサーバーでキャプチャを残せるか。データディレクトリ (storage.data_dir) を設定していなければ false。"
@@ -13871,13 +13919,13 @@ type ViewerEvent {
   streamsDraining: Boolean
   """
   ライブのサービスが、スクランブルされたまま届くと決めたという通知 (設計書 7.1、#1517)。購読を始めた後に決めたものだけを送る。
-  決めるのは、ブラウザ内での変換のストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
+  決めるのは、ブラウザ内での変換とデコードのストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
   ライブを流しているプレイヤーは、自分のサービスなら、つなぎ直すのをやめて、理由を出す。接続を増やさないよう、ここに載せる。
   """
   liveStreamScrambled: LiveStreamScrambled
 }
 
-extend type Subscription {
+type Subscription {
   """
   dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて購読する (設計書 9.1)。
   HTTP/1.1 では、ブラウザが同じホストに同時に開く接続は 6 本までなので、画面が開く SSE の数を抑える。
@@ -14053,10 +14101,10 @@ enum DramaSeriesSource {
 }
 
 """
-番組や録画に結びついた TMDB の話を、どこから決めたか (#1651、設計書 3.9)。
+番組や録画に結びついた TMDB のエピソードを、どこから決めたか (#1651、設計書 3.9)。
 """
 enum DramaEpisodeSource {
-  "TMDB の話の放送日と、番組の放送日が一致した"
+  "TMDB のエピソードの放送日と、番組の放送日が一致した"
   AIR_DATE
   "番組名の話数 (#7、第7話、(4)) で選んだ"
   TITLE
@@ -14077,19 +14125,19 @@ type DramaSeries {
 }
 
 """
-番組や録画に結びついた TMDB の作品と話 (#1651、設計書 3.9)。話を決められなければ、作品だけを持つ。
+番組や録画に結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。エピソードを決められなければ、作品だけを持つ。
 """
 type DramaEpisode {
   series: DramaSeries!
   seriesSource: DramaSeriesSource!
-  "TMDB のシーズンの番号。0 は特別編。話を決められなければ null。"
+  "TMDB のシーズンの番号。0 は特別編。エピソードを決められなければ null。"
   seasonNumber: Int
-  "シーズンの中の話の番号。話を決められなければ null。"
+  "シーズンの中のエピソードの番号。エピソードを決められなければ null。"
   episodeNumber: Int
-  "話の名前。キャッシュがなければ null。"
+  "エピソードの名前。キャッシュがなければ null。"
   episodeName: String
   episodeSource: DramaEpisodeSource
-  "TMDB の話のページ。話を決められなければ、作品のページ。"
+  "TMDB のエピソードのページ。エピソードを決められなければ、作品のページ。"
   url: String!
 }
 
@@ -14133,14 +14181,14 @@ input DramaTitleOverrideInput {
 }
 
 extend type Program {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
+  "結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!
 }
 
 extend type Recording {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
+  "結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!
@@ -14177,7 +14225,7 @@ enum DramaWatchStatus {
   WATCHING
   "見たい"
   WANNA_WATCH
-  "見た。見ている作品は、最後のシーズンの最後の話まで見たら、見たにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。"
+  "見た。見ている作品は、最後のシーズンの最後のエピソードまで見たら、見たにする (そのエピソードより後の放送が残る間は除く)。視聴管理の画面には並べない。"
   COMPLETED
 }
 
@@ -14187,11 +14235,11 @@ enum DramaWatchStatus {
 type DramaLibraryEpisode {
   "TMDB のシーズンの番号。0 は特別編。"
   seasonNumber: Int!
-  "シーズンの中の話の番号。"
+  "シーズンの中のエピソードの番号。"
   episodeNumber: Int!
-  "話の名前。TMDB のキャッシュになければ null。"
+  "エピソードの名前。TMDB のキャッシュになければ null。"
   name: String
-  "TMDB の話のページ。"
+  "TMDB のエピソードのページ。"
   url: String!
 }
 
@@ -14200,13 +14248,13 @@ type DramaLibraryEpisode {
 """
 type DramaLibraryBroadcast {
   program: Program!
-  "放送する話のシーズン。話を決められなかった放送では null。"
+  "放送するエピソードのシーズン。エピソードを決められなかった放送では null。"
   seasonNumber: Int
-  "放送する話の番号。話を決められなかった放送では null。"
+  "放送するエピソードの番号。エピソードを決められなかった放送では null。"
   episodeNumber: Int
   "再放送かどうか。"
   rerun: Boolean!
-  "TMDB のシーズンの最後の話かどうか。最後の話が分からなければ false。"
+  "TMDB のシーズンの最後のエピソードかどうか。最後のエピソードが分からなければ false。"
   last: Boolean!
 }
 
@@ -14215,23 +14263,23 @@ type DramaLibraryBroadcast {
 """
 type DramaLibraryPastBroadcast {
   startAt: Time!
-  "TMDB のシーズンの最後の話かどうか。"
+  "TMDB のシーズンの最後のエピソードかどうか。"
   last: Boolean!
 }
 
 """
-ドラマの作品の、録画のある話 (#1652)。
+ドラマの作品の、録画のあるエピソード (#1652)。
 """
 type DramaLibraryRecordedEpisode {
   seasonNumber: Int!
   episodeNumber: Int!
-  "話の名前。TMDB のキャッシュになければ null。"
+  "エピソードの名前。TMDB のキャッシュになければ null。"
   name: String
-  "その話の録画のうち、最も新しく録ったもの。"
+  "そのエピソードの録画のうち、最も新しく録ったもの。"
   recording: Recording!
-  "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
+  "そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
-  "見た話かどうか。見た話か、最後に見た話より前の話なら true。見た話がひとつもない作品では null。"
+  "見たエピソードかどうか。見たエピソードか、最後に見たエピソードより前のものなら true。見たエピソードがひとつもない作品では null。"
   watched: Boolean
 }
 
@@ -14245,15 +14293,15 @@ type DramaLibraryWork {
   status: DramaWatchStatus!
   "見ている作品に足した日時。"
   addedAt: Time!
-  "見た話のうち、最も後の話 (特別編を除く)。見た話がなければ null。"
+  "見たエピソードのうち、最も後のもの (特別編を除く)。見たエピソードがなければ null。"
   lastWatched: DramaLibraryEpisode
   """
-  次に見る話。最後に見た話の次の話で、シーズンの最後の話なら、次のシーズンの最初の話。
-  見た話がないか、最後のシーズンの最後の話まで見ていれば null。
+  次に見るエピソード。最後に見たエピソードの次のもので、最後に見たのがシーズンの最後のエピソードなら、次のシーズンの最初のもの。
+  見たエピソードがないか、最後のシーズンの最後のエピソードまで見ていれば null。
   """
   nextEpisode: DramaLibraryEpisode
   """
-  次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見た話より後の話の放送で最も早いもの。なければ、最も早い放送。
+  次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見たエピソードより後のエピソードの放送で最も早いもの。なければ、最も早い放送。
   放送がなければ null。
   """
   nextBroadcast: DramaLibraryBroadcast
@@ -14261,7 +14309,7 @@ type DramaLibraryWork {
   broadcasts: [DramaLibraryBroadcast!]!
   "この 1 週間に始まった最も新しい放送。なければ null。"
   recentBroadcast: DramaLibraryPastBroadcast
-  "録画のある話。シーズンと話の順に並べる。"
+  "録画のあるエピソード。シーズンとエピソードの順に並べる。"
   recordedEpisodes: [DramaLibraryRecordedEpisode!]!
 }
 
@@ -14281,19 +14329,19 @@ extend type DramaSeries {
 }
 
 extend type DramaEpisode {
-  "ログイン中のユーザーが、この話を見たかどうか (#1652)。話を決められなければ false。"
+  "ログイン中のユーザーが、このエピソードを見たかどうか (#1652)。エピソードを決められなければ false。"
   watched: Boolean!
 }
 
 extend type Query {
   """
-  ログイン中のユーザーが見ているドラマの作品を、次の話と次の放送と録画と並べて返す (#1652)。ほかのユーザーの作品は見えない。
-  視聴者も使える。TMDB には問い合わせない。
+  ログイン中のユーザーが見ているドラマの作品を、次のエピソードと次の放送と録画と並べて返す (#1652)。ほかのユーザーの作品は見えない。
+  視聴者ロールのユーザーも使える。TMDB には問い合わせない。
   """
   dramaLibrary: DramaLibrary!
   """
   ログイン中のユーザーの、TMDB の作品 seriesId の状態を返す。見ている作品に入れていなければ null。
-  話を見たことにすると、最後の話なら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
+  エピソードを見たことにすると、それが最後のエピソードなら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
   """
   dramaWatchStatus(seriesId: Int!): DramaWatchStatus
 }
@@ -14301,13 +14349,13 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーの見ている作品に、TMDB の作品 seriesId を状態 status で足すか、状態を変える。status が null なら外す (#1652)。
-  視聴者も使える。足せるのは、番組か録画に結びついた作品だけで、結びつきがなければ NOT_FOUND を返す。
+  視聴者ロールのユーザーも使える。足せるのは、番組か録画に結びついた作品だけで、結びつきがなければ NOT_FOUND を返す。
   管理者が TMDB との連携を無効にしていれば CONFLICT を返す。変えた後の作品を返す。
   """
   setDramaWatchStatus(seriesId: Int!, status: DramaWatchStatus): DramaSeries!
   """
-  ログイン中のユーザーが、TMDB の作品 seriesId のシーズン seasonNumber の話 episodeNumber を見たことを、手で付けるか外す (#1652)。
-  視聴者も使える。番号が正しくなければ BAD_USER_INPUT を、管理者が TMDB との連携を無効にしていれば CONFLICT を返す。
+  ログイン中のユーザーが、TMDB の作品 seriesId のシーズン seasonNumber のエピソード episodeNumber を見たことを、手で付けるか外す (#1652)。
+  視聴者ロールのユーザーも使える。番号が正しくなければ BAD_USER_INPUT を、管理者が TMDB との連携を無効にしていれば CONFLICT を返す。
   変えた後に、見たかどうかを返す。
   """
   setDramaEpisodeWatched(seriesId: Int!, seasonNumber: Int!, episodeNumber: Int!, watched: Boolean!): Boolean!
@@ -14380,7 +14428,7 @@ type DramaRecordSettings {
   "管理者が、TMDB との連携を有効にしているかどうか (設計書 3.9)。無効なら、画面に設定を出さない。"
   enabled: Boolean!
   """
-  番組の長さのうち、何 % を実際に再生したら、見たドラマの話にするか (1〜100)。見た話は、連携した Simkl にも記録する。
+  番組の長さのうち、何 % を実際に再生したら、見たドラマのエピソードにするか (1〜100)。見たエピソードは、連携した Simkl にも記録する。
   見たアニメを記録する割合とは別に持つ。
   """
   thresholdPercent: Int!
@@ -14397,7 +14445,7 @@ input DramaRecordSettingsInput {
 extend type Query {
   "ドラマの記録先ごとに、管理者が登録したアプリを返す (#1649)。管理者だけが使える。"
   dramaRecordApps: [DramaRecordApp!]!
-  "ログイン中のユーザーの、見たドラマの記録先との連携を返す (#1649)。視聴者も使える。"
+  "ログイン中のユーザーの、見たドラマの記録先との連携を返す (#1649)。視聴者ロールのユーザーも使える。"
   dramaRecordSettings: DramaRecordSettings!
 }
 
@@ -14422,7 +14470,7 @@ extend type Mutation {
   取り込み終えて見ている作品が変わったら、dataChanged の DRAMA_WATCHLIST で通知する。
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
-  "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者も使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
+  "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
   updateDramaRecordSettings(input: DramaRecordSettingsInput!): DramaRecordSettings!
 }
 `, BuiltIn: false},
@@ -14536,7 +14584,7 @@ type Program implements Node {
   name: String!
   """
   番組からルールを作るときに、番組名のキーワードにする作品名 (#1240)。番組名から、話数、サブタイトル、マーク、頭の飾りを除いたもの。
-  話数まで入れると、その話にしか一致しないため。正規化した番組名のひと続きの部分なので、この番組自身にも一致する。
+  話数まで入れると、そのエピソードにしか一致しないため。正規化した番組名のひと続きの部分なので、この番組自身にも一致する。
   """
   ruleKeyword: String!
   """
@@ -14555,14 +14603,14 @@ type Program implements Node {
   """
   sharedFrom: Service
   """
-  イベントリレーで続きを引き継ぐ先。スポーツ中継の延長などで、番組が臨時のサブチャンネルなど別のサービスへ移るときに、放送局が通知する。
-  上流の並びのまま返す。引き継がなければ空。引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+  イベントリレーのリレー先。スポーツ中継の延長などで、番組が臨時のサブチャンネルなど別のサービスへ移るときに、放送局が通知する。
+  上流の並びのまま返す。リレー先がなければ空。リレー先のサービスがまだ同期されていなければ、その項目を除く。
   """
   relayedTo: [ProgramRelay!]!
 }
 
 """
-イベントリレーの引き継ぎ先。
+イベントリレーのリレー先。
 """
 type ProgramRelay {
   "続きを放送するサービス。"
@@ -14904,7 +14952,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  "ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。監査ログに残す。"
+  "ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。同じ内容のジョブが既に待っているか動いていれば CONFLICT を返す。監査ログに残す。"
   retryJob(id: ID!): Job!
   "ジョブを取り消す (#1279)。管理者だけが使える。動いているジョブには、止めるよう通知する。監査ログに残す。"
   cancelJob(id: ID!): Job!
@@ -14917,8 +14965,8 @@ enum LibraryKind {
   "設定 (storage.libraries) で足したフォルダ。"
   FOLDER
   """
-  管理者が接続した Google Drive (#1902)。接続しているときだけ出す。パスは、名前でなく、マイドライブ (root) か共有ドライブの ID と、
-  フォルダとファイルの ID を / でつないだもの。
+  管理者が接続した Google Drive (#1902)。接続しているときだけ、管理者が選んだフォルダごとに 1 つ出す。
+  パスは、選んだフォルダから下の、フォルダとファイルの名前を / でつないだもの。
   """
   GOOGLE_DRIVE
 }
@@ -14955,7 +15003,7 @@ type LibraryDirectory {
   path: String!
   """
   パスの階層ごとの、画面に出す名前。パンくずに使う。フォルダのライブラリでは階層そのもの、Google Drive ではフォルダの名前
-  (マイドライブの根元は "My Drive")。根元なら空。
+  (パスに使えない文字を置き換える前のもの)。根元なら空。
   """
   names: [String!]!
   """
@@ -15044,7 +15092,7 @@ type LibraryFile {
   hlsUrl: String!
 }
 
-"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画の取り込み (設計書 6.5) と同じく読む。"
+"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画のインポート (設計書 6.5) と同じく読む。"
 type LibraryBroadcast {
   "SDT[actual] の original_network_id。読めなければ null。"
   networkId: Int
@@ -15060,7 +15108,7 @@ type LibraryBroadcast {
   """
   jikkyoChannelId: String
   """
-  頭で最初に読んだ TOT の時刻。再生の 0 秒をこの時刻とみなす (取り込んだ録画と同じく、数秒ずれることがある)。読めなければ null。
+  再生の 0 秒の放送時刻。頭で読んだ TOT の時刻から求める (設計書 5.8)。読めなければ null。
   """
   recordedFrom: Time
   "終わりで最後に読んだ TOT の時刻。読めなければ null。"
@@ -15094,7 +15142,7 @@ type LibraryFileQuality {
 }
 
 extend type Query {
-  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順) の順に返す。"
+  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順)、Google Drive (選んだ順) の順に返す。"
   libraries: [Library!]!
   """
   ライブラリ library の、ディレクトリ path (根元は空) の内容を返す。
@@ -15127,7 +15175,7 @@ type LibrarySearchHit {
   entry: LibraryEntry!
   """
   ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
-  Google Drive では、フォルダの名前 (パスの階層は ID)。
+  Google Drive では、パスに使えない文字を置き換える前の、フォルダの名前。
   """
   folderNames: [String!]!
 }
@@ -15171,7 +15219,7 @@ extend type Mutation {
   """
   saveLibraryWatchPosition(id: ID!, positionMs: Int64!): LibraryFile!
   """
-  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者は使えない。
+  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者ロールのユーザーは使えない。
   録画と同じく、前に生成した字幕は、生成し終えたら置き換える。同じファイルのジョブを待っていれば、重ねて入れない。
   id を取得した後にファイルを書き換えていたら CONFLICT にする。書いている途中か、音声を取得するサービスが分からないファイルも CONFLICT にする。
   """
@@ -15193,7 +15241,7 @@ type LibraryAutoCaption {
 }
 `, BuiltIn: false},
 	{Name: "../schema/library_artifacts.graphqls", Input: `"""
-データディレクトリの、ライブラリのファイルの生成物 (インデックス、画像、CM の区間、自動生成した字幕) の量 (設計書 5.8)。
+データディレクトリの、ライブラリのファイルの生成ファイル (インデックス、画像、CM の区間、自動生成した字幕) の量 (設計書 5.8)。
 """
 type LibraryArtifacts {
   "ファイルの大きさの合計 (バイト)。"
@@ -15204,7 +15252,7 @@ type LibraryArtifacts {
 
 extend type Query {
   """
-  データディレクトリの、ライブラリのファイルの生成物の量を返す。管理者だけが使える。
+  データディレクトリの、ライブラリのファイルの生成ファイルの量を返す。管理者だけが使える。
   前に片付けたときに消しきれずに残ったものも含める。データディレクトリを設定していなければ CONFLICT を返す。
   """
   libraryArtifacts: LibraryArtifacts!
@@ -15212,7 +15260,7 @@ extend type Query {
 
 extend type Mutation {
   """
-  データディレクトリの、ライブラリのファイルの生成物を丸ごと消し、消した量を返す。管理者だけが使える。監査ログに残す。
+  データディレクトリの、ライブラリのファイルの生成ファイルを丸ごと消し、消した量を返す。管理者だけが使える。監査ログに残す。
   まだ動いていない、ライブラリのファイルの画像、CM の区間、字幕の自動生成のジョブも消す。ユーザーごとの再生位置は消さない。
   消した後にファイルを開けば、インデックスと画像を作り直す。データディレクトリを設定していないか、ほかの片付けの途中なら CONFLICT を返す。
   """
@@ -15432,6 +15480,8 @@ enum NotificationKind {
   RECORDING_STARTED
   "録画の完了"
   RECORDING_COMPLETED
+  "録画の中止。Webhook でだけ送り、ユーザーには届けない。"
+  RECORDING_STOPPED
   "録画の失敗"
   RECORDING_FAILED
   "新たな競合の発生"
@@ -15497,7 +15547,7 @@ type NotificationPreference {
   webPush: Boolean!
   """
   ルール予約の録画の通知も受け取るかどうか。録画の通知 (開始、完了、失敗) と競合の通知でだけ使う。
-  手動の予約の通知は、予約したユーザーだけに届き、ルール予約の通知は、ルールを作ったユーザーに届く (設計書 6.2)。
+  手動予約の通知は、予約したユーザーだけに届き、ルール予約の通知は、ルールを作ったユーザーに届く。リレー予約の通知は、全員に届く (設計書 6.2)。
   """
   ruleReservations: Boolean!
 }
@@ -15545,7 +15595,7 @@ type OAuthAuthorization {
   redirectUri: String!
   "求められたスコープ。"
   scopes: [String!]!
-  "求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者は mcp:write を選べない。"
+  "求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者ロールのユーザーは mcp:write を選べない。"
   allowedScopes: [String!]!
 }
 
@@ -15600,19 +15650,19 @@ extend type Mutation {
 }
 `, BuiltIn: false},
 	{Name: "../schema/orphan_files.graphqls", Input: `"""
-プールかデータディレクトリにあるのに DB に記録のないファイルか、持ち主のセグメントのファイルが DB にない生成物のディレクトリ (設計書 5.6)。
-録画を消すのに失敗したときや、取り込みをやり直したときに残る。
+プールかデータディレクトリにあるのに DB に記録のないファイルか、持ち主のセグメントのファイルが DB にない生成ファイルのディレクトリ (設計書 5.6)。
+録画を消すのに失敗したときや、インポートをやり直したときに残る。
 """
 type OrphanFile {
   "プールの ID。データディレクトリにあるものなら null。"
   poolId: String
   "プールかデータディレクトリの中の相対パス。"
   path: String!
-  "データディレクトリの、セグメントのファイルの ID のディレクトリ (生成物のディレクトリ) かどうか。"
+  "データディレクトリの、セグメントのファイルの ID のディレクトリ (生成ファイルのディレクトリ) かどうか。"
   segmentDir: Boolean!
-  "大きさ (バイト)。生成物のディレクトリでは、中のファイルの合計。"
+  "大きさ (バイト)。生成ファイルのディレクトリでは、中のファイルの合計。"
   size: Int64!
-  "最後に書いた日時。生成物のディレクトリでは、中のファイルのうち最も新しいもの。"
+  "最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。"
   modifiedAt: Time!
 }
 
@@ -15639,7 +15689,7 @@ extend type Query {
   """
   DB にないファイルを、プールとパスの順に返す。管理者だけが使える。
   このインスタンスにマウントしたプールと、データディレクトリだけを調査する。
-  データディレクトリでは、持ち主のセグメントのファイルが DB にない生成物のディレクトリと、生成物のディレクトリでないファイルを返す。
+  データディレクトリでは、持ち主のセグメントのファイルが DB にない生成ファイルのディレクトリと、生成ファイルのディレクトリでないファイルを返す。
   録画中のファイル、セグメントをつないでいる途中のファイルとつなぐ元のファイル、書くか名前を変えて 1 時間以内のファイル、隠しファイルと lost+found は返さない。
   """
   orphanFiles: [OrphanFile!]!
@@ -15753,7 +15803,7 @@ type CommentSettings {
   mutedUsers: [String!]!
   "ミュートするコマンド (big、ue、色など。#1359)。"
   mutedCommands: [String!]!
-  "録画の再生で、同じ話の別の放送の過去ログも混ぜるかどうか (#1361)。"
+  "録画の再生で、同じエピソードの別の放送の過去ログも混ぜるかどうか (#1361)。"
   mixOtherBroadcasts: Boolean!
 }
 
@@ -15995,7 +16045,7 @@ extend type Subscription {
 }
 `, BuiltIn: false},
 	{Name: "../schema/recording_renames.graphqls", Input: `"""
-録画のファイルの付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画のファイルを今のテンプレートの名前にする。
+録画ファイルの名前の付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画ファイルを今のテンプレートの名前にする。
 """
 type RecordingRename {
   recording: Recording!
@@ -16011,7 +16061,7 @@ type RecordingFileRename {
 }
 
 """
-録画のファイルを付け直した結果。
+録画ファイルの名前を付け直した結果。
 """
 type RenameRecordingFilesPayload {
   "付け直した録画の数。"
@@ -16033,7 +16083,7 @@ extend type Query {
 extend type Mutation {
   """
   録画 ids のセグメントのファイルを、今のテンプレートの名前に付け直し、記録のパスを書き換える。
-  生成物は、データディレクトリにセグメントのファイルの ID で置くので移さない。
+  生成ファイルは、データディレクトリにセグメントのファイルの ID で置くので移さない。
   管理者だけが使え、一度に 100 件まで。同じプールの中だけで移す。監査ログに残す。
   """
   renameRecordingFiles(ids: [ID!]!): RenameRecordingFilesPayload!
@@ -16047,10 +16097,12 @@ enum RecordingState {
   RECORDING
   "完了"
   COMPLETED
-  "ドロップのある完了"
+  "ドロップあり"
   COMPLETED_WITH_ERRORS
-  "途切れた区間のある一部のみ"
+  "途切れあり"
   PARTIAL
+  "録画中にユーザーが中止した。それまでに録れたファイルは残る。"
+  STOPPED
   "失敗"
   FAILED
 }
@@ -16082,17 +16134,17 @@ enum RecordingFailureReason {
 }
 
 """
-録画のファイルの種類。
+録画ファイルの種類。
 """
 enum RecordingFileKind {
   "TS のセグメント"
   SEGMENT
-  "EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイル"
+  "EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイル"
   OTHER
 }
 
 """
-録画のファイル。
+録画ファイル。
 """
 type RecordingFile {
   kind: RecordingFileKind!
@@ -16119,7 +16171,7 @@ type RecordingFile {
   tuner: RecordingFileTuner
   """
   Kotatsu が録画を変換した MP4 のフレームレート (#1509)。30 か 60 (プログレッシブの映像は元のフレームレート)。
-  セグメントと、取り込んだファイルと、フレームレートを記録する前に変換した MP4 では null。
+  セグメントと、インポートしたファイルと、フレームレートを記録する前に変換した MP4 では null。
   """
   transcodeFrameRate: Int
 }
@@ -16254,6 +16306,8 @@ type Tag {
 type Recording implements Node {
   id: ID!
   service: Service!
+  "録画した予約の ID。録画中なら、deleteReservation に渡すと録画を中止できる。予約を消していれば null。"
+  reservationId: ID
   "番組の eventId。時刻予約の録画では null。"
   eventId: Int
   name: String!
@@ -16310,7 +16364,7 @@ type Recording implements Node {
   audios: [ProgramAudio!]!
   "映像の種類 (#806)。録画を始めたときの番組の映像の解像度から決める。分からなければ、チャンネル種別から決める。"
   videoFormat: VideoFormat!
-  "録画を始めたときの予約のジャンル。時刻予約の録画や、取り込んだ録画では空になる (#468)。"
+  "録画を始めたときの予約のジャンル。時刻予約の録画や、インポートした録画では空になる (#468)。"
   genres: [Genre!]!
   "録画を始めたときに予約に一致していたルール (最も古いもの)。番組予約と時刻予約の録画や、ルールを消したときは null。"
   rule: Rule
@@ -16361,13 +16415,13 @@ type Recording implements Node {
   """
   jikkyoCommentsUrl: String!
   """
-  録画のシリーズの続きの放送 (#1564、設計書 4.4)。これから 1 週間に始まる番組表の番組のうち、録画より話数の大きい回を、
-  放送の早い順に 10 件まで返す。録画がしょぼいカレンダーの 1 つの話に結びついていれば TID と話数で、結びついていなければ
+  録画のシリーズの続きの放送 (#1564、設計書 4.4)。これから 1 週間に始まる番組表の番組のうち、録画より話数の大きいエピソードを、
+  放送の早い順に 10 件まで返す。録画がしょぼいカレンダーの 1 つのエピソードに結びついていれば TID と話数で、結びついていなければ
   番組名から読んだシリーズ名の完全一致と話数で探す。予約のある放送 (無効にした予約を含む) と、録画履歴にある話数の放送は外し、
   同じイベントを共有する放送は 1 つにする。シリーズか話数を読めない録画 (ニュースや帯番組など) では空になる。
   """
   nextEpisodes: [Program!]!
-  "同じ話の別の放送の実況の過去ログを読む URL のパス (#1361)。"
+  "同じエピソードの別の放送の実況の過去ログを読む URL のパス (#1361)。"
   jikkyoOtherCommentsUrl: String!
   "上映会のコメント (NICOLOG) を読む URL のパス (#1363)。"
   jikkyoNicologCommentsUrl: String!
@@ -16492,7 +16546,7 @@ enum RecordingOrder {
 ホームの「続きの放送」の 1 行 (#1564)。ログイン中のユーザーが見たシリーズの、次の放送。
 """
 type SeriesNextEpisode {
-  "シリーズの見た回のうち、話数の最も大きい録画。"
+  "シリーズの見たエピソードのうち、話数の最も大きい録画。"
   watched: Recording!
   "シリーズの続きの放送のうち、最も早い放送。"
   program: Program!
@@ -16511,7 +16565,7 @@ extend type Query {
   continueWatching(first: Int! = 12): [ContinueWatchingItem!]!
   """
   ログイン中のユーザーが見たシリーズの続きの放送 (#1564、設計書 4.4)。ホームの「続きの放送」に出す。
-  直近 30 日に、録画の長さの半分以上まで再生した録画を見た回とし、シリーズごとに、見た回の最大の話数より後の放送のうち
+  直近 30 日に、録画の長さの半分以上まで再生した録画を、見たエピソードとし、シリーズごとに、見たエピソードの最大の話数より後の放送のうち
   最も早い 1 件を、放送の早い順に 10 シリーズまで返す。放送の選び方は Recording.nextEpisodes と同じ。
   """
   nextEpisodes: [SeriesNextEpisode!]!
@@ -16521,18 +16575,18 @@ extend type Query {
 
 extend type Mutation {
   """
-  録画を消し、消した録画の ID を返す。録画ファイルと生成物も消すが、録画履歴は残す。視聴者は使えない (設計書 9.7)。
+  録画を消し、消した録画の ID を返す。録画ファイルと生成ファイルも消すが、録画履歴は残す。視聴者ロールのユーザーは使えない (設計書 9.7)。
   保護した録画と、録画中の録画は消さずに CONFLICT を返す。
   """
   deleteRecording(id: ID!): ID!
   """
-  録画 ids をまとめて消す (#471)。視聴者は使えない。1 件ずつ deleteRecording と同じく消し、監査ログも 1 件ずつ残す。
+  録画 ids をまとめて消す (#471)。視聴者ロールのユーザーは使えない。1 件ずつ deleteRecording と同じく消し、監査ログも 1 件ずつ残す。
   保護した録画、録画中の録画、見つからない録画は、消さずに飛ばした数に数える。一度に 500 件まで。
   """
   deleteRecordings(ids: [ID!]!): BulkOperationPayload!
-  "録画に保護のマークを付けるか、外す。視聴者は使えない。"
+  "録画に保護のマークを付けるか、外す。視聴者ロールのユーザーは使えない。"
   setRecordingProtected(id: ID!, protected: Boolean!): Recording!
-  "録画のタグを置き換える。ないタグは作る。視聴者は使えない。"
+  "録画のタグを置き換える。ないタグは作る。視聴者ロールのユーザーは使えない。"
   setRecordingTags(id: ID!, tags: [String!]!): Recording!
   "ログイン中のユーザーの再生位置 (ミリ秒) を保存する。終わりの近くまで見ていたら、録画を視聴済みにする (#2183)。誰でも使える。"
   saveWatchPosition(id: ID!, positionMs: Int64!): Recording!
@@ -16543,24 +16597,24 @@ extend type Mutation {
   "ログイン中のユーザーの再生位置をすべて消し、消した件数を返す (#1366)。誰でも使える。"
   clearAllWatchPositions: Int!
   """
-  録画の代表画像とプレビュー画像を作り直すジョブを入れる (設計書 6.1)。視聴者は使えない。
+  録画の代表画像とプレビュー画像を作り直すジョブを入れる (設計書 6.1)。視聴者ロールのユーザーは使えない。
   作り直すまでは、今の画像を出す。同じ録画のジョブを待っていれば、重ねて入れずに false を返す。
   """
   regenerateRecordingImages(id: ID!): Boolean!
   """
-  録画のファイルを読み直し、インデックスとドロップなどの集計を作り直すジョブを入れる (設計書 6.1、#476)。視聴者は使えない。
+  録画ファイルを読み直し、インデックスとドロップなどの集計を作り直すジョブを入れる (設計書 6.1、#476)。視聴者ロールのユーザーは使えない。
   終われば、代表画像とプレビュー画像も作り直す。録画中の録画は CONFLICT にする。
   同じ録画のジョブを待っていれば、重ねて入れずに false を返す。
   """
   reanalyzeRecording(id: ID!): Boolean!
   """
-  録画の CM とみなす区間を見分けるジョブを入れる (設計書 6.1、#1209)。視聴者は使えない。全体や予約の設定にかかわらず見分け、
+  録画の CM とみなす区間を見分けるジョブを入れる (設計書 6.1、#1209)。視聴者ロールのユーザーは使えない。全体や予約の設定にかかわらず見分け、
   前に見分けた区間は置き換える。録画中の録画と、TS のセグメントのない録画は CONFLICT にする。
   同じ録画のジョブを待っていれば、重ねて入れずに false を返す。
   """
   detectRecordingCm(id: ID!): Boolean!
   """
-  録画の音声から字幕を自動生成するジョブを入れる (設計書 6.1、#1682)。視聴者は使えない。全体や予約の設定にかかわらず生成し、
+  録画の音声から字幕を自動生成するジョブを入れる (設計書 6.1、#1682)。視聴者ロールのユーザーは使えない。全体や予約の設定にかかわらず生成し、
   前に生成した字幕は置き換える。録画中の録画と、TS のセグメントのない録画は CONFLICT にする。
   同じ録画のジョブを待っていれば、重ねて入れずに false を返す。whisper-cli とモデルがなければ、ジョブが取りやめ、状態が NOT_CONFIGURED になる。
   """
@@ -16877,7 +16931,7 @@ enum ReservationKind {
 Kotatsu が予約を無効にした理由 (#1500)。
 """
 enum ReservationDisabledReason {
-  "ルール予約の録画の録り始めに、EIT[p/f] で同じ回を録画済みと分かったので、録画しない。"
+  "ルール予約の録画の録り始めに、EIT[p/f] で同じエピソードを録画済みと分かったので、録画しない。"
   RECORDED_EPISODE
 }
 
@@ -16935,9 +16989,9 @@ type Reservation implements Node {
   enabled: Boolean!
   "Kotatsu が予約を無効にした理由 (#1500)。人が無効にした予約と、有効な予約では null。"
   disabledReason: ReservationDisabledReason
-  "disabledReason が RECORDED_EPISODE のときの、先に同じ回を録った局。分からないか、サービスが消えていれば null。"
+  "disabledReason が RECORDED_EPISODE のときの、先に同じエピソードを録った局。分からないか、サービスが消えていれば null。"
   disabledService: Service
-  "イベントリレーで引き継がれた番組を、引き継ぎ先でも予約するかどうか (設計書 4.6)。"
+  "イベントリレーに追従して、リレー先の番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
   "この予約自体の録画設定の上書き。ルール予約では、一致したルールのうち最も古いものの上書きに、さらにこれを重ねる。"
   settings: RecordingSettingsOverrides!
@@ -17002,7 +17056,7 @@ input ReservationUpdateInput {
 type DeleteReservationPayload {
   "削除の操作をした予約の ID。"
   id: ID!
-  "ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。"
+  "ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。"
   reservation: Reservation
 }
 
@@ -17033,21 +17087,24 @@ extend type Query {
 }
 
 extend type Mutation {
-  "番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。視聴者は使えない。"
+  """
+  番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。ルール予約か無効の予約なら、入力の設定で、有効な番組予約にする。
+  視聴者ロールのユーザーは使えない。
+  """
   createProgramReservation(input: ProgramReservationInput!): Reservation!
-  "時刻予約を作る。視聴者は使えない。"
+  "時刻予約を作る。視聴者ロールのユーザーは使えない。"
   createTimeReservation(input: TimeReservationInput!): Reservation!
-  "予約を変える。視聴者は使えない。"
+  "予約を変える。視聴者ロールのユーザーは使えない。"
   updateReservation(id: ID!, input: ReservationUpdateInput!): Reservation!
-  "予約を消す。ルール予約は消さずに無効にする。視聴者は使えない。"
+  "予約を消す。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。"
   deleteReservation(id: ID!): DeleteReservationPayload!
   """
-  予約 ids をまとめて有効か無効にする (#471)。視聴者は使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   無効にするときは、録画中の予約を飛ばし、録画を最後まで録らせる。見つからない予約も、飛ばした数に数える。一度に 500 件まで。
   """
   setReservationsEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  予約 ids をまとめて消す (#471)。ルール予約は消さずに無効にする。視聴者は使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて消す (#471)。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   録画中の予約と、見つからない予約は、飛ばした数に数える。一度に 500 件まで。
   """
   deleteReservations(ids: [ID!]!): BulkOperationPayload!
@@ -17110,7 +17167,7 @@ type RecordingSettingsOverrides {
   endMarginSeconds: Int
   "優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。"
   priority: Int
-  "分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか"
+  "分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか"
   joinSegments: Boolean
   "録画が終わったら、CM とみなす区間を見分けるかどうか。null なら従う値 (ルール予約ならルールの設定、なければ録画を終えるときの全体の設定) にする。"
   detectCm: Boolean
@@ -17161,12 +17218,12 @@ type Rule implements Node {
   avoidDuplicates: Boolean!
   "重複を避ける期間 (日)。null なら期間を区切らない。"
   duplicateWindowDays: Int
-  "イベントリレーで引き継がれた番組を、引き継ぎ先でも予約するかどうか (設計書 4.6)。"
+  "イベントリレーに追従して、リレー先の番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
-  "局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
+  "局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
   bundleSameEpisodes: Boolean!
   """
-  追っているシリーズの前の回 (録った回、予約してある回、先に流れる放送より話数の小さい回) を予約しないかどうか (設計書 4.4、#1499)。
+  追っているシリーズの前のエピソード (録画済みのエピソード、予約してあるエピソード、先に流れる放送より話数の小さいエピソード) を予約しないかどうか (設計書 4.4、#1499)。
   """
   skipEarlierEpisodes: Boolean!
   createdAt: Time!
@@ -17178,6 +17235,16 @@ type Rule implements Node {
   upcomingReservationCount: Int!
   "ルールが入るグループ (#1493)。どのグループにも入らなければ null (一覧の「その他」)。"
   group: RuleGroup
+}
+
+type RuleEdge {
+  cursor: String!
+  node: Rule!
+}
+
+type RuleConnection {
+  edges: [RuleEdge!]!
+  pageInfo: PageInfo!
 }
 
 """
@@ -17237,9 +17304,17 @@ enum RuleWarningKind {
 extend type Query {
   "すべてのルールを、作った順に返す。"
   rules: [Rule!]!
+  """
+  ルールを、作った順に、件数で分けて返す。MCP のツールのように、1 回に受け取れる応答の大きさに限りがあるクライアントが使う (設計書 9.10)。
+  """
+  ruleConnection(
+    "返す件数 (1〜50)"
+    first: Int! = 20
+    after: String
+  ): RuleConnection!
   "ルールのすべてのグループを、一覧で並べる順に返す (#1493)。"
   ruleGroups: [RuleGroup!]!
-  "保存する前のルールの、照合を重くする書き方を返す (#904)。ルールのプレビューと同じく、視聴者も使える。"
+  "保存する前のルールの、照合を重くする書き方を返す (#904)。ルールのプレビューと同じく、視聴者ロールのユーザーも使える。"
   ruleWarnings(input: RuleInput!): [RuleWarning!]!
   """
   保存する前のルールに一致する番組を、開始時刻の順に返す (設計書 4.3)。
@@ -17256,39 +17331,39 @@ extend type Query {
 
 extend type Mutation {
   """
-  ルールを作る。視聴者は使えない。
+  ルールを作る。視聴者ロールのユーザーは使えない。
   条件に、含めるキーワード、チャンネル種別、サービス、ジャンル、含める囲み文字のどれもなければ、BAD_USER_INPUT を返す (#1501)。
   """
   createRule(input: RuleInput!): Rule!
-  "ルールの内容を input で置き換える。視聴者は使えない。条件は createRule と同じく確認する。"
+  "ルールの内容を input で置き換える。視聴者ロールのユーザーは使えない。条件は createRule と同じく確認する。"
   updateRule(id: ID!, input: RuleInput!): Rule!
-  "ルールを有効または無効にする。視聴者は使えない。"
+  "ルールを有効または無効にする。視聴者ロールのユーザーは使えない。"
   setRuleEnabled(id: ID!, enabled: Boolean!): Rule!
-  "ルールを消し、消したルールの ID を返す。このルールだけに一致していた予約は、次の照合で消える。視聴者は使えない。"
+  "ルールを消し、消したルールの ID を返す。このルールだけに一致していた予約は、次の照合で消える。視聴者ロールのユーザーは使えない。"
   deleteRule(id: ID!): ID!
   """
-  ルール ids をまとめて有効か無効にする (#471)。視聴者は使えない。監査ログは 1 件ずつ残す。
+  ルール ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   見つからないルールは飛ばした数に数える。一度に 500 件まで。
   """
   setRulesEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  ルール ids をまとめて消す (#471)。視聴者は使えない。監査ログは 1 件ずつ残す。
+  ルール ids をまとめて消す (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   そのルールだけに一致していた予約は、次の照合で消える。ただし、録画中の予約は消さず、最後まで録る。
   見つからないルールは飛ばした数に数える。一度に 500 件まで。
   """
   deleteRules(ids: [ID!]!): BulkOperationPayload!
   """
-  ルール ids をまとめてグループ groupId に移す (#1493)。groupId が null なら、どのグループにも入れない。視聴者は使えない。
+  ルール ids をまとめてグループ groupId に移す (#1493)。groupId が null なら、どのグループにも入れない。視聴者ロールのユーザーは使えない。
   監査ログは 1 件ずつ残す。ルールの updatedAt は変えない。見つからないルールは飛ばした数に数える。一度に 500 件まで。
   """
   setRulesGroup(ids: [ID!]!, groupId: ID): BulkOperationPayload!
-  "ルールのグループを作り、一覧の最後に並べる (#1493)。名前の前後の空白は除く。視聴者は使えない。"
+  "ルールのグループを作り、一覧の最後に並べる (#1493)。名前の前後の空白は除く。視聴者ロールのユーザーは使えない。"
   createRuleGroup(name: String!): RuleGroup!
-  "グループの名前を変える。視聴者は使えない。"
+  "グループの名前を変える。視聴者ロールのユーザーは使えない。"
   renameRuleGroup(id: ID!, name: String!): RuleGroup!
-  "グループを ids の順に並べ直し、並べ直したすべてのグループを返す。ids には、すべてのグループを 1 回ずつ含める。視聴者は使えない。"
+  "グループを ids の順に並べ直し、並べ直したすべてのグループを返す。ids には、すべてのグループを 1 回ずつ含める。視聴者ロールのユーザーは使えない。"
   reorderRuleGroups(ids: [ID!]!): [RuleGroup!]!
-  "グループを消し、消したグループの ID を返す。中のルールは消さず、どのグループにも入らないルールに戻す。視聴者は使えない。"
+  "グループを消し、消したグループの ID を返す。中のルールは消さず、どのグループにも入らないルールに戻す。視聴者ロールのユーザーは使えない。"
   deleteRuleGroup(id: ID!): ID!
 }
 `, BuiltIn: false},
@@ -17366,13 +17441,6 @@ type Release {
   "GitHub のリリースのページの URL。"
   url: String!
   publishedAt: Time!
-}
-
-type Subscription {
-  """
-  接続を保つために、一定の間隔で届く今の時刻。
-  """
-  heartbeat: Time!
 }
 `, BuiltIn: false},
 	{Name: "../schema/search.graphqls", Input: `"""
@@ -17483,7 +17551,7 @@ type RecordingSettings {
   endMarginSeconds: Int!
   "優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。"
   priority: Int!
-  "引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
+  "引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
   joinSegments: Boolean!
   "録画が終わったら、CM とみなす区間を見分けるかどうか (設計書 6.1、#1209)。既定は false。"
   detectCm: Boolean!
@@ -17505,7 +17573,7 @@ type RuleDefaults {
   duplicateWindowDays: Int
   "イベントリレーで続く番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
-  "局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
+  "局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
   bundleSameEpisodes: Boolean!
 }
 
@@ -17650,7 +17718,7 @@ input JikkyoChannelOverrideInput {
 全体の設定の変える項目。省いた項目は変えない。
 """
 input SystemSettingsInput {
-  "録画設定の既定値の変える項目。省いた項目は変えない。"
+  "録画設定の既定値の変える項目。省いた項目は変えない。cmDetector は入れられない (BAD_USER_INPUT)。全体の見分け方は、この入力の cmDetector で変える。"
   recordingDefaults: RecordingSettingsOverridesInput
   archiveRetentionDays: Int
   notificationRetentionDays: Int
@@ -17843,7 +17911,7 @@ enum CMDetector {
 }
 `, BuiltIn: false},
 	{Name: "../schema/site_search.graphqls", Input: `"""
-ヘッダーの検索 (設計書 10.3)。番組、録画、ライブラリのファイル、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
+ヘッダーの検索 (設計書 10.3)。番組、録画、ライブラリのファイル、録画ルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
 語は空白 (全角の空白を含む) で区切り、すべての語を含むものを返す。種類ごとのフィールドは、選んだものだけを並べて探す。
 """
 type SiteSearch {
@@ -17861,7 +17929,7 @@ type SiteSearch {
   first 件より多く見つけたら、ライブラリから 1 件ずつ順に選ぶ。複数のライブラリをたどるので、ほかの種類と分けて問い合わせる。
   """
   libraryFiles("返す件数 (1〜100)" first: Int! = 5): SiteSearchLibraryFiles!
-  "録画のルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
+  "録画ルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
   rules("返す件数 (1〜100)" first: Int! = 5): SiteSearchRules!
   "ログイン中のユーザーの視聴ルール。名前か条件のキーワードに語を含むものを、作った順に返す。"
   watchRules("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchRules!
@@ -17926,7 +17994,7 @@ extend type Query {
 `, BuiltIn: false},
 	{Name: "../schema/skipped_duplicates.graphqls", Input: `"""
 ルールに一致したが、予約しなかった番組 (設計書 4.4)。同じ番組名を録画済みなので重複の回避で外したか、
-同じ回を録画済みか、同じ回を別の放送で録るので外した (#1498)。または、追っているシリーズの前の回なので外した (#1499)。
+同じエピソードを録画済みか、同じエピソードを別の放送で録るので外した (#1498)。または、追っているシリーズの前のエピソードなので外した (#1499)。
 """
 type SkippedDuplicate {
   program: Program!
@@ -17939,12 +18007,12 @@ type SkippedDuplicate {
   OTHER_BROADCAST では null。
   """
   lastRecordedAt: Time
-  "RECORDED_EPISODE のときの、同じ回を録った録画。ほかの理由では null。"
+  "RECORDED_EPISODE のときの、同じエピソードを録った録画。ほかの理由では null。"
   recorded: SkippedRecording
-  "OTHER_BROADCAST のときの、同じ回を代わりに録る放送。番組表から消えていれば null。"
+  "OTHER_BROADCAST のときの、同じエピソードを代わりに録る放送。番組表から消えていれば null。"
   instead: Program
   """
-  EARLIER_EPISODE のときの、録った回、予約してある回、先に流れる放送のうち、シリーズ名が一致し、この放送より前に始まるものの
+  EARLIER_EPISODE のときの、録画済みのエピソード、予約してあるエピソード、先に流れる放送のうち、シリーズ名が一致し、この放送より前に始まるものの
   一番大きい話数。ほかの理由では null。
   """
   laterEpisode: Int
@@ -17956,16 +18024,16 @@ type SkippedDuplicate {
 enum SkipReason {
   "同じ番組名を期間内に録画済み (重複の回避)。"
   DUPLICATE_TITLE
-  "同じ回を録画済み (録画中を含む)。"
+  "同じエピソードを録画済み (録画中を含む)。"
   RECORDED_EPISODE
-  "同じ回を別の放送で録る。"
+  "同じエピソードを別の放送で録る。"
   OTHER_BROADCAST
-  "追っているシリーズの前の回 (録った回、予約してある回、先に流れる放送より話数が小さい)。"
+  "追っているシリーズの前のエピソード (録画済みのエピソード、予約してあるエピソード、先に流れる放送より話数が小さい)。"
   EARLIER_EPISODE
 }
 
 """
-同じ回を録った録画 (録画履歴か、録画中の録画)。録画を消しても、履歴は残る。
+同じエピソードを録った録画 (録画履歴か、録画中の録画)。録画を消しても、履歴は残る。
 """
 type SkippedRecording {
   "録った局。サービスが消えていれば null。"
@@ -17974,7 +18042,7 @@ type SkippedRecording {
   name: String!
   "録った録画の終わり。"
   endAt: Time!
-  "録った録画。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら null (#2559)。"
+  "録った録画。録画を消したか、ほかの録画ソフトからインポートした履歴なら null (#2559)。"
   recording: Recording
 }
 
@@ -17989,8 +18057,8 @@ type SkippedRule {
 
 extend type Query {
   """
-  重複の回避、同じ回のまとめ、前の回を録らない設定で予約しなかった、これから放送する番組を、放送の早い順に返す。照合と同じ計算で、その場で求める。
-  予約のある番組 (手動で予約したものなど) は返さない。手動の予約は重複の回避の対象にならないので、手動で予約すれば録れる。
+  重複の回避、エピソードのグループ化、前のエピソードを録らない設定で予約しなかった、これから放送する番組を、放送の早い順に返す。照合と同じ計算で、その場で求める。
+  予約のある番組 (手動で予約したものなど) は返さない。手動予約は重複の回避の対象にならないので、手動で予約すれば録れる。
   """
   skippedDuplicates: [SkippedDuplicate!]!
 }
@@ -18222,7 +18290,7 @@ type TimeshiftChannel {
   bufferedFrom: Time
   "バッファにある最新のチャンクの終わり。書いている途中のチャンクは、今まで録れているものとする。チャンクがなければ null。"
   bufferedUntil: Time
-  "mikan が割り振りを持ち、録っているかどうか。チューナーを予約に渡している間や、録れる mikan がいないときは false。"
+  "担当の mikan がいて、録っているかどうか。チューナーを予約に渡している間や、録れる mikan がいないときは false。"
   recording: Boolean!
 }
 
@@ -18250,7 +18318,7 @@ extend type Mutation {
   """
   removeTimeshiftChannel(serviceId: ID!): ID!
   """
-  サービス serviceId のバッファの、startAt に始まった番組 (TimeshiftProgram.startAt) を、通常の録画に昇格する (設計書 5.7)。視聴者は使えない。
+  サービス serviceId のバッファの、startAt に始まった番組 (TimeshiftProgram.startAt) を、通常の録画に昇格する (設計書 5.7)。視聴者ロールのユーザーは使えない。
   放送中の番組は、番組予約を作って続きを録り、録画が始まる前の部分をバッファから補う。作った予約を reservation で返す。
   放送の終わった番組は、予約のない録画を録画中として作り、nekonote のジョブがバッファから出力したら完了にする。作った録画を recording で返す。
   番組を破棄したか、サービスをタイムシフトで録っていなければ NOT_FOUND を、同じ番組を出力している途中なら CONFLICT を返す。
@@ -18526,7 +18594,7 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーの、番組の視聴予約を付け外しする。付けてある番組に付けても、付けていない番組から外しても、そのまま返す。
-  放送が始まった番組と、過去の番組には付けられない。閲覧だけのユーザーも使える。
+  放送が始まった番組と、過去の番組には付けられない。視聴者ロールのユーザーも使える。
   同じユーザーのほかの端末に viewerSettingsChanged で通知する。
   """
   setWatchReservation(program: ID!, reserved: Boolean!): Program!
@@ -18536,13 +18604,13 @@ extend type Mutation {
 `, BuiltIn: false},
 	{Name: "../schema/watch_rules.graphqls", Input: `"""
 視聴ルール (設計書 4.8)。条件に一致する放送前の番組に、持ち主の視聴予約を自動で付ける。
-録画のルールと違ってユーザーごとの個人のもので、閲覧だけのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
+録画ルールと違ってユーザーごとの個人のもので、視聴者ロールのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
 """
 type WatchRule implements Node {
   id: ID!
   name: String!
   enabled: Boolean!
-  "番組の条件。録画のルールと同じ形で、同じく照合する。"
+  "番組の条件。録画ルールと同じ形で、同じく照合する。"
   conditions: ProgramConditions!
   createdAt: Time!
   updatedAt: Time!
@@ -18565,7 +18633,7 @@ extend type Query {
 
 extend type Mutation {
   """
-  ログイン中のユーザーの視聴ルールを作る。閲覧だけのユーザーも使える。
+  ログイン中のユーザーの視聴ルールを作る。視聴者ロールのユーザーも使える。
   すでに 50 個あれば CONFLICT を返す。同じユーザーのほかの端末に viewerSettingsChanged で通知する。
   """
   createWatchRule(input: WatchRuleInput!): WatchRule!
@@ -21037,6 +21105,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_id(ctx, field)
 	case "service":
 		return ec.fieldContext_Recording_service(ctx, field)
+	case "reservationId":
+		return ec.fieldContext_Recording_reservationId(ctx, field)
 	case "eventId":
 		return ec.fieldContext_Recording_eventId(ctx, field)
 	case "name":
@@ -21621,6 +21691,16 @@ func (ec *executionContext) childFields_Rule(ctx context.Context, field graphql.
 	return nil, fmt.Errorf("no field named %q was found under type Rule", field.Name)
 }
 
+func (ec *executionContext) childFields_RuleConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "edges":
+		return ec.fieldContext_RuleConnection_edges(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_RuleConnection_pageInfo(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RuleConnection", field.Name)
+}
+
 func (ec *executionContext) childFields_RuleDefaults(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "avoidDuplicates":
@@ -21633,6 +21713,16 @@ func (ec *executionContext) childFields_RuleDefaults(ctx context.Context, field 
 		return ec.fieldContext_RuleDefaults_bundleSameEpisodes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RuleDefaults", field.Name)
+}
+
+func (ec *executionContext) childFields_RuleEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "cursor":
+		return ec.fieldContext_RuleEdge_cursor(ctx, field)
+	case "node":
+		return ec.fieldContext_RuleEdge_node(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RuleEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_RuleGroup(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -25204,6 +25294,28 @@ func (ec *executionContext) field_Query_reservations_args(ctx context.Context, r
 		return nil, err
 	}
 	args["after"] = arg7
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_ruleConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
 	return args, nil
 }
 
@@ -51198,6 +51310,50 @@ func (ec *executionContext) fieldContext_Query_rules(_ context.Context, field gr
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_ruleConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_ruleConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().RuleConnection(ctx, fc.Args["first"].(int), fc.Args["after"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.RuleConnection) graphql.Marshaler {
+			return ec.marshalNRuleConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_ruleConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RuleConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_ruleConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_ruleGroups(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -52195,6 +52351,29 @@ func (ec *executionContext) fieldContext_Recording_service(_ context.Context, fi
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Recording_reservationId(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_reservationId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReservationID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_reservationId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recording", field, false, false, "ID")
 }
 
 func (ec *executionContext) _Recording_eventId(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
@@ -57343,6 +57522,70 @@ func (ec *executionContext) fieldContext_Rule_group(_ context.Context, field gra
 	return fc, nil
 }
 
+func (ec *executionContext) _RuleConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.RuleConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.RuleEdge) graphql.Marshaler {
+			return ec.marshalNRuleEdge2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RuleEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RuleConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.RuleConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _RuleDefaults_avoidDuplicates(ctx context.Context, field graphql.CollectedField, obj *model.RuleDefaults) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -57433,6 +57676,61 @@ func (ec *executionContext) _RuleDefaults_bundleSameEpisodes(ctx context.Context
 }
 func (ec *executionContext) fieldContext_RuleDefaults_bundleSameEpisodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RuleDefaults", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _RuleEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.RuleEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleEdge", field, false, false, "String")
+}
+
+func (ec *executionContext) _RuleEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.RuleEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Rule) graphql.Marshaler {
+			return ec.marshalNRule2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRule(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Rule(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _RuleGroup_id(ctx context.Context, field graphql.CollectedField, obj *model.RuleGroup) (ret graphql.Marshaler) {
@@ -61157,29 +61455,6 @@ func (ec *executionContext) _StreamURL_expiresAt(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_StreamURL_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StreamURL", field, false, false, "Time")
-}
-
-func (ec *executionContext) _Subscription_heartbeat(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
-	return graphql.ResolveFieldStream(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_heartbeat(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Subscription().Heartbeat(ctx)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
-			return ec.marshalNTime2ᚖtimeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Subscription_heartbeat(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Subscription", field, true, true, "Time")
 }
 
 func (ec *executionContext) _Subscription_viewerEvents(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
@@ -79134,6 +79409,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_rules(ctx, field)
 				})
+		case "ruleConnection":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_ruleConnection(ctx, field)
+				})
 		case "ruleGroups":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -79343,6 +79624,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Recording_service(ctx, field, obj)
 				})
+		case "reservationId":
+			out.Values[i] = ec._Recording_reservationId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "eventId":
 			out.Values[i] = ec._Recording_eventId(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -81209,6 +81495,44 @@ func (ec *executionContext) _Rule(ctx context.Context, sel ast.SelectionSet, obj
 	return out
 }
 
+var ruleConnectionImplementors = []string{"RuleConnection"}
+
+func (ec *executionContext) _RuleConnection(ctx context.Context, sel ast.SelectionSet, obj *model.RuleConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ruleConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RuleConnection")
+		case "edges":
+			out.Values[i] = ec._RuleConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._RuleConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var ruleDefaultsImplementors = []string{"RuleDefaults"}
 
 func (ec *executionContext) _RuleDefaults(ctx context.Context, sel ast.SelectionSet, obj *model.RuleDefaults) graphql.Marshaler {
@@ -81237,6 +81561,44 @@ func (ec *executionContext) _RuleDefaults(ctx context.Context, sel ast.Selection
 			}
 		case "bundleSameEpisodes":
 			out.Values[i] = ec._RuleDefaults_bundleSameEpisodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var ruleEdgeImplementors = []string{"RuleEdge"}
+
+func (ec *executionContext) _RuleEdge(ctx context.Context, sel ast.SelectionSet, obj *model.RuleEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ruleEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RuleEdge")
+		case "cursor":
+			out.Values[i] = ec._RuleEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "node":
+			out.Values[i] = ec._RuleEdge_node(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -82950,8 +83312,6 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	}
 
 	switch fields[0].Name {
-	case "heartbeat":
-		return ec._Subscription_heartbeat(ctx, fields[0])
 	case "viewerEvents":
 		return ec._Subscription_viewerEvents(ctx, fields[0])
 	case "dataChanged":
@@ -87386,6 +87746,7 @@ var (
 	unmarshalNNotificationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐNotificationKind = map[string]domain.NotificationKind{
 		"RECORDING_STARTED":        domain.NotificationKindRecordingStarted,
 		"RECORDING_COMPLETED":      domain.NotificationKindRecordingCompleted,
+		"RECORDING_STOPPED":        domain.NotificationKindRecordingStopped,
 		"RECORDING_FAILED":         domain.NotificationKindRecordingFailed,
 		"RESERVATION_CONFLICT":     domain.NotificationKindReservationConflict,
 		"STORAGE_LOW":              domain.NotificationKindStorageLow,
@@ -87401,6 +87762,7 @@ var (
 	marshalNNotificationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐNotificationKind = map[domain.NotificationKind]string{
 		domain.NotificationKindRecordingStarted:       "RECORDING_STARTED",
 		domain.NotificationKindRecordingCompleted:     "RECORDING_COMPLETED",
+		domain.NotificationKindRecordingStopped:       "RECORDING_STOPPED",
 		domain.NotificationKindRecordingFailed:        "RECORDING_FAILED",
 		domain.NotificationKindReservationConflict:    "RESERVATION_CONFLICT",
 		domain.NotificationKindStorageLow:             "STORAGE_LOW",
@@ -88385,6 +88747,7 @@ var (
 		"COMPLETED":             domain.RecordingStateCompleted,
 		"COMPLETED_WITH_ERRORS": domain.RecordingStateCompletedWithErrors,
 		"PARTIAL":               domain.RecordingStatePartial,
+		"STOPPED":               domain.RecordingStateStopped,
 		"FAILED":                domain.RecordingStateFailed,
 	}
 	marshalNRecordingState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐRecordingState = map[domain.RecordingState]string{
@@ -88392,6 +88755,7 @@ var (
 		domain.RecordingStateCompleted:           "COMPLETED",
 		domain.RecordingStateCompletedWithErrors: "COMPLETED_WITH_ERRORS",
 		domain.RecordingStatePartial:             "PARTIAL",
+		domain.RecordingStateStopped:             "STOPPED",
 		domain.RecordingStateFailed:              "FAILED",
 	}
 )
@@ -88660,12 +89024,44 @@ func (ec *executionContext) marshalNRule2ᚖgithubᚗcomᚋSlashNephyᚋkotatsu�
 	return ec._Rule(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNRuleConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleConnection(ctx context.Context, sel ast.SelectionSet, v *model.RuleConnection) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "RuleConnection!")
+		return graphql.Null
+	}
+	return ec._RuleConnection(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNRuleDefaults2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleDefaults(ctx context.Context, sel ast.SelectionSet, v *model.RuleDefaults) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "RuleDefaults!")
 		return graphql.Null
 	}
 	return ec._RuleDefaults(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNRuleEdge2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.RuleEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNRuleEdge2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNRuleEdge2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdge(ctx context.Context, sel ast.SelectionSet, v *model.RuleEdge) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "RuleEdge!")
+		return graphql.Null
+	}
+	return ec._RuleEdge(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNRuleGroup2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleGroupᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.RuleGroup) graphql.Marshaler {

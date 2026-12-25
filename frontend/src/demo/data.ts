@@ -7,6 +7,7 @@ import {
   demoAnimeRecordSettings,
 } from './anime';
 import { containsAllWords, normalizeForSearch, searchWords } from '../futon/searchText';
+import { detectCapabilities } from '../yunomi/capabilities';
 import { createDemoCaptures, type DemoCaptures } from './captures';
 import {
   channelTypes,
@@ -599,6 +600,14 @@ export function createRootValue(
           remote: false,
           fault: false,
         },
+        {
+          index: 4,
+          name: 'BS4K0',
+          types: ['BS4K'],
+          available: true,
+          remote: false,
+          fault: false,
+        },
       ],
       pools: [
         {
@@ -730,8 +739,14 @@ export function createRootValue(
     },
     tags: () => recordings.tags(),
     playerSettings: () => playerSettings,
-    // デモには、映像を変換する kyusu がない。
-    transcoding: () => ({ available: false, presets: [] }),
+    // デモには kyusu がない。4K の局の映像は、変換せずに送る画質だけを、Service Worker が kyusu の代わりに返す (demo/stream-hls.js)。
+    // その映像を再生できない端末では、使える画質がないので、kyusu がないものとして答え、変換が要るという理由を画面に出させる。
+    transcoding: () => ({
+      available: detectCapabilities().hevcUhd,
+      presets: [
+        { name: 'source', height: 2160, codec: 'HEVC', passthrough: true, videoBitrate: 400 },
+      ],
+    }),
     reservations: (
       args: Parameters<typeof scheduler.reservations>[0] & { first: number; after?: string | null },
     ) => paginate(scheduler.reservations(args), args.first, args.after),
@@ -743,7 +758,7 @@ export function createRootValue(
     ruleWarnings: () => [],
     previewRule: (args: { input: RuleInput; first: number; after?: string | null }) =>
       paginate(scheduler.previewRule(args).map(program), args.first, args.after),
-    // 重複の回避で見送った番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
+    // 重複の回避でスキップした番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
     skippedDuplicates: () => [],
     reservationConflict: ({
       reservation,

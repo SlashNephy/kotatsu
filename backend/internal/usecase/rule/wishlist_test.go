@@ -77,7 +77,7 @@ func (f *watchFixture) wishlistReserved(t *testing.T, userID uuid.UUID) []int64 
 	return result
 }
 
-// TestEngineWishlistWatch は、見たいリストの作品の放送を通知するユーザーに、見終えた話より後の話ごとに最も早い本放送の視聴予約を付け、
+// TestEngineWishlistWatch は、見たいリストの作品の放送を通知するユーザーに、見終えたエピソードより後のエピソードごとに最も早い本放送の視聴予約を付け、
 // 当たらなくなったら外すことを確認する (#1234)。照合は 12:10 に行う。
 func TestEngineWishlistWatch(t *testing.T) {
 	t.Parallel()
@@ -91,8 +91,8 @@ func TestEngineWishlistWatch(t *testing.T) {
 		wantCreated int
 		wantDeleted int
 	}{
-		{name: "見終えていない話の本放送に付け、再放送には付けない", progress: new(int32(2)), want: []int64{4, 5}, wantCreated: 2},
-		{name: "見終えた話には付けない", progress: new(int32(3)), want: []int64{5}, wantCreated: 1},
+		{name: "見終えていないエピソードの本放送に付け、再放送には付けない", progress: new(int32(2)), want: []int64{4, 5}, wantCreated: 2},
+		{name: "見終えたエピソードには付けない", progress: new(int32(3)), want: []int64{5}, wantCreated: 1},
 		{
 			name: "通知をやめたら外す", progress: nil,
 			change: func(t *testing.T, f *watchFixture) {
@@ -166,7 +166,7 @@ func TestEngineWishlistWatchManual(t *testing.T) {
 	assert.Equal(t, map[int64]bool{4: false}, f.watchReserved(t, f.alice), "the reservation added again by hand is kept")
 }
 
-// TestEngineWishlistWatchLaterBroadcast は、同じ話を後でも放送するとき、最も早い放送が始まった後の照合でも、
+// TestEngineWishlistWatchLaterBroadcast は、同じエピソードを後でも放送するとき、最も早い放送が始まった後の照合でも、
 // 後の放送に視聴予約を付けないことを確認する (#2385)。12:10 に照合し、12:25 に通知を送り、12:31 にまた照合する。
 // eventId 6 (13:30〜) を、第 4 話の再放送から第 3 話の後の放送に変える。
 func TestEngineWishlistWatchLaterBroadcast(t *testing.T) {
@@ -233,7 +233,36 @@ func TestEngineWishlistWatchLaterBroadcast(t *testing.T) {
 	}
 }
 
-// linkEpisode は、eventId の番組に結びついた話を、第 episode 話 (rerun なら再放送) に変える。
+// TestEngineWishlistWatchUndecidedEnd は、視聴予約を付けた後に終了時刻が未定になっても、視聴予約を消さず、同じエピソードの後の放送にも
+// 付けないことを確認する。通知を送った後と、放送が始まった後も、同じエピソードを二度通知しないよう、後の放送に付けない。
+// eventId 6 (13:30〜) を、第 4 話の再放送から第 3 話の後の放送に変える。
+func TestEngineWishlistWatchUndecidedEnd(t *testing.T) {
+	t.Parallel()
+	f := newWatchFixture(t)
+	f.enableWishlistWatch(t, f.alice, nil)
+	f.linkEpisode(t, 6, 3, false)
+	f.setNotifyWishlist(t, f.alice, true)
+	f.run(t)
+	require.Equal(t, []int64{4, 5}, f.wishlistReserved(t, f.alice))
+
+	_, err := f.pool.Exec(t.Context(), `UPDATE programs SET end_undecided = true WHERE service_id = $1 AND event_id = 4`, serviceID())
+	require.NoError(t, err)
+	result := f.run(t)
+	assert.Zero(t, result.WishlistDeleted)
+	assert.Equal(t, []int64{4, 5}, f.wishlistReserved(t, f.alice), "the reservation is kept")
+
+	f.clock.Set(time.Date(2026, 10, 10, 12, 25, 0, 0, time.UTC))
+	_, _, err = watch.NewNotifier(f.pool, f.clock, func(int64) string { return "" }).Notify(t.Context())
+	require.NoError(t, err)
+	f.run(t)
+	assert.Equal(t, []int64{5}, f.wishlistReserved(t, f.alice), "after the notification")
+
+	f.clock.Set(time.Date(2026, 10, 10, 12, 31, 0, 0, time.UTC))
+	f.run(t)
+	assert.Equal(t, []int64{5}, f.wishlistReserved(t, f.alice), "after the broadcast started")
+}
+
+// linkEpisode は、eventId の番組に結びついたエピソードを、第 episode 話 (rerun なら再放送) に変える。
 func (f *watchFixture) linkEpisode(t *testing.T, eventID int64, episode float64, rerun bool) {
 	t.Helper()
 	_, err := f.pool.Exec(t.Context(), `UPDATE program_anime_episodes e SET count_start = $3, count_end = $3, is_rerun = $4

@@ -118,7 +118,7 @@ func (m *NicologMatcher) Match(ctx context.Context) (*MatchResult, error) {
 	return result, nil
 }
 
-// find は、作品 title の話 count のファイルのパスを返す。見つからなければ nil と errNicologFileNotFound を返す。作品名は、正規化して完全に一致するものだけを使う。
+// find は、作品 title の第 count 話のファイルのパスを返す。見つからなければ nil と errNicologFileNotFound を返す。作品名は、正規化して完全に一致するものだけを使う。
 func (m *NicologMatcher) find(ctx context.Context, folders map[string]string, listings map[string][]*nicolog.Entry, title string, count float64, result *MatchResult) (*string, error) {
 	folder, ok := folders[TitleKey(title)]
 	if !ok || count != float64(int(count)) {
@@ -176,6 +176,11 @@ var _ river.Worker[NicologArgs] = new(NicologWorker)
 // NewNicologWorker は NicologWorker を作る。
 func NewNicologWorker(matcher *NicologMatcher) *NicologWorker {
 	return &NicologWorker{WorkerDefaults: river.WorkerDefaults[NicologArgs]{}, matcher: matcher}
+}
+
+// Timeout は、NICOLOG のファイルを探すジョブの時間の上限を返す。
+func (w *NicologWorker) Timeout(*river.Job[NicologArgs]) time.Duration {
+	return lookupTimeout
 }
 
 func (w *NicologWorker) Work(ctx context.Context, _ *river.Job[NicologArgs]) error {

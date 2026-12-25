@@ -19,7 +19,7 @@ WITH target AS (
   JOIN reservations res ON res.id = a.reservation_id
   WHERE ((a.state IN ('waiting', 'recording') AND (a.holder IS NULL OR a.lease_expires_at <= $3::timestamptz))
     OR (a.state = 'handover' AND a.holder IS DISTINCT FROM $1::uuid))
-    -- 自分が録っている割り振りは取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
+    -- 自分が録っている録画の担当は取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
     AND NOT (a.id = ANY($4::uuid[]))
     AND (
       NOT (a.state = 'waiting' AND a.holder IS NULL AND COALESCE(res.planned_start_at, res.start_at) > $5::timestamptz)
@@ -63,14 +63,14 @@ type AcquireRecordingAssignmentRow struct {
 	PreviousLeaseExpiresAt *time.Time
 }
 
-// mikan が、誰も持っていないか、リースの切れた割り振りを 1 つ取る。ほかの mikan が同時に取ろうとしている行は飛ばす。
+// mikan が、誰も持っていないか、リースの切れた担当を 1 つ取る。ほかの mikan が同時に取ろうとしている行は飛ばす。
 // 取るたびに世代番号を上げ、古い mikan のリースの延長を失敗させる。優先度の高い録画から取る。
-// 引き継ぎ待ちの割り振りは、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
+// 引き継ぎ待ちの担当は、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
 // 取る前の状態と、リースの期限も返す。引き継ぎか、落ちた mikan の代わりかで、途切れた区間の扱いが変わる。
-// まだ誰も取っていない割り振りは、同じサービスのタイムシフトを録っている生きているほかの mikan があれば、@deferred_after より後に
+// まだ誰も取っていない担当は、同じサービスのタイムシフトを録っている生きているほかの mikan があれば、@deferred_after より後に
 // 書いたものを取らずに、その mikan に任せる。同じ mikan が 1 本のストリームを分け合うためである (設計書 5.7、#2664)。
-// 任せるのは、予定の開始が @starts_after より後のものだけにする。開始の間際に書いた割り振りを待たせて、録れない時間を作らないためである。
-// 引き継ぎ待ちの割り振りは待たずに取る。タイムシフトの割り振りが、録画を取った mikan を待つ。
+// 任せるのは、予定の開始が @starts_after より後のものだけにする。開始の間際に書いた担当の行を待たせて、録れない時間を作らないためである。
+// 引き継ぎ待ちの担当は待たずに取る。タイムシフトの担当のほうが、録画を取った mikan を待つ。
 func (q *Queries) AcquireRecordingAssignment(ctx context.Context, arg AcquireRecordingAssignmentParams) (AcquireRecordingAssignmentRow, error) {
 	row := q.db.QueryRow(ctx, acquireRecordingAssignment,
 		arg.Holder,
@@ -108,7 +108,7 @@ type DeleteStaleRecordingAssignmentsParams struct {
 	Now       time.Time
 }
 
-// まだ mikan が取っていない割り振りのうち、録画しなくなった予約のものを消す。
+// まだ mikan が取っていない担当の行のうち、録画しなくなった予約のものを消す。
 // 予約を無効にしたか、割り当てを計算し直す前の状態に戻ったか、予定の開始が due_before より後に動いたか、
 // mikan が取らないまま予定の終わりが過ぎたもの。
 func (q *Queries) DeleteStaleRecordingAssignments(ctx context.Context, arg DeleteStaleRecordingAssignmentsParams) (int64, error) {
@@ -131,8 +131,8 @@ type DeleteUnrecordedRecordingAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 録画の行を作らずに終えた割り振り (録画を始める前に予約を無効にした、など) を消す。世代番号が進んでいたら、何もしない。
-// 終わったことにして残すと、予約を有効に戻しても、割り振りを書き直せない (#523)。
+// 録画の行を作らずに終えた担当の行 (録画を始める前に予約を無効にした、など) を消す。世代番号が進んでいたら、何もしない。
+// 終わったことにして残すと、予約を有効に戻しても、担当の行を書き直せない (#523)。
 func (q *Queries) DeleteUnrecordedRecordingAssignment(ctx context.Context, arg DeleteUnrecordedRecordingAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteUnrecordedRecordingAssignment, arg.ID, arg.Generation, arg.Holder)
 	if err != nil {
@@ -153,7 +153,7 @@ type FinishRecordingAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 録画を終えた割り振りを、終わったことにする。世代番号が進んでいたら、何もしない。引き継ぎ待ちの間に予定の終わりが来ても終える。
+// 録画を終えた担当の行を、終わったことにする。世代番号が進んでいたら、何もしない。引き継ぎ待ちの間に予定の終わりが来ても終える。
 func (q *Queries) FinishRecordingAssignment(ctx context.Context, arg FinishRecordingAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishRecordingAssignment,
 		arg.Now,
@@ -171,7 +171,7 @@ const getDatabaseNow = `-- name: GetDatabaseNow :one
 SELECT clock_timestamp()::timestamptz AS now
 `
 
-// DB の今の時刻。mikan の時計がずれていても、割り振りのリースの期限を同じ時刻で比較するのに使う (#526)。
+// DB の今の時刻。mikan の時計がずれていても、担当のリースの期限を同じ時刻で比較するのに使う (#526)。
 func (q *Queries) GetDatabaseNow(ctx context.Context) (time.Time, error) {
 	row := q.db.QueryRow(ctx, getDatabaseNow)
 	var now time.Time
@@ -197,7 +197,12 @@ func (q *Queries) GetRecordingAssignmentStream(ctx context.Context, id uuid.UUID
 
 const getReservationForRecording = `-- name: GetReservationForRecording :one
 SELECT r.id, r.kind, r.service_id, r.event_id, r.name, r.description, r.start_at, r.end_at, r.enabled,
-  r.planned_start_at, r.planned_end_at, r.settings, s.name AS service_name, s.channel_type, s.channel
+  r.planned_start_at, r.planned_end_at, r.settings, s.name AS service_name, s.channel_type, s.channel,
+  (r.assignment_state = 'partial' AND EXISTS (
+    SELECT 1 FROM reservations p
+    WHERE p.id = ANY (r.assignment_peers) AND p.enabled AND p.assigned_tuner = r.assigned_tuner
+      AND p.planned_start_at >= r.planned_end_at AND p.planned_start_at < r.end_at
+  ))::boolean AS yields_tuner
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 WHERE r.id = $1
@@ -219,9 +224,11 @@ type GetReservationForRecordingRow struct {
 	ServiceName    string
 	ChannelType    string
 	Channel        string
+	YieldsTuner    bool
 }
 
 // 録画に使う予約の情報。予定の時刻は、録画中も neko が計算し直すので、録画しながら読み直す。
+// yields_tuner は、同じチューナーの後ろの予約に、本編の終わりを削られているかどうか (設計書 4.5)。
 func (q *Queries) GetReservationForRecording(ctx context.Context, id uuid.UUID) (GetReservationForRecordingRow, error) {
 	row := q.db.QueryRow(ctx, getReservationForRecording, id)
 	var i GetReservationForRecordingRow
@@ -241,6 +248,7 @@ func (q *Queries) GetReservationForRecording(ctx context.Context, id uuid.UUID) 
 		&i.ServiceName,
 		&i.ChannelType,
 		&i.Channel,
+		&i.YieldsTuner,
 	)
 	return i, err
 }
@@ -288,7 +296,7 @@ type ListDueReservationsRow struct {
 	AssignmentState domain.AssignmentState
 }
 
-// 割り振りを書く予約。有効で、チューナーの割り当てを計算済みで、予定の開始が due_before までに来て、まだ終わっておらず、割り振りのないもの。
+// 担当の行を書く予約。有効で、チューナーの割り当てを計算済みで、予定の開始が due_before までに来て、まだ終わっておらず、担当の行のないもの。
 func (q *Queries) ListDueReservations(ctx context.Context, arg ListDueReservationsParams) ([]ListDueReservationsRow, error) {
 	rows, err := q.db.Query(ctx, listDueReservations, arg.DueBefore, arg.Now)
 	if err != nil {
@@ -334,7 +342,7 @@ type ListMissedRecordingAssignmentsRow struct {
 	ServiceName    string
 }
 
-// mikan が 1 台も取らないまま、予定の終わりが過ぎた割り振りの予約。録画の行がまだなければ、失敗として記録する (#517)。
+// mikan が 1 台も担当を取らないまま、予定の終わりが過ぎた予約。録画の行がまだなければ、失敗として記録する (#517)。
 func (q *Queries) ListMissedRecordingAssignments(ctx context.Context, now time.Time) ([]ListMissedRecordingAssignmentsRow, error) {
 	rows, err := q.db.Query(ctx, listMissedRecordingAssignments, now)
 	if err != nil {
@@ -426,7 +434,7 @@ type ListSkippedConflictReservationsRow struct {
 	ServiceName    string
 }
 
-// チューナーを奪えない EDCB で録りに行かない、競合した予約のうち、予定の開始が過ぎ、録画の行も割り振りもないもの (#1536)。
+// チューナーを奪えない EDCB で録りに行かない、競合した予約のうち、予定の開始が過ぎ、録画の行も担当の行もないもの (#1536)。
 // 録画の失敗として記録する。
 func (q *Queries) ListSkippedConflictReservations(ctx context.Context, now time.Time) ([]ListSkippedConflictReservationsRow, error) {
 	rows, err := q.db.Query(ctx, listSkippedConflictReservations, now)
@@ -463,7 +471,7 @@ const lockRecordingAssignmentGeneration = `-- name: LockRecordingAssignmentGener
 SELECT generation FROM recording_assignments WHERE id = $1 FOR UPDATE
 `
 
-// 録画を終える前に、割り振りをロックして、今の世代番号を読む。ほかの mikan が取っていたら、録画を終えない。
+// 録画を終える前に、担当の行をロックして、今の世代番号を読む。ほかの mikan が取っていたら、録画を終えない。
 func (q *Queries) LockRecordingAssignmentGeneration(ctx context.Context, id uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, lockRecordingAssignmentGeneration, id)
 	var generation int64
@@ -483,7 +491,7 @@ type MarkRecordingHandoverParams struct {
 	Holder     *uuid.UUID
 }
 
-// 止まる mikan が、割り振りに引き継ぎ待ちのマークを付ける (設計書 5.4)。
+// 止まる mikan が、担当に引き継ぎ待ちのマークを付ける (設計書 5.4)。
 func (q *Queries) MarkRecordingHandover(ctx context.Context, arg MarkRecordingHandoverParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markRecordingHandover,
 		arg.Now,
@@ -508,7 +516,7 @@ type MarkRecordingStreamOpenedParams struct {
 	ID         uuid.UUID
 }
 
-// 割り振りを取った mikan が、ストリームを開いたことを記録する。
+// 担当を取った mikan が、ストリームを開いたことを記録する。
 func (q *Queries) MarkRecordingStreamOpened(ctx context.Context, arg MarkRecordingStreamOpenedParams) error {
 	_, err := q.db.Exec(ctx, markRecordingStreamOpened, arg.Generation, arg.Now, arg.ID)
 	return err
@@ -518,7 +526,7 @@ const recordingAssignmentExists = `-- name: RecordingAssignmentExists :one
 SELECT EXISTS (SELECT 1 FROM recording_assignments WHERE id = $1)
 `
 
-// 割り振りが残っているかどうか。予約を消すと、割り振りも一緒に消える。
+// 担当の行が残っているかどうか。予約を消すと、担当の行も一緒に消える。
 func (q *Queries) RecordingAssignmentExists(ctx context.Context, id uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, recordingAssignmentExists, id)
 	var exists bool
@@ -538,7 +546,7 @@ type ReleaseRecordingAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 止まる mikan が、引き継ぐ mikan がいないときに、割り振りを手放す。再起動した mikan が、リースが切れるのを待たずに取れる。
+// 止まる mikan が、引き継ぐ mikan がいないときに、担当を手放す。再起動した mikan が、リースが切れるのを待たずに取れる。
 func (q *Queries) ReleaseRecordingAssignment(ctx context.Context, arg ReleaseRecordingAssignmentParams) error {
 	_, err := q.db.Exec(ctx, releaseRecordingAssignment,
 		arg.Now,
@@ -561,7 +569,7 @@ type ReleaseUnrecordableRecordingAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 録画できない理由がこの mikan にあるので、割り振りを手放し、まだ取っていない状態に戻す (#524)。ほかの mikan が取る。
+// 録画できない理由がこの mikan にあるので、担当を手放し、まだ取っていない状態に戻す (#524)。ほかの mikan が取る。
 // まだ何も録っていないので、続きとしてではなく、初めから録る。予定の終わりまで誰も取らなければ、neko が消す。
 func (q *Queries) ReleaseUnrecordableRecordingAssignment(ctx context.Context, arg ReleaseUnrecordableRecordingAssignmentParams) error {
 	_, err := q.db.Exec(ctx, releaseUnrecordableRecordingAssignment,
@@ -586,7 +594,7 @@ type RenewRecordingAssignmentParams struct {
 	Holder     *uuid.UUID
 }
 
-// 割り振りのリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
+// 担当のリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
 // 期限が切れていても、世代番号が進んでいなければ誰も取っていないので、延長する。DB が止まっていた間に期限が切れても、録り続けるため (#1073)。
 func (q *Queries) RenewRecordingAssignment(ctx context.Context, arg RenewRecordingAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewRecordingAssignment,
@@ -617,7 +625,7 @@ type UpdateWaitingRecordingPrioritiesParams struct {
 	Now              time.Time
 }
 
-// まだ mikan が取っていない割り振りの優先度を、予約の今の割り当ての状態に合わせる。
+// まだ mikan が取っていない担当の優先度を、予約の今の割り当ての状態に合わせる。
 func (q *Queries) UpdateWaitingRecordingPriorities(ctx context.Context, arg UpdateWaitingRecordingPrioritiesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateWaitingRecordingPriorities, arg.ConflictPriority, arg.Priority, arg.Now)
 	if err != nil {

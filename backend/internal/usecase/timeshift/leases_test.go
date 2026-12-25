@@ -56,8 +56,8 @@ func TestLeasesRenewExpiredLease(t *testing.T) {
 	}
 }
 
-// TestLeasesAcquireByPriority は、視聴している間だけ録るタイムシフトの割り振りを、先に書いた常に録るタイムシフトの割り振りより
-// 先に取り、割り振りの優先度を Session に渡すことを確認する (設計書 5.7、#2664)。
+// TestLeasesAcquireByPriority は、視聴している間だけ録るタイムシフトの担当を、先に書いた常に録るタイムシフトの担当より
+// 先に取り、担当の優先度を Session に渡すことを確認する (設計書 5.7、#2664)。
 func TestLeasesAcquireByPriority(t *testing.T) {
 	t.Parallel()
 

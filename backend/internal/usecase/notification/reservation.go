@@ -30,9 +30,9 @@ type ReservationContext struct {
 
 // LoadReservationContext は、予約 reservationID の通知を受け取るユーザーを決める (設計書 6.2)。
 //
-// 手動の予約 (番組予約と時刻予約) は、予約したユーザーだけに届ける。ルール予約は、一致したルールを作ったユーザーに届け、
+// 手動予約 (番組予約と時刻予約) は、予約したユーザーだけに届ける。ルール予約は、一致したルールを作ったユーザーに届け、
 // ルール予約の録画の通知を受け取らない設定のユーザーには届けない。予約したユーザーやルールを作ったユーザーが分からなければ
-// (取り込んだ予約や、ユーザーを消したとき)、全員に届ける。
+// (インポートした予約や、ユーザーを消したとき)、全員に届ける。
 func LoadReservationContext(ctx context.Context, db sqlc.DBTX, reservationID uuid.UUID) (*ReservationContext, error) {
 	row, err := sqlc.New(db).GetReservationAudience(ctx, reservationID)
 	if errors.Is(err, pgx.ErrNoRows) {
