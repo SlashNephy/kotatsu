@@ -1074,8 +1074,8 @@ func TestRecordSplitWorksAdvancesOnlyTheRecordedWork(t *testing.T) {
 	_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_works (source, syobocal_tid, position, annict_work_id, anilist_id, mal_id) VALUES ('arm', $1, 1, NULL, $2, NULL)`, testTID, secondID)
 	require.NoError(t, err)
 	// 番組は第 3 話と第 4 話なので、2 話で終わる 1 期の次の、2 期の第 1 話と第 2 話になる。
-	f.anilist.media[aniListID], f.anilist.startYears[aniListID] = new(2), 2025
-	f.anilist.media[secondID], f.anilist.startYears[secondID] = new(12), 2026
+	f.anilist.media[aniListID], f.anilist.starts[aniListID] = new(2), [3]int{2025, 10, 4}
+	f.anilist.media[secondID], f.anilist.starts[secondID] = new(12), [3]int{2026, 4, 4}
 	for _, workID := range []int32{aniListID, secondID} {
 		_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_wishlist_entries (user_id, destination, work_id, status, title, progress, fetched_at)
 VALUES ($1, $2, $3, 'watching', 'title', 0, now())`, f.alice.UserID, animerecord.DestinationAniList, workID)

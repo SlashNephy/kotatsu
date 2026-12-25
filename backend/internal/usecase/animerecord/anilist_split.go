@@ -15,11 +15,6 @@ type aniListDate struct {
 	Day   *int `json:"day"`
 }
 
-// known は、年が分かっているかを返す。
-func (d *aniListDate) known() bool {
-	return d != nil && d.Year != nil
-}
-
 // compare は、日付の早い順に並べる。分からない部分のある日付は、分かっている日付より後にする。
 func (d *aniListDate) compare(other *aniListDate) int {
 	if d == nil {
@@ -39,6 +34,19 @@ func (d *aniListDate) compare(other *aniListDate) int {
 	return cmp.Or(
 		cmp.Compare(part(d.Year), part(other.Year)), cmp.Compare(part(d.Month), part(other.Month)), cmp.Compare(part(d.Day), part(other.Day)),
 	)
+}
+
+// ambiguous は、compare で並べた日付 d と、その次の日付 next の、どちらが先かを決められないかを返す。
+// 同じ日付か、分かっているところまで同じなら決められない。年が分からない日付は、分かっている日付より後と決める。
+func (d *aniListDate) ambiguous(next *aniListDate) bool {
+	if d.compare(next) == 0 {
+		return true
+	}
+	if next == nil || next.Year == nil || *d.Year != *next.Year {
+		return false
+	}
+
+	return next.Month == nil || (*d.Month == *next.Month && next.Day == nil)
 }
 
 // splitWorks は、作品 workIDs と、トークンの持ち主のリストの項目を取得する。
@@ -94,7 +102,7 @@ func splitAniListEpisode(works []*aniListMedia, episode *Episode) (*aniListMedia
 	}
 	number := *episode.Number
 	for i, media := range candidates {
-		if media.Episodes == nil {
+		if media.Episodes == nil || *media.Episodes <= 0 {
 			if i < len(candidates)-1 {
 				return nil, 0, fmt.Errorf("%w: the number of episodes of work %d is unknown", ErrPermanent, media.ID)
 			}
@@ -111,19 +119,15 @@ func splitAniListEpisode(works []*aniListMedia, episode *Episode) (*aniListMedia
 	return nil, 0, fmt.Errorf("%w: the episode number exceeds the episodes of the works", ErrPermanent)
 }
 
-// sortAniListByStart は、works を放送の始まった順に並べる。始まりの分からない作品は、これから放送するものとみなして最後にする。
-// 分からない作品が 2 つ以上あれば、順を決められないので、ErrPermanent を包んで返す。
+// sortAniListByStart は、works を放送の始まった順に並べる。始まりの年が分からない作品は、これから放送するものとみなして最後にする。
+// 順を決められない作品があれば、ErrPermanent を包んで返す。
 func sortAniListByStart(works []*aniListMedia) error {
-	undated := 0
-	for _, media := range works {
-		if !media.StartDate.known() {
-			undated++
+	slices.SortStableFunc(works, func(a, b *aniListMedia) int { return a.StartDate.compare(b.StartDate) })
+	for i, media := range works[1:] {
+		if works[i].StartDate.ambiguous(media.StartDate) {
+			return fmt.Errorf("%w: the order of works %d and %d is unknown", ErrPermanent, works[i].ID, media.ID)
 		}
 	}
-	if undated > 1 {
-		return fmt.Errorf("%w: the order of the works is unknown", ErrPermanent)
-	}
-	slices.SortStableFunc(works, func(a, b *aniListMedia) int { return a.StartDate.compare(b.StartDate) })
 
 	return nil
 }

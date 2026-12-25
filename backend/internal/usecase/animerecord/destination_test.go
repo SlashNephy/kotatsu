@@ -9,6 +9,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 )
 
@@ -255,13 +256,13 @@ func TestAniListRecordEpisodeOfSplitWorks(t *testing.T) {
 	t.Parallel()
 
 	type work struct {
-		id        int32
-		episodes  *int
-		startYear int
+		id       int32
+		episodes *int
+		start    [3]int
 	}
 	// 1 期 (601)、2 期 (602)、3 期 (603) を、対応の順では 2 期から並べる。
-	first, second, airing := work{601, new(12), 2024}, work{602, new(12), 2025}, work{603, nil, 2026}
-	special := work{604, new(1), 2023}
+	first, second, airing := work{601, new(12), [3]int{2025, 4, 5}}, work{602, new(12), [3]int{2025, 10, 4}}, work{603, nil, [3]int{2026, 1, 10}}
+	special := work{604, new(1), [3]int{2023, 12, 1}}
 	tests := []struct {
 		name    string
 		works   []work
@@ -298,17 +299,26 @@ func TestAniListRecordEpisodeOfSplitWorks(t *testing.T) {
 			wantSave: map[string]any{keyMediaID: 603.0, keyProgress: 6.0}, wantNumber: 6,
 		},
 		{
+			name:  "放送の始まりの分からない作品が 1 つなら、最後にする",
+			works: []work{{602, new(12), [3]int{}}, first}, episode: &animerecord.Episode{Number: new(13.0)},
+			wantSave: map[string]any{keyMediaID: 602.0, keyProgress: 1.0}, wantNumber: 1,
+		},
+		{
 			name: "1 話だけの特番は、本編の話数に数えない", works: []work{special, first}, episode: &animerecord.Episode{Number: new(1.0)},
 			wantSave: map[string]any{keyMediaID: 601.0, keyProgress: 1.0}, wantNumber: 1,
 		},
 		{
 			name:    "1 話だけの作品が続くときは、話数の順の作品にする",
-			works:   []work{{606, new(1), 2025}, {605, new(1), 2024}},
+			works:   []work{{606, new(1), [3]int{2025}}, {605, new(1), [3]int{2024}}},
 			episode: &animerecord.Episode{Number: new(2.0)}, wantSave: map[string]any{keyMediaID: 606.0, keyProgress: 1.0}, wantNumber: 1,
 		},
 		{name: "全話数の合計を超える話数", works: []work{second, first}, episode: &animerecord.Episode{Number: new(25.0)}},
-		{name: "全話数の分からない作品が途中にある", works: []work{second, {601, nil, 2024}}, episode: &animerecord.Episode{Number: new(3.0)}},
-		{name: "放送の始まりの分からない作品が 2 つある", works: []work{{602, new(12), 0}, {601, new(12), 0}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "全話数の分からない作品が途中にある", works: []work{second, {601, nil, [3]int{2024}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "放送の始まりの分からない作品が 2 つある", works: []work{{602, new(12), [3]int{}}, {601, new(12), [3]int{}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "放送の始まりが同じ日", works: []work{second, {601, new(12), second.start}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "同じ年に始まり、片方の月が分からない", works: []work{second, {601, new(12), [3]int{2025}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "同じ月に始まり、片方の日が分からない", works: []work{second, {601, new(12), [3]int{2025, 10}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "途中の作品の全話数が 0", works: []work{second, {601, new(0), first.start}}, episode: &animerecord.Episode{Number: new(3.0)}},
 		{name: "話数がない", works: []work{special, first}, episode: &animerecord.Episode{}},
 	}
 	for _, tt := range tests {
@@ -320,7 +330,7 @@ func TestAniListRecordEpisodeOfSplitWorks(t *testing.T) {
 			for _, w := range tt.works {
 				ids = append(ids, w.id)
 				fake.media[w.id] = w.episodes
-				fake.startYears[w.id] = w.startYear
+				fake.starts[w.id] = w.start
 			}
 			rules := tt.rules
 			if rules == nil {
@@ -343,6 +353,17 @@ func TestAniListRecordEpisodeOfSplitWorks(t *testing.T) {
 			assert.Equal(t, &animerecord.WorkEpisode{WorkID: workID, Number: tt.wantNumber}, recorded.Episode)
 		})
 	}
+}
+
+// TestAniListWorkIDs は、Annict の複数の作品が同じ AniList の作品に対応しても、1 つの作品として返すことを確認する。
+// 2 つに数えると、話数を振り分ける作品とみなして、放送中の作品に記録できなくなる。
+func TestAniListWorkIDs(t *testing.T) {
+	t.Parallel()
+
+	anilist := animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeRecord), new(clock.Real), "")
+	works := []*anime.Work{{AniListID: new(int32(602))}, {AniListID: nil}, {AniListID: new(int32(601))}, {AniListID: new(int32(602))}}
+
+	assert.Equal(t, []int32{602, 601}, anilist.WorkIDs(works))
 }
 
 // TestAniListRecordEpisodeOfMissingWork は、対応する作品の一部が AniList になければ、話数を振り分けられないので記録しないことを確認する。

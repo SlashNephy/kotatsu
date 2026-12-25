@@ -125,9 +125,9 @@ type fakeService struct {
 	statuses []string
 	// media は、AniList の作品の ID から、話数へのテーブル。entries は、リストの項目。
 	media map[int32]*int
-	// startYears は、AniList の作品の ID から、放送の始まった年へのテーブル。なければ、分からないものとして返す。
-	startYears map[int32]int
-	entries    map[int32]*fakeEntry
+	// starts は、AniList の作品の ID から、放送の始まった年、月、日へのテーブル。0 は、分からないものとして返す。
+	starts  map[int32][3]int
+	entries map[int32]*fakeEntry
 	// saves は、AniList に送った SaveMediaListEntry の変数。
 	saves []map[string]any
 	// failures は、GraphQL の操作の名前ごとに、あと何回 500 を返すか。
@@ -170,7 +170,7 @@ type fakeFollowing struct {
 func newFakeService(t *testing.T) *fakeService {
 	t.Helper()
 	f := &fakeService{
-		t: t, codes: map[string]string{}, works: map[int32]*fakeWork{}, media: map[int32]*int{}, startYears: map[int32]int{}, entries: map[int32]*fakeEntry{},
+		t: t, codes: map[string]string{}, works: map[int32]*fakeWork{}, media: map[int32]*int{}, starts: map[int32][3]int{}, entries: map[int32]*fakeEntry{},
 		failures: map[string]int{}, tokens: map[string]bool{}, hooks: map[string]func(){},
 		list: []fakeListEntry{}, pageSize: 0, rateLimits: map[string]int{}, listVariables: []map[string]any{},
 	}
@@ -373,9 +373,11 @@ func (f *fakeService) mediaOf(id int32) any {
 		entry = map[string]any{keyProgress: e.Progress, keyStatus: e.Status}
 	}
 
+	start := f.starts[id]
+
 	return map[string]any{
 		"id": id, "siteUrl": nil, opEpisodes: episodes, "mediaListEntry": entry,
-		"startDate": map[string]any{"year": orNull(f.startYears[id]), "month": nil, "day": nil},
+		"startDate": map[string]any{"year": orNull(start[0]), "month": orNull(start[1]), "day": orNull(start[2])},
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -84,10 +85,11 @@ func (a *AniList) Revoke(context.Context, *App, string) error {
 	return nil
 }
 
+// WorkIDs は、作品の AniList の ID を、重複を除いて返す。Annict の複数の作品が、AniList では 1 つの作品のことがある。
 func (a *AniList) WorkIDs(works []*anime.Work) []int32 {
 	ids := []int32{}
 	for _, work := range works {
-		if work.AniListID != nil {
+		if work.AniListID != nil && !slices.Contains(ids, *work.AniListID) {
 			ids = append(ids, *work.AniListID)
 		}
 	}
