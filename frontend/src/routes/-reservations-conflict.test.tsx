@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { GraphQLError } from 'graphql';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { DataChangesProvider, useDataChangeDispatch } from '../changes/DataChanges';
 import type { DemoRoot } from '../demo';
@@ -33,6 +33,8 @@ function setup() {
   const removed = new Set<string>();
   const rejecting = new Set<string>();
   const failure: { field?: Error | undefined; transport?: Error | undefined } = {};
+  // remote は、ほかの端末で、番組名 name の予約の優先度を変える。
+  const remote = { setPriority: (_name: string, _priority: number): void => undefined };
   const overrides = (root: DemoRoot) => {
     const services = (root['services'] as () => Service[])().filter(
       (service) => service.channelType.type === 'GR',
@@ -68,6 +70,9 @@ function setup() {
     };
     const update = root['updateReservation'] as (args: object) => unknown;
     const setEnabled = root['setReservationsEnabled'] as (args: object) => unknown;
+    remote.setPriority = (name, priority) => {
+      update({ id: ids[name], input: { settings: { priority } } });
+    };
 
     return {
       reservationConflict: (args: { reservation: string; changes: Change[] }) => {
@@ -128,6 +133,7 @@ function setup() {
     removed,
     rejecting,
     failure,
+    remote,
   };
 }
 
@@ -159,6 +165,42 @@ async function openPage() {
   await rowOf('三');
 
   return context;
+}
+
+// openWithChanges は、「三」の競合の比較を、ほかの端末での変更の通知を受け取れるように開く。
+// 返した notifyChange を呼ぶと、予約が変わったことを通知する。
+async function openWithChanges() {
+  const context = setup();
+  const Page = Route.options.component!;
+  const notify = { current: (_version: number): void => undefined };
+  function Notifier() {
+    const dispatch = useDataChangeDispatch();
+    notify.current = (version) => dispatch({ channel: 'RESERVATIONS', version });
+
+    return null;
+  }
+  Route.update({
+    component: () => (
+      <DataChangesProvider>
+        <Notifier />
+        <Page />
+      </DataChangesProvider>
+    ),
+  });
+  onTestFinished(() => {
+    Route.update({ component: Page });
+  });
+  await renderRoute(
+    Route,
+    '/reservations_/conflicts/$reservationId',
+    `/reservations/conflicts/${context.ids['三']}`,
+    context.environment,
+  );
+  await rowOf('三');
+  // 最初に届くバージョンは、変更として数えない。
+  act(() => notify.current(1));
+
+  return { ...context, notifyChange: () => act(() => notify.current(2)) };
 }
 
 // open は、「三」の競合の比較を開き、それからの試算の応答を待たせる。
@@ -436,8 +478,7 @@ describe('変更の一部だけを保存できた後', () => {
     });
 
   // savePartly は、「二」を 9 から 8 に、「一」を 10 から 7 に変えて保存し、「一」だけを保存できた状態にする。
-  async function savePartly() {
-    const context = await openPage();
+  async function savePartly(context: ReturnType<typeof setup>) {
     await step('二', 'ArrowDown');
     // 「二」だけを変えた試算を読んでおく。
     await waitFor(() => expect(saveButton().disabled).toBe(false));
@@ -455,7 +496,7 @@ describe('変更の一部だけを保存できた後', () => {
   }
 
   test('保存できた予約を保存する前の優先度に戻すと、戻す変更が残り、保存できる', async () => {
-    const context = await savePartly();
+    const context = await savePartly(await openPage());
     context.rejecting.clear();
 
     await step('一', 'ArrowUp');
@@ -486,7 +527,7 @@ describe('変更の一部だけを保存できた後', () => {
   });
 
   test('保存できなかった予約を元に戻すと、保存できた優先度は残り、保存する変更はなくなる', async () => {
-    await savePartly();
+    await savePartly(await openPage());
 
     await step('二', 'ArrowUp');
 
@@ -498,7 +539,7 @@ describe('変更の一部だけを保存できた後', () => {
   });
 
   test('もう一度保存すると、保存できなかった変更だけを送る', async () => {
-    const context = await savePartly();
+    const context = await savePartly(await openPage());
     context.rejecting.clear();
 
     fireEvent.click(saveButton());
@@ -508,7 +549,7 @@ describe('変更の一部だけを保存できた後', () => {
   });
 
   test('変更を取り消すと、保存できた優先度に戻り、保存する前の割り当てを出さない', async () => {
-    const { trials } = await savePartly();
+    const { trials } = await savePartly(await openPage());
     trials.hold = true;
 
     fireEvent.click(discardButton());
@@ -523,72 +564,107 @@ describe('変更の一部だけを保存できた後', () => {
     expect(within(await rowOf('一')).getByText('競合')).toBeTruthy();
   });
 
-  test('保存する前に読んだ試算を、保存した後の試算として出さない', async () => {
-    const { ids, trials } = await savePartly();
-    trials.hold = true;
+  test('保存できた予約の優先度がほかの端末で変わったら、その値を出し、試算にも使う', async () => {
+    const page = await openWithChanges();
+    await savePartly(page);
+    page.remote.setPriority('一', 5);
+    page.notifyChange();
 
-    // 「一」を変えて戻すと、変更は「二」だけになる。同じ変更の試算は、「一」が 10 のときに読んである。
-    await step('一', 'ArrowUp');
-    await step('一', 'ArrowDown');
-    const trial = await last(trials.held, [{ reservation: ids['二']!, priority: 8 }]);
-    expect(saveButton().disabled).toBe(true);
-    expect((await priorityOf('一')).value).toBe('7');
+    await waitFor(async () => expect((await priorityOf('一')).value).toBe('5'), { timeout: 4000 });
+    expect((await priorityOf('二')).value).toBe('8');
+    expect(page.conflictCalls.at(-1)).toEqual([{ reservation: page.ids['二'], priority: 8 }]);
 
-    act(() => trial.succeed());
-    await waitFor(() => expect(saveButton().disabled).toBe(false));
-    expect((await priorityOf('一')).value).toBe('7');
+    // 残りの変更を元に戻すと、何も重ねていない、いまの割り当てになる。
+    await step('二', 'ArrowUp');
+    await waitFor(() => expect(page.conflictCalls.at(-1)).toEqual([]));
+    await waitFor(() => expect(screen.queryByText(calculating)).toBeNull());
+    expect((await priorityOf('一')).value).toBe('5');
   });
 });
 
 describe('変更の一部だけを保存した後の読み直し', () => {
-  // savePartly は、応答を待たずに「一」を 7 まで下げてから「二」を 8 に下げ、「一」だけを保存できた状態にする。
-  // 途中の試算 (「一」だけを変えたもの) も、画面に出さないまま読んである。
-  async function savePartly() {
+  // prepare は、「二」を 9 から 8 に、「一」を 10 から 7 に変え、「二」の保存だけが失敗するようにする。
+  // 「二」だけを変えた試算も、「一」が 10 のときに、画面に出さないまま読んである。
+  async function prepare() {
     const context = await openPage();
-    await step('一', 'ArrowDown');
-    await step('一', 'ArrowDown');
-    await step('一', 'ArrowDown');
     await step('二', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     context.rejecting.add(context.ids['二']!);
 
     return context;
   }
 
-  test('保存できた優先度に合わせて比較を読み直し、届くまで変えさせない', async () => {
-    const { ids, trials } = await savePartly();
+  test('残った変更だけで試算し直し、届くまで、保存できた優先度を出したまま変えさせない', async () => {
+    const { ids, trials } = await prepare();
     trials.hold = true;
     fireEvent.click(saveButton());
 
     await screen.findByText(saveFailed);
-    const trial = await last(trials.held, [
-      { reservation: ids['一']!, priority: 7 },
-      { reservation: ids['二']!, priority: 8 },
-    ]);
+    const trial = await last(trials.held, [{ reservation: ids['二']!, priority: 8 }]);
+    // 読み直しを頼んだ後の描画が済むまで待つ。すぐに確認すると、保存する前の値を出していても見落とす。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
     expect(saveButton().disabled).toBe(true);
+    expect((await priorityOf('一')).value).toBe('7');
     expect((await priorityOf('一')).disabled).toBe(true);
 
     act(() => trial.succeed());
     await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect((await priorityOf('一')).value).toBe('7');
     // 保存した「一」は、いまの割り当てでも競合している。
     expect(within(await rowOf('一')).queryByText('録画できる')).toBeNull();
     expect(screen.getByText(saveFailed)).toBeTruthy();
   });
 
   test('保存できなかった予約を元に戻しても、保存する前に読んだ割り当てを出さない', async () => {
-    const { ids, conflictCalls } = await savePartly();
+    const { conflictCalls } = await prepare();
     fireEvent.click(saveButton());
     await screen.findByText(saveFailed);
     await waitFor(async () => expect((await priorityOf('二')).disabled).toBe(false));
 
     await step('二', 'ArrowUp');
 
-    await waitFor(() =>
-      expect(conflictCalls.at(-1)).toEqual([{ reservation: ids['一'], priority: 7 }]),
-    );
+    await waitFor(() => expect(conflictCalls.at(-1)).toEqual([]));
     await waitFor(() => expect(screen.queryByText(calculating)).toBeNull());
     expect(within(await rowOf('一')).queryByText('録画できる')).toBeNull();
     expect(within(await rowOf('三')).queryByText('競合')).toBeNull();
+  });
+});
+
+describe('保存できなかったことの表示', () => {
+  // failToSave は、「二」を変えて、保存に失敗した状態にする。
+  async function failToSave() {
+    const context = await openPage();
+    await step('二', 'ArrowDown');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    context.rejecting.add(context.ids['二']!);
+    fireEvent.click(saveButton());
+    await screen.findByText(saveFailed);
+  }
+
+  test.each([
+    { name: '変更を取り消す', clear: async () => fireEvent.click(discardButton()) },
+    { name: '変更を元に戻す', clear: () => step('二', 'ArrowUp') },
+  ])('なくなった変更の失敗を、別の変更をしたときにまた出さない ($name)', async ({ clear }) => {
+    await failToSave();
+
+    await clear();
+    await waitFor(() => expect(saveButton().disabled).toBe(true));
+    await step('一', 'ArrowDown');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+
+    expect(screen.queryByText(saveFailed)).toBeNull();
+  });
+
+  test('保存できなかった変更が残っている間は、別の変更をしても出したままにする', async () => {
+    await failToSave();
+
+    await step('一', 'ArrowDown');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+
+    expect(screen.getByText(saveFailed)).toBeTruthy();
   });
 });
 
@@ -655,6 +731,22 @@ describe('比較の読み込みの失敗', () => {
     },
   );
 
+  test('保存した後の割り当てを読み込めていれば、後の読み直しの失敗を、保存した後の失敗とは示さない', async () => {
+    const page = await openWithChanges();
+    await step('一', 'ArrowDown');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    fireEvent.click(saveButton());
+    await screen.findByText('保存しました。保存した後の割り当てを表示しています');
+
+    fail(page, 'field');
+    page.notifyChange();
+
+    await screen.findByText('読み込めませんでした。時間をおいてやり直してください', undefined, {
+      timeout: 4000,
+    });
+    expect(screen.queryByText(reloadError)).toBeNull();
+  });
+
   test('開いた予約を無効にした後の読み直しに失敗しても、再試行すると、比較から外れたことを示す', async () => {
     const context = await openPage();
     fireEvent.click(await recordOf('三'));
@@ -709,53 +801,18 @@ describe('比較の読み込みの失敗', () => {
 });
 
 test('ほかの端末で予約が変わって読み直す間も、比較と変更を出したままにする', async () => {
-  const context = setup();
-  const Page = Route.options.component!;
-  // Changed は、押すと、ほかの端末で予約が変わったことを通知する。最初に届くバージョンは、変更として数えない。
-  function Changed() {
-    const dispatch = useDataChangeDispatch();
+  const { trials, notifyChange } = await openWithChanges();
+  await step('一', 'ArrowDown');
+  await waitFor(() => expect(saveButton().disabled).toBe(false));
+  const input = await priorityOf('一');
+  trials.hold = true;
 
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          dispatch({ channel: 'RESERVATIONS', version: 1 });
-          dispatch({ channel: 'RESERVATIONS', version: 2 });
-        }}
-      >
-        changed
-      </button>
-    );
-  }
-  Route.update({
-    component: () => (
-      <DataChangesProvider>
-        <Changed />
-        <Page />
-      </DataChangesProvider>
-    ),
-  });
-  try {
-    await renderRoute(
-      Route,
-      '/reservations_/conflicts/$reservationId',
-      `/reservations/conflicts/${context.ids['三']}`,
-      context.environment,
-    );
-    await step('一', 'ArrowDown');
-    await waitFor(() => expect(saveButton().disabled).toBe(false));
-    const input = await priorityOf('一');
-    context.trials.hold = true;
+  notifyChange();
+  await waitFor(() => expect(trials.held).toHaveLength(1), { timeout: 4000 });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
-    fireEvent.click(screen.getByRole('button', { name: 'changed' }));
-    await waitFor(() => expect(context.trials.held).toHaveLength(1), { timeout: 4000 });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
-
-    // 読み込み中の表示に替えると、React は、入力していた欄を隠す。
-    expect(input.closest('[style*="display: none"]')).toBeNull();
-    expect(await priorityOf('一')).toBe(input);
-    expect(input.value).toBe('9');
-  } finally {
-    Route.update({ component: Page });
-  }
+  // 読み込み中の表示に替えると、React は、入力していた欄を隠す。
+  expect(input.closest('[style*="display: none"]')).toBeNull();
+  expect(await priorityOf('一')).toBe(input);
+  expect(input.value).toBe('9');
 });

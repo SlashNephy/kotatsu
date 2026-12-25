@@ -17,6 +17,7 @@ import { TriangleAlert } from 'lucide-react';
 import {
   Suspense,
   useDeferredValue,
+  useEffect,
   useState,
   useTransition,
   type Dispatch,
@@ -43,13 +44,12 @@ import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { GraphQLRequestError } from '../relay/requestError';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import {
-  hasUnsaved,
+  hasDrafts,
   severity,
   toChanges,
-  unsavedPriority,
   withDisabled,
   withPriority,
-  withSaved,
+  withoutPriorities,
   type Drafts,
 } from '../reservations/conflict';
 import { ConflictTimeline, type TimelineEntry } from '../reservations/ConflictTimeline';
@@ -120,19 +120,21 @@ function ConflictLoader({ reservationId }: { reservationId: string }) {
   const { t } = useTranslation();
   const [drafts, setDrafts] = useState<Drafts>({});
   const [saved, setSaved] = useState(false);
+  // unread は、すべての変更を保存した後の割り当てを、まだ読み込めていないかどうか。
+  const [unread, setUnread] = useState(false);
   const failureOf = () => {
-    if (hasUnsaved(drafts)) {
+    if (hasDrafts(drafts)) {
       return t('reservations.conflict.trialError');
     }
 
-    return saved ? t('reservations.conflict.reloadError') : undefined;
+    return unread ? t('reservations.conflict.reloadError') : undefined;
   };
 
   return (
     <ErrorBoundary
       fallback={(error, retry) =>
         // 変更を重ねていないときの入力の誤りは、URL の予約の ID の誤りである。
-        graphQLErrorDetails(error).code === 'BAD_USER_INPUT' && !hasUnsaved(drafts) ? (
+        graphQLErrorDetails(error).code === 'BAD_USER_INPUT' && !hasDrafts(drafts) ? (
           <Alert color="amber">{t('reservations.conflict.notFound')}</Alert>
         ) : (
           <LoadErrorAlert error={error} retry={retry} message={failureOf()} />
@@ -146,6 +148,8 @@ function ConflictLoader({ reservationId }: { reservationId: string }) {
           setDrafts={setDrafts}
           saved={saved}
           setSaved={setSaved}
+          unread={unread}
+          setUnread={setUnread}
         />
       </Suspense>
     </ErrorBoundary>
@@ -172,6 +176,8 @@ function Conflict({
   setDrafts,
   saved,
   setSaved,
+  unread,
+  setUnread,
 }: {
   reservationId: string;
   drafts: Drafts;
@@ -179,6 +185,8 @@ function Conflict({
   // saved は、最後の変更を保存したかどうか。
   saved: boolean;
   setSaved: (saved: boolean) => void;
+  unread: boolean;
+  setUnread: (unread: boolean) => void;
 }) {
   const { t } = useTranslation();
   // 入力には下書きをすぐ出し、試算の読み直しだけを遅らせる。入力まで遅らせると、続けて変えたときに、前の値から変えることになる。
@@ -303,6 +311,17 @@ function Conflict({
   `);
 
   const conflict = comparisonOf(data.reservationConflict);
+  // unread は、読み直しと同じ transition で true にするので、ここまで描けたら、保存した後の割り当てを読み込めている。
+  useEffect(() => {
+    if (unread) {
+      setUnread(false);
+    }
+  }, [unread, setUnread]);
+  // 保存できなかった変更がなくなったら、次に変えたときにまた出さないよう、失敗の表示もやめる。
+  const dirty = hasDrafts(drafts);
+  if (saveError && !dirty) {
+    setSaveError(false);
+  }
   // 開いた予約を無効にして保存すると、割り当ての対象から外れるので、見つからないのではなく、保存したことを示す。
   if (conflict == null && saved) {
     return (
@@ -337,7 +356,6 @@ function Conflict({
   }
 
   const readOnly = data.viewer.role === 'VIEWER';
-  const dirty = hasUnsaved(drafts);
   // 試算を読み込んでいる間も入力できるので、前の描画の下書きではなく、最新の下書きに重ねる。
   const update = (change: (prev: Drafts) => Drafts) => {
     setSaved(false);
@@ -365,10 +383,10 @@ function Conflict({
     const prioritized: string[] = [];
     try {
       for (const entry of conflict.entries) {
-        const priority = unsavedPriority(drafts[entry.reservation.id]);
-        if (priority !== undefined) {
+        const draft = drafts[entry.reservation.id];
+        if (draft?.priority !== undefined && draft.disabled !== true) {
           // 録画設定の上書きは丸ごと置き換えるので、今の上書きの優先度だけを変えて送る。
-          const settings = { ...entry.reservation.settings, priority };
+          const settings = { ...entry.reservation.settings, priority: draft.priority };
           await new Promise<void>((resolve, reject) => {
             commitPriority({
               variables: { id: entry.reservation.id, settings },
@@ -398,15 +416,17 @@ function Conflict({
       }
       setSaved(true);
       startReload(() => {
+        setUnread(true);
         setDrafts({});
         setSaveCount((n) => n + 1);
       });
     } catch {
       setSaveError(true);
-      // 一部を保存できたら、いまの割り当ても変わるので、残った変更の試算を読み直す。
+      // 一部を保存できたら、いまの割り当ても変わるので、保存できた変更を外し、残った変更で試算し直す。
+      // 読み直しが届くまでは外す前の下書きを出したままにするので、保存する前の優先度は出ない。
       if (prioritized.length > 0) {
         startReload(() => {
-          setDrafts((prev) => withSaved(prev, prioritized));
+          setDrafts((prev) => withoutPriorities(prev, prioritized));
           setSaveCount((n) => n + 1);
         });
       }
@@ -430,7 +450,7 @@ function Conflict({
         tuner: shown.tuner ?? null,
         state: shown.state,
         changed:
-          Object.keys(trialDrafts).length > 0 &&
+          hasDrafts(trialDrafts) &&
           (shown.state !== entry.current.state || shown.tuner !== entry.current.tuner),
       };
     });
@@ -560,7 +580,7 @@ function Conflict({
               {t('reservations.conflict.saved')}
             </Text>
           )}
-          {saveError && dirty && (
+          {saveError && (
             <Text size="sm" c="red" role="alert">
               {t('reservations.conflict.saveError')}
             </Text>
