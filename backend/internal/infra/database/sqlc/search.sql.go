@@ -216,14 +216,15 @@ WHERE s.service_type = ANY($1::bigint[])
     SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($11::bigint[])
   )
   AND (NOT $12::boolean OR c.is_free)
-  AND NOT EXISTS (
+  -- 番組の詳細か、正規表現のキーワードだけで探すと、gram があってもキーワードのパターンは空になる。SearchProgramCandidates と同じく、飛ばす。
+  AND (cardinality($13::text[]) = 0 OR NOT EXISTS (
     SELECT 1
     FROM generate_subscripts($13::text[], 1) AS k (i)
     WHERE NOT (
       (($14::boolean[])[k.i] AND c.name_normalized LIKE ($13::text[])[k.i])
       OR (($15::boolean[])[k.i] AND c.description_normalized LIKE ($13::text[])[k.i])
     )
-  )
+  ))
   -- キーワードが必ず含む gram をすべて持つ番組に絞る。gram を埋めていない番組は、落とさずに候補に残す。
   AND (c.search_grams @> $16::text[] OR c.search_grams IS NULL)
   AND (c.start_at, c.service_id, c.event_id) > ($17::timestamptz, $18::bigint, $19::bigint)

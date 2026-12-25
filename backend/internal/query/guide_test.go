@@ -137,7 +137,16 @@ func TestSearchProgramCandidatesPlansPerArguments(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(single.Close)
 
+			// 接続の既定を汎用の計画にし、番組の検索が自分で計画の作り方を選ばなければ、必ず汎用の計画になるようにする。
+			_, err = single.Exec(t.Context(), "SET plan_cache_mode = force_generic_plan")
+			require.NoError(t, err)
+
 			params := tt.params
+			// 絞り込まない条件には、使う側と同じく空のスライスを渡す。nil は NULL になり、条件の全体が偽とみなされて、番組を読まない計画になる。
+			params.ChannelTypes, params.ExcludedChannelTypes = []string{}, []string{}
+			params.ServiceIDs, params.ExcludedServiceIDs = []int64{}, []int64{}
+			params.GenreLv1s, params.ExcludedGenreLv1s = []int64{}, []int64{}
+			params.KeywordPatterns, params.KeywordInName, params.KeywordInDescription = []string{}, []bool{}, []bool{}
 			params.MediaServiceTypes = domain.MediaServiceTypes()
 			params.Now = syncNow()
 			params.AfterStartAt = time.Unix(0, 0).UTC()
