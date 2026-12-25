@@ -122,6 +122,12 @@ function ConflictLoader({ reservationId }: { reservationId: string }) {
   const [saved, setSaved] = useState(false);
   // unread は、すべての変更を保存した後の割り当てを、まだ読み込めていないかどうか。
   const [unread, setUnread] = useState(false);
+  // saveError は、保存できなかった変更が残っているかどうか。読み込みに失敗して再試行した後も示すよう、ErrorBoundary の外に置く。
+  // 変更がなくなったら、次に変えたときにまた出さないよう、示すのをやめる。
+  const [saveError, setSaveError] = useState(false);
+  if (saveError && !hasDrafts(drafts)) {
+    setSaveError(false);
+  }
   const failureOf = () => {
     if (hasDrafts(drafts)) {
       return t('reservations.conflict.trialError');
@@ -150,6 +156,8 @@ function ConflictLoader({ reservationId }: { reservationId: string }) {
           setSaved={setSaved}
           unread={unread}
           setUnread={setUnread}
+          saveError={saveError}
+          setSaveError={setSaveError}
         />
       </Suspense>
     </ErrorBoundary>
@@ -178,6 +186,8 @@ function Conflict({
   setSaved,
   unread,
   setUnread,
+  saveError,
+  setSaveError,
 }: {
   reservationId: string;
   drafts: Drafts;
@@ -187,6 +197,8 @@ function Conflict({
   setSaved: (saved: boolean) => void;
   unread: boolean;
   setUnread: (unread: boolean) => void;
+  saveError: boolean;
+  setSaveError: (saveError: boolean) => void;
 }) {
   const { t } = useTranslation();
   // 入力には下書きをすぐ出し、試算の読み直しだけを遅らせる。入力まで遅らせると、続けて変えたときに、前の値から変えることになる。
@@ -197,7 +209,6 @@ function Conflict({
   const calculating = trialDrafts !== drafts;
   const pending = calculating || reloading;
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState(false);
   const changes = useDataChanges(conflictChannels);
   const [saveCount, setSaveCount] = useState(0);
   // ほかの端末で予約が変わったときと、保存した後は、読み直す。読み直す間は、前の結果を出したままにする。
@@ -317,11 +328,7 @@ function Conflict({
       setUnread(false);
     }
   }, [unread, setUnread]);
-  // 保存できなかった変更がなくなったら、次に変えたときにまた出さないよう、失敗の表示もやめる。
   const dirty = hasDrafts(drafts);
-  if (saveError && !dirty) {
-    setSaveError(false);
-  }
   // 開いた予約を無効にして保存すると、割り当ての対象から外れるので、見つからないのではなく、保存したことを示す。
   if (conflict == null && saved) {
     return (

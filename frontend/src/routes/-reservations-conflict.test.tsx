@@ -731,6 +731,31 @@ describe('比較の読み込みの失敗', () => {
     },
   );
 
+  test.each(kinds)(
+    '一部だけ保存した後の試算にも失敗したら、再試行した後も、残った変更と、保存できなかったことを示す ($name)',
+    async ({ kind }) => {
+      const context = await openPage();
+      await step('二', 'ArrowDown');
+      await step('一', 'ArrowDown');
+      await waitFor(() => expect(saveButton().disabled).toBe(false));
+      context.rejecting.add(context.ids['二']!);
+      fail(context, kind);
+      fireEvent.click(saveButton());
+      await screen.findByText(trialError);
+
+      recover(context);
+      retry();
+      expect((await priorityOf('二')).value).toBe('8');
+      expect(screen.getByText(saveFailed)).toBeTruthy();
+
+      context.rejecting.clear();
+      await waitFor(() => expect(saveButton().disabled).toBe(false));
+      fireEvent.click(saveButton());
+      await screen.findByText('保存しました。保存した後の割り当てを表示しています');
+      expect(screen.queryByText(saveFailed)).toBeNull();
+    },
+  );
+
   test('保存した後の割り当てを読み込めていれば、後の読み直しの失敗を、保存した後の失敗とは示さない', async () => {
     const page = await openWithChanges();
     await step('一', 'ArrowDown');
