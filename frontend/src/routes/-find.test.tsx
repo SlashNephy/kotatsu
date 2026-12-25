@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import type { DemoRoot } from '../demo';
 import { createDemoEnvironment, renderRoute } from '../test/route';
@@ -8,6 +8,7 @@ import { Route } from './find';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 // openFind は、ライブラリの検索の結果を差し替えて、語 q の結果の画面を開く。
@@ -172,6 +173,62 @@ describe('FindPage', () => {
 
     expect(state.sent).toBe(2);
     expect(await screen.findByRole('link', added)).toBeTruthy();
+  });
+
+  // サーバーは、ライブラリを探すたびにフォルダをたどるか、Google Drive に問い合わせる (設計書 10.3)。
+  test('同じ語で Enter を押しても、ライブラリのファイルは再取得しない', async () => {
+    const sent: string[] = [];
+    await renderRoute(
+      Route,
+      '/find',
+      url,
+      createDemoEnvironment(
+        withLibraryFiles({ hits: [libraryHit('archive', 'こたつ探偵 第1話.ts')] }),
+        {
+          hold: (request) => {
+            sent.push(request.name);
+
+            return false;
+          },
+        },
+      ),
+    );
+    await screen.findByRole('link', { name: /こたつ探偵 第1話\.ts/ });
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('search'));
+    });
+
+    expect(sent.filter((name) => name === 'findSiteSearchQuery')).toHaveLength(2);
+    expect(sent.filter((name) => name === 'SiteSearchLibraryFilesQuery')).toHaveLength(1);
+  });
+
+  test('探すのに失敗した後で同じ語で Enter を押したら、探し直して結果を出す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let failing = true;
+    const environment = createDemoEnvironment((root) => {
+      const { siteSearch } = root as { siteSearch: (args: { query: string }) => object };
+
+      return {
+        siteSearch: (args: { query: string }) => {
+          if (failing) {
+            throw new Error('failed');
+          }
+
+          return siteSearch(args);
+        },
+      };
+    });
+    await renderRoute(Route, '/find', url, environment);
+    await screen.findByRole('alert');
+    failing = false;
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('search'));
+    });
+
+    expect(await screen.findByRole('region', { name: '録画のルール' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test('結果を開いたまま別の語で Enter を押したら、1 回だけ問い合わせる', async () => {

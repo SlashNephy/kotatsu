@@ -63,9 +63,9 @@ function FindPage() {
           {t('search.site.noQuery')}
         </Text>
       ) : (
-        // 語を変えたら、前の語の失敗を解き、新しい語で探し直す。
+        // 語を変えたときと、同じ語で探し直したときは、前の失敗を解いて読み直す。
         <ErrorBoundary
-          resetKey={query}
+          resetKey={`${searchedAt ?? 0} ${query}`}
           fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
         >
           <Suspense fallback={<PageLoader />}>
