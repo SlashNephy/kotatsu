@@ -4,6 +4,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import {
+  awaitsRelay,
   decideRelay,
   type RelayProgram,
   type RelayTarget,
@@ -44,6 +45,7 @@ const relayQuery = graphql`
             name
           }
           program {
+            id
             startAt
           }
         }
@@ -75,6 +77,8 @@ export type EventRelay = {
   // goBack は、切り替える前に見ていたサービスへ戻る。
   goBack: () => void;
   dismiss: () => void;
+  // awaits は、番組 programId が終わっても、続きを放送するリレー先へ自動で移るのを待っているか。
+  awaits: (programId: string) => boolean;
   // started と failed は、プレイヤーが、再生を始めたことと、切れたことを通知する。
   started: () => void;
   failed: () => void;
@@ -89,6 +93,8 @@ export type EventRelay = {
 //     リレー先まで、受信できないと決めてしまうからである。
 //   - 小さなプレイヤー (#1602) で見ている間は切り替えない。切り替えると、ほかの画面にいる利用者を視聴の画面へ引き戻すからである。
 //     視聴の画面に戻ったときに、待つ時間の内なら切り替える。
+// onFollow は、リレー先へ自動で移る直前に、移る先のサービスとリレー先の番組を渡す。onGiveUp は、リレー先で再生が始まらなかったときに、
+// 元のサービスを渡す。false を返したら、元のサービスへ戻らない。
 // clock は、見ている放送時刻 (Unix ミリ秒)。bufferFrom は、タイムシフトのバッファの始まり。refreshAt が変わるたびに番組を読み直す。
 export function useEventRelay({
   serviceId,
@@ -98,6 +104,8 @@ export function useEventRelay({
   behind,
   mini,
   clock,
+  onFollow,
+  onGiveUp,
 }: {
   serviceId: string;
   serviceName: string;
@@ -106,11 +114,17 @@ export function useEventRelay({
   behind: boolean;
   mini: boolean;
   clock: () => number;
+  onFollow: (to: { serviceId: string; programId: string | null }) => void;
+  onGiveUp: (serviceId: string) => boolean;
 }): EventRelay {
   const environment = useRelayEnvironment();
   const navigate = useNavigate();
   const relayFrom = useLocation({ select: (location) => location.state.liveRelayFrom });
-  const dismissed = useLocation({ select: (location) => location.state.liveRelayDismissed });
+  const liveRelayDismissed = useLocation({
+    select: (location) => location.state.liveRelayDismissed,
+  });
+  // dismissed は、利用者がリレー先から戻った番組。小さなプレイヤーから戻ると、履歴の状態が消えるので、画面を開いたときの値を持ち続ける。
+  const [dismissed] = useState(liveRelayDismissed);
   const relayFailed = useLocation({ select: (location) => location.state.liveRelayFailed });
   const epg = useDataChanges(['EPG']);
   const [programs, setPrograms] = useState<readonly RelayProgram[]>([]);
@@ -176,9 +190,14 @@ export function useEventRelay({
           : { liveRelayFrom: { id: serviceId, name: serviceName, programId } },
     });
   };
-  const tuneRef = useRef(tune);
+  // follow は、リレー先の番組が始まったので、リレー先へ自動で移る。
+  const follow = ({ service, program }: RelayTarget, programId: string) => {
+    onFollow({ serviceId: service.id, programId: program?.id ?? null });
+    tune(service, programId);
+  };
+  const followRef = useRef(follow);
   useEffect(() => {
-    tuneRef.current = tune;
+    followRef.current = follow;
   });
 
   // リレー先は、番組の終わり際に EPG に出ることがあるので、リレー先の有無によらず、見ていた番組を記録し続ける。
@@ -211,7 +230,7 @@ export function useEventRelay({
         return;
       }
       handled.current.add(decision.programId);
-      tuneRef.current(decision.target.service, decision.programId);
+      followRef.current(decision.target, decision.programId);
     };
     tick();
     const timer = setInterval(tick, relayTickMs);
@@ -227,7 +246,7 @@ export function useEventRelay({
     }
     // 切れたことを続けて通知されても、1 回だけ戻る。
     setNotice(null);
-    if (miniRef.current) {
+    if (miniRef.current || !onGiveUp(notice.from.id)) {
       return;
     }
     void navigate({
@@ -292,6 +311,8 @@ export function useEventRelay({
       }
       setNotice(null);
     },
+    awaits: (programId) =>
+      !mini && dismissed !== programId && awaitsRelay(programs, programId, clock()),
     started: () =>
       setNotice((prev) => (prev?.kind === 'switching' ? { ...prev, kind: 'followed' } : prev)),
     failed: () => giveUpRef.current(),

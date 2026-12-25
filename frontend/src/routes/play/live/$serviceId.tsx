@@ -15,6 +15,7 @@ import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { readableParams } from '../../../futon/readableId';
 import { LivePlayer } from '../../../yunomi/LivePlayer';
+import type { RelayedSleep } from '../../../yunomi/useProgramEndSleep';
 
 export const Route = createFileRoute('/play/live/$serviceId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -137,6 +138,14 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
   const mini = useWatchMini();
   // 放送中の番組を出すので、画面を開いた時刻を、待たない親で決める。
   const [range, setRange] = useState(() => liveRange(Date.now()));
+  // relayedSleep は、イベントリレーでサービスを移るときに、移った先でも続けるスリープタイマーの選択。プレイヤーはサービスごとに作り直すので、
+  // ここで持つ。履歴の状態に持たせると、再読み込みや、履歴で戻ったときにも、前の選択で動き出す。
+  const [relayedSleep, setRelayedSleep] = useState<RelayedSleep | null>(null);
+  // relayedRange は、イベントリレーで移ったサービスで、最初に番組を読む時間帯。前のサービスで決めた range のままでは、
+  // もう終わった番組を、見ている番組とみなすことがある。
+  const [relayedRange, setRelayedRange] = useState<{ serviceId: string; range: LiveRange } | null>(
+    null,
+  );
 
   return (
     <WatchPage
@@ -163,7 +172,22 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
         }
       >
         <Suspense fallback={<PageLoader />}>
-          <Live key={serviceId} serviceId={serviceId} range={range} onRange={setRange} />
+          <Live
+            key={serviceId}
+            serviceId={serviceId}
+            range={relayedRange?.serviceId === serviceId ? relayedRange.range : range}
+            onRange={(next) => {
+              setRange(next);
+              setRelayedRange(null);
+            }}
+            relayedSleep={relayedSleep}
+            onRelaySleep={(sleep) => {
+              setRelayedSleep(sleep);
+              if (sleep !== null) {
+                setRelayedRange({ serviceId: sleep.serviceId, range: liveRange(Date.now()) });
+              }
+            }}
+          />
         </Suspense>
       </ErrorBoundary>
     </WatchPage>
@@ -190,11 +214,15 @@ function Live({
   serviceId,
   range,
   onRange,
+  relayedSleep,
+  onRelaySleep,
 }: {
   serviceId: string;
   range: LiveRange;
   // onRange は、読み直した時間帯を渡す。
   onRange: (range: LiveRange) => void;
+  relayedSleep: RelayedSleep | null;
+  onRelaySleep: (sleep: RelayedSleep | null) => void;
 }) {
   const environment = useRelayEnvironment();
   const data = useLazyLoadQuery<ServiceIdLiveQuery>(liveQuery, {
@@ -219,6 +247,8 @@ function Live({
         data,
         range,
         onProgramEnd: refresh,
+        relayedSleep,
+        onRelaySleep,
         // 切れたときに、チューナーを使っている録画を、理由として示すために読む。
         fetchRecordings: () =>
           fetchQuery<ServiceIdRecordingsQuery>(
