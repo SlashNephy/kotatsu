@@ -8,9 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -204,7 +206,7 @@ func (s *Store) create(poolID, dir, name string, part bool) (*os.File, string, e
 			}
 		}
 		f, created, err := s.createSequenced(poolID, dir, name, part)
-		if dir == "" || !errors.Is(err, os.ErrNotExist) || attempt == maxCreateAttempts {
+		if dir == "" || !retryCreate(err, attempt) {
 			return f, created, err
 		}
 	}
@@ -331,10 +333,27 @@ func (s *Store) mkdirAll(poolID, dir string) error {
 		if err == nil {
 			return nil
 		}
-		removed := errors.Is(err, os.ErrExist) || errors.Is(err, os.ErrNotExist)
-		if !removed || attempt == maxCreateAttempts {
+		if !retryCreate(err, attempt) {
 			return fmt.Errorf("failed to create a directory in pool %s: %w", poolID, err)
 		}
+	}
+}
+
+// retryCreate は、attempt 回目にディレクトリかファイルを作れなかったエラー err が、入れるディレクトリが消えたためかもしれず、
+// 作り直すかどうかを返す。Windows では、消えかけのディレクトリの中に作ると、アクセスを拒否されたエラーになるので、少し待ってから作り直す。
+// 権限がないときとは区別できないので、待っても作れなければ、そのエラーのままにする。
+func retryCreate(err error, attempt int) bool {
+	switch {
+	case attempt == maxCreateAttempts:
+		return false
+	case errors.Is(err, os.ErrExist), errors.Is(err, os.ErrNotExist):
+		return true
+	case runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission):
+		time.Sleep(time.Duration(attempt) * time.Millisecond)
+
+		return true
+	default:
+		return false
 	}
 }
 
