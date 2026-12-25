@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<7a73fc949cd1f96054592d344a99ebe8>>
- * @relayHash 7f3eeb1d870edc69ff0606569f6637f2
+ * @generated SignedSource<<0160412c0ea1e56c223c5e5bfc88231a>>
+ * @relayHash 1611dccd5d09514f3cfd681a5e40249a
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 1a1fa3e630524147a5ebf97ebc6d7ff2f96febca7dbbd2b2ac5dad76fd58dfff
+// @relayRequestID 3a91e798dc9c56f810cba162f4a72d891005e50a0e2b6f04890efc79749a8047
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PreferencesSyncQuery$variables = Record<PropertyKey, never>;
@@ -19,6 +19,9 @@ export type PreferencesSyncQuery$data = {
       readonly value: string;
     }>;
   };
+  readonly viewer: {
+    readonly id: string;
+  };
 };
 export type PreferencesSyncQuery = {
   response: PreferencesSyncQuery$data;
@@ -27,6 +30,24 @@ export type PreferencesSyncQuery = {
 
 const node: ConcreteRequest = (function(){
 var v0 = [
+  {
+    "alias": null,
+    "args": null,
+    "concreteType": "User",
+    "kind": "LinkedField",
+    "name": "viewer",
+    "plural": false,
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "id",
+        "storageKey": null
+      }
+    ],
+    "storageKey": null
+  },
   {
     "alias": null,
     "args": null,
@@ -82,7 +103,7 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "id": "1a1fa3e630524147a5ebf97ebc6d7ff2f96febca7dbbd2b2ac5dad76fd58dfff",
+    "id": "3a91e798dc9c56f810cba162f4a72d891005e50a0e2b6f04890efc79749a8047",
     "metadata": {},
     "name": "PreferencesSyncQuery",
     "operationKind": "query",
@@ -91,6 +112,6 @@ return {
 };
 })();
 
-(node as any).hash = "249bd5e8bf591fbee43badc83ed91177";
+(node as any).hash = "1b1c6feaaee1f07a2722654a973d0793";
 
 export default node;

@@ -37,8 +37,10 @@ const uploadDelayMs = 300;
 // retryDelayMs は、送れなかった設定を送り直すまで待つ時間 (#2529)。続けて失敗しても、問い合わせを重ねすぎない。
 const retryDelayMs = 30_000;
 // unsentKey は、まだ送り終えていない設定のキーを保存するキー (#2529)。送り終える前に閉じたり、送れなかったりしたときに、
-// 開き直してもサーバーの古い値でこの端末の値を戻さず、送り直す。値は、キーと、送れなかった回数の組。
+// 開き直してもサーバーの古い値でこの端末の値を戻さず、送り直す。値は、キーと、送れなかった回数の組に、
+// 変えたユーザーの ID (userField) を足したもの。同じ端末で別のユーザーがログインしたときに、前のユーザーの変更を送らないためである。
 const unsentKey = 'kotatsu.preferences.unsent';
+const userField = 'user';
 // maxAttempts は、送り直す回数の上限。サーバーが受け付けない値 (長すぎるなど) を、いつまでも送り続けないようにする。
 const maxAttempts = 5;
 // unsentInMemory は、localStorage に書けなかったときの、送り終えていない設定。書けなくても、開いている間は送り直す。
@@ -48,6 +50,8 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let gaveUpListener: ((keys: string[]) => void) | null = null;
 
 let uploader: Uploader | null = null;
+// owner は、最後に送り手を置いたユーザーの ID。
+let owner: string | null = null;
 // pending は、まだ送っていない変更のキー。inFlight は、送って返事を待っているキー。
 // どちらのキーも、サーバーから読み直した値で上書きしない。古い値で、変えたばかりの値を戻さないためである。
 const pending = new Set<string>();
@@ -77,12 +81,18 @@ function localStorageOrNull(): Storage | null {
   }
 }
 
-// readUnsent は、送り終えていない設定と、送れなかった回数を返す。保存したものと、開いている間に持っているものを合わせる。
+// readUnsent は、owner の、送り終えていない設定と、送れなかった回数を返す。保存したものと、開いている間に持っているものを合わせる。
 function readUnsent(storage: Pick<Storage, 'getItem'> | null): Map<string, number> {
   const unsent = new Map<string, number>();
   try {
     const value: unknown = JSON.parse(read(storage, unsentKey) ?? '{}');
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      // ユーザーを記録していないのは、前のバージョンで書いたもの。
+      (!(userField in value) || value[userField] === owner)
+    ) {
       for (const [key, attempts] of Object.entries(value)) {
         if (typeof attempts === 'number') {
           unsent.set(key, attempts);
@@ -108,7 +118,10 @@ function writeUnsent(
     if (unsent.size === 0) {
       storage?.removeItem(unsentKey);
     } else {
-      storage?.setItem(unsentKey, JSON.stringify(Object.fromEntries(unsent)));
+      storage?.setItem(
+        unsentKey,
+        JSON.stringify({ ...Object.fromEntries(unsent), [userField]: owner }),
+      );
     }
   } catch {
     // 書けなければ、開き直したときにサーバーの値で戻る。この端末で開いている間は、送り直す。
@@ -133,6 +146,7 @@ function flush(): void {
     return;
   }
   const storage = localStorageOrNull();
+  const user = owner;
   const keys = [...pending];
   pending.clear();
   for (const key of keys) {
@@ -146,6 +160,12 @@ function flush(): void {
         inFlight.delete(key);
       }
       sending = false;
+      if (owner !== user) {
+        // 返事を待つ間に、別のユーザーがログインした。前のユーザーの変更は、送り直さない。
+        schedule();
+
+        return;
+      }
       // 送れなかった設定は、保存しておき、少し待ってから送り直す (#2529)。送れたら、保存から外す。
       // 送り直しても通らないまま上限に達したら、あきらめて外す。
       const unsent = readUnsent(storage);
@@ -189,11 +209,13 @@ export function preferenceChanged(key: string): void {
     return;
   }
   pending.add(key);
-  // 送り終える前に閉じても、開き直したときに送れるようにする。
-  const storage = localStorageOrNull();
-  const unsent = readUnsent(storage);
-  if (!unsent.has(key)) {
-    writeUnsent(storage, unsent.set(key, 0));
+  // 送り終える前に閉じても、開き直したときに送れるようにする。ログインしていなければ、だれの変更か分からないので記録しない。
+  if (uploader !== null) {
+    const storage = localStorageOrNull();
+    const unsent = readUnsent(storage);
+    if (!unsent.has(key)) {
+      writeUnsent(storage, unsent.set(key, 0));
+    }
   }
   schedule();
 }
@@ -209,8 +231,14 @@ export function registerPreferenceGaveUpListener(next: (keys: string[]) => void)
   };
 }
 
-// registerPreferenceUploader は、サーバーへ送る関数を置く。ログインしている間だけ置き、外すための関数を返す。
-export function registerPreferenceUploader(next: Uploader): () => void {
+// registerPreferenceUploader は、ユーザー user の設定をサーバーへ送る関数を置く。ログインしている間だけ置き、外すための関数を返す。
+// 前と違うユーザーなら、前のユーザーがまだ送っていない変更は破棄する。
+export function registerPreferenceUploader(next: Uploader, user: string): () => void {
+  if (owner !== null && owner !== user) {
+    pending.clear();
+    unsentInMemory.clear();
+  }
+  owner = user;
   uploader = next;
   schedule();
 
@@ -271,6 +299,7 @@ export function applyServerPreferences(
 // resetSyncedPreferencesForTest は、テストのために、保持している状態を破棄する。
 export function resetSyncedPreferencesForTest(): void {
   uploader = null;
+  owner = null;
   pending.clear();
   inFlight.clear();
   sending = false;

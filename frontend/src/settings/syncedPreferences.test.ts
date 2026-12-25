@@ -23,14 +23,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// uploads は、送った変更を集める送り手を置き、集めたものを返す。done は呼ばずに持っておく。
-function uploads() {
+// uploads は、user として、送った変更を集める送り手を置き、集めたものを返す。done は呼ばずに持っておく。
+function uploads(user = 'alice') {
   const sent: PreferenceChange[][] = [];
   const done: (() => void)[] = [];
   registerPreferenceUploader((changes, finish) => {
     sent.push(changes);
     done.push(finish);
-  });
+  }, user);
 
   return { sent, done };
 }
@@ -140,10 +140,10 @@ describe('端末をまたいで同期する設定 (#1862)', () => {
 
 describe('送り終える前に閉じた設定', () => {
   // reopen は、ページを開き直す。メモリの状態だけが消え、localStorage は残る。
-  const reopen = () => {
+  const reopen = (user?: string) => {
     resetSyncedPreferencesForTest();
 
-    return uploads();
+    return uploads(user);
   };
 
   test.each([
@@ -179,6 +179,39 @@ describe('送り終える前に閉じた設定', () => {
     expect(localStorage.getItem(keymap)).toBe('second');
   });
 
+  test.each([
+    { name: 'ページを開き直して', login: () => reopen('bob') },
+    { name: 'ページを開き直さずに', login: () => uploads('bob') },
+  ])('$name 別のユーザーでログインしたら、前のユーザーの変更を送らない', ({ login }) => {
+    uploads('alice');
+    applyServerPreferences([], localStorage);
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+
+    const { sent } = login();
+    applyServerPreferences([{ key: keymap, value: 'bob' }], localStorage);
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([]);
+    expect(localStorage.getItem(keymap)).toBe('bob');
+  });
+
+  test('前のユーザーの送信が、別のユーザーでログインした後に失敗しても、送り直さない', () => {
+    let fail = () => {};
+    registerPreferenceUploader((_changes, finish) => {
+      fail = () => finish(false);
+    }, 'alice');
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+
+    const { sent } = uploads('bob');
+    fail();
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([]);
+  });
+
   test('送り終えてから閉じたら、開き直したときはサーバーの値を使う', () => {
     const { done } = uploads();
     localStorage.setItem(keymap, 'local');
@@ -200,7 +233,7 @@ describe('送れなかった設定 (#2529)', () => {
     registerPreferenceUploader((changes, finish) => {
       sent.push(changes);
       finish(sent.length > 1);
-    });
+    }, 'alice');
 
     return sent;
   }
@@ -247,7 +280,7 @@ describe('送れなかった設定 (#2529)', () => {
     registerPreferenceUploader((changes, finish) => {
       sent.push(changes);
       finish(false);
-    });
+    }, 'alice');
     const gaveUp = vi.fn();
     registerPreferenceGaveUpListener(gaveUp);
     localStorage.setItem(keymap, 'too-long');
