@@ -324,6 +324,60 @@ func (q *Queries) ListRulesByIDs(ctx context.Context, ids []uuid.UUID) ([]Rule, 
 	return items, nil
 }
 
+const listRulesPage = `-- name: ListRulesPage :many
+SELECT id, name, memo, enabled, conditions, settings, valid_from, valid_until, avoid_duplicates, duplicate_window_days, follow_event_relay, bundle_same_episodes, skip_earlier_episodes, group_id, created_at, created_by, updated_at, updated_by FROM rules
+WHERE $1::timestamptz IS NULL
+  OR (created_at, id) > ($1::timestamptz, $2::uuid)
+ORDER BY created_at, id
+LIMIT $3
+`
+
+type ListRulesPageParams struct {
+	AfterCreatedAt *time.Time
+	AfterID        *uuid.UUID
+	MaxRows        int32
+}
+
+// ルールを作った順に、max_rows 件まで返す。after_created_at と after_id を渡すと、その位置のルールより後ろを返す。
+func (q *Queries) ListRulesPage(ctx context.Context, arg ListRulesPageParams) ([]Rule, error) {
+	rows, err := q.db.Query(ctx, listRulesPage, arg.AfterCreatedAt, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Rule{}
+	for rows.Next() {
+		var i Rule
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Memo,
+			&i.Enabled,
+			&i.Conditions,
+			&i.Settings,
+			&i.ValidFrom,
+			&i.ValidUntil,
+			&i.AvoidDuplicates,
+			&i.DuplicateWindowDays,
+			&i.FollowEventRelay,
+			&i.BundleSameEpisodes,
+			&i.SkipEarlierEpisodes,
+			&i.GroupID,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockRuleGroups = `-- name: LockRuleGroups :exec
 LOCK TABLE rule_groups IN SHARE ROW EXCLUSIVE MODE
 `

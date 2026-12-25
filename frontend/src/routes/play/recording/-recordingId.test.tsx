@@ -106,10 +106,15 @@ describe('recordings PlayPage', () => {
     let recordingId = '';
     const environment = createDemoEnvironment((root) => {
       const { recordings, node } = root as {
-        recordings: (args: { first: number }) => { edges: { node: { id: string } }[] };
+        recordings: (args: { first: number }) => {
+          edges: { node: { id: string; service: { videoFormat: string } } }[];
+        };
         node: (args: { id: string }) => object;
       };
-      recordingId = recordings({ first: 1 }).edges[0]!.node.id;
+      // 4K の録画は別のプレイヤーで再生する。デモの録画の並びは時刻で変わり、先頭が 4K のこともあるので、除いて選ぶ。
+      recordingId = recordings({ first: 25 }).edges.find(
+        ({ node }) => node.service.videoFormat !== 'UHD',
+      )!.node.id;
 
       return {
         node: (args: { id: string }) => ({

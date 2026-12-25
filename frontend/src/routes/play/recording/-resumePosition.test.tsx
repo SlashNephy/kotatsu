@@ -29,9 +29,14 @@ describe('録画の再生を始める位置', () => {
       ),
       store: new Store(new RecordSource()),
     });
-    const listed = await executor.execute('{ recordings(first: 1) { edges { node { id } } } }', {});
-    const { id } = (listed.data as { recordings: { edges: { node: { id: string } }[] } }).recordings
-      .edges[0]!.node;
+    const listed = await executor.execute(
+      '{ recordings(first: 25) { edges { node { id endAt } } } }',
+      {},
+    );
+    // 録画中の番組は、録画した分しか再生できない。デモの録画の先頭は、時刻によって録画中のことがあるので、放送の終わったものを選ぶ。
+    const { id } = (
+      listed.data as { recordings: { edges: { node: { id: string; endAt: string } }[] } }
+    ).recordings.edges.find(({ node }) => Date.parse(node.endAt) < Date.now())!.node;
     // watchTo は、ほかの端末で seconds 秒まで見たことにする。
     const watchTo = (seconds: number) =>
       executor.execute(

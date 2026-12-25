@@ -8,6 +8,8 @@ import { saveRecording } from './savedRecording';
 // ブラウザ内でデコードする経路の WebAssembly も、オフラインで読めることを確認する (#2401)。
 
 test('端末に保存した録画を、オフラインで一覧して再生できる', async ({ page, context }) => {
+  // 下で長さが決まるまで 30 秒待つので、テスト全体の上限も既定 (30 秒) より延ばす。
+  test.setTimeout(60_000);
   // 変換のプレイヤーの長さで確認するので、画質を変換に固定する。画質の「自動」は、デコードできるブラウザでは
   // デコードする経路を選ぶ (#2164)。
   await page.addInitScript(() => localStorage.setItem('kotatsu.player.quality', 'original'));
@@ -26,9 +28,12 @@ test('端末に保存した録画を、オフラインで一覧して再生で�
   await page.getByRole('link', { name: 'オフライン再生' }).click();
 
   // 変換のプレイヤーは、保存したファイルを Range で読むので、ファイル全体の長さが video の長さになる。
+  // プレイヤーを読み込んで長さが決まるまでに、CPU の少ない CI では、既定の上限 (5 秒) を超えることがある。
   const video = page.locator('video');
   await expect
-    .poll(() => video.evaluate((element: HTMLVideoElement) => element.duration))
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.duration), {
+      timeout: 30_000,
+    })
     .toBeCloseTo(64, 0);
 
   // ブラウザ内でデコードする経路 (#1516) の WebAssembly も、オフラインで読める (#2401)。

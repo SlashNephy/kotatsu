@@ -101,9 +101,9 @@ func SearchLibraryFiles(ctx context.Context, slots *SearchSlots, libraries *medi
 	return resolver.siteSearchLibraryFiles(ctx, &model.SiteSearch{Query: word}, 10)
 }
 
-// PresentError は、リゾルバーのエラー err を、応答に入れるエラーにする。
-func PresentError(ctx context.Context, err error) *gqlerror.Error {
-	return errorPresenter(slog.New(slog.DiscardHandler))(ctx, err)
+// PresentError は、リゾルバーのエラー err を、応答に入れるエラーにする。詳細は logger に記録する。
+func PresentError(ctx context.Context, logger *slog.Logger, err error) *gqlerror.Error {
+	return errorPresenter(logger)(ctx, err)
 }
 
 // ResolvePersistedQueries は、クエリの ID を送るリクエストを、スキーマ schema の tenban として解決してから next に渡すハンドラーを返す。
