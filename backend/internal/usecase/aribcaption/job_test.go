@@ -248,6 +248,80 @@ func TestWorkerAlignsAfterPTSGoesBack(t *testing.T) {
 	}
 }
 
+// TestWorkerAlignsAfterPTSIsRenumbered は、2 度途切れた録画を 1 本につないだファイルで、途切れた間に放送局の PTS が別の値に変わっても、
+// 続く PTS と見分けて字幕の時刻を求めることを確認する。PTS が先へ飛んだように見えるときと、元の値の続きに戻るときを含む。
+func TestWorkerAlignsAfterPTSIsRenumbered(t *testing.T) {
+	t.Parallel()
+
+	// 100 秒ずつの 3 つの部分を、1 分ずつ途切れて録った録画。字幕は、どの部分でも 50 秒から 55 秒まで出る。
+	const (
+		length = 100
+		gapped = 60
+		first  = 20000
+		second = first + length + gapped
+		third  = second + length + gapped
+		hour   = 3600
+	)
+	tests := []struct {
+		name string
+		// starts は、それぞれの部分の最初の映像の PTS (秒)。
+		starts [3]uint64
+		// shifted は、2 つ目の部分の字幕の時刻がずれる長さ (秒)。
+		shifted int64
+	}{
+		{name: "PTS が続いている", starts: [3]uint64{first, second, third}},
+		{name: "5 分戻り、次の途切れで元の続きに戻る", starts: [3]uint64{first, second - 300, third}},
+		{name: "1 時間先へ飛び、次の途切れで元の続きに戻る", starts: [3]uint64{first, second + hour, third}},
+		{name: "20 時間の PTS が 0 から始まり、そのまま続く", starts: [3]uint64{20 * hour, 0, length + gapped}},
+		// 飛んだ先が録画の終わりより前なので、映像が欠けただけの PTS と見分けられない。それでも、元の続きに戻った後はずれない。
+		{name: "100 秒先へ飛び、次の途切れで元の続きに戻る", starts: [3]uint64{first, second + 100, third}, shifted: 100},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordedFrom := f.clock.Now().Add(-time.Hour)
+			stream := tstest.NewStream(sid).Management(tt.starts[0] * sec)
+			gaps := []aribcaption.Gap{}
+			for i, start := range tt.starts {
+				if i > 0 {
+					to := recordedFrom.Add(time.Duration(i*(length+gapped)) * time.Second)
+					gaps = append(gaps, aribcaption.Gap{From: to.Add(-gapped * time.Second), To: to})
+				}
+				stream.Tables()
+				for half := range uint64(length * 2) {
+					stream.Keyframe(start*sec + half*sec/2)
+					switch half {
+					case 100:
+						stream.Statement((start+50)*sec, []byte(clearScreen+nihon))
+					case 110:
+						stream.Statement((start+55)*sec, []byte(clearScreen))
+					}
+				}
+			}
+			recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0, data: stream.Bytes()})
+			_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET ended_at = $2 WHERE recording_id = $1",
+				recordingID, recordedFrom.Add((third-first+length)*time.Second))
+			require.NoError(t, err)
+			encoded, err := json.Marshal(gaps)
+			require.NoError(t, err)
+			_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET gaps = $2 WHERE id = $1", recordingID, encoded)
+			require.NoError(t, err)
+
+			require.NoError(t, work(t, f.worker(), recordingID))
+
+			cues, _ := f.stored(t, recordingID)
+			require.Len(t, cues, 3)
+			// 途切れた所では、前の部分の最後のフレームの時刻に次の部分の最初のフレームをつなぐので、フレームの間隔だけ短くなる。
+			for i, want := range []int64{50, second - first + 50 + tt.shifted, third - first + 50} {
+				assert.InDelta(t, want*1000, cues[i].StartMs, 1000)
+				assert.Equal(t, cues[i].StartMs+5000, cues[i].EndMs)
+			}
+		})
+	}
+}
+
 // TestWorkerAlignsCaptionBeforeFirstVideo は、つなぎ目の後の字幕が、つなぎ目の後の最初の映像の PES より先に届いても、
 // つなぎ目より後の字幕として時刻を求めることを確認する。次のセグメントは映像の PES の途中から始まることがある。
 func TestWorkerAlignsCaptionBeforeFirstVideo(t *testing.T) {

@@ -132,9 +132,9 @@ func TestCueScannerVideoTicks(t *testing.T) {
 	}
 }
 
-// TestCueScannerVideoRewinds は、映像の PTS が戻った所だけを返し、表示の順の並べ替え、先への飛び、一周、一時だけの飛び、壊れた PTS を
+// TestCueScannerVideoJumps は、映像の PTS が飛んだ所だけを返し、表示の順の並べ替え、一周、一時だけの飛び、壊れた PTS を
 // 含めないことを確認する。
-func TestCueScannerVideoRewinds(t *testing.T) {
+func TestCueScannerVideoJumps(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -159,52 +159,61 @@ func TestCueScannerVideoRewinds(t *testing.T) {
 		pts []uint64
 		// keyframe は、最初の I フレームの PES の番号。それより前の PES は P フレームにする。
 		keyframe int
-		// want は、戻った所。パケットの番号は、映像の PES の番号 (0 から) で書く。
-		want []ts.VideoRewind
+		// want は、飛んだ所。パケットの番号は、映像の PES の番号 (0 から) で書く。
+		want []ts.VideoJump
 	}{
-		{name: "PTS が続いている", pts: slices.Concat(video(start), video(start+sec)), want: []ts.VideoRewind{}},
+		{name: "PTS が続いている", pts: slices.Concat(video(start), video(start+sec)), want: []ts.VideoJump{}},
 		{
 			name: "表示の順の並べ替えで少し戻る",
 			pts:  slices.Concat(video(start), []uint64{start + sec + 3*frame, start + sec, start + sec + frame, start + sec + 2*frame}, video(start+sec+4*frame)),
-			want: []ts.VideoRewind{},
+			want: []ts.VideoJump{},
 		},
-		{name: "途切れて先へ飛ぶ", pts: slices.Concat(video(start), video(start+600*sec)), want: []ts.VideoRewind{}},
-		{name: "一周する", pts: video(wrap - sec/2), want: []ts.VideoRewind{}},
+		{
+			name: "途切れて先へ飛ぶ", pts: slices.Concat(video(start), video(start+600*sec)),
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 30, Before: start + 29*frame, After: start + 600*sec}},
+		},
+		{name: "一周する", pts: video(wrap - sec/2), want: []ts.VideoJump{}},
 		{
 			name: "途切れて戻る", pts: slices.Concat(video(start), video(start-300*sec)),
-			want: []ts.VideoRewind{{BeforePacket: 29, Packet: 30, Before: start + 29*frame, After: start - 300*sec}},
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 30, Before: start + 29*frame, After: start - 300*sec}},
 		},
 		{
 			name: "途切れて 1 秒半戻る", pts: slices.Concat(video(start), video(start+29*frame-sec*3/2)),
-			want: []ts.VideoRewind{{BeforePacket: 29, Packet: 30, Before: start + 29*frame, After: start + 29*frame - sec*3/2}},
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 30, Before: start + 29*frame, After: start + 29*frame - sec*3/2}},
 		},
 		{
 			name: "一周した後に、一周の前へ戻る", pts: slices.Concat(video(wrap-15*frame), video(wrap-100*sec)),
-			want: []ts.VideoRewind{{BeforePacket: 29, Packet: 30, Before: 14 * frame, After: wrap - 100*sec}},
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 30, Before: 14 * frame, After: wrap - 100*sec}},
 		},
 		{
 			name: "2 回戻る", pts: slices.Concat(video(start), video(start-100*sec), video(start-500*sec)),
-			want: []ts.VideoRewind{
+			want: []ts.VideoJump{
 				{BeforePacket: 29, Packet: 30, Before: start + 29*frame, After: start - 100*sec},
 				{BeforePacket: 59, Packet: 60, Before: start - 100*sec + 29*frame, After: start - 500*sec},
 			},
 		},
-		{name: "先へ飛んだ PTS が、元の続きに戻る", pts: slices.Concat(video(start), video(start+500*sec), video(start+2*sec)), want: []ts.VideoRewind{}},
-		{name: "戻った PTS が、元の続きに戻る", pts: slices.Concat(video(start), video(start-500*sec), video(start+2*sec)), want: []ts.VideoRewind{}},
-		{name: "先へ壊れた PTS が 1 つある", pts: slices.Concat(video(start), []uint64{start + 500*sec}, video(start+sec)), want: []ts.VideoRewind{}},
-		{name: "違う値に壊れた PTS が続く", pts: slices.Concat(video(start), []uint64{start + 500*sec, start + 900*sec, start - 50*sec}, video(start+sec)), want: []ts.VideoRewind{}},
-		{name: "先へ壊れた PTS と、映像の欠けが重なる", pts: slices.Concat(video(start), []uint64{start + 500*sec}, video(start+sec*5/2)), want: []ts.VideoRewind{}},
-		{name: "前へ壊れた PTS と、映像の欠けが重なる", pts: slices.Concat(video(start), []uint64{start - 50*sec}, video(start+sec*5/2)), want: []ts.VideoRewind{}},
+		{name: "先へ飛んだ PTS が、元の続きに戻る", pts: slices.Concat(video(start), video(start+500*sec), video(start+2*sec)), want: []ts.VideoJump{}},
+		{name: "戻った PTS が、元の続きに戻る", pts: slices.Concat(video(start), video(start-500*sec), video(start+2*sec)), want: []ts.VideoJump{}},
+		{name: "先へ壊れた PTS が 1 つある", pts: slices.Concat(video(start), []uint64{start + 500*sec}, video(start+sec)), want: []ts.VideoJump{}},
+		{name: "違う値に壊れた PTS が続く", pts: slices.Concat(video(start), []uint64{start + 500*sec, start + 900*sec, start - 50*sec}, video(start+sec)), want: []ts.VideoJump{}},
+		{
+			name: "先へ壊れた PTS と、映像の欠けが重なる", pts: slices.Concat(video(start), []uint64{start + 500*sec}, video(start+sec*5/2)),
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 31, Before: start + 29*frame, After: start + sec*5/2}},
+		},
+		{
+			name: "前へ壊れた PTS と、映像の欠けが重なる", pts: slices.Concat(video(start), []uint64{start - 50*sec}, video(start+sec*5/2)),
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 31, Before: start + 29*frame, After: start + sec*5/2}},
+		},
 		{
 			name: "1 秒ほど前へ壊れた PTS と、表示の順の並べ替えが重なる",
 			pts:  slices.Concat(video(start), []uint64{start + 28*frame - sec, start + 28*frame}, video(start+sec)),
-			want: []ts.VideoRewind{},
+			want: []ts.VideoJump{},
 		},
 		{
 			name: "壊れた PTS の後に、途切れて戻る", pts: slices.Concat(video(start), []uint64{start + 500*sec}, video(start-300*sec)),
-			want: []ts.VideoRewind{{BeforePacket: 29, Packet: 31, Before: start + 29*frame, After: start - 300*sec}},
+			want: []ts.VideoJump{{BeforePacket: 29, Packet: 31, Before: start + 29*frame, After: start - 300*sec}},
 		},
-		{name: "最初の I フレームより前で戻る", pts: slices.Concat(video(start), video(start-500*sec)), keyframe: 30, want: []ts.VideoRewind{}},
+		{name: "最初の I フレームより前で戻る", pts: slices.Concat(video(start), video(start-500*sec)), keyframe: 30, want: []ts.VideoJump{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -226,11 +235,11 @@ func TestCueScannerVideoRewinds(t *testing.T) {
 			scanner := ts.NewCueScanner(programNum)
 			_, err := scanner.Write(join(pkts))
 			require.NoError(t, err)
-			got := make([]ts.VideoRewind, 0, len(tt.want))
-			for _, rewind := range scanner.Cues().VideoRewinds {
-				rewind.BeforePacket -= first
-				rewind.Packet -= first
-				got = append(got, rewind)
+			got := make([]ts.VideoJump, 0, len(tt.want))
+			for _, jump := range scanner.Cues().VideoJumps {
+				jump.BeforePacket -= first
+				jump.Packet -= first
+				got = append(got, jump)
 			}
 			assert.Equal(t, tt.want, got)
 		})

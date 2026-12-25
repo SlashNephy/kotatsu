@@ -458,7 +458,7 @@ func captionsOf(scanner *ts.CaptionScanner) []ts.Caption {
 	return captions
 }
 
-// TestCaptionPacketOrder は、字幕文のパケットの番号が、CueScanner の VideoRewinds の番号と同じ数え方で、映像の PTS が戻った所との前後が
+// TestCaptionPacketOrder は、字幕文のパケットの番号が、CueScanner の VideoJumps の番号と同じ数え方で、映像の PTS が戻った所との前後が
 // 分かることを確認する。いくつかのパケットに分かれた字幕文では、始まりのパケットの番号にする。
 func TestCaptionPacketOrder(t *testing.T) {
 	t.Parallel()
@@ -491,9 +491,9 @@ func TestCaptionPacketOrder(t *testing.T) {
 		packets = append(packets, caption.Packet)
 	}
 	assert.Equal(t, []int64{int64(first) - 1, int64(first), int64(second)}, packets)
-	assert.Equal(t, []ts.VideoRewind{
+	assert.Equal(t, []ts.VideoJump{
 		{Packet: int64(rewound), BeforePacket: int64(before), Before: 100*ts.PTSClock + 9, After: 50 * ts.PTSClock},
-	}, cues.Cues().VideoRewinds)
+	}, cues.Cues().VideoJumps)
 }
 
 // TestCaptionScannerUnknownDRCS は、置き換える文字を引けなかった外字を、MD5 ごとに 1 つずつ、画像と一緒に集めることを確認する (#2926)。

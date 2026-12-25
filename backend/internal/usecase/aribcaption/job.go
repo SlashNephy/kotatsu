@@ -55,7 +55,7 @@ const (
 	// readBufferSize は、セグメントを読むときのバッファの大きさ。
 	readBufferSize = 1 << 20
 	// ExtractorVersion は、取り出し方のバージョン。字幕の文の読み方や、区間の決め方を変えたら上げる。
-	// 映像の PTS が戻った所で時刻を直すようにしたときは、上げていない。結果が変わるのは、途切れた間に PTS が戻った録画だけだが、
+	// 途切れた間に映像の PTS が変わった所で時刻を直すようにしたときは、上げていない。結果が変わるのは、そのような録画だけだが、
 	// 該当する録画を DB の記録から選べないので、上げると、変わらない録画の TS もすべて読み直すことになる。
 	ExtractorVersion = 1
 )
@@ -181,6 +181,7 @@ type segment struct {
 	// key は、書く前にセグメントが変わっていないかを確認する、保存先プールとパスと大きさ。
 	key       string
 	startedAt time.Time
+	endedAt   time.Time
 	// gaps は、ファイルの途中の途切れた区間。途切れた録画を 1 本につないだファイルにある。
 	gaps []gap
 }
@@ -311,8 +312,13 @@ func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID, gaps []gap
 		if err != nil {
 			return nil, err
 		}
+		// 書き終えていなければ、始まりと同じにする。このときは gaps も空なので、終わりは使わない。
+		endedAt := file.StartedAt
+		if file.EndedAt != nil {
+			endedAt = *file.EndedAt
+		}
 		segments = append(segments, segment{
-			path: path, key: segmentKey(file.PoolID, file.Path, file.Size), startedAt: file.StartedAt, gaps: gapsWithin(gaps, file),
+			path: path, key: segmentKey(file.PoolID, file.Path, file.Size), startedAt: file.StartedAt, endedAt: endedAt, gaps: gapsWithin(gaps, file),
 		})
 	}
 	if len(segments) == 0 {
@@ -386,8 +392,8 @@ func (w *Worker) scan(ctx context.Context, s *segment, sid uint16, replacements 
 	cues := timing.Cues()
 
 	return buildCues(found, &timeline{
-		recordedFrom: recordedFrom, startedAt: s.startedAt, base: timingBase(cues, found[0].PTS), lastVideoPTS: cues.LastVideoPTS,
-		rewinds: cues.VideoRewinds, gaps: s.gaps,
+		recordedFrom: recordedFrom, startedAt: s.startedAt, endedAt: s.endedAt, base: timingBase(cues, found[0].PTS), lastVideoPTS: cues.LastVideoPTS,
+		jumps: cues.VideoJumps, gaps: s.gaps,
 	}), captions.UnknownDRCS(), nil
 }
 

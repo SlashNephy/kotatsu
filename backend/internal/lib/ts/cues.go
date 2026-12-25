@@ -24,13 +24,13 @@ const (
 	stableVideoPES = 10
 )
 
-// VideoRewind は、映像の PTS が戻った所。録画が途切れた間に放送局の PTS が戻ると、つないだファイルの途中にできる (設計書 5.4)。
-type VideoRewind struct {
-	// Packet は、戻った後の最初の映像の PES が始まるパケットの番号。CaptionScanner の Caption.Packet と同じく、TS の先頭から数える。
+// VideoJump は、映像の PTS が前か後ろへ飛んだ所。途切れた録画をつないだファイル (設計書 5.4) や、映像が欠けたファイルの途中にできる。
+type VideoJump struct {
+	// Packet は、飛んだ後の最初の映像の PES が始まるパケットの番号。CaptionScanner の Caption.Packet と同じく、TS の先頭から数える。
 	Packet int64
-	// BeforePacket は、戻る前の最後の映像の PES が始まるパケットの番号。この番号から Packet までに届いた字幕は、番号だけでは戻る前と後のどちらか分からない。
+	// BeforePacket は、飛ぶ前の最後の映像の PES が始まるパケットの番号。この番号から Packet までに届いた字幕は、番号だけでは飛ぶ前と後のどちらか分からない。
 	BeforePacket int64
-	// Before と After は、戻る前の最後の映像の PES と、戻った後の最初の映像の PES の PTS。
+	// Before と After は、飛ぶ前の最後の映像の PES と、飛んだ後の最初の映像の PES の PTS。
 	Before int64
 	After  int64
 }
@@ -69,9 +69,9 @@ type Cues struct {
 	// AudioChanges は、音声の構成 (音声のストリームの数か、最初の音声の channel_configuration) が変わった PTS。
 	// 録画の始まりで構成を初めて知ったときは含めない。
 	AudioChanges []int64
-	// VideoRewinds は、サービスの映像の PTS が maxVideoDisorder を超えて戻った所を、届いた順に並べたもの。
+	// VideoJumps は、サービスの映像の PTS が maxVideoDisorder を超えて飛んだ所を、届いた順に並べたもの。
 	// 壊れた PTS、一時だけ飛んで元の続きに戻った所、PTS の一周、最初の I フレームより前は含めない。
-	VideoRewinds []VideoRewind
+	VideoJumps []VideoJump
 }
 
 // CueScanner は、TS を流し読みして、サービスの Cues を集める。io.Writer として、ファイルを読む経路に挟んで使う。
@@ -118,7 +118,7 @@ func NewCueScanner(serviceID uint16) *CueScanner {
 		layoutKnown: false, layoutChanged: false, packets: 0, firstKeyframePacket: 0, videoRuns: []videoRun{},
 		videoCandidate: videoRun{packet: 0, lastPacket: 0, first: 0, last: 0, count: 0},
 		carry:          [PacketSize]byte{}, carryLen: 0,
-		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}, VideoRewinds: []VideoRewind{}},
+		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}, VideoJumps: []VideoJump{}},
 	}
 }
 
@@ -157,22 +157,22 @@ func (s *CueScanner) Write(p []byte) (int, error) {
 
 // Cues は、ここまでに集めた手掛かりを返す。
 func (s *CueScanner) Cues() *Cues {
-	s.cues.VideoRewinds = s.videoRewinds()
+	s.cues.VideoJumps = s.videoJumps()
 
 	return &s.cues
 }
 
-// videoRewinds は、映像の並びの境目のうち、PTS が戻った所を返す。
-func (s *CueScanner) videoRewinds() []VideoRewind {
-	rewinds := []VideoRewind{}
+// videoJumps は、映像の並びの境目を返す。
+func (s *CueScanner) videoJumps() []VideoJump {
+	jumps := []VideoJump{}
 	for i := 1; i < len(s.videoRuns); i++ {
 		before, run := &s.videoRuns[i-1], &s.videoRuns[i]
-		if run.packet > s.firstKeyframePacket && PTSDiff(before.last, run.first) < 0 {
-			rewinds = append(rewinds, VideoRewind{Packet: run.packet, BeforePacket: before.lastPacket, Before: before.last, After: run.first})
+		if run.packet > s.firstKeyframePacket {
+			jumps = append(jumps, VideoJump{Packet: run.packet, BeforePacket: before.lastPacket, Before: before.last, After: run.first})
 		}
 	}
 
-	return rewinds
+	return jumps
 }
 
 // trackVideo は、映像の PES の PTS を並びに足す。最後の並びから maxVideoDisorder を超えて飛んだ PES は、新しい並びの候補にする。

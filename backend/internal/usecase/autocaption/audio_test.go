@@ -44,7 +44,7 @@ func TestAudioOffset(t *testing.T) {
 
 			got, err := autocaption.AudioOffset(&ts.Cues{
 				FirstVideoPTS: tt.video, LastVideoPTS: tt.video, VideoTicks: 0, FirstKeyframePTS: tt.keyframe, FirstAudioPTS: tt.audio, AudioChanges: []int64{},
-				VideoRewinds: []ts.VideoRewind{},
+				VideoJumps: []ts.VideoJump{},
 			})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
