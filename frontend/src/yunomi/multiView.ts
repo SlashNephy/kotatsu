@@ -10,15 +10,45 @@ export function parseServices(value: string | undefined): string[] {
   return (value ?? '').split(',').filter((id) => id !== '');
 }
 
-// tileKeysOf は、並べた枚ごとの React の key を返す。局の ID と、同じ局の中で何枚目かで作る。前の枚を外しても、ほかの局の枚の key は
-// 変わらないので、作り直さず (配信とチューナーをつなぎ直さず) に残せる。
-export function tileKeysOf(services: readonly string[]): string[] {
-  const seen = new Map<string, number>();
+// Tiles は、並べた枚の局の ID と、枚ごとの React の key。next は、次に足す枚の key に使う番号。
+export type Tiles = { services: readonly string[]; keys: readonly number[]; next: number };
 
-  return services.map((serviceId) => {
-    const nth = seen.get(serviceId) ?? 0;
-    seen.set(serviceId, nth + 1);
+// noTiles は、1 枚も並べていない状態。
+export const noTiles: Tiles = { services: [], keys: [], next: 0 };
 
-    return `${serviceId}#${nth}`;
+// tilesFor は、並べる局が services に変わった後の枚を返す。前の枚を外しても、後ろの枚の key は変えない。作り直さず (配信とチューナーを
+// つなぎ直さず) に残すためである。1 枚の局だけが変わったら、局を替えたとみなし、その枚の key も変えない。枚を全画面にしたまま、
+// 中のプレイヤーだけを作り直すためである。
+// 並びの前と後ろの、変わっていない枚を除き、残りを比較する。
+export function tilesFor(previous: Tiles, services: readonly string[]): Tiles {
+  const shorter = Math.min(previous.services.length, services.length);
+  let head = 0;
+  while (head < shorter && previous.services[head] === services[head]) {
+    head++;
+  }
+  let tail = 0;
+  while (tail < shorter - head && previous.services.at(-1 - tail) === services.at(-1 - tail)) {
+    tail++;
+  }
+  const rest = previous.services
+    .map((serviceId, index) => ({ serviceId, key: previous.keys[index]! }))
+    .slice(head, previous.services.length - tail);
+  const changed = services.slice(head, services.length - tail);
+  const tuned = rest.length === 1 && changed.length === 1;
+  let next = previous.next;
+  const keys = changed.map((serviceId) => {
+    const found = tuned ? 0 : rest.findIndex((tile) => tile.serviceId === serviceId);
+
+    return found === -1 ? next++ : rest.splice(found, 1)[0]!.key;
   });
+
+  return {
+    services,
+    keys: [
+      ...previous.keys.slice(0, head),
+      ...keys,
+      ...previous.keys.slice(previous.keys.length - tail),
+    ],
+    next,
+  };
 }

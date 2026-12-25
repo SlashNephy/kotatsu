@@ -9,7 +9,7 @@ import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../f
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { LiveTile } from '../../yunomi/LiveTile';
-import { columnsFor, parseServices, tileKeysOf } from '../../yunomi/multiView';
+import { columnsFor, noTiles, parseServices, tilesFor } from '../../yunomi/multiView';
 import type { multiServicesQuery } from './__generated__/multiServicesQuery.graphql';
 import classes from './multi.module.css';
 
@@ -72,9 +72,12 @@ function Multi() {
   const active = Math.min(search.active ?? 0, Math.max(services.length - 1, 0));
   const data = useLazyLoadQuery<multiServicesQuery>(servicesQuery, {});
   const [adding, setAdding] = useState<string | null>(null);
-  // tileKeys は、枚ごとの React の key。前の枚を外しても、後ろの枚を作り直さず (配信とチューナーをつなぎ直さず) 残すため、位置でなく、
-  // 局と、同じ局の中で何枚目かで見分ける。
-  const tileKeys = tileKeysOf(services);
+  // tiles は、枚ごとの React の key を持つ。前の枚を外しても、後ろの枚を作り直さず (配信とチューナーをつなぎ直さず) 残し、
+  // 局を替えた枚も外枠を残すため、位置や局の ID でなく、前の並びとの違いから決める。
+  const [tiles, setTiles] = useState(() => tilesFor(noTiles, services));
+  if (tiles.services.join() !== services.join()) {
+    setTiles(tilesFor(tiles, services));
+  }
 
   // update は、並べるサービスとアクティブな枚を URL に書く。履歴は積まず、戻るで前の画面へ戻れるようにする。
   const update = (next: string[], nextActive: number) =>
@@ -127,7 +130,7 @@ function Multi() {
           >
             {services.map((serviceId, index) => (
               <LiveTile
-                key={tileKeys[index]}
+                key={tiles.keys[index]}
                 serviceId={serviceId}
                 active={index === active}
                 onActivate={() => {

@@ -6,7 +6,7 @@ import { usePlayerTile } from './playerTile';
 import { useWatchMini } from './WatchHost';
 
 // useFullscreen は、プレイヤーを全画面にする。映像だけでなく、操作バーや重ねたものも一緒に出す。
-// 全画面にするのは、視聴の画面の外枠 (target) にする。プレイヤーの要素 (box) を全画面にすると、局を替えてプレイヤーを作り直したときに
+// 全画面にするのは、視聴の画面の外枠か、並べた画面 (#2925) の枚の外枠 (target) にする。プレイヤーの要素 (box) を全画面にすると、局を替えてプレイヤーを作り直したときに
 // 要素ごと消えて全画面が解けるからである (#2812)。外枠がないとき (視聴の画面のホストの外) と、プレイヤーを別のウィンドウに
 // 移しているとき (外枠と文書が違う) は、プレイヤーの要素を全画面にする。
 // 端末の設定で選んでいれば、全画面にしたら横向きに固定し、全画面を抜けたら戻す (#1599)。
@@ -78,11 +78,14 @@ export function useFullscreen(
 } {
   // 全画面かは、文書から読む。局を替えて作り直したプレイヤーも、全画面のまま描き始め、描いてから見張り始めるまでの変化も取りこぼさない。
   // 全画面の API のないブラウザ (iPhone の Safari など) では、fullscreenElement が undefined になる。
-  // 並べた画面 (#2925) では、全画面か広げているのが、このプレイヤーを含む要素のときだけ、全画面とみなす。
+  // 並べた画面 (#2925) では、全画面か広げているのが、この枚の外枠か、このプレイヤーを含む要素のときだけ、全画面とみなす。
   // ほかの枚を全画面にしている間も、この枚は重ねて描く表示 (操作バーなど) を全画面のものにしない。
   const scoped = usePlayerTile() !== null;
   const owns = (element: Element | null | undefined) =>
-    element != null && (!scoped || (boxRef.current !== null && element.contains(boxRef.current)));
+    element != null &&
+    (!scoped ||
+      element === target ||
+      (boxRef.current !== null && element.contains(boxRef.current)));
   const fullscreen = useSyncExternalStore(
     (onChange) => {
       doc.addEventListener('fullscreenchange', onChange);
