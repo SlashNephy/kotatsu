@@ -1020,7 +1020,7 @@ func TestGuideUndecidedPrograms(t *testing.T) {
 				guide(from: $from, to: $to, services: $services) { programs { name } } }`,
 				guideVariables(tt.from.Format(time.RFC3339), tt.to.Format(time.RFC3339), []string{f.serviceIDs(t)[service]}), &got))
 			require.Len(t, got.Guide, 1)
-			names := []string{}
+			names := make([]string, 0, len(got.Guide[0].Programs))
 			for _, program := range got.Guide[0].Programs {
 				names = append(names, program.Name)
 			}

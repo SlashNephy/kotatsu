@@ -41,6 +41,13 @@ type ListProgramsInRangeParams struct {
 	Now time.Time
 }
 
+// ListArchivedProgramsInRangeParams は、ListArchivedProgramsInRange の条件。
+type ListArchivedProgramsInRangeParams struct {
+	ServiceIDs []int64
+	FromAt     time.Time
+	ToAt       time.Time
+}
+
 // ListCurrentAndUpcomingProgramsParams は、ListCurrentAndUpcomingPrograms の条件。
 type ListCurrentAndUpcomingProgramsParams struct {
 	ServiceIDs []int64
@@ -201,7 +208,7 @@ func (q *Queries) ListCurrentAndUpcomingPrograms(ctx context.Context, arg ListCu
 }
 
 // ListArchivedProgramsInRange は、サービスの、期間に重なる、放送が終わった番組を返す (過去の番組表、#1121)。
-func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
+func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListArchivedProgramsInRangeParams) ([]domain.Program, error) {
 	result, err := sqlc.New(q.pool).ListArchivedProgramsInRange(ctx, sqlc.ListArchivedProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
 	if err != nil {
 		return nil, err
