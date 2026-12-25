@@ -21,7 +21,7 @@ describe('CommandButton', () => {
   test('押すと、登録簿の操作を呼ぶ', () => {
     const toggleCaptions = vi.fn();
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <CommandButton
           commands={{ toggleCaptions }}
           command="toggleCaptions"
@@ -38,7 +38,7 @@ describe('CommandButton', () => {
   test('今使えない操作のボタンは、出さない', () => {
     // 実況のない局のように、その画面にない操作。
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <CommandButton
           commands={{ toggleCaptions: () => {} }}
           command="toggleJikkyo"
@@ -56,7 +56,7 @@ describe('PositionStatus (#2904)', () => {
   test('伸び続けている再生では、押すと最新の位置へ移る', () => {
     const onLatest = vi.fn();
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <PositionStatus position="12:34" rest=" / 30:00" onLatest={onLatest} />
       </MantineProvider>,
     );
@@ -67,7 +67,7 @@ describe('PositionStatus (#2904)', () => {
 
   test('録り終えた録画では、押せる所にしない', () => {
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <PositionStatus position="12:34" rest=" / 30:00" />
       </MantineProvider>,
     );
@@ -90,7 +90,7 @@ describe('SeekStepButtons', () => {
   const renderButtons = (onFastForward?: (held: boolean) => void) => {
     const commands = { seekBackward15: vi.fn(), seekForward15: vi.fn() };
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SeekStepButtons
           commands={commands}
           {...(onFastForward === undefined ? {} : { onFastForward })}
@@ -212,7 +212,7 @@ describe('SeekStepButtons', () => {
 
   test('シークできない画面では、出さない', () => {
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SeekStepButtons commands={{ togglePlay: () => {} }} onFastForward={() => {}} />
       </MantineProvider>,
     );
@@ -225,7 +225,7 @@ describe('SettingsButton (#2671)', () => {
   test('メニューの最後の項目でキーボードショートカットの一覧を開き、メニューを閉じる', async () => {
     const showShortcuts = vi.fn();
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SettingsButton commands={{ showShortcuts }}>
           <span>画質</span>
         </SettingsButton>
@@ -244,7 +244,7 @@ describe('SettingsButton (#2671)', () => {
 
   test('確認してほしい項目があれば、その内容を読み上げに通知する (#2672)', () => {
     const { rerender } = render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SettingsButton attention="回線の帯域が足りていません">
           <span>画質</span>
         </SettingsButton>
@@ -254,7 +254,7 @@ describe('SettingsButton (#2671)', () => {
     expect(screen.getByRole('status').textContent).toBe('回線の帯域が足りていません');
 
     rerender(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SettingsButton>
           <span>画質</span>
         </SettingsButton>
@@ -266,7 +266,7 @@ describe('SettingsButton (#2671)', () => {
 
   test('一覧を開けない画面では、項目を出さない', async () => {
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SettingsButton commands={{}}>
           <span>画質</span>
         </SettingsButton>

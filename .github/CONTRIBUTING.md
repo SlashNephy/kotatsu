@@ -27,15 +27,15 @@ mise run dev
 
 ## 変更を送る前に
 
-次の確認がすべて通ることを確認してから、プルリクエストを送ってください。
+次のコマンドが成功することを確認してから、プルリクエストを送ってください。
 
-| コマンド | 内容 |
-| --- | --- |
-| `mise run //backend:generate` | 生成物 (sqlc、gqlgen、go-enum、wire、mockgen、GraphQLのスキーマなど) を作り直す。生成物の差分も一緒にコミットする |
-| `mise run //backend:lint` | golangci-lintを実行する |
-| `mise run //backend:test:db` | Goのテストを実行する。DBを使うテストのために、開発用のComposeの`postgres-test`（`127.0.0.1:55433`）を起動して使う |
-| `mise run //frontend:check` | 画面のlintと型を確認する |
-| `mise run //frontend:test` | 画面のテストを実行する |
+```bash
+mise run check
+```
+
+`origin/main`から変えたファイルに関わる検査（リポジトリの決まり、生成物、lint、型、テスト、ビルド）を、まとめて流します。生成とDBを使うテストのために、Dockerが要ります。
+生成物が古いと、作り直して失敗します。生成物の差分も一緒にコミットしてください。
+流す検査の決め方と、1つずつ流すコマンドは、[docs/testing.md](../docs/testing.md#手元でまとめて流す検査)と[docs/development.md](../docs/development.md#よく使うコマンド)にあります。
 
 プルリクエストでは、脆弱性と設定の誤りも検査します。次の道具が見つけると、そのジョブと、必須のチェックの`ci`が失敗し、マージできなくなります。CodeQLの結果は、Code scanningにも載ります。
 

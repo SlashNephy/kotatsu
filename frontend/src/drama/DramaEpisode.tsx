@@ -150,7 +150,13 @@ export function DramaEpisode({
               {t('drama.overridden')}
             </Badge>
           )}
-          {canOverride && <DramaOverrideButton programName={programName} episode={episode} />}
+          {canOverride && (
+            <DramaOverrideButton
+              label={t('drama.override.button')}
+              programName={programName}
+              resettable={episode.seriesSource === 'OVERRIDE'}
+            />
+          )}
         </Group>
         {(label !== null || episodeName !== null) && (
           <Group gap="xs" wrap="wrap">
@@ -172,6 +178,48 @@ export function DramaEpisode({
         </Anchor>
       </Group>
     </Stack>
+  );
+}
+
+// dramaGenre は、照合する番組の最初のジャンルの大分類。minMatchedMs より短い番組は、作品に結びつけない (設計書 3.9)。
+const dramaGenre = 0x3;
+const minMatchedMs = 10 * 60_000;
+
+// isDramaMatchTarget は、番組が、TMDB の作品との照合の対象かどうかを返す。アーカイブに移した番組は、照合し直さない。
+// 宣伝や総集編のマークで照合から外れる番組は、ここでは見分けない。
+export function isDramaMatchTarget(program: {
+  readonly archived: boolean;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly endUndecided: boolean;
+  readonly genres: readonly { readonly lv1: number }[];
+  readonly dramaTitleKey: string;
+}): boolean {
+  return (
+    !program.archived &&
+    program.genres[0]?.lv1 === dramaGenre &&
+    program.dramaTitleKey !== '' &&
+    (program.endUndecided ||
+      Date.parse(program.endAt) - Date.parse(program.startAt) >= minMatchedMs)
+  );
+}
+
+// DramaUnlinked は、作品に結びつかなかった番組に、管理者が作品を決める操作を出す (#3065、設計書 3.9)。
+// 検索で見つからなかったのか、結びつけないと決めたのかは分からないので、決めたことを消す操作をいつも置く。
+export function DramaUnlinked({ programName }: { programName: string }) {
+  const { t } = useTranslation();
+
+  return (
+    <Group gap="xs" wrap="wrap" data-testid="drama-unlinked">
+      <Text size="sm" c="dimmed">
+        {t('drama.unlinked')}
+      </Text>
+      <DramaOverrideButton
+        label={t('drama.override.decide')}
+        programName={programName}
+        resettable
+      />
+    </Group>
   );
 }
 
@@ -214,14 +262,16 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
   );
 }
 
-// DramaOverrideButton は、管理者が、番組名から読んだ作品名の TMDB の作品を直す操作 (#1651)。
-// 直すと、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
+// DramaOverrideButton は、管理者が、番組名から読んだ作品名の TMDB の作品を決める操作 (#1651)。label は、押すと入力欄を開くボタンの文言。
+// resettable なら、決めたことを消して検索に戻す操作も置く。直すと、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
 function DramaOverrideButton({
+  label,
   programName,
-  episode,
+  resettable,
 }: {
+  label: string;
   programName: string;
-  episode: DramaEpisodeItem;
+  resettable: boolean;
 }) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
@@ -263,7 +313,7 @@ function DramaOverrideButton({
     <Popover opened={opened} onChange={setOpened} width={320} position="bottom-start" withArrow>
       <Popover.Target>
         <Button size="compact-xs" variant="subtle" onClick={() => setOpened((o) => !o)}>
-          {t('drama.override.button')}
+          {label}
         </Button>
       </Popover.Target>
       <Popover.Dropdown>
@@ -293,7 +343,7 @@ function DramaOverrideButton({
               >
                 {t('drama.override.exclude')}
               </Button>
-              {episode.seriesSource === 'OVERRIDE' && (
+              {resettable && (
                 <Button
                   size="compact-xs"
                   variant="light"

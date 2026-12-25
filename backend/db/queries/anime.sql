@@ -71,6 +71,16 @@ ORDER BY s.id;
 -- name: ListAnimeChannelDefinitions :many
 SELECT channel_type, network_id, sid, name, syobocal_channel_id, annict_channel_id FROM anime_channel_definitions;
 
+-- name: LockAnimeChannels :exec
+-- チャンネルの対応 (取り込んだ対応と管理者の上書き) を変える前に、照合した結果を書いているトランザクションが終わるのを待つ。
+-- トランザクションの終わりまで持ち、その間は、照合した結果を書くのを待たせる。
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_channels'));
+
+-- name: ShareAnimeChannels :exec
+-- 照合した結果を書いている間、チャンネルの対応を変えるのを待たせる。書くトランザクションどうしは待たない。
+-- 待つ間にコミットされた対応を読めるよう、対応を読むのとは別の文でロックを取る。
+SELECT pg_advisory_xact_lock_shared(hashtext('kotatsu.anime_channels'));
+
 -- name: LockAnimeChannelOverride :one
 -- 変える前の値を監査ログに残すため、上書きの行をロックして読む。サービスがなければ行を返さない。
 SELECT s.id AS service_id, o.syobocal_channel_id, o.annict_channel_id
