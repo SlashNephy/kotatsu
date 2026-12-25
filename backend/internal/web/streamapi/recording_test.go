@@ -650,6 +650,7 @@ func TestRecordingHandlerEndsWhenSegmentClosesShort(t *testing.T) {
 func TestRecordingHandlerErrors(t *testing.T) {
 	t.Parallel()
 
+	const invalidStart = "start must be a non-negative number of seconds"
 	tests := []struct {
 		name       string
 		pools      map[string]string
@@ -663,11 +664,15 @@ func TestRecordingHandlerErrors(t *testing.T) {
 		{name: "セグメントがない", recording: true, segment: false, wantStatus: http.StatusNotFound, wantBody: "the recording has no segment to play"},
 		{
 			name: "開始位置が負", recording: true, segment: true, query: "?start=-1",
-			wantStatus: http.StatusBadRequest, wantBody: "start must be a non-negative number of seconds",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
 		},
 		{
 			name: "開始位置が数でない", recording: true, segment: true, query: "?start=NaN",
-			wantStatus: http.StatusBadRequest, wantBody: "start must be a non-negative number of seconds",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
+		},
+		{
+			name: "開始位置が上限を超える", recording: true, segment: true, query: "?start=86400.1",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
 		},
 		{
 			name: "プールをマウントしていない", pools: map[string]string{"sub": os.TempDir()}, recording: true, segment: true,
