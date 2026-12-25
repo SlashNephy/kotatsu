@@ -51,6 +51,9 @@ func (h *LibraryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid file ID", http.StatusBadRequest)
 
 		return
+	case disconnected(r, err):
+		// 準備している間にクライアントが切断した。
+		return
 	case err != nil:
 		h.logger.ErrorContext(r.Context(), "failed to prepare the library stream", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -80,6 +83,10 @@ func (h *LibraryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *LibraryHandler) serveContent(w http.ResponseWriter, r *http.Request, recording *stream.Recording) {
 	content, err := recording.Content(r.Context())
 	if err != nil {
+		if disconnected(r, err) {
+			// 開いている間にクライアントが切断した。
+			return
+		}
 		h.logger.ErrorContext(r.Context(), "failed to open the library file", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 

@@ -161,7 +161,11 @@ func parseStart(raw string) (time.Duration, bool) {
 	return time.Duration(seconds * float64(time.Second)), true
 }
 
+// internalError は、準備できなかったことを記録して 500 を返す。準備している間にクライアントが切断したときは、何もしない。
 func (h *RecordingHandler) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if disconnected(r, err) {
+		return
+	}
 	h.logger.ErrorContext(r.Context(), "failed to prepare the recording stream", slog.Any("error", err))
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 }
