@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<77acbd8304c530774706e06b6c27ad9a>>
- * @relayHash a12b25c4ee4abc9a18567796c8c69402
+ * @generated SignedSource<<983c89533ee4e01494dd5acbd4119251>>
+ * @relayHash 897f0e4122e7466726e192242ac868f9
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 3ad26d92683c47d123793ea11c5e6022fff939fcaba85394b2b99484fb8ae6a3
+// @relayRequestID 6fb01e11657a44d0e22da69f823b298800885c8637f8cdebf0e24c4194e5c46a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -87,6 +87,7 @@ export type integrationsSystemSettingsMutation$variables = {
 };
 export type integrationsSystemSettingsMutation$data = {
   readonly updateSystemSettings: {
+    readonly commentSources: ReadonlyArray<CommentSource>;
     readonly updatedAt: string | null | undefined;
   };
 };
@@ -124,6 +125,13 @@ v1 = [
         "kind": "ScalarField",
         "name": "updatedAt",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "commentSources",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -147,7 +155,7 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "id": "3ad26d92683c47d123793ea11c5e6022fff939fcaba85394b2b99484fb8ae6a3",
+    "id": "6fb01e11657a44d0e22da69f823b298800885c8637f8cdebf0e24c4194e5c46a",
     "metadata": {},
     "name": "integrationsSystemSettingsMutation",
     "operationKind": "mutation",
@@ -156,6 +164,6 @@ return {
 };
 })();
 
-(node as any).hash = "7072b84396d4d91cdbf88a8328f88ccb";
+(node as any).hash = "18f243b4a34873b02fb50c383bcf7a04";
 
 export default node;
