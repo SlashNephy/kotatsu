@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -131,4 +131,156 @@ describe('RecordingPage', () => {
     await waitFor(() => expect(save.disabled).toBe(true));
     expect(screen.getByText('続けて足したタグ')).toBeTruthy();
   });
+});
+
+// actionError は、録画の操作が失敗したときの表示。
+const actionError = '操作できませんでした。時間をおいてやり直してください。';
+
+// requests は、録画の詳細から頼むジョブの一覧。送る mutation、メニューから選ぶかどうか、押すボタン、受け付けたときの表示を持つ。
+const requests = [
+  {
+    mutation: 'RecordingIdDetectCmMutation',
+    menu: false,
+    button: 'CMの区間を解析する',
+    accepted: '解析を待っています',
+  },
+  {
+    mutation: 'RecordingIdGenerateCaptionsMutation',
+    menu: false,
+    button: '自動字幕を生成する',
+    accepted: /^字幕を生成するモデルが、サーバーに置かれていません/,
+  },
+  {
+    mutation: 'RecordingIdRegenerateMutation',
+    menu: true,
+    button: 'サムネイルを再生成する',
+    accepted: '作り直しを始めました。終わると画像が入れ替わります',
+  },
+  {
+    mutation: 'RecordingIdReanalyzeMutation',
+    menu: true,
+    button: 'TSファイルを再解析する',
+    accepted: '解析をやり直しています。終わるとドロップの集計と画像が入れ替わります',
+  },
+];
+
+// renderFailing は、録画を終えた録画の詳細を開く。failing に名前を入れた操作は失敗させる。
+async function renderFailing(failing: ReadonlySet<string>) {
+  const now = Date.now();
+  const recordingId = await completedRecording(now);
+  const executor = createExecutor(createRootValue(createEventHub(), now));
+  // 視聴済みの記録を消す操作も試せるよう、視聴済みにしておく。
+  await executor.execute(
+    'mutation ($id: ID!) { setRecordingWatched(id: $id, watched: true) { id } }',
+    { id: recordingId },
+  );
+  const environment = new Environment({
+    network: Network.create(async (request, variables) => {
+      if (failing.has(request.name)) {
+        throw new Error('network error');
+      }
+
+      return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
+    }),
+    store: new Store(new RecordSource()),
+  });
+  await renderRoute(Route, '/recordings/$recordingId', `/recordings/${recordingId}`, environment);
+}
+
+// send は、requests の 1 つを頼む。
+async function send({ menu, button }: { menu: boolean; button: string }) {
+  if (menu) {
+    fireEvent.click(await screen.findByRole('button', { name: 'そのほかの操作' }));
+  }
+  const target = await screen.findByRole(menu ? 'menuitem' : 'button', { name: button });
+  await act(async () => fireEvent.click(target));
+}
+
+describe('録画の詳細の操作の結果の表示', () => {
+  test.each(requests)(
+    '「$button」が失敗した後、やり直して受け付けられたら、失敗の表示を消す',
+    async (request) => {
+      const failing = new Set([request.mutation]);
+      await renderFailing(failing);
+      await send(request);
+      expect(await screen.findByText(actionError)).toBeTruthy();
+
+      failing.clear();
+      await send(request);
+      expect(await screen.findByText(request.accepted)).toBeTruthy();
+      expect(screen.queryByText(actionError)).toBeNull();
+    },
+  );
+
+  test.each(requests)(
+    '画像の作り直しを受け付けた後、「$button」が失敗したら、受け付けた表示を消す',
+    async (request) => {
+      const failing = new Set<string>();
+      await renderFailing(failing);
+      const regenerate = requests[2]!;
+      await send(regenerate);
+      expect(await screen.findByText(regenerate.accepted)).toBeTruthy();
+
+      failing.add(request.mutation);
+      await send(request);
+      expect(await screen.findByText(actionError)).toBeTruthy();
+      expect(screen.queryByText(regenerate.accepted)).toBeNull();
+    },
+  );
+
+  // operations は、結果を受け付けた表示を出さない操作。失敗したときの表示と、操作の手順を持つ。
+  const operations = [
+    {
+      action: '削除保護の切り替え',
+      mutation: 'RecordingIdProtectMutation',
+      failure: actionError,
+      operate: async () => {
+        fireEvent.click(screen.getByRole('switch', { name: /^削除保護/ }));
+      },
+    },
+    {
+      action: 'タグの保存',
+      mutation: 'RecordingIdTagsMutation',
+      failure: actionError,
+      operate: async () => {
+        await userEvent.type(screen.getByRole('combobox', { name: 'タグ' }), '冬{Enter}');
+        fireEvent.click(screen.getByRole('button', { name: '保存' }));
+      },
+    },
+    {
+      action: '視聴済みの記録の削除',
+      mutation: 'WatchedToggleMutation',
+      failure: actionError,
+      operate: async () => {
+        fireEvent.click(screen.getByRole('button', { name: '視聴済み' }));
+        const dialog = await screen.findByRole('dialog', { name: '視聴済みの記録を削除' });
+        fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
+      },
+    },
+    {
+      action: '録画の削除',
+      mutation: 'RecordingIdDeleteMutation',
+      failure: '削除できませんでした。時間をおいてやり直してください。',
+      operate: async () => {
+        fireEvent.click(screen.getByRole('button', { name: '録画のほかの操作' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: '削除' }));
+        const dialog = await screen.findByRole('dialog', { name: '録画の削除' });
+        fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
+      },
+    },
+  ];
+
+  test.each(operations)(
+    '画像の作り直しを受け付けた後、「$action」が失敗したら、受け付けた表示を消す',
+    async ({ mutation, failure, operate }) => {
+      await renderFailing(new Set([mutation]));
+      const regenerate = requests[2]!;
+      await send(regenerate);
+      expect(await screen.findByText(regenerate.accepted)).toBeTruthy();
+
+      await operate();
+      expect(await screen.findByText(failure)).toBeTruthy();
+      expect(screen.queryByText(regenerate.accepted)).toBeNull();
+    },
+  );
 });

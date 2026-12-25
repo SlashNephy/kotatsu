@@ -504,6 +504,7 @@ function Recordings({
             order={order}
             listSearch={search}
             canEdit={tags.viewer.role !== 'VIEWER'}
+            onDelete={() => setDeleted(null)}
             onDeleted={(result) => {
               setDeleted(result);
               setVersion((n) => n + 1);
@@ -539,12 +540,15 @@ function RecordingGrid({
   order,
   listSearch,
   canEdit,
+  onDelete,
   onDeleted,
 }: {
   filter: Filter;
   order: Order;
   listSearch: RecordingListSearch;
   canEdit: boolean;
+  // onDelete は、まとめての削除を送ることを通知する。前に消した結果を消すのに使う。
+  onDelete: () => void;
   onDeleted: (result: { processed: number; skipped: number }) => void;
 }) {
   const { t } = useTranslation();
@@ -572,6 +576,7 @@ function RecordingGrid({
     });
   const remove = (ids: string[]) => {
     setError(null);
+    onDelete();
     deleteMany({
       variables: { ids },
       onCompleted: (response, errors) => {

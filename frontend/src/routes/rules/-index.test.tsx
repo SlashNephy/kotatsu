@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 // setup は、デモのルール (こたつ探偵、縁側の午後) に、予約のないルールを 1 つ足した環境を作る。
-// executor は、操作の後のルールを、画面を通さずに確認するのに使う。
-async function setup() {
+// executor は、操作の後のルールを、画面を通さずに確認するのに使う。failing に名前を入れた操作は失敗させる。
+async function setup(failing: ReadonlySet<string> = new Set()) {
   const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
   await executor.execute('mutation ($input: RuleInput!) { createRule(input: $input) { id } }', {
     input: {
@@ -27,10 +27,13 @@ async function setup() {
     },
   });
   const environment = new Environment({
-    network: Network.create(
-      async (request, variables) =>
-        (await executor.execute(documentText(request), variables)) as GraphQLResponse,
-    ),
+    network: Network.create(async (request, variables) => {
+      if (failing.has(request.name)) {
+        throw new Error('network error');
+      }
+
+      return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
+    }),
     store: new Store(new RecordSource()),
   });
   const enabledOf = async () => {
@@ -167,5 +170,106 @@ describe('ルールの一覧', () => {
         終わったアニメ: false,
       }),
     );
+  });
+});
+
+// bulkFailure は、まとめての操作とスイッチが失敗したときの表示。
+const bulkFailure = '切り替えられませんでした。時間をおいてやり直してください';
+
+// bulkActions は、まとめての操作の一覧。送る mutation、押すボタン、確認のダイアログの見出し、成功の表示を持つ。
+const bulkActions = [
+  {
+    action: '無効',
+    mutation: 'rulesSetManyEnabledMutation',
+    button: '選んだ1件を無効にする',
+    dialog: null,
+    success: '1件のルールを無効にしました',
+  },
+  {
+    action: '有効',
+    mutation: 'rulesSetManyEnabledMutation',
+    button: '選んだ1件を有効にする',
+    dialog: null,
+    success: '1件のルールを有効にしました',
+  },
+  {
+    action: '削除',
+    mutation: 'rulesDeleteManyMutation',
+    button: '選んだ1件を削除',
+    dialog: 'ルールをまとめて削除',
+    success: '1件のルールを削除しました',
+  },
+  {
+    action: 'グループの移動',
+    mutation: 'rulesSetManyGroupMutation',
+    button: '選んだ1件をグループへ移す',
+    dialog: 'ルールをグループへ移す',
+    success: '1件のルールを移しました',
+  },
+];
+
+// operate は、選んだルールへのまとめての操作のボタンを押し、確認のダイアログがあれば、そこでも押す。
+async function operate({ button, dialog }: (typeof bulkActions)[number]) {
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: button })));
+  if (dialog !== null) {
+    const opened = await screen.findByRole('dialog', { name: dialog });
+    await act(async () => fireEvent.click(within(opened).getByRole('button', { name: button })));
+  }
+}
+
+describe('まとめての操作の結果の表示', () => {
+  test.each(bulkActions)(
+    '「$action」が失敗した後、やり直して成功したら、失敗の表示を消す',
+    async (target) => {
+      const failing = new Set([target.mutation]);
+      const { environment } = await setup(failing);
+      await renderRoute(Route, '/rules/', '/rules', environment);
+      await waitFor(() => expect(shownRules()).toHaveLength(3));
+      fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: '終わったアニメ' }));
+
+      await operate(target);
+      expect(await screen.findByText(bulkFailure)).toBeDefined();
+
+      failing.clear();
+      await operate(target);
+      expect(await screen.findByText(target.success)).toBeDefined();
+      expect(screen.queryByText(bulkFailure)).toBeNull();
+    },
+  );
+
+  test.each(bulkActions)(
+    'まとめての操作が成功した後、「$action」が失敗したら、前の成功の表示を消す',
+    async (target) => {
+      const failing = new Set<string>();
+      const { environment } = await setup(failing);
+      await renderRoute(Route, '/rules/', '/rules', environment);
+      await waitFor(() => expect(shownRules()).toHaveLength(3));
+      fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: '終わったアニメ' }));
+      await operate(bulkActions[0]!);
+      expect(await screen.findByText(bulkActions[0]!.success)).toBeDefined();
+
+      failing.add(target.mutation);
+      fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: '縁側の午後' }));
+      await operate(target);
+      expect(await screen.findByText(bulkFailure)).toBeDefined();
+      expect(screen.queryByText(bulkActions[0]!.success)).toBeNull();
+    },
+  );
+
+  test('まとめての操作が成功した後、スイッチの切り替えが失敗したら、前の成功の表示を消す', async () => {
+    const { environment } = await setup(new Set(['rulesEnableMutation']));
+    await renderRoute(Route, '/rules/', '/rules', environment);
+    await waitFor(() => expect(shownRules()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '終わったアニメ' }));
+    await operate(bulkActions[0]!);
+    expect(await screen.findByText(bulkActions[0]!.success)).toBeDefined();
+
+    await act(async () => fireEvent.click(screen.getAllByRole('switch')[0]!));
+    expect(await screen.findByText(bulkFailure)).toBeDefined();
+    expect(screen.queryByText(bulkActions[0]!.success)).toBeNull();
   });
 });

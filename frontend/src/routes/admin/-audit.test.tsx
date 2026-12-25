@@ -75,4 +75,52 @@ describe('AuditPage (#2146)', () => {
 
     expect(actionInput().value).toBe('');
   });
+
+  test('続きの読み込みに失敗した後、絞り込みを変えて読めたら、失敗の表示を消す', async () => {
+    const event = (id: string, action: string) => ({
+      node: {
+        __typename: 'AuditEvent',
+        id,
+        occurredAt: '2026-12-01T12:00:00Z',
+        action,
+        targetType: 'rule',
+        targetId: null,
+        summary: '{}',
+        sourceIp: null,
+        userAgent: null,
+        actor: { type: 'system', role: 'neko', user: null },
+      },
+      cursor: id,
+    });
+    const environment = createTestEnvironment((_, variables) => {
+      if (variables.after != null) {
+        return new Error('failed');
+      }
+      const filtered = (variables.filter as { actionPrefix: string | null }).actionPrefix !== null;
+
+      return {
+        data: {
+          auditEvents: {
+            edges: [
+              filtered
+                ? event('AuditEvent:2', 'user.create')
+                : event('AuditEvent:1', 'rule.create'),
+            ],
+            pageInfo: { hasNextPage: !filtered, endCursor: filtered ? null : 'AuditEvent:1' },
+          },
+          users: [],
+        },
+      };
+    });
+    await renderRoute(Route, '/admin/audit', '/admin/audit', environment);
+    await screen.findByText('rule.create');
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await screen.findByRole('alert');
+
+    fireEvent.change(actionInput(), { target: { value: 'user.' } });
+    fireEvent.click(screen.getByRole('button', { name: '絞り込む' }));
+
+    await screen.findByText('user.create');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

@@ -45,6 +45,8 @@ type HeaderProps = {
   // groups は、すべてのグループを並べる順に並べたもの。上と下へ移すときに使う。
   groups: readonly RuleGroup[];
   canEdit: boolean;
+  // onStart は、グループの操作を送ることを通知する。前の操作の結果を消すのに使う。
+  onStart: () => void;
   // onError は、グループの操作に失敗したことを通知する。
   onError: () => void;
 };
@@ -59,6 +61,7 @@ export function RuleGroupHeader({
   onToggle,
   groups,
   canEdit,
+  onStart,
   onError,
 }: HeaderProps) {
   const { t } = useTranslation();
@@ -96,6 +99,7 @@ export function RuleGroupHeader({
       return;
     }
     [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+    onStart();
     reorder({
       variables: { ids },
       // 並べ直したグループを、一覧の並び (ルートの ruleGroups) に反映する。
@@ -117,6 +121,7 @@ export function RuleGroupHeader({
     if (group === null) {
       return;
     }
+    onStart();
     remove({
       variables: { id: group.id },
       // 消したグループを一覧から外し、中のルールを「その他」に戻す。
@@ -225,14 +230,15 @@ export function RuleGroupHeader({
             initialName={group.name}
             saving={renamingGroup}
             onClose={() => setRenaming(false)}
-            onSubmit={(newName, failed) =>
+            onSubmit={(newName, failed) => {
+              onStart();
               rename({
                 variables: { id: group.id, name: newName },
                 onCompleted: (_response, errors) =>
                   errors != null && errors.length > 0 ? failed(errors) : setRenaming(false),
                 onError: failed,
-              })
-            }
+              });
+            }}
           />
           <Modal
             opened={confirmingDelete}

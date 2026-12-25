@@ -163,7 +163,12 @@ function CaptureList({ keyword }: { keyword: string }) {
   } | null>('more', null);
   const more = loaded?.key === key ? loaded : null;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // failedKey は、続きの読み込みに失敗したときの key。探す言葉を変えるなどして key が変わったら、
+  // 前の失敗を出し続けないよう破棄する。
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  if (failedKey !== null && failedKey !== key) {
+    setFailedKey(null);
+  }
   // removed は、消したキャプチャ。読み直すまでの間も、一覧から外す。
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const captures = [
@@ -179,7 +184,7 @@ function CaptureList({ keyword }: { keyword: string }) {
 
   const loadMore = async () => {
     setLoading(true);
-    setError(false);
+    setFailedKey(null);
     try {
       const page = await fetchQuery<capturesListQuery>(environment, query, {
         ...variables,
@@ -195,7 +200,7 @@ function CaptureList({ keyword }: { keyword: string }) {
         });
       }
     } catch {
-      setError(true);
+      setFailedKey(key);
     } finally {
       setLoading(false);
     }
@@ -222,7 +227,7 @@ function CaptureList({ keyword }: { keyword: string }) {
           />
         ))}
       </SimpleGrid>
-      {error && (
+      {failedKey === key && (
         <Alert color="red" role="alert">
           {t('captures.loadError')}
         </Alert>
@@ -260,6 +265,7 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
   const time = Date.parse(capture.broadcastAt);
 
   const save = async () => {
+    setMessage(null);
     try {
       saveBlob(
         await fetchImage(capture.imageUrl),
