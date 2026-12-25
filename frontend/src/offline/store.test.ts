@@ -1303,6 +1303,27 @@ describe('ブラウザが受け取り終えた後の保存', () => {
     expect(recordings.children.has('rec-1')).toBe(false);
   });
 
+  test('中止の処理を待つ間に Service Worker が書き終えたら、保存し終えた録画を消し、中止を返す', async () => {
+    const saving = await download();
+    let abort = () => {};
+    vi.spyOn(FakeFetch.settled!, 'abort').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          abort = () => resolve(false);
+        }),
+    );
+
+    store.cancelSave('rec-1');
+    work(1);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect((await recordings.getDirectoryHandle('rec-1')).children.has('meta.json')).toBe(true);
+    abort();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
   test('Service Worker が書いている途中ですべて消したら、書き終えるのを待たずに止め、何も残さない', async () => {
     await download();
     work(60);
