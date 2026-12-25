@@ -138,7 +138,9 @@ func (r *Recorder) waitBeforeWriting(
 
 	outcome.startedAt = buffered.startedAt(r.clock.Now())
 	if tracker.waited {
-		err := sqlc.New(r.pool).SetRecordingRecordedFrom(ctx, sqlc.SetRecordingRecordedFromParams{At: outcome.startedAt, Now: r.clock.Now(), ID: recording.ID})
+		dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+		err := sqlc.New(r.pool).SetRecordingRecordedFrom(dbCtx, sqlc.SetRecordingRecordedFromParams{At: outcome.startedAt, Now: r.clock.Now(), ID: recording.ID})
+		cancel()
 		if err != nil {
 			logger.WarnContext(ctx, "failed to record when the recording started", slog.Any("error", err))
 		}
@@ -254,7 +256,9 @@ func (r *Recorder) stopWaiting(ctx context.Context, logger *slog.Logger, tracker
 
 // markWaited は、録画に、遅れた番組を待ったことを記録する。予約した番組がすでに放送中になっていれば、待たない。
 func (r *Recorder) markWaited(ctx context.Context, logger *slog.Logger, tracker *endTracker) {
-	n, err := sqlc.New(r.pool).MarkRecordingWaitedForBroadcast(ctx, sqlc.MarkRecordingWaitedForBroadcastParams{Now: r.clock.Now(), ID: tracker.recordingID})
+	dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+	n, err := sqlc.New(r.pool).MarkRecordingWaitedForBroadcast(dbCtx, sqlc.MarkRecordingWaitedForBroadcastParams{Now: r.clock.Now(), ID: tracker.recordingID})
 	if err != nil {
 		logger.WarnContext(ctx, "failed to record that the recording waited for the program", slog.Any("error", err))
 
@@ -274,6 +278,8 @@ func (r *Recorder) discardSegments(ctx context.Context, logger *slog.Logger, rec
 	now := r.clock.Now()
 	marked := false
 	var removed []sqlc.DeleteRecordingSegmentsRow
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		n, err := q.MarkRecordingWaitedForBroadcast(ctx, sqlc.MarkRecordingWaitedForBroadcastParams{Now: now, ID: recording.ID})

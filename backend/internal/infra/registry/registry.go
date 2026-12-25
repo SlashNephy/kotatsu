@@ -164,19 +164,28 @@ func (r *Registry) Run(ctx context.Context, logger *slog.Logger, roles []string,
 		case <-ticker.C:
 		}
 
-		errs := []error{}
-		for _, role := range roles {
-			if err := r.Heartbeat(ctx, role, address); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if beats%pruneEvery == 0 {
-			if _, err := r.PruneStale(ctx); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if err := errors.Join(errs...); err != nil && ctx.Err() == nil {
+		if err := r.beat(ctx, roles, address, beats%pruneEvery == 0); err != nil && ctx.Err() == nil {
 			logger.WarnContext(ctx, "failed to update the instance registry", slog.Any("error", err))
 		}
 	}
+}
+
+// beat は roles のハートビートを 1 回ずつ書く。prune なら、長い間ハートビートのない行も消す。
+// DB への接続が応答のないまま詰まっても、次のハートビートを書けるよう、HeartbeatInterval で打ち切る。
+func (r *Registry) beat(ctx context.Context, roles []string, address string, prune bool) error {
+	ctx, cancel := context.WithTimeout(ctx, HeartbeatInterval)
+	defer cancel()
+	errs := []error{}
+	for _, role := range roles {
+		if err := r.Heartbeat(ctx, role, address); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if prune {
+		if _, err := r.PruneStale(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
 }
