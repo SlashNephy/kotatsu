@@ -106,6 +106,9 @@ type Episode struct {
 	Last  bool
 }
 
+// keyIDs は、作品をまとめて引く GraphQL のクエリの変数の名前。
+const keyIDs = "ids"
+
 // Recorded は、記録した結果。
 type Recorded struct {
 	// URL は、記録した作品かエピソードの、記録先のページ。
@@ -113,6 +116,16 @@ type Recorded struct {
 	// FollowUp は、記録を付けた後に、作品の状態を変える。変えなければ nil。
 	// 記録を付けたことを残してから呼び、失敗しても記録は付け直さない (付け直すと、記録が二重になる)。
 	FollowUp func(ctx context.Context) error
+	// Episode は、対応する複数の作品から選んで記録した作品と、その作品での話数。選んでいなければ nil。
+	Episode *WorkEpisode
+}
+
+// WorkEpisode は、記録先の作品のエピソード。
+type WorkEpisode struct {
+	// WorkID は、記録先の作品の ID。
+	WorkID int32
+	// Number は、その作品での話数。1 つの TID に複数の作品が対応すると、しょぼいカレンダーの通しの話数とは違う。
+	Number float64
 }
 
 // Destination は、見たアニメを記録する先。

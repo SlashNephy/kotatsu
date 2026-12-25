@@ -19,9 +19,11 @@ const (
 	opEpisodes     = "episodes"
 	opSearchWorks  = "searchWorks"
 	opMedia        = "Media"
-	keyProgress    = "progress"
-	keyStatus      = "status"
-	keyMediaID     = "mediaId"
+	// opSplitWorks は、1 つの TID に対応する AniList の作品を、まとめて取得する操作。Page.media に別名を付けて見分ける。
+	opSplitWorks = "splitWorks"
+	keyProgress  = "progress"
+	keyStatus    = "status"
+	keyMediaID   = "mediaId"
 	// opAniListViewer は、AniList のトークンの持ち主を取得する操作。Annict の viewer と大文字で分ける。
 	opAniListViewer = "Viewer"
 	opAnnictViewer  = "viewer"
@@ -122,8 +124,10 @@ type fakeService struct {
 	// statuses は、Annict で変えた作品の状態 (作品の ID: 状態)。
 	statuses []string
 	// media は、AniList の作品の ID から、話数へのテーブル。entries は、リストの項目。
-	media   map[int32]*int
-	entries map[int32]*fakeEntry
+	media map[int32]*int
+	// startYears は、AniList の作品の ID から、放送の始まった年へのテーブル。なければ、分からないものとして返す。
+	startYears map[int32]int
+	entries    map[int32]*fakeEntry
 	// saves は、AniList に送った SaveMediaListEntry の変数。
 	saves []map[string]any
 	// failures は、GraphQL の操作の名前ごとに、あと何回 500 を返すか。
@@ -166,7 +170,7 @@ type fakeFollowing struct {
 func newFakeService(t *testing.T) *fakeService {
 	t.Helper()
 	f := &fakeService{
-		t: t, codes: map[string]string{}, works: map[int32]*fakeWork{}, media: map[int32]*int{}, entries: map[int32]*fakeEntry{},
+		t: t, codes: map[string]string{}, works: map[int32]*fakeWork{}, media: map[int32]*int{}, startYears: map[int32]int{}, entries: map[int32]*fakeEntry{},
 		failures: map[string]int{}, tokens: map[string]bool{}, hooks: map[string]func(){},
 		list: []fakeListEntry{}, pageSize: 0, rateLimits: map[string]int{}, listVariables: []map[string]any{},
 	}
@@ -272,7 +276,7 @@ func text(value any) string {
 // operationOf は、query から、モックの API が答える操作を決める。
 func operationOf(query string) string {
 	for _, operation := range []string{
-		opLibrary, opMediaLists, opFollowingWatching, opFollowingUsers, opWatchingList, opFollowing + "(", opFollowingList + "(", opCreateRecord, opUpdateStatus, opSaveEntry, opEpisodes + "(", opSearchWorks, opMedia + "(", opAniListViewer, opAnnictViewer,
+		opLibrary, opMediaLists, opFollowingWatching, opFollowingUsers, opWatchingList, opFollowing + "(", opFollowingList + "(", opCreateRecord, opUpdateStatus, opSaveEntry, opEpisodes + "(", opSearchWorks, opSplitWorks, opMedia + "(", opAniListViewer, opAnnictViewer,
 	} {
 		if strings.Contains(query, operation) {
 			return strings.TrimSuffix(operation, "(")
@@ -319,17 +323,9 @@ func (f *fakeService) resolve(operation string, variables map[string]any) any {
 
 		return map[string]any{"updateStatus": map[string]any{"work": map[string]any{"id": variables["workId"]}}}
 	case opMedia:
-		id := number(variables["id"])
-		episodes, ok := f.media[id]
-		if !ok {
-			return map[string]any{opMedia: nil}
-		}
-		var entry any
-		if e, ok := f.entries[id]; ok {
-			entry = map[string]any{keyProgress: e.Progress, keyStatus: e.Status}
-		}
-
-		return map[string]any{opMedia: map[string]any{"id": id, "siteUrl": nil, opEpisodes: episodes, "mediaListEntry": entry}}
+		return map[string]any{opMedia: f.mediaOf(number(variables["id"]))}
+	case opSplitWorks:
+		return map[string]any{keyPage: map[string]any{opSplitWorks: f.mediaListOf(variables)}}
 	case opSaveEntry:
 		f.saves = append(f.saves, variables)
 		id := number(variables[keyMediaID])
@@ -350,6 +346,36 @@ func (f *fakeService) resolve(operation string, variables map[string]any) any {
 		f.t.Errorf("unexpected GraphQL operation %q", operation)
 
 		return nil
+	}
+}
+
+// mediaListOf は、AniList の作品を、変数の ID の逆の順に返す。本物の AniList は、求めた順に返すとは限らない。
+func (f *fakeService) mediaListOf(variables map[string]any) []any {
+	list := []any{}
+	ids, _ := variables["ids"].([]any)
+	for _, raw := range slices.Backward(ids) {
+		if media := f.mediaOf(number(raw)); media != nil {
+			list = append(list, media)
+		}
+	}
+
+	return list
+}
+
+// mediaOf は、AniList の作品を返す。なければ nil を返す。
+func (f *fakeService) mediaOf(id int32) any {
+	episodes, ok := f.media[id]
+	if !ok {
+		return nil
+	}
+	var entry any
+	if e, ok := f.entries[id]; ok {
+		entry = map[string]any{keyProgress: e.Progress, keyStatus: e.Status}
+	}
+
+	return map[string]any{
+		"id": id, "siteUrl": nil, opEpisodes: episodes, "mediaListEntry": entry,
+		"startDate": map[string]any{"year": orNull(f.startYears[id]), "month": nil, "day": nil},
 	}
 }
 

@@ -104,14 +104,33 @@ type aniListMedia struct {
 		Progress *int    `json:"progress"`
 		Status   *string `json:"status"`
 	} `json:"mediaListEntry"`
+	// StartDate は、放送の始まった日。1 つの TID に複数の作品が対応するときだけ取得する。
+	StartDate *aniListDate `json:"startDate"`
 }
 
 // RecordEpisode は、何話まで見たか (progress) を、今の値より大きいときだけ更新する。見直しで巻き戻さないため。
 // 話数のない放送は、1 話だけの作品 (映画など) なら 1 話を見たことにし、ほかは記録できないものとする。
-// 作品が複数あれば、最初の作品に記録する。
+// 作品が複数あれば、通しの話数を振り分けた作品 (splitAniListEpisode) に記録する。
 func (a *AniList) RecordEpisode(ctx context.Context, token string, workIDs []int32, episode *Episode, rules *StatusRules) (*Recorded, error) {
 	if len(workIDs) == 0 {
 		return nil, fmt.Errorf("%w: the work is not on AniList", ErrPermanent)
+	}
+	if len(workIDs) > 1 {
+		works, err := a.splitWorks(ctx, token, workIDs)
+		if err != nil {
+			return nil, err
+		}
+		media, number, err := splitAniListEpisode(works, episode)
+		if err != nil {
+			return nil, err
+		}
+		recorded, err := a.recordProgress(ctx, token, media, &Episode{Number: &number, Subtitle: episode.Subtitle, First: episode.First, Last: episode.Last}, rules)
+		if err != nil {
+			return nil, err
+		}
+		recorded.Episode = &WorkEpisode{WorkID: media.ID, Number: number}
+
+		return recorded, nil
 	}
 	var data struct {
 		Media *aniListMedia `json:"Media"`
@@ -120,45 +139,11 @@ func (a *AniList) RecordEpisode(ctx context.Context, token string, workIDs []int
 	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{"id": workIDs[0]}, &data); err != nil {
 		return nil, err
 	}
-	media := data.Media
-	if media == nil {
+	if data.Media == nil {
 		return nil, fmt.Errorf("%w: the work is not on AniList", ErrPermanent)
 	}
-	watched, err := aniListEpisode(media, episode)
-	if err != nil {
-		return nil, err
-	}
-	current, status := 0, WorkStatusNone
-	if media.MediaListEntry != nil {
-		if media.MediaListEntry.Progress != nil {
-			current = *media.MediaListEntry.Progress
-		}
-		status = aniListStatus(media.MediaListEntry.Status)
-	}
-	variables := map[string]any{"mediaId": media.ID}
-	if watched > current {
-		variables["progress"] = watched
-	}
-	if next, ok := NextStatus(rules, episode.First, episode.Last, status); ok {
-		variables["status"] = aniListCurrent
-		if next == WorkStatusWatched {
-			variables["status"] = aniListCompleted
-		}
-	}
-	// 進めた話数と状態は 1 回の SaveMediaListEntry で送る。話数は今より大きいときだけ進めるので、送り直しても二重にならない。
-	recorded := &Recorded{URL: fmt.Sprintf("%s/anime/%d", a.webURL, media.ID), FollowUp: nil}
-	if media.SiteURL != nil && strings.HasPrefix(*media.SiteURL, aniListWebURL+"/") {
-		recorded.URL = *media.SiteURL
-	}
-	if len(variables) == 1 {
-		// 見直しなどで、進めるものも変える状態もなければ、送らずに記録したことにする。
-		return recorded, nil
-	}
-	if err := a.save(ctx, token, variables); err != nil {
-		return nil, err
-	}
 
-	return recorded, nil
+	return a.recordProgress(ctx, token, data.Media, episode, rules)
 }
 
 // aniListWishlistChunk は、見たいリストを 1 回に引く数。AniList の MediaListCollection の perChunk の上限。
@@ -411,6 +396,45 @@ func (a *AniList) FollowingViewings(ctx context.Context, token string, workIDs [
 	}
 
 	return page, nil
+}
+
+// recordProgress は、作品 media のリストの項目に、episode まで見たことを書く。
+func (a *AniList) recordProgress(ctx context.Context, token string, media *aniListMedia, episode *Episode, rules *StatusRules) (*Recorded, error) {
+	watched, err := aniListEpisode(media, episode)
+	if err != nil {
+		return nil, err
+	}
+	current, status := 0, WorkStatusNone
+	if media.MediaListEntry != nil {
+		if media.MediaListEntry.Progress != nil {
+			current = *media.MediaListEntry.Progress
+		}
+		status = aniListStatus(media.MediaListEntry.Status)
+	}
+	variables := map[string]any{"mediaId": media.ID}
+	if watched > current {
+		variables["progress"] = watched
+	}
+	if next, ok := NextStatus(rules, episode.First, episode.Last, status); ok {
+		variables["status"] = aniListCurrent
+		if next == WorkStatusWatched {
+			variables["status"] = aniListCompleted
+		}
+	}
+	// 進めた話数と状態は 1 回の SaveMediaListEntry で送る。話数は今より大きいときだけ進めるので、送り直しても二重にならない。
+	recorded := &Recorded{URL: fmt.Sprintf("%s/anime/%d", a.webURL, media.ID), FollowUp: nil, Episode: nil}
+	if media.SiteURL != nil && strings.HasPrefix(*media.SiteURL, aniListWebURL+"/") {
+		recorded.URL = *media.SiteURL
+	}
+	if len(variables) == 1 {
+		// 見直しなどで、進めるものも変える状態もなければ、送らずに記録したことにする。
+		return recorded, nil
+	}
+	if err := a.save(ctx, token, variables); err != nil {
+		return nil, err
+	}
+
+	return recorded, nil
 }
 
 // viewerID は、トークンの持ち主の、AniList のユーザー ID を取得する。
