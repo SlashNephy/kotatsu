@@ -9,6 +9,7 @@ import { createTestEnvironment } from '../test/route';
 import {
   DramaEpisode,
   dramaEpisodeLabel,
+  isDramaMatchTarget,
   parseTMDBSeriesId,
   TMDB_NOTICE,
   type DramaEpisodeItem,
@@ -57,6 +58,37 @@ describe('dramaEpisodeLabel', () => {
     expect(dramaEpisodeLabel(t, episode({ seasonNumber: season, episodeNumber: number }))).toBe(
       want,
     );
+  });
+});
+
+describe('isDramaMatchTarget は、照合する番組だけを選ぶ (設計書 3.9)', () => {
+  const program = {
+    archived: false,
+    startAt: '2026-10-10T12:00:00Z',
+    endAt: '2026-10-10T12:10:00Z',
+    endUndecided: false,
+    genres: [{ lv1: 0x3 }],
+    dramaTitleKey: 'もうパパ',
+  };
+
+  test.each([
+    { name: '10 分ちょうどのドラマ', change: {}, want: true },
+    { name: '10 分より短い', change: { endAt: '2026-10-10T12:09:59Z' }, want: false },
+    {
+      name: '終わりが未定',
+      change: { endAt: program.startAt, endUndecided: true },
+      want: true,
+    },
+    { name: 'ジャンルがない', change: { genres: [] }, want: false },
+    {
+      name: 'ドラマが 2 つ目のジャンル',
+      change: { genres: [{ lv1: 0x0 }, { lv1: 0x3 }] },
+      want: false,
+    },
+    { name: '作品名を読めない', change: { dramaTitleKey: '' }, want: false },
+    { name: 'アーカイブに移した', change: { archived: true }, want: false },
+  ])('$name', ({ change, want }) => {
+    expect(isDramaMatchTarget({ ...program, ...change })).toBe(want);
   });
 });
 
