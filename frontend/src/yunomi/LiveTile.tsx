@@ -13,6 +13,7 @@ import type { LiveTileRecordingsQuery } from './__generated__/LiveTileRecordings
 import classes from './LiveTile.module.css';
 import { LivePlayer } from './LivePlayer';
 import { PlayerTileContext } from './playerTile';
+import { useReleaseFullscreen } from './useFullscreen';
 
 // recordingsQuery は、視聴が切れたときに、理由として示す録画中の録画。ライブ視聴の画面と同じものを読む。
 const recordingsQuery = graphql`
@@ -143,6 +144,7 @@ export function LiveTile({
   const { t } = useTranslation();
   // frame は、枚の外枠。局を替えてプレイヤーを作り直しても残るので、全画面にするのはこの要素にする。
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  useReleaseFullscreen();
   // activating は、アクティブでない枚を押したかどうか。押した枚をアクティブにするだけにし、その押下では、操作バーのボタンなどを押さない。
   // 押すとすぐアクティブになり音が戻るので、続く click で消音のボタンなどが効くと、意図と逆に切り替わるからである。
   const activating = useRef(false);

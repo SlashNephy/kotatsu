@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -8,7 +8,11 @@ import { usePlayerTile } from '../../yunomi/playerTile';
 import { useFullscreen } from '../../yunomi/useFullscreen';
 import { Route } from './multi';
 
-const { mounted } = vi.hoisted(() => ({ mounted: vi.fn<(serviceId: string) => void>() }));
+const { mounted, broken } = vi.hoisted(() => ({
+  mounted: vi.fn<(serviceId: string) => void>(),
+  // broken は、描けずにエラーになる局。
+  broken: new Set<string>(),
+}));
 
 // 映像は jsdom で再生できないので、プレイヤーの、枚との受け渡しと全画面だけを描く。
 vi.mock('../../yunomi/LivePlayer', () => ({
@@ -19,6 +23,9 @@ vi.mock('../../yunomi/LivePlayer', () => ({
     useEffect(() => {
       mounted(source.serviceId);
     }, [source.serviceId]);
+    if (broken.has(source.serviceId)) {
+      throw new Error('broken');
+    }
 
     return (
       <div ref={box} data-testid="player" data-id={source.serviceId}>
@@ -63,6 +70,7 @@ function setFullscreen(element: Element | null) {
 
 beforeEach(() => {
   mounted.mockClear();
+  broken.clear();
   // ブラウザは、全画面の要素が文書から外れると、全画面を解く。
   Object.defineProperty(document, 'fullscreenElement', {
     configurable: true,
@@ -83,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   fullscreenElement = null;
   for (const name of ['fullscreenElement', 'fullscreenEnabled', 'exitFullscreen']) {
     Reflect.deleteProperty(document, name);
@@ -108,6 +117,25 @@ describe('並べた画面 (#2925)', () => {
 
     await click('Service:3', '全画面を終える');
     expect(tuned.getByRole('button', { name: '全画面にする' })).toBeTruthy();
+  });
+
+  test('ウィンドウいっぱいに広げたまま替えた局を読めず、その枚を外したら、広げた状態を残さない', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    broken.add('Service:3');
+    await openTiles('Service:1', 'Service:2');
+
+    await click('Service:1', '全画面にする');
+    await click('Service:1', '局を替える');
+    await waitFor(() => expect(ids()).toEqual(['Service:2']));
+    await act(async () => screen.getAllByRole('button', { name: 'この枚を外す' })[0]!.click());
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'この枚を外す' })).toHaveLength(1),
+    );
+
+    // 並べていないプレイヤーは、どの要素を広げていても、全画面とみなす。
+    const { result } = renderHook(() => useFullscreen({ current: null }));
+    await waitFor(() => expect(result.current.active).toBe(false));
   });
 
   test('局を替えたら、その枚のプレイヤーだけを作り直す', async () => {

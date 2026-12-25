@@ -45,6 +45,8 @@ function fillWindow(element: HTMLElement) {
     height: '100dvh',
     zIndex: '1000',
     background: 'black',
+    border: 'none',
+    borderRadius: '0',
   });
   element.ownerDocument.addEventListener('keydown', onWindowFillKey);
   notifyWindowFill();
@@ -66,6 +68,29 @@ function subscribeWindowFill(onChange: () => void): () => void {
   windowFillListeners.add(onChange);
 
   return () => windowFillListeners.delete(onChange);
+}
+
+// releaseFullscreen は、全画面にした要素が画面から外れたら、固定した向きと、広げた表示を戻す。要素が残っていれば、何もしない。
+function releaseFullscreen(doc: Document) {
+  // 全画面のまま画面を離れても (スリープタイマーで一覧へ戻るなど)、固定した向きを残さない。
+  // 局を替えてプレイヤーを作り直すときは、外枠が全画面のまま残るので、固定も残す。
+  const element = doc.fullscreenElement;
+  if (element == null || !element.isConnected) {
+    unlockOrientation();
+  }
+  // 広げた外枠が画面から外れたら (視聴の画面を離れたら)、戻す。局を替えるときは外枠が残るので、広げたままにする。
+  // 外枠を外すのは、プレイヤーを外した後なので、少し待ってから確認する。
+  setTimeout(() => {
+    if (windowFill !== null && !windowFill.element.isConnected) {
+      unfillWindow();
+    }
+  }, 0);
+}
+
+// useReleaseFullscreen は、全画面にする外枠を描くコンポーネントで使い、外枠を外したら全画面の後始末をする。替えた局を読んでいる間や
+// 読めなかったときは、後始末をするプレイヤー (useFullscreen) がないからである。
+export function useReleaseFullscreen() {
+  useEffect(() => () => releaseFullscreen(document), []);
 }
 
 export function useFullscreen(
@@ -115,19 +140,7 @@ export function useFullscreen(
 
     return () => {
       doc.removeEventListener('fullscreenchange', update);
-      // 全画面のまま画面を離れても (スリープタイマーで一覧へ戻るなど)、固定した向きを残さない。
-      // 局を替えてプレイヤーを作り直すときは、外枠が全画面のまま残るので、固定も残す。
-      const element = doc.fullscreenElement;
-      if (element == null || !element.isConnected) {
-        unlockOrientation();
-      }
-      // 広げた外枠が画面から外れたら (視聴の画面を離れたら)、戻す。局を替えるときは外枠が残るので、広げたままにする。
-      // 外枠を外すのは、プレイヤーを外した後なので、少し待ってから確認する。
-      setTimeout(() => {
-        if (windowFill !== null && !windowFill.element.isConnected) {
-          unfillWindow();
-        }
-      }, 0);
+      releaseFullscreen(doc);
     };
   }, [doc]);
 
