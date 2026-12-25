@@ -110,6 +110,8 @@ const (
 	maxControlBody = 1 << 16
 	// replacedEventIDBase は、放送中の番組を差し替えるときに足す番組の EID の始まり。
 	replacedEventIDBase = 50000
+	// minReplacedDuration は、差し替えた後の番組を放送する長さの下限。差し替えてすぐ次の番組に移ると、差し替えた番組が画面に出るのを確認できない。
+	minReplacedDuration = 2 * time.Minute
 )
 
 // replaceRequest は、POST /replace-airing の本文。
@@ -123,6 +125,7 @@ type replaceRequest struct {
 
 // controlHandler は、制御用のエンドポイントを返す。
 //   - POST /replace-airing: 本文のサービスで放送中の番組を消し、今から元の終わりまでの別の番組に差し替える。
+//     元の終わりまでが短ければ、次の番組も消し、その終わりまで延ばす。
 //     ニュースの延長などで、放送中の番組を別のイベントに差し替えたときと同じく、program の remove と create のイベントを送る (設計書 3.3)。
 //     差し替えた後の番組を JSON で返す。
 func controlHandler(logger *slog.Logger, server *faketuner.Server) http.Handler {
@@ -151,12 +154,23 @@ func controlHandler(logger *slog.Logger, server *faketuner.Server) http.Handler 
 
 			return
 		}
+		endAt := airing.StartAt + airing.Duration
+		if endAt-now.UnixMilli() < minReplacedDuration.Milliseconds() {
+			if following := server.AiringProgram(network, service, time.UnixMilli(endAt)); following != nil {
+				if err := server.RemoveProgram(following.ID); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+
+					return
+				}
+				endAt = following.StartAt + following.Duration
+			}
+		}
 		eventID := replacedEventIDBase + int((replaced.Add(1)-1)%1000)
 		replacement := *airing
 		replacement.ID = faketuner.ProgramID(network, service, eventID)
 		replacement.EventID = eventID
 		replacement.StartAt = now.UnixMilli()
-		replacement.Duration = airing.StartAt + airing.Duration - replacement.StartAt
+		replacement.Duration = endAt - replacement.StartAt
 		replacement.Name = req.Name
 		replacement.Description = req.Description
 		replacement.Extended = nil

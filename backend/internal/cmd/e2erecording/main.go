@@ -653,6 +653,9 @@ func cancelledAfterStart(ctx context.Context, s *stack) error {
 	// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
 	news := newProgram(newsEventID, "E2E の臨時ニュース", startAt, time.Millisecond)
 	cancelled := newProgram(cancelledEventID, "E2E の取り消される番組", startAt.Add(20*time.Second), 20*time.Second)
+	// モックの番組表に初めからある番組は、30 分ごとに切り替わる。番組表を組み直すまでに次の番組が始まると、
+	// ニュースの終わりを、出し直した番組ではなくその番組の開始と推し量るので、先に消しておく。
+	s.fake.ForgetPrograms(network, service)
 	s.fake.AddProgram(cancelled)
 	rec, err := s.recordProgram(ctx, serviceID, news)
 	if err != nil {
