@@ -192,7 +192,8 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 
 			got, err := files.Contains(checker, kago.Location{PoolID: poolMain, Path: "別の番組.m2ts"})
 			assert.False(t, got)
-			assert.Equal(t, tt.inspected, files.Inspected(checker) == nil)
+			_, lstatErr := os.Lstat(filepath.Join(dir, filepath.FromSlash(tt.recorded)))
+			assert.Equal(t, tt.inspected, files.Inspected(checker) == nil, "Lstat: %#v", lstatErr)
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {
