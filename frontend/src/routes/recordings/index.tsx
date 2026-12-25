@@ -54,6 +54,7 @@ import {
   useDocumentTitle,
   useEntryState,
   zonedFormat,
+  type HighlightKeyword,
 } from '../../futon';
 import { genreKey } from '../../guide/genres';
 import { CaptionMatchList } from '../../recordings/CaptionMatchList';
@@ -611,6 +612,19 @@ function RecordingGrid({
     next: string | null;
   } | null>('more', null);
   const more = loaded?.key === key && loaded.changes === changes ? loaded : null;
+  // changeWatched は、続きの読み込みで足した録画の視聴済みを直す。
+  // 続きの録画は、Relay のストアではなく読み込んだときの値を出しているためである。
+  const changeWatched = (id: string, watched: boolean) =>
+    setMore((current) =>
+      current === null
+        ? null
+        : {
+            ...current,
+            recordings: current.recordings.map((edge) =>
+              edge.node.id === id ? { ...edge, node: { ...edge.node, watched } } : edge,
+            ),
+          },
+    );
   // opened は、この一覧から最後に開いた録画 (#2538)。詳細から戻ったら、その録画のリンクにフォーカスを戻す。
   // ブラウザの「戻る」でも詳細の「戻る」でも、この項目へ履歴で戻るので、項目に残す。
   const [opened, setOpened] = useEntryState<string | null>('opened', null);
@@ -648,6 +662,15 @@ function RecordingGrid({
   const [loading, setLoading] = useState(false);
   // error は、最後に失敗した操作。続きの読み込みか、まとめての削除。
   const [error, setError] = useState<'load' | 'delete' | null>(null);
+  // highlights と captionHighlights は、recordings より先に作る。recordings を作った後に置くと、React Compiler が
+  // selected に依存する計算とまとめてメモ化し、録画を選ぶたびに作り直すので、すべてのカードを描き直すことになる。
+  const highlights = nameHighlights(filter.keywords);
+  // 当たった字幕の文に、探したキーワードのマークを付ける。
+  const captionHighlights = (filter.captionKeywords ?? []).map((keyword) => ({
+    text: keyword.text,
+    regexp: keyword.regexp === true,
+    caseSensitive: keyword.caseSensitive === true,
+  }));
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
   // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
   // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
@@ -657,12 +680,6 @@ function RecordingGrid({
   const targetRecordings = recordings
     .map(({ node }) => node)
     .filter((recording) => selected.has(recording.id));
-  // 当たった字幕の文に、探したキーワードのマークを付ける。
-  const captionHighlights = (filter.captionKeywords ?? []).map((keyword) => ({
-    text: keyword.text,
-    regexp: keyword.regexp === true,
-    caseSensitive: keyword.caseSensitive === true,
-  }));
   const next =
     more !== null
       ? more.next
@@ -701,9 +718,9 @@ function RecordingGrid({
       }
     } catch {
       setError('load');
-    } finally {
-      setLoading(false);
     }
+    // finally に書くと、React Compiler がこのコンポーネントの最適化を諦め、録画を選ぶたびにすべてのカードを描き直す。
+    setLoading(false);
   };
 
   return (
@@ -754,75 +771,20 @@ function RecordingGrid({
       )}
       {recordings.length > 0 && (
         <SimpleGrid cols={{ base: 2, sm: 3, lg: 4 }} spacing="sm">
-          {recordings.map(({ node: recording, captionMatches }) => {
-            const locked = recording.protected || recording.state === 'RECORDING';
-
-            return (
-              <Box key={recording.id} pos="relative" data-watched-card>
-                {/* 選んでいる間は、カードのリンクにキーボードでも移れないようにし、選ぶ操作だけを受ける。 */}
-                <Box inert={selecting}>
-                  <RecordingCard
-                    recording={recording}
-                    highlights={nameHighlights(filter.keywords)}
-                    listSearch={listSearch}
-                    onOpen={() => setOpened(recording.id)}
-                  />
-                  <CaptionMatchList
-                    recordingId={recording.id}
-                    recordedFrom={recording.recordedFrom}
-                    gaps={recording.gaps}
-                    matches={captionMatches}
-                    keywords={captionHighlights}
-                    listSearch={listSearch}
-                  />
-                </Box>
-                {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者ロールのユーザーも使える。選んでいる間は出さない。 */}
-                {!selecting && (
-                  <WatchedToggle
-                    recording={recording}
-                    // 続きの読み込みで足した録画は、Relay のストアではなく読み込んだときの値を出しているので、その値も直す。
-                    onChanged={(watched) =>
-                      setMore((current) =>
-                        current === null
-                          ? null
-                          : {
-                              ...current,
-                              recordings: current.recordings.map((edge) =>
-                                edge.node.id === recording.id
-                                  ? { ...edge, node: { ...edge.node, watched } }
-                                  : edge,
-                              ),
-                            },
-                      )
-                    }
-                    onError={() =>
-                      notifications.show({
-                        message: t('recordings.actionError'),
-                        color: 'red',
-                        role: 'alert',
-                      })
-                    }
-                  />
-                )}
-                {selecting && (
-                  <SelectionOverlay
-                    label={toHalfWidth(recording.name)}
-                    checked={selected.has(recording.id)}
-                    disabledReason={
-                      locked
-                        ? t(
-                            recording.protected
-                              ? 'recordings.selectProtected'
-                              : 'recordings.selectRecording',
-                          )
-                        : null
-                    }
-                    onToggle={() => toggle(recording.id)}
-                  />
-                )}
-              </Box>
-            );
-          })}
+          {recordings.map((edge) => (
+            <RecordingItem
+              key={edge.node.id}
+              edge={edge}
+              highlights={highlights}
+              captionHighlights={captionHighlights}
+              listSearch={listSearch}
+              selecting={selecting}
+              checked={selected.has(edge.node.id)}
+              onOpen={setOpened}
+              onToggle={toggle}
+              onWatchedChange={changeWatched}
+            />
+          ))}
         </SimpleGrid>
       )}
       <Modal
@@ -895,6 +857,82 @@ function RecordingGrid({
         </Box>
       )}
     </Stack>
+  );
+}
+
+// RecordingItem は、一覧の録画 1 件。カードに、視聴済みのボタンか、選択のマークを重ねる。
+// 1 枚選ぶたびにすべてのカードを描き直さないよう、選んだ録画の集合ではなく、この録画を選んだかどうかだけを受け取る。
+// onOpen などの関数も、録画ごとに作ると描き直しになるので、録画の ID を渡して呼ぶ、共通の関数を受け取る。
+function RecordingItem({
+  edge: { node: recording, captionMatches },
+  highlights,
+  captionHighlights,
+  listSearch,
+  selecting,
+  checked,
+  onOpen,
+  onToggle,
+  onWatchedChange,
+}: {
+  edge: Edge;
+  highlights: readonly HighlightKeyword[];
+  captionHighlights: readonly HighlightKeyword[];
+  listSearch: RecordingListSearch;
+  selecting: boolean;
+  checked: boolean;
+  onOpen: (id: string) => void;
+  onToggle: (id: string) => void;
+  onWatchedChange: (id: string, watched: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const locked = recording.protected || recording.state === 'RECORDING';
+
+  return (
+    <Box pos="relative" data-watched-card>
+      {/* 選んでいる間は、カードのリンクにキーボードでも移れないようにし、選ぶ操作だけを受ける。 */}
+      <Box inert={selecting}>
+        <RecordingCard
+          recording={recording}
+          highlights={highlights}
+          listSearch={listSearch}
+          onOpen={() => onOpen(recording.id)}
+        />
+        <CaptionMatchList
+          recordingId={recording.id}
+          recordedFrom={recording.recordedFrom}
+          gaps={recording.gaps}
+          matches={captionMatches}
+          keywords={captionHighlights}
+          listSearch={listSearch}
+        />
+      </Box>
+      {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者ロールのユーザーも使える。選んでいる間は出さない。 */}
+      {!selecting && (
+        <WatchedToggle
+          recording={recording}
+          onChanged={(watched) => onWatchedChange(recording.id, watched)}
+          onError={() =>
+            notifications.show({
+              message: t('recordings.actionError'),
+              color: 'red',
+              role: 'alert',
+            })
+          }
+        />
+      )}
+      {selecting && (
+        <SelectionOverlay
+          label={toHalfWidth(recording.name)}
+          checked={checked}
+          disabledReason={
+            locked
+              ? t(recording.protected ? 'recordings.selectProtected' : 'recordings.selectRecording')
+              : null
+          }
+          onToggle={() => onToggle(recording.id)}
+        />
+      )}
+    </Box>
   );
 }
 
