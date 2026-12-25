@@ -305,6 +305,62 @@ func TestRevocationOverlapsSecondFactor(t *testing.T) {
 	}
 }
 
+// TestLoginOverlapsDeletion は、ログインの途中でユーザーを消したら、内部のエラーにせずにログインを拒み、失敗を監査ログに残すことを確認する。
+func TestLoginOverlapsDeletion(t *testing.T) {
+	t.Parallel()
+
+	t.Run("password", func(t *testing.T) {
+		t.Parallel()
+
+		f := newLoginFixture(t)
+		db := newOverlapDB(t, f.db, "GetUserByUsername", func() error {
+			return f.userAdmin(t).Delete(t.Context(), f.db, audit.System("cli"), id.New(), f.user.ID)
+		})
+
+		_, _, err := f.logins.Password(t.Context(), db, loginName, loginPhrase, f.client)
+		require.NoError(t, db.result())
+		require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+		assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed' AND summary->>'method' = 'password'"))
+	})
+
+	t.Run("passkey", func(t *testing.T) {
+		t.Parallel()
+
+		f := newPasskeyFixture(t)
+		a := newAuthenticator(t)
+		f.register(t, a)
+		assertion, err := f.logins.BeginPasskeyLogin(t.Context(), f.db, f.client)
+		require.NoError(t, err)
+		response, err := a.Get(assertion.Options)
+		require.NoError(t, err)
+		db := newOverlapDB(t, f.db, "GetPasskeyByCredentialID", func() error {
+			return f.userAdmin(t).Delete(t.Context(), f.db, audit.System("cli"), id.New(), f.user.ID)
+		})
+
+		_, err = f.logins.CompleteWithPasskey(t.Context(), db, assertion.Token, response, f.client)
+		require.NoError(t, db.result())
+		require.ErrorIs(t, err, auth.ErrInvalidPasskey)
+	})
+
+	t.Run("OIDC", func(t *testing.T) {
+		t.Parallel()
+
+		f := newOIDCFixture(t, auth.OIDCAutoCreate{})
+		user := f.linkedUser(t)
+		admin := auth.NewUserAdmin(f.clock, audit.NewRecorder(f.clock), newTestPolicy(t))
+		db := newOverlapDB(t, f.db, "GetOIDCIdentity", func() error {
+			return admin.Delete(t.Context(), f.db, audit.System("cli"), id.New(), user.ID)
+		})
+
+		_, err := f.loginWith(t, db, nil)
+		require.NoError(t, db.result())
+		require.ErrorIs(t, err, auth.ErrOIDCAccessDenied)
+		var failures int
+		require.NoError(t, f.db.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed' AND summary->>'method' = 'oidc'").Scan(&failures))
+		assert.Equal(t, 1, failures)
+	})
+}
+
 // TestLoginOverlapsDisable は、パスキーか OIDC でのログインの途中でユーザーを無効にしたら、
 // 有効に戻しても、そのログインのセッションを使えないことを確認する (設計書 9.5)。
 func TestLoginOverlapsDisable(t *testing.T) {

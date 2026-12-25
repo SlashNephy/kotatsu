@@ -481,6 +481,9 @@ func (o *OIDC) userFor(ctx context.Context, tx pgx.Tx, claims *oidcClaims, clien
 	if err == nil {
 		// 無効かどうかを確認してからセッションを作り終えるまでの間に、ユーザーを無効にさせない。
 		user, err := q.GetUserForUpdate(ctx, identity.UserID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: the user was deleted", ErrOIDCAccessDenied)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to get the user: %w", err)
 		}

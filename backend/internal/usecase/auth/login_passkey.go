@@ -105,7 +105,11 @@ func (l *Logins) verifyDiscoverablePasskey(
 		return nil, fmt.Errorf("failed to find the passkey: %w", err)
 	}
 	// 無効かどうかを確認してからセッションを作り終えるまでの間に、ユーザーを無効にさせない。
-	if _, err := sqlc.New(tx).LockUser(ctx, row.UserID); err != nil {
+	_, err = sqlc.New(tx).LockUser(ctx, row.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("%w: the user was deleted", ErrInvalidPasskey)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to lock the user: %w", err)
 	}
 	user, err := loadWebAuthnUser(ctx, tx, row.UserID, rp.Config.RPID)
