@@ -50,6 +50,23 @@ ON CONFLICT (user_id, tmdb_series_id, season_number, episode_number) DO NOTHING;
 DELETE FROM drama_watched_episodes
 WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND season_number = @season_number AND episode_number = @episode_number;
 
+-- name: DeleteDramaEpisodeWatchProgress :exec
+-- エピソードに結びついた番組の、ユーザーの見た区間を消す。番組の結びつきが消えても録画の結びつきは残るので、録画した番組の区間も消す。
+DELETE FROM anime_watch_progress w
+WHERE w.user_id = @user_id AND (
+  EXISTS (
+    SELECT 1 FROM program_drama_matches m
+    WHERE m.service_id = w.service_id AND m.start_at = w.start_at
+      AND m.tmdb_series_id = @tmdb_series_id::integer AND m.season_number = @season_number::integer AND m.episode_number = @episode_number::integer
+  )
+  OR EXISTS (
+    SELECT 1 FROM recording_drama_matches m
+    JOIN recordings r ON r.id = m.recording_id
+    WHERE r.service_id = w.service_id AND r.start_at = w.start_at
+      AND m.tmdb_series_id = @tmdb_series_id::integer AND m.season_number = @season_number::integer AND m.episode_number = @episode_number::integer
+  )
+);
+
 -- name: DramaEpisodeWatched :one
 SELECT EXISTS (
   SELECT 1 FROM drama_watched_episodes

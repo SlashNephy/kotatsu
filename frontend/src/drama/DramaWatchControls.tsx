@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
+import { forgetDeliveredPlayback } from '../animeRecords/usePlaybackReporter';
 import { settingsErrorMessage } from '../settings/errors';
 import { mutate } from '../settings/mutate';
 import type { DramaWatchControlsStatusMutation } from './__generated__/DramaWatchControlsStatusMutation.graphql';
@@ -46,8 +47,13 @@ export function useSetDramaEpisodeWatched() {
   return (
     episode: { seriesId: number; seasonNumber: number; episodeNumber: number },
     watched: boolean,
-  ) =>
-    mutate<DramaWatchControlsWatchedMutation>(
+  ) => {
+    if (!watched) {
+      // 取り消している間に送る報告にも、送り届けた区間を含めないよう、取り消す前に呼ぶ。
+      forgetDeliveredPlayback();
+    }
+
+    return mutate<DramaWatchControlsWatchedMutation>(
       environment,
       graphql`
         mutation DramaWatchControlsWatchedMutation(
@@ -66,6 +72,7 @@ export function useSetDramaEpisodeWatched() {
       `,
       { ...episode, watched },
     );
+  };
 }
 
 // DramaWatchStatusMenu は、作品を見ている作品に足し、状態を変え、外すメニュー (#1652)。変えたら onChange を呼ぶ。

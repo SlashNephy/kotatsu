@@ -1,18 +1,25 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { useSetDramaEpisodeWatched } from '../drama/DramaWatchControls';
+import { mutate } from '../settings/mutate';
 import type { PlayerMedia } from '../yunomi/playerMedia';
 import usePlaybackReporterMutation from './__generated__/usePlaybackReporterMutation.graphql';
 import { PlaybackTracker, usePlaybackReporter } from './usePlaybackReporter';
 
+const { commit } = vi.hoisted(() => ({ commit: vi.fn() }));
+
 vi.mock('react-relay', () => ({
   graphql: () => ({}),
-  useMutation: () => [() => {}, false],
+  useMutation: () => [commit, false],
+  useRelayEnvironment: () => ({}),
 }));
+vi.mock('../settings/mutate', () => ({ mutate: vi.fn() }));
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  commit.mockReset();
 });
 
 // play は、壁の時計で start から seconds 秒、放送の時刻 at から等速で再生したことを、1 秒ごとに記録する。
@@ -78,10 +85,10 @@ describe('PlaybackTracker', () => {
     play(tracker, 0, 1_000_000, 0, 3);
     tracker.sample(4_000, 2_000_000, 100, true, 1);
     play(tracker, 4_000, 2_000_000, 100, 3);
-    const { intervals, closed } = tracker.pending();
-    expect(intervals).toHaveLength(2);
-    expect(closed).toBe(1);
-    tracker.acknowledge(closed);
+    const sent = tracker.pending();
+    expect(sent.intervals).toHaveLength(2);
+    expect(sent.closed).toBe(1);
+    tracker.acknowledge(sent);
     expect(tracker.pending().intervals).toEqual([{ from: 2_000_000, to: 2_003_000 }]);
   });
 
@@ -103,12 +110,39 @@ describe('PlaybackTracker', () => {
     interval(51);
     interval(52);
 
-    tracker.acknowledge(sent.closed);
+    tracker.acknowledge(sent);
 
     // 送っていない、送り始めた後に閉じた区間は残る。
     expect(tracker.pending().intervals.map((item) => item.from)).toEqual([
       5_000_000, 5_100_000, 5_200_000,
     ]);
+  });
+
+  test.each([
+    { name: '再生を続けている', closes: false },
+    { name: '送っている間に区間が閉じた', closes: true },
+  ])('送り届けた分を忘れたら、その続きだけを送る ($name)', ({ closes }) => {
+    const tracker = new PlaybackTracker();
+    play(tracker, 0, 1_000_400, 0, 30);
+    const sent = tracker.pending();
+    // 送っている間も、続けて 2 秒再生する。
+    tracker.sample(31_000, 1_031_400, 31, true, 1);
+    tracker.sample(32_000, 1_032_400, 32, true, 1);
+    if (closes) {
+      tracker.sample(33_000, 1_032_400, 32, false, 1);
+    }
+    tracker.acknowledge(sent);
+    tracker.forgetDelivered();
+    // サーバーは区間の端を秒にそろえるので、秒に切り捨てたところから続け、送り届けた区間との間を空けない。
+    expect(tracker.pending().intervals).toEqual([{ from: 1_030_000, to: 1_032_400 }]);
+  });
+
+  test('まだ送り届けていない区間は忘れない', () => {
+    const tracker = new PlaybackTracker();
+    play(tracker, 0, 1_000_000, 0, 10);
+    tracker.pending();
+    tracker.forgetDelivered();
+    expect(tracker.pending().intervals).toEqual([{ from: 1_000_000, to: 1_010_000 }]);
   });
 });
 
@@ -158,5 +192,38 @@ describe('usePlaybackReporter', () => {
     });
     // 次のケースのタブを閉じる操作で、このフックが送らないよう、外す。
     unmount();
+  });
+
+  test('見たエピソードを取り消したら、続けて再生していても、取り消す前に送り届けた区間を送り直さない', async () => {
+    vi.useFakeTimers();
+    const start = Date.parse('2026-12-01T12:00:00Z');
+    vi.setSystemTime(start);
+    const media = {
+      get currentTime() {
+        return (Date.now() - start) / 1000;
+      },
+      paused: false,
+      seeking: false,
+      playbackRate: 1,
+    } as unknown as PlayerMedia;
+    commit.mockImplementation(({ onCompleted }) => onCompleted({ reportAnimePlayback: true }));
+    vi.mocked(mutate).mockResolvedValue({ setDramaEpisodeWatched: false });
+    const player = renderHook(() =>
+      usePlaybackReporter({ recordingId: 'rec' }, media, () => Date.now()),
+    );
+    const { result } = renderHook(() => useSetDramaEpisodeWatched());
+
+    vi.advanceTimersByTime(60_000);
+    await result.current({ seriesId: 1, seasonNumber: 1, episodeNumber: 4 }, false);
+    vi.advanceTimersByTime(30_000);
+
+    const [first, second, afterUnmark] = commit.mock.calls.map(
+      ([config]) => config.variables.intervals,
+    );
+    // 取り消すまでは、続いている区間を始まりから送る。
+    expect(second[0].from).toBe(first[0].from);
+    expect(afterUnmark).toHaveLength(1);
+    expect(afterUnmark[0].from).toBe(second[0].to);
+    player.unmount();
   });
 });
