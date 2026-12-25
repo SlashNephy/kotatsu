@@ -49,6 +49,8 @@ type fakeChapterer struct {
 	failOn int
 	// cancel は、Rewrite の間に、ジョブを中止させる。
 	cancel context.CancelFunc
+	// during は、Rewrite の間に呼ぶ。nil なら何もしない。
+	during func()
 }
 
 var _ transcode.Chapterer = new(fakeChapterer)
@@ -77,6 +79,9 @@ func (c *fakeChapterer) Rewrite(ctx context.Context, _, metadata, out string) er
 	// 書きかけのファイルを残してから失敗する。
 	if err := os.WriteFile(out, []byte("partial"), 0o600); err != nil {
 		return err
+	}
+	if c.during != nil {
+		c.during()
 	}
 	if c.cancel != nil {
 		c.cancel()
@@ -338,6 +343,35 @@ func TestChaptersWorkerFails(t *testing.T) {
 			assert.Empty(t, leftovers(t, f.dir))
 		})
 	}
+}
+
+// TestChaptersWorkerRemovesOutputOfDeletedRecording は、チャプターを書き直している間に録画が消されたら、消した録画の MP4 を
+// 作り直したままにせずに、取りやめることを確認する。
+func TestChaptersWorkerRemovesOutputOfDeletedRecording(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, tsPackets(10))
+	f.transcoded(t, recordingID, outputName, []byte("mp4"))
+	f.detect(t, recordingID, cmSection(5*time.Minute, 6*time.Minute))
+	chapterer := &fakeChapterer{during: func() { f.remove(t, recordingID) }}
+
+	var cancel *river.JobCancelError
+	require.ErrorAs(t, runChapters(t.Context(), f, chapterer, recordingID), &cancel)
+	assert.NoFileExists(t, filepath.Join(f.dir, outputName))
+	assert.Empty(t, leftovers(t, f.dir))
+}
+
+// TestChaptersWorkerFileMode は、チャプターを書き直した MP4 も、録画ファイルと同じ権限で作ることを確認する。
+func TestChaptersWorkerFileMode(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, tsPackets(10))
+	f.transcoded(t, recordingID, outputName, []byte("mp4"))
+	f.detect(t, recordingID, cmSection(5*time.Minute, 6*time.Minute))
+	require.NoError(t, runChapters(t.Context(), f, new(fakeChapterer), recordingID))
+	assert.Equal(t, plainFileMode(t), fileMode(t, filepath.Join(f.dir, outputName)))
 }
 
 // TestChaptersWorkerSkips は、Kotatsu が変換した MP4 のない録画では、何もコピーせずに終えることを確認する (#1510)。

@@ -176,10 +176,8 @@ func (w *DeliverWorker) send(ctx context.Context, url, secret string, event *sql
 		return fmt.Errorf("failed to send the webhook: %w", redact.URLError(err))
 	}
 	defer resp.Body.Close()
-	// 接続を使い回せるよう、応答の本文は上限まで読み飛ばす。
-	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes)); err != nil {
-		return fmt.Errorf("failed to read the webhook response: %w", err)
-	}
+	// 接続を使い回せるよう、応答の本文は上限まで読み飛ばす。受け付けたかはステータスで決まるので、途中で切れても失敗としない。
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("%w: %s", errUnexpectedStatus, resp.Status)
 	}

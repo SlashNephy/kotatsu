@@ -27,6 +27,12 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return registration.pushManager.getSubscription();
 }
 
+function sameKey(a: ArrayBuffer | null, b: Uint8Array): boolean {
+  const key = a === null ? null : new Uint8Array(a);
+
+  return key?.length === b.length && key.every((byte, i) => byte === b[i]);
+}
+
 export type SubscriptionKeys = { endpoint: string; p256dh: string; auth: string };
 
 // PushPermissionError は、通知を許可されなかったので購読できなかったこと。サーバーの失敗などと分けて案内する (#2563)。
@@ -44,11 +50,14 @@ export async function subscribe(publicKey: string): Promise<SubscriptionKeys> {
   if (permission !== 'granted') {
     throw new PushPermissionError(permission);
   }
-  const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: base64urlToBytes(publicKey),
-  });
+  const { pushManager } = await navigator.serviceWorker.ready;
+  const applicationServerKey = base64urlToBytes(publicKey);
+  // サーバーのデータベースを作り直すと、VAPID の公開鍵が変わる。前の公開鍵の購読が残っていると、新しい公開鍵では購読できないので、先に解除する。
+  const existing = await pushManager.getSubscription();
+  if (existing !== null && !sameKey(existing.options.applicationServerKey, applicationServerKey)) {
+    await existing.unsubscribe();
+  }
+  const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   const json = subscription.toJSON();
   const p256dh = json.keys?.p256dh;
   const auth = json.keys?.auth;

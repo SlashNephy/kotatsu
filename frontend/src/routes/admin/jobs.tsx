@@ -159,6 +159,8 @@ function Jobs() {
   const [moreError, setMoreError] = useState(false);
   // moreRequest は、最後に始めた続きの読み込みの番号。タブを替えたときと最新に戻したときにも進め、古い読み込みの結果を破棄する。
   const moreRequest = useRef(0);
+  // left は、再試行か取り消しで別の状態に移ったジョブ。読み込んだ続きに、移る前の行を出さない。続きを破棄したら忘れる。
+  const left = useRef(new Set<string>());
   const currentMore = more?.state === state ? more : null;
   const paused = currentMore !== null;
   useEffect(() => {
@@ -201,7 +203,9 @@ function Jobs() {
       const next = page.jobs.nodes.map((node) => readInlineData<jobsRow$key>(rowFragment, node));
       setMore({
         state,
-        rows: [...(currentMore?.rows ?? firstRows), ...next],
+        rows: [...(currentMore?.rows ?? firstRows), ...next].filter(
+          (row) => !left.current.has(row.id),
+        ),
         endCursor: page.jobs.endCursor ?? null,
       });
     } catch {
@@ -217,6 +221,7 @@ function Jobs() {
   // discardMore は、読んだ続きと、読んでいる途中の続きを破棄する。
   const discardMore = () => {
     moreRequest.current++;
+    left.current.clear();
     setMore(null);
     setMoreError(false);
     setLoadingMore(false);
@@ -229,6 +234,7 @@ function Jobs() {
   // leave は、再試行か取り消しで別の状態に移ったジョブを、読んだ続きから外す。先頭のページは読み直せば外れるが、続きは読み直さない。
   const leave = (job: { id: string; state: string }) => {
     if (job.state !== state) {
+      left.current.add(job.id);
       setMore((prev) =>
         prev === null ? null : { ...prev, rows: prev.rows.filter((row) => row.id !== job.id) },
       );

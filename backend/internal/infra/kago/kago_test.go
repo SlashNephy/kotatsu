@@ -363,9 +363,10 @@ func TestRenameKeepsSegmentDir(t *testing.T) {
 	index := filepath.Join(dataRoot, dir.Path, kago.IndexFileName)
 	require.NoError(t, os.WriteFile(index, []byte("i"), 0o600))
 
-	got, err := store.Rename(poolMain, rel, "new", fileName, 1)
+	move, err := store.BeginRename(poolMain, rel, "new", fileName, 1)
 	require.NoError(t, err)
-	assert.Equal(t, "new/番組.m2ts", got)
+	require.NoError(t, move.Finish())
+	assert.Equal(t, "new/番組.m2ts", move.To())
 	_, err = os.Stat(index)
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(mount, "old"))
