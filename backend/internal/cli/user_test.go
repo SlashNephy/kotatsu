@@ -25,6 +25,9 @@ import (
 
 const adminUsername = "kotatsu"
 
+// userCommand は、ローカルのアカウントを管理するサブコマンドの名前。
+const userCommand = "user"
+
 // TestUserSetPassword は、kotatsu user set-password が、標準入力のパスワードを規定に照らして設定することを確認する。
 func TestUserSetPassword(t *testing.T) {
 	t.Parallel()
@@ -71,7 +74,7 @@ func TestUserSetPassword(t *testing.T) {
 
 			var out bytes.Buffer
 			cmd := cli.NewCommand(opts)
-			cmd.SetArgs([]string{"user", "set-password", tt.username})
+			cmd.SetArgs([]string{userCommand, "set-password", tt.username})
 			cmd.SetIn(strings.NewReader(tt.stdin))
 			cmd.SetOut(&out)
 			err := cmd.ExecuteContext(t.Context())
@@ -169,7 +172,7 @@ func TestUserLinkOIDC(t *testing.T) {
 	run := func(args ...string) (string, error) {
 		var out bytes.Buffer
 		cmd := cli.NewCommand(opts)
-		cmd.SetArgs(append([]string{"user", "link-oidc"}, args...))
+		cmd.SetArgs(append([]string{userCommand, "link-oidc"}, args...))
 		cmd.SetOut(&out)
 		err := cmd.ExecuteContext(t.Context())
 
@@ -240,7 +243,7 @@ func TestUserResetTOTP(t *testing.T) {
 	run := func(username string) (string, error) {
 		var out bytes.Buffer
 		cmd := cli.NewCommand(opts)
-		cmd.SetArgs([]string{"user", "reset-totp", username})
+		cmd.SetArgs([]string{userCommand, "reset-totp", username})
 		cmd.SetOut(&out)
 		err := cmd.ExecuteContext(t.Context())
 
