@@ -1076,6 +1076,9 @@ CREATE TABLE recordings (
   -- 録画中の TS の EIT[p/f] で、予約した番組が放送中になった日時と、放送中でなくなった日時 (設計書 5.1)。分からなければ NULL。
   broadcast_started_at timestamptz,
   broadcast_ended_at timestamptz,
+  -- 番組の延長か繰り下げで、予定の終わりを過ぎても録っているときの、今決まっている録画の終わり (設計書 5.1、5.4)。録り続ける間は後ろへ動く。
+  -- 録画を引き継ぐ mikan が、続きを録るかを決めるのに使う。予定の終わりまでに録り終えた録画では NULL。
+  overtime_until timestamptz,
   -- 番組が遅れて始まったので、それまでに書いた前の番組の TS を消し、放送中になるまで待ってから書き始めたかどうか (#1046)。
   -- 待った録画は、冒頭が欠けたかを、予定の開始でなく放送の開始と比較して確認する。
   waited_for_broadcast boolean NOT NULL DEFAULT false,

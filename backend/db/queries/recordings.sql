@@ -150,6 +150,18 @@ ORDER BY started_at, id;
 -- 予約の、録画中のままの録画。予定の終わりの後に担当を取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
 SELECT * FROM recordings WHERE reservation_id = @reservation_id AND state = 'recording';
 
+-- name: GetRecordingOvertime :one
+-- 録画中の録画の、延長や繰り下げで決まっている終わり、放送の終わった日時と、番組表の番組の終わり。
+-- 予定の終わりの後に担当を取った mikan が、続きを録るかを決めるのに使う。番組表に番組がなければ、番組の終わりは NULL にする。
+SELECT rec.overtime_until, rec.broadcast_ended_at, p.end_at AS program_end_at, coalesce(p.end_undecided, false)::boolean AS end_undecided
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND NOT (p.vanished_at IS NOT NULL AND p.end_at = p.vanished_at)
+WHERE rec.reservation_id = @reservation_id AND rec.state = 'recording';
+
+-- name: SetRecordingOvertimeUntil :exec
+-- 延長や繰り下げで、予定の終わりを過ぎて録っている録画の、今決まっている終わりを記録する。
+UPDATE recordings SET overtime_until = @until, updated_at = @now WHERE id = @id;
+
 -- name: GetRecordingWithService :one
 -- 通知に載せる、録画とサービス名。
 SELECT sqlc.embed(recordings), s.name AS service_name
