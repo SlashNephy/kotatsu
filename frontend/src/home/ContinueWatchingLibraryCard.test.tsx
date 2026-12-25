@@ -1,3 +1,4 @@
+import { notifications } from '@mantine/notifications';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Variables } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -10,6 +11,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  notifications.clean();
 });
 
 const file: ContinueWatchingLibraryFileData = {
@@ -41,8 +43,9 @@ describe('続きから見るの、ライブラリのファイルのカード (#2
 
   test('外すボタンは、ファイルを開かずに、ファイルの ID で再生位置を消す', async () => {
     const sent: Variables[] = [];
+    const removed = vi.fn();
     await renderWithRouter(
-      <ContinueWatchingLibraryCard file={file} first={12} onRemoved={() => undefined} />,
+      <ContinueWatchingLibraryCard file={file} first={12} onRemoved={removed} />,
       createTestEnvironment((request, variables) => {
         sent.push(variables);
 
@@ -57,6 +60,7 @@ describe('続きから見るの、ライブラリのファイルのカード (#2
     });
 
     expect(sent).toEqual([{ fileId: '0123456789abcdef0123456789abcdef' }]);
+    expect(removed).toHaveBeenCalledOnce();
   });
 
   test('外すのに失敗したら、伝える', async () => {

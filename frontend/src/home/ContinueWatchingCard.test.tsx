@@ -1,10 +1,14 @@
+import { notifications } from '@mantine/notifications';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createDemoEnvironment, renderRoute } from '../test/route';
 import { Route } from '../routes/index';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  notifications.clean();
+});
 
 // shownCount は、ホームが続きから見るに並べる数。
 const shownCount = 6;
