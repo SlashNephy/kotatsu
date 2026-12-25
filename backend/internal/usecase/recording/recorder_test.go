@@ -467,45 +467,99 @@ func TestRecorderFinishesWhileDatabaseIsUnreachable(t *testing.T) {
 }
 
 // TestRecorderStartsWhileDatabaseIsUnreachable は、予定の開始に DB に届かなくても、最後に読めた予約で録画を始め、
-// DB が戻ったら、録画とセグメントを、書き始めた時刻で記録することを確認する (#1073)。
+// DB が戻ったら、録画とセグメントを、書き始めた時刻で記録することを確認する (#1073)。開始を待つ間に DB への問い合わせが詰まっても、
+// 待ち続けずに始める。
 func TestRecorderStartsWhileDatabaseIsUnreachable(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	reservationID := f.reserve(t, 0)
-	db := databasetest.NewSwitch(t, f.pool)
-	recorder, dir := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
-	_, done := f.session(t, recorder, reservationID)
-	// 担当を取った mikan は、予約を一度読んでから、開始まで待つ。
-	waitForQueries(t, db)
-	db.Down()
-	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	tests := []struct {
+		name   string
+		outage func(db *databasetest.Switch)
+		// noticed は、DB に届かないことに、開始を待つ mikan が気づいたかを返す。
+		noticed func(db *databasetest.Switch) bool
+	}{
+		{name: "connection refused", outage: (*databasetest.Switch).Down, noticed: func(db *databasetest.Switch) bool { return db.Refused() > 0 }},
+		{name: "queries hang", outage: (*databasetest.Switch).Hang, noticed: func(db *databasetest.Switch) bool { return db.Hung() > 0 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// DB に届かなくても、ファイルに書き始める。
-	require.Eventually(t, func() bool {
-		return len(segmentFiles(t, dir)) == 1
-	}, waitTimeout, 10*time.Millisecond)
-	_, started := f.recording(t, reservationID)
-	assert.False(t, started, "the recording is not saved while the database is unreachable")
-	db.Up()
-	// DB が戻ったら、録画が終わるのを待たずに記録する。
-	require.Eventually(t, func() bool {
-		return f.segments(t, reservationID) == 1
-	}, waitTimeout, 10*time.Millisecond)
-	var recordedFrom time.Time
-	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT recorded_from FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordedFrom))
-	assert.True(t, plannedStart().Equal(recordedFrom), "recorded from %s", recordedFrom)
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			db := databasetest.NewSwitch(t, f.pool)
+			recorder, dir := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
+			_, done := f.session(t, recorder, reservationID)
+			// 担当を取った mikan は、予約を一度読んでから、開始まで待つ。
+			waitForQueries(t, db)
+			tt.outage(db)
+			require.Eventually(t, func() bool { return tt.noticed(db) }, waitTimeout, time.Millisecond)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 
-	f.clock.Advance(programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second).Sub(f.clock.Now()))
-	require.NoError(t, wait(t, done))
-	got, _ := f.recording(t, reservationID)
-	assert.Contains(t, []string{string(domain.RecordingStateCompleted), string(domain.RecordingStateCompletedWithErrors)}, got.state)
-	files := f.files(t, reservationID)
-	require.Len(t, files, 1)
-	assert.True(t, files[0].closed)
-	info, err := os.Stat(filepath.Join(dir, files[0].path))
-	require.NoError(t, err)
-	assert.Equal(t, info.Size(), files[0].size)
+			// DB に届かなくても、ファイルに書き始める。
+			require.Eventually(t, func() bool {
+				return len(segmentFiles(t, dir)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			_, started := f.recording(t, reservationID)
+			assert.False(t, started, "the recording is not saved while the database is unreachable")
+			db.Up()
+			// DB が戻ったら、録画が終わるのを待たずに記録する。
+			require.Eventually(t, func() bool {
+				return f.segments(t, reservationID) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			var recordedFrom time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT recorded_from FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordedFrom))
+			assert.True(t, plannedStart().Equal(recordedFrom), "recorded from %s", recordedFrom)
+
+			f.clock.Advance(programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second).Sub(f.clock.Now()))
+			require.NoError(t, wait(t, done))
+			got, _ := f.recording(t, reservationID)
+			assert.Contains(t, []string{string(domain.RecordingStateCompleted), string(domain.RecordingStateCompletedWithErrors)}, got.state)
+			files := f.files(t, reservationID)
+			require.Len(t, files, 1)
+			assert.True(t, files[0].closed)
+			info, err := os.Stat(filepath.Join(dir, files[0].path))
+			require.NoError(t, err)
+			assert.Equal(t, info.Size(), files[0].size)
+		})
+	}
+}
+
+// TestRecorderStopsWhileDatabaseHangs は、録画中に DB への問い合わせが詰まっても、mikan を止めるときと、ほかの mikan に引き継いだときに、
+// DB を待ち続けずに録画をやめることを確認する。やめないと、mikan のプロセスが終わらない。
+func TestRecorderStopsWhileDatabaseHangs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		cause error
+	}{
+		{name: "the mikan stops", cause: context.Canceled},
+		{name: "another mikan took over", cause: recording.ErrHandedOver},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			db := databasetest.NewSwitch(t, f.pool)
+			recorder, _ := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
+			cancel, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return len(f.files(t, reservationID)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+
+			db.Hang()
+			cancel(tt.cause)
+			require.ErrorIs(t, wait(t, done), tt.cause)
+			// 録画は録画中のまま残し、続きを録る mikan に任せる。
+			got, ok := f.recording(t, reservationID)
+			require.True(t, ok)
+			assert.Equal(t, string(domain.RecordingStateRecording), got.state)
+		})
+	}
 }
 
 // TestRecorderReopensWhileDatabaseIsUnreachable は、DB に届かない間にストリームが切れても、DB を待たずに開き直して
@@ -1059,7 +1113,7 @@ func TestFinishRecordingCountsFailures(t *testing.T) {
 // onceStream は、TS を 1 回だけ流し、その後は閉じるまで何も流さないストリーム。繰り返しのつなぎ目のドロップを避ける。
 type onceStream struct{ data []byte }
 
-// drainedStream は、onceStream と同じく data を流してから閉じられるまで待つ。開くたびに、録画が data を読み終えたら drained に送る。
+// drainedStream は、onceStream と同じく data を流してから閉じられるまで待つ。開くたびに、録画が data を書き込んで解析し終えたら drained に送る。
 // 書き始める前に止めたり終えたりすると、何も書けていないセグメントになるので、その前にこれを待つ。
 type drainedStream struct {
 	data    []byte
@@ -1073,8 +1127,13 @@ func newDrainedStream(data []byte) *drainedStream {
 func (s *drainedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tunerserver.StreamOptions) (io.ReadCloser, error) {
 	reader, writer := io.Pipe()
 	go func() {
-		// io.Pipe の Write は、読む側がすべて読むまで戻らない。
-		if _, err := writer.Write(s.data); err == nil {
+		// io.Pipe の Write は、読む側がすべて読むまで戻らない。ただし、読んだ側が最後の分を書いて解析する前に戻ることがある。
+		// 読む側は解析を終えてから次を読むので、空の Write が戻る (次の Read が来る) まで待つ。
+		_, err := writer.Write(s.data)
+		if err == nil {
+			_, err = writer.Write(nil)
+		}
+		if err == nil {
 			s.drained <- struct{}{}
 		}
 		<-ctx.Done()
@@ -1084,7 +1143,7 @@ func (s *drainedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tuner
 	return reader, nil
 }
 
-// wait は、ストリームを 1 回読み終えるまで待つ。
+// wait はストリームを 1 回読み終え、読んだ側が解析を終えるまで待つ。
 func (s *drainedStream) wait(t *testing.T) {
 	t.Helper()
 

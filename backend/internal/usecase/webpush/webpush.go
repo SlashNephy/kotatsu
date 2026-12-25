@@ -39,6 +39,9 @@ const (
 // ErrInvalidSubscription は、購読の送り先、公開鍵、認証用の秘密のいずれかが正しくないことを表す。
 var ErrInvalidSubscription = errors.New("invalid web push subscription")
 
+// ErrKeysReadable は、VAPID の秘密鍵を今のアプリの秘密キーで復号できるので、作り直す必要がないこと。
+var ErrKeysReadable = errors.New("the VAPID keys can be decrypted with the current secret key")
+
 // Subscription は、ブラウザの PushSubscription。
 type Subscription struct {
 	ID       uuid.UUID
@@ -103,6 +106,42 @@ func (s *Service) Keys(ctx context.Context, db sqlc.DBTX) (*Keys, error) {
 	s.keys = keys
 
 	return keys, nil
+}
+
+// Reset は、アプリの秘密キーを変えて復号できなくなった VAPID の公開鍵と秘密鍵を、全ユーザーの購読と一緒に消し、消した購読の数を返す。
+// 公開鍵と秘密鍵は、次に使うときに作り直す。前の公開鍵での購読には送れなくなるので、購読も消す。
+// 今のアプリの秘密キーで復号できれば、何も消さずに ErrKeysReadable を返す。まだ作っていなければ、何もしない。
+func (s *Service) Reset(ctx context.Context, db Database) (int64, error) {
+	var deleted int64
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		row, err := q.GetVAPIDKeysForUpdate(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("failed to get the VAPID keys: %w", err)
+		}
+		if _, err := s.box.Open(row.PrivateKeyCiphertext); err == nil {
+			return ErrKeysReadable
+		} else if !errors.Is(err, secretbox.ErrDecrypt) {
+			return fmt.Errorf("failed to decrypt the VAPID key: %w", err)
+		}
+		if err := q.DeleteVAPIDKeys(ctx); err != nil {
+			return fmt.Errorf("failed to delete the VAPID keys: %w", err)
+		}
+		deleted, err = q.DeleteAllWebPushSubscriptions(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to delete the web push subscriptions: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return deleted, nil
 }
 
 // Database は、購読を保存するのに使う DB。*pgxpool.Pool が満たす。

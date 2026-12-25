@@ -1656,7 +1656,7 @@ type DeleteReservationPayload {
   """
   id: ID!
   """
-  ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。
+  ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。
   """
   reservation: Reservation
 }
@@ -3402,7 +3402,7 @@ type Mutation {
   """
   removeGoogleDriveFolder(id: String!): GoogleIntegration!
   """
-  ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。監査ログに残す。
+  ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。同じ内容のジョブが既に待っているか動いていれば CONFLICT を返す。監査ログに残す。
   """
   retryJob(id: ID!): Job!
   """
@@ -3567,7 +3567,8 @@ type Mutation {
   """
   generateRecordingCaptions(id: ID!): Boolean!
   """
-  番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。視聴者ロールのユーザーは使えない。
+  番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。ルール予約か無効の予約なら、入力の設定で、有効な番組予約にする。
+  視聴者ロールのユーザーは使えない。
   """
   createProgramReservation(input: ProgramReservationInput!): Reservation!
   """
@@ -3579,7 +3580,7 @@ type Mutation {
   """
   updateReservation(id: ID!, input: ReservationUpdateInput!): Reservation!
   """
-  予約を消す。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。
+  予約を消す。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。
   """
   deleteReservation(id: ID!): DeleteReservationPayload!
   """
@@ -3588,7 +3589,7 @@ type Mutation {
   """
   setReservationsEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  予約 ids をまとめて消す (#471)。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて消す (#471)。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   録画中の予約と、見つからない予約は、飛ばした数に数える。一度に 500 件まで。
   """
   deleteReservations(ids: [ID!]!): BulkOperationPayload!
@@ -4992,6 +4993,15 @@ type Query {
   """
   rules: [Rule!]!
   """
+  ルールを、作った順に、件数で分けて返す。MCP のツールのように、1 回に受け取れる応答の大きさに限りがあるクライアントが使う (設計書 9.10)。
+  """
+  ruleConnection(
+    """
+    返す件数 (1〜50)
+    """
+    first: Int! = 20
+  after: String): RuleConnection!
+  """
   ルールのすべてのグループを、一覧で並べる順に返す (#1493)。
   """
   ruleGroups: [RuleGroup!]!
@@ -6199,6 +6209,10 @@ type Rule implements Node {
   """
   group: RuleGroup
 }
+type RuleConnection {
+  edges: [RuleEdge!]!
+  pageInfo: PageInfo!
+}
 """
 ルールを作るときの既定値 (設計書 4.2、#470)。ルールの作成の画面の初期値に使う。
 """
@@ -6235,6 +6249,10 @@ input RuleDefaultsInput {
   clearDuplicateWindowDays: Boolean! = false
   followEventRelay: Boolean
   bundleSameEpisodes: Boolean
+}
+type RuleEdge {
+  cursor: String!
+  node: Rule!
 }
 """
 ルールのグループ (設計書 4.2、#1493)。ルールの一覧を分けて並べるための名前だけのもので、照合には関わらない。
@@ -6959,10 +6977,6 @@ type StreamURL {
   expiresAt: Time!
 }
 type Subscription {
-  """
-  接続を保つために、一定の間隔で届く今の時刻。
-  """
-  heartbeat: Time!
   """
   dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて購読する (設計書 9.1)。
   HTTP/1.1 では、ブラウザが同じホストに同時に開く接続は 6 本までなので、画面が開く SSE の数を抑える。

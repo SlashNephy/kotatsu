@@ -4,6 +4,10 @@ import { defineConfig, devices } from '@playwright/test';
 // KOTATSU_E2E_URL を指定すると、起動済みの tenban に対して実行する (CSP の nonce は tenban が付ける)。
 const baseURL = process.env['KOTATSU_E2E_URL'];
 
+// stackTimeouts は、stack の 1 つのテストと、画面の確認を待つ上限。1 台のランナーで Kotatsu とブラウザを一緒に動かす CI では、
+// 既定 (30 秒と 5 秒) だと、画面を何度も開くテストや、開き直した直後の確認が間に合わないことがある。
+const stackTimeouts = { timeout: 60_000, expect: { timeout: 15_000 } };
+
 export default defineConfig({
   testDir: './e2e/mock',
   forbidOnly: process.env['CI'] !== undefined,
@@ -30,6 +34,7 @@ export default defineConfig({
       name: 'stack',
       testDir: './e2e/stack',
       testMatch: 'flows.spec.ts',
+      ...stackTimeouts,
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -42,6 +47,7 @@ export default defineConfig({
       name: 'stack-oidc',
       testDir: './e2e/stack',
       testMatch: 'oidc.spec.ts',
+      ...stackTimeouts,
       dependencies: ['stack'],
       fullyParallel: false,
       use: {

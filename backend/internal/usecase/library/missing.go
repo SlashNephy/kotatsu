@@ -2,16 +2,22 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 )
 
 // MissingRecording は、セグメントのファイルが見つからない録画 (設計書 5.6)。
@@ -85,8 +91,9 @@ type CleanUpResult struct {
 // CleanUpMissing は、録画のセグメントのファイルを確認し直し、見つからないものの記録を DB から消す。プールのファイルは触らない。
 // セグメントが 1 つも見つからなければ録画を消し、一部だけなら、録画は残して、見つからないセグメントの記録だけを消す。
 // 記録を消したセグメントの、データディレクトリの生成ファイル (インデックスや画像) は、記録を消した後に消す。
+// 一部だけを消したら、残ったセグメントから画像を作り直すジョブを、inserter で投入する。
 // 録画中と保護した録画は消さない。監査ログに残す。
-func (l *Library) CleanUpMissing(ctx context.Context, db Database, actor *audit.Actor, recordingID uuid.UUID) (*CleanUpResult, error) {
+func (l *Library) CleanUpMissing(ctx context.Context, db Database, inserter thumbnail.Inserter, actor *audit.Actor, recordingID uuid.UUID) (*CleanUpResult, error) {
 	result := &CleanUpResult{Deleted: false, PrunedSegments: 0}
 	removed := []uuid.UUID{}
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -124,6 +131,16 @@ func (l *Library) CleanUpMissing(ctx context.Context, db Database, actor *audit.
 			if err := q.DeleteRecordingFiles(ctx, sqlc.DeleteRecordingFilesParams{RecordingID: recordingID, Ids: missing}); err != nil {
 				return fmt.Errorf("failed to delete the missing recording files: %w", err)
 			}
+			// 画像は最初のセグメントに置き、録画の全体から選ぶので、残ったセグメントから作り直す。
+			images := []river.InsertManyParams{{
+				Args: thumbnail.GenerateArgs{RecordingID: recordingID, Live: false, ThumbnailOnly: false, At: nil}, InsertOpts: nil,
+			}}
+			if _, err := inserter.InsertManyTx(ctx, tx, images); err != nil {
+				return fmt.Errorf("failed to enqueue the thumbnail job: %w", err)
+			}
+			if err := recordLostSegments(ctx, q, &recording, files, missing, l.clock.Now()); err != nil {
+				return err
+			}
 			result.PrunedSegments = missingSegments
 			removed = missing
 
@@ -140,6 +157,93 @@ func (l *Library) CleanUpMissing(ctx context.Context, db Database, actor *audit.
 	}
 
 	return result, nil
+}
+
+// gap は、録画の途切れた区間 (recordings.gaps)。
+type gap struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// recordLostSegments は、記録を消したセグメント lost の時間を、録画の途切れた区間に足し、状態を決め直す (設計書 5.5)。
+// 再生の位置は、途切れた区間の長さを差し引いて求めるので、足さないと、その後の CM の区間、字幕、実況の位置がずれる。
+func recordLostSegments(ctx context.Context, q *sqlc.Queries, recording *sqlc.Recording, files []sqlc.RecordingFile, lost []uuid.UUID, now time.Time) error {
+	gaps := []gap{}
+	if err := json.Unmarshal(recording.Gaps, &gaps); err != nil {
+		return fmt.Errorf("failed to decode the gaps: %w", err)
+	}
+	added := lostGaps(files, lost)
+	if len(added) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(mergeGaps(append(gaps, added...)))
+	if err != nil {
+		return fmt.Errorf("failed to encode the gaps: %w", err)
+	}
+	state := domain.RejudgeRecordingState(recording.State, new(true), recording.JudgedDrops)
+	if err := q.SetRecordingGapsAndState(ctx, sqlc.SetRecordingGapsAndStateParams{Gaps: encoded, State: state, Now: now, ID: recording.ID}); err != nil {
+		return fmt.Errorf("failed to record the gaps: %w", err)
+	}
+
+	return nil
+}
+
+// lostGaps は、セグメント lost の時間のうち、残るセグメントで録れていない区間を返す。引き継ぎで重なった分は、残るセグメントで再生できる。
+func lostGaps(files []sqlc.RecordingFile, lost []uuid.UUID) []gap {
+	gaps, kept := []gap{}, []gap{}
+	for i := range files {
+		file := &files[i]
+		if file.Kind != segmentKind || file.EndedAt == nil {
+			continue
+		}
+		span := gap{From: file.StartedAt, To: *file.EndedAt}
+		if slices.Contains(lost, file.ID) {
+			gaps = append(gaps, span)
+		} else {
+			kept = append(kept, span)
+		}
+	}
+	for _, span := range kept {
+		rest := make([]gap, 0, 2*len(gaps))
+		for _, g := range gaps {
+			rest = append(rest, gap{From: g.From, To: earlier(g.To, span.From)}, gap{From: later(g.From, span.To), To: g.To})
+		}
+		gaps = slices.DeleteFunc(rest, func(g gap) bool { return !g.From.Before(g.To) })
+	}
+
+	return gaps
+}
+
+// mergeGaps は、途切れた区間を始まりの順に並べ、つながる区間と重なる区間を 1 つにする。
+func mergeGaps(gaps []gap) []gap {
+	slices.SortFunc(gaps, func(a, b gap) int { return a.From.Compare(b.From) })
+	merged := []gap{}
+	for _, g := range gaps {
+		if last := len(merged) - 1; last >= 0 && !g.From.After(merged[last].To) {
+			merged[last].To = later(merged[last].To, g.To)
+
+			continue
+		}
+		merged = append(merged, g)
+	}
+
+	return merged
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+
+	return b
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+
+	return b
 }
 
 // missingFiles は、セグメントの数と、見つからないセグメントの数と、見つからないセグメントの記録の ID を返す。
