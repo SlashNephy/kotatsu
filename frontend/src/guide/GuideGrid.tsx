@@ -215,10 +215,11 @@ export function GuideGrid({
     }
     // スクロールのイベントが届く前に切り替わることがあるので、控えた時刻ではなく、今の位置から読む。
     // ただし、新しい番組表が短いと、ブラウザが位置を下端に縮めているので、そのときは控えた時刻を使う。
+    // scrollTop は小数を持ち、高さは整数に丸めた値なので、下端かどうかは 1px の差を許して判定する。
     const noted = timeToY(shown, shown.from + topOffset.current);
     const clamped =
       noted > element.scrollTop &&
-      element.scrollTop >= Math.floor(element.scrollHeight - element.clientHeight);
+      element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
     const offset = clamped ? topOffset.current : yToTime(shown, element.scrollTop) - shown.from;
     element.scrollTop = timeToY(window, window.from + offset);
     topOffset.current = offset;
@@ -261,10 +262,16 @@ export function GuideGrid({
     scrollToTarget();
   }, [day.from, scrollKey]);
   // 目盛りが変わったときと、上の effect でスクロールしたときに、上端の時刻を控え直す。
+  // スクロールのイベントを待つと、動いた先の番組のない画面を 1 度出すことがあるので、描く範囲もここで合わせる。
   useLayoutEffect(() => {
     windowRef.current = window;
-    if (scroller.current !== null) {
-      topOffset.current = yToTime(window, scroller.current.scrollTop) - window.from;
+    const element = scroller.current;
+    if (element !== null) {
+      const { scrollTop: top, clientHeight: height } = element;
+      topOffset.current = yToTime(window, top) - window.from;
+      setViewport((shown) =>
+        shown.top === top && shown.height === height ? shown : { top, height },
+      );
     }
   }, [window, columnsKey, day.from, scrollKey]);
 

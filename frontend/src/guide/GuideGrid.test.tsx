@@ -9,6 +9,7 @@ import { broadcastDay } from './layout';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const hour = 3_600_000;
@@ -142,28 +143,65 @@ describe('GuideGrid のスクロールの位置', () => {
     expect(scroller().scrollTop).toBeCloseTo(hourTop('22'));
   });
 
-  test('種別を変えて番組表が短くなり、ブラウザが位置を下端に縮めても、見ていた時刻を保つ', async () => {
-    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+  // scrollTop は小数を持ち、scrollHeight と clientHeight は整数に丸めた値なので、下端の位置は 1px まで食い違う。
+  test.each([
+    { name: '整数の位置', rounding: 0 },
+    { name: '丸めた高さより手前の、小数の位置', rounding: 0.5 },
+  ])(
+    '種別を変えて番組表が短くなり、ブラウザが位置を下端 ($name) に縮めても、見ていた時刻を保つ',
+    async ({ rounding }) => {
+      const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+      await scrollTo(hourTop('22'));
+      const before = hourTop('22');
+      // 高さが足りなくなると、ブラウザは scrollTop を下端に縮める。
+      const bottom = before - 500;
+      let top = before;
+      Object.defineProperties(scroller(), {
+        clientHeight: { configurable: true, value: 800 },
+        scrollHeight: { configurable: true, value: bottom + 800 },
+        scrollTop: {
+          configurable: true,
+          get: () => Math.min(top, bottom - rounding),
+          set: (value: number) => {
+            top = value;
+          },
+        },
+      });
+
+      show({ columns: even, columnsKey: 'BS', scrollKey: 0 });
+
+      expect(top).toBeCloseTo(hourTop('22'));
+    },
+  );
+
+  test('種別を変えて位置が大きく動いても、スクロールのイベントを待たずに、動いた先の番組を描く', async () => {
+    // jsdom は配置を計算しないので、カラムを描く幅を渡す。
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+    // 5 分の番組だけが並ぶ局。1 日を通して目盛りが伸びる。
+    const minutes = 5 * 60_000;
+    const [first] = stretched[0]!.programs;
+    const dense = {
+      ...stretched[0]!,
+      programs: Array.from({ length: 288 }, (_, i) => ({
+        ...first!,
+        id: `dense:${i}`,
+        startAt: day.from + i * minutes,
+        endAt: day.from + (i + 1) * minutes,
+      })),
+    };
+    const { show } = await renderGrid({ columns: [dense], columnsKey: 'GR', scrollKey: 0 });
     await scrollTo(hourTop('22'));
     const before = hourTop('22');
-    // 高さが足りなくなると、ブラウザは scrollTop を下端に縮める。
-    const bottom = before - 500;
-    let top = before;
-    Object.defineProperties(scroller(), {
-      clientHeight: { configurable: true, value: 800 },
-      scrollHeight: { configurable: true, value: bottom + 800 },
-      scrollTop: {
-        configurable: true,
-        get: () => Math.min(top, bottom),
-        set: (value: number) => {
-          top = value;
-        },
-      },
-    });
 
     show({ columns: even, columnsKey: 'BS', scrollKey: 0 });
 
-    expect(top).toBeCloseTo(hourTop('22'));
+    const tops = Array.from(
+      scroller().querySelectorAll<HTMLElement>('[data-program-id]'),
+      (program) => Number.parseFloat(program.style.top),
+    );
+    // 描く範囲は、見えている範囲の上下 600px まで。動く前の位置で描くと、動いた先の上端の番組が抜ける。
+    expect(before - hourTop('22')).toBeGreaterThan(600);
+    expect(Math.min(...tops)).toBeLessThanOrEqual(hourTop('22'));
   });
 
   test('種別と日付を同時に変えても、見ていた時刻を保つ', async () => {
