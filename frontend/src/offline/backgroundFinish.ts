@@ -3,12 +3,17 @@
 // 映像だけを保存する。
 
 import {
+  changesChannelName,
   discarded,
   finishedMeta,
   jikkyoName,
+  lockName,
   metaName,
   parsePending,
   pendingName,
+  recordingIdOf,
+  rootName,
+  saveChannelName,
   type SaveMessage,
   videoName,
 } from './pending';
@@ -99,15 +104,84 @@ export async function finishBackgroundSave(
     await directory.removeEntry(pendingName);
 
     return { kind: 'saved', id, size };
-  } catch {
-    const canceled = directory !== null && (await discarded(directory));
+  } catch (error) {
+    // 書き始める前に取りやめていれば、ディレクトリごとなくなっている。
+    const canceled =
+      directory === null
+        ? error instanceof DOMException && error.name === 'NotFoundError'
+        : await discarded(directory);
     await dropBackgroundSave(root, id);
 
     return { kind: canceled ? 'canceled' : 'failed', id };
   }
 }
 
+// finished は、録画 id を保存し終えているか (meta.json があり、pending.json がないか) を返す。
+async function finished(root: FileSystemDirectoryHandle, id: string): Promise<boolean> {
+  try {
+    const directory = await root.getDirectoryHandle(id);
+    await directory.getFileHandle(metaName);
+
+    return await discarded(directory);
+  } catch {
+    return false;
+  }
+}
+
 // dropBackgroundSave は、録画 id のディレクトリを消す。なければ何もしない。
-export async function dropBackgroundSave(root: FileSystemDirectoryHandle, id: string) {
+async function dropBackgroundSave(root: FileSystemDirectoryHandle, id: string) {
   await root.removeEntry(id, { recursive: true }).catch(() => {});
+}
+
+// postSaveMessage は、保存の結果を、開いているページに通知する。
+// 保存した録画の一覧が変わったことも、保存を追っていないタブに通知し、一覧を読み直させる。
+function postSaveMessage(message: SaveMessage) {
+  const channel = new BroadcastChannel(saveChannelName);
+  channel.postMessage(message);
+  channel.close();
+  const changes = new BroadcastChannel(changesChannelName);
+  changes.postMessage('changed');
+  changes.close();
+}
+
+// settleBackgroundFetch は、ブラウザが受け取りを終えたか、失敗したか、中止した (event) ときに、端末に書くか消し、結果をページに通知する。
+// 書いている間に、ページが書きかけの残りとして消さないよう、録画のロックを持つ。保存の受け取りでなければ null を返す。
+// 遅れて届いたときに、同じ録画のディレクトリが、もう後の保存のものになっていれば、何もせず、通知もせずに null を返す。
+export async function settleBackgroundFetch(
+  event: Pick<BackgroundFetchEvent, 'type' | 'registration'>,
+  registrations: BackgroundFetchManager,
+  base: string,
+): Promise<SaveMessage | null> {
+  const id = recordingIdOf(event.registration.id);
+  if (id === null) {
+    return null;
+  }
+
+  return navigator.locks.request(lockName(id), async (): Promise<SaveMessage | null> => {
+    // 終わった受け取りの登録は、イベントが届く前に消えている。残っているのは、保存し直した受け取りの登録である。
+    // ページは、受け取りを頼み終えるまでロックを持つので、ロックを取ってから確認すれば見落とさない。
+    if ((await registrations.get(event.registration.id)) !== undefined) {
+      return null;
+    }
+    const root = await (
+      await navigator.storage.getDirectory()
+    ).getDirectoryHandle(rootName, { create: true });
+    if (await finished(root, id)) {
+      return null;
+    }
+    let message: SaveMessage;
+    if (event.type === 'backgroundfetchabort') {
+      await dropBackgroundSave(root, id);
+      message = { kind: 'canceled', id };
+    } else {
+      const records = (await event.registration.matchAll()).map((record) => ({
+        url: record.request.url,
+        response: record.responseReady,
+      }));
+      message = await finishBackgroundSave(root, id, records, base, new Date());
+    }
+    postSaveMessage(message);
+
+    return message;
+  });
 }

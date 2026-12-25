@@ -2,15 +2,8 @@
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 
-import { dropBackgroundSave, finishBackgroundSave } from './offline/backgroundFinish';
-import {
-  changesChannelName,
-  lockName,
-  recordingIdOf,
-  rootName,
-  saveChannelName,
-  type SaveMessage,
-} from './offline/pending';
+import { settleBackgroundFetch } from './offline/backgroundFinish';
+import { recordingIdOf } from './offline/pending';
 import { CacheFirst, NetworkOnly } from 'workbox-strategies';
 
 import { notificationPath } from './notifications/link';
@@ -139,29 +132,27 @@ function parsePush(data: PushMessageData | null): PushPayload | null {
 // タブを閉じていても、Service Worker が書く。受け取ったものは、書き終えたらブラウザが消す。実況の過去ログを受け取れずに失敗したときも、
 // 映像を受け取れていれば保存するので、失敗したときも書いてみる。
 self.addEventListener('backgroundfetchsuccess', (event) => {
-  const id = recordingIdOf(event.registration.id);
-  if (id !== null) {
-    event.waitUntil(finishBackground(event, id));
-  }
+  event.waitUntil(
+    settleBackgroundFetch(event, self.registration.backgroundFetch, self.location.href).then(
+      async (message) => {
+        if (message?.kind === 'saved') {
+          await event.updateUI().catch(() => {});
+        }
+      },
+    ),
+  );
 });
 self.addEventListener('backgroundfetchfail', (event) => {
-  const id = recordingIdOf(event.registration.id);
-  if (id !== null) {
-    event.waitUntil(finishBackground(event, id));
-  }
+  event.waitUntil(
+    settleBackgroundFetch(event, self.registration.backgroundFetch, self.location.href),
+  );
 });
 
 // 中止したら、書きかけのディレクトリを消す。
 self.addEventListener('backgroundfetchabort', (event) => {
-  const id = recordingIdOf(event.registration.id);
-  if (id !== null) {
-    event.waitUntil(
-      withRecordingLock(id, async (root) => {
-        await dropBackgroundSave(root, id);
-        postSaveMessage({ kind: 'canceled', id });
-      }),
-    );
-  }
+  event.waitUntil(
+    settleBackgroundFetch(event, self.registration.backgroundFetch, self.location.href),
+  );
 });
 
 // ブラウザが出す進み具合を押したら、保存した録画の一覧を開く。
@@ -170,39 +161,3 @@ self.addEventListener('backgroundfetchclick', (event) => {
     event.waitUntil(self.clients.openWindow(new URL('offline', self.registration.scope).href));
   }
 });
-
-// postSaveMessage は、保存の結果を、開いているページに通知する。
-// 保存した録画の一覧が変わったことも、保存を追っていないタブに通知し、一覧を読み直させる。
-function postSaveMessage(message: SaveMessage) {
-  const channel = new BroadcastChannel(saveChannelName);
-  channel.postMessage(message);
-  channel.close();
-  const changes = new BroadcastChannel(changesChannelName);
-  changes.postMessage('changed');
-  changes.close();
-}
-
-// withRecordingLock は、録画 id のロックを持って write を流す。書いている間に、ページが書きかけの残りとして消さないようにする。
-async function withRecordingLock(
-  id: string,
-  write: (root: FileSystemDirectoryHandle) => Promise<void>,
-) {
-  await navigator.locks.request(lockName(id), async () => {
-    const root = await navigator.storage.getDirectory();
-    await write(await root.getDirectoryHandle(rootName, { create: true }));
-  });
-}
-
-async function finishBackground(event: BackgroundFetchUpdateUIEvent, id: string) {
-  await withRecordingLock(id, async (root) => {
-    const records = (await event.registration.matchAll()).map((record) => ({
-      url: record.request.url,
-      response: record.responseReady,
-    }));
-    const message = await finishBackgroundSave(root, id, records, self.location.href, new Date());
-    postSaveMessage(message);
-    if (message.kind === 'saved' && event.type === 'backgroundfetchsuccess') {
-      await event.updateUI().catch(() => {});
-    }
-  });
-}
