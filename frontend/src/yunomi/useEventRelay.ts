@@ -120,7 +120,11 @@ export function useEventRelay({
   const environment = useRelayEnvironment();
   const navigate = useNavigate();
   const relayFrom = useLocation({ select: (location) => location.state.liveRelayFrom });
-  const dismissed = useLocation({ select: (location) => location.state.liveRelayDismissed });
+  const liveRelayDismissed = useLocation({
+    select: (location) => location.state.liveRelayDismissed,
+  });
+  // dismissed は、利用者がリレー先から戻った番組。小さなプレイヤーから戻ると、履歴の状態が消えるので、画面を開いたときの値を持ち続ける。
+  const [dismissed] = useState(liveRelayDismissed);
   const relayFailed = useLocation({ select: (location) => location.state.liveRelayFailed });
   const epg = useDataChanges(['EPG']);
   const [programs, setPrograms] = useState<readonly RelayProgram[]>([]);

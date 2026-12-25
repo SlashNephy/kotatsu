@@ -193,6 +193,54 @@ describe('イベントリレーでリレー先へ移ったときのスリープ�
     expect(pathOf(router)).toBe('/live');
   });
 
+  test('終わりの予定が早まってリレー先へ移っても、画面を開いたときに放送していた番組を、見ていた番組とみなさない', async () => {
+    const target: Slot[] = [
+      { id: 'Program:old', from: -60, to: 5 },
+      { id: 'Program:before', from: 5, to: 12 },
+      ...usual.target.slice(1),
+    ];
+    let schedule: Schedule = { origin: [{ id: 'Program:relayed', from: -60, to: 60 }], target };
+    const router = await openLive(() => schedule);
+    await chooseSleep('この番組が終わったら止める');
+    await elapse(9);
+    schedule = { ...usual, target };
+    act(() => epg.notify());
+
+    await elapse(39);
+    expect(pathOf(router)).toBe('/play/live/Service:1032');
+
+    await elapse(41);
+    expect(pathOf(router)).toBe('/live');
+  });
+
+  test('リレー先から戻った番組が延びたら、小さなプレイヤーを経て履歴の状態が消えた後も、番組の終わりで止める', async () => {
+    let schedule = usual;
+    const router = await openLive(() => schedule);
+    await elapse(10.3);
+    expect(pathOf(router)).toBe(target);
+    fireEvent.click(screen.getByRole('button', { name: /に戻る$/ }));
+    schedule = {
+      ...usual,
+      origin: [
+        { id: 'Program:relayed', from: -60, to: 20 },
+        { id: 'Program:after', from: 20, to: 90 },
+      ],
+    };
+    await elapse(11);
+    act(() => epg.notify());
+    await act(() =>
+      router.navigate({ to: '/play/live/$serviceId', params: { serviceId: 'Service:1024' } }),
+    );
+    await elapse(12);
+    await chooseSleep('この番組が終わったら止める');
+
+    await elapse(19);
+    expect(pathOf(router)).toBe(origin);
+
+    await elapse(21.5);
+    expect(pathOf(router)).toBe('/live');
+  });
+
   test('リレー先の番組が EPG に出るのを待っている間は止めず、移った先の番組の終わりに止める', async () => {
     let schedule: Schedule = { ...usual, target: usual.target.slice(0, 1) };
     const router = await openLive(() => schedule);
