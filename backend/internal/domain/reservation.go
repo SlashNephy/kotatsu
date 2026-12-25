@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 )
 
@@ -157,9 +159,28 @@ func TranscodePresets() []string {
 
 // TranscodedPath は、録画の最初のセグメントのパス segment から、画質 preset で変換した MP4 のパスを作る。拡張子を、画質と .mp4 に変える。
 // 例: anime/foo.m2ts → anime/foo.720p.mp4
+//
+// 名前が maxNameBytes を超えるときは、拡張子の前を切り詰める。切り詰めて同じ名前になる録画 (末尾の連番だけが違うものなど) を
+// 見分けられるように、元の名前から求めた値を足す。同じ segment と preset からは、いつも同じパスを作る。
 func TranscodedPath(segment, preset string) string {
-	return strings.TrimSuffix(segment, path.Ext(segment)) + "." + preset + ".mp4"
+	dir, name := path.Split(segment)
+	base, suffix := strings.TrimSuffix(name, path.Ext(name)), "."+preset+".mp4"
+	if len(base)+len(suffix) > maxNameBytes {
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte(base))
+		suffix = fmt.Sprintf("~%08x%s", hash.Sum32(), suffix)
+		cut := max(maxNameBytes-len(suffix), 0)
+		for cut > 0 && !utf8.RuneStart(base[cut]) {
+			cut--
+		}
+		base = base[:cut]
+	}
+
+	return dir + base + suffix
 }
+
+// maxNameBytes は、多くのファイルシステムでの、名前 1 つあたりの長さの上限。
+const maxNameBytes = 255
 
 const (
 	// TranscodeFrameRateAuto は、録画の映像から 24p 系、30p、60i を計測し、出すフレームレート (30 fps か 60 fps) を選ぶこと (#1509)。
