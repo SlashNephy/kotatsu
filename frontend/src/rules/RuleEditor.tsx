@@ -170,7 +170,14 @@ export const ruleEditorRuleFragment = graphql`
 
 // sameRule は、2 つの入力が、保存すると同じルールになるかどうかを返す。
 function sameRule(a: RuleForm, b: RuleForm) {
-  return JSON.stringify(toSaveInput(a)) === JSON.stringify(toSaveInput(b));
+  // tenban は、同じ時刻でも画面と違う書き方 (0 の小数秒を省く) で返すので、文字列ではなく時刻で比較する。
+  const comparable = (form: RuleForm) => ({
+    ...toSaveInput(form),
+    validFrom: form.validFrom === null ? null : Date.parse(form.validFrom),
+    validUntil: form.validUntil === null ? null : Date.parse(form.validUntil),
+  });
+
+  return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 }
 
 // RuleEditor は、ルールを編集するフォームと、条件に一致する番組のプレビュー (設計書 4.3)。
@@ -191,7 +198,15 @@ export function RuleEditor({
   const zoneLabel = useTimeZoneLabel();
   const navigate = useNavigate();
   const listSearch = useLocation({ select: (location) => location.state.rulesSearch });
-  const { form, outdated, dirty, set: setFields, reload } = useSyncedForm(initial, sameRule);
+  const {
+    form,
+    outdated,
+    dirty,
+    set: setFields,
+    markSent,
+    forgetSent,
+    reload,
+  } = useSyncedForm(initial, sameRule);
   // 保存していない入力があれば、ほかの画面へ移る前と、タブを閉じる前に確認を出す (#2531)。
   // 保存や削除を終えて自分で移るときは、確認を出さない。
   const leaving = useRef(false);
@@ -276,10 +291,19 @@ export function RuleEditor({
         onError,
       });
     } else {
+      markSent();
       update({
         variables: { id: ruleId, input: toSaveInput(form) },
-        onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
-        onError,
+        onCompleted: (_response, errors) => {
+          if (failed(errors)) {
+            forgetSent();
+          }
+          setResult(failed(errors) ? 'error' : 'saved');
+        },
+        onError: () => {
+          forgetSent();
+          onError();
+        },
       });
     }
   };
@@ -598,7 +622,8 @@ export function RuleEditor({
                   </Group>
                 </Alert>
               )}
-              {result === 'saved' && (
+              {/* 応答を待つ間に入力を続けたら、続きは保存していないので、保存したとは伝えない。 */}
+              {result === 'saved' && !dirty && (
                 <Alert color="teal" role="status">
                   {t('rules.saved')}
                 </Alert>
