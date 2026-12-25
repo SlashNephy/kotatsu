@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 	"uuid"
@@ -186,6 +187,27 @@ func TestApply(t *testing.T) {
 			assert.Equal(t, len(tt.wantImported), f.count(t, countRecordings))
 		})
 	}
+}
+
+// TestApplySkipsInvalidNames は、名前が UTF-8 でないファイルがあっても、そのファイルだけを飛ばし、ほかのファイルをインポートすることを確認する。
+// DB は UTF-8 でない文字列を受け付けないので、そのまま問い合わせるとインポートの全体が止まる。
+func TestApplySkipsInvalidNames(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("only the filesystems of Linux accept names that are not valid UTF-8")
+	}
+	f := newApplyFixture(t, knownServiceID)
+	data := loadTestTS(t)
+	// Shift_JIS の「あ」。並びの前に来るように、名前の先頭に数字を付ける。
+	invalid := importDir + "/0\x82\xa0.ts"
+	f.write(t, invalid, data, time.Hour)
+	f.write(t, fileA, data, time.Hour)
+
+	result := f.apply(t, false)
+	require.Len(t, result.Imported, 1)
+	assert.Equal(t, fileA, result.Imported[0].Path)
+	assert.Equal(t, []*fileimport.Skipped{{Path: invalid, Reason: "the file name is not valid UTF-8"}}, result.Skipped)
 }
 
 // TestApplyRecording は、インポートした録画に、TS から読んだ番組と録った時刻を記録し、ファイルを Kotatsu が書いていないものとして記録し、

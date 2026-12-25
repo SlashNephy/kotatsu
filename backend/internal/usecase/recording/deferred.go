@@ -33,6 +33,8 @@ func (r *Recorder) loadSessionCache(ctx context.Context, reservation *sqlc.GetRe
 
 // refresh は、録画設定と保存先プールの設定を読み直す。読めなければ、前に読めたものを残す。
 func (c *sessionCache) refresh(ctx context.Context, r *Recorder, reservation *sqlc.GetReservationForRecordingRow) {
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
 	c.reservation = *reservation
 	if settings, err := r.settings(ctx, reservation); err == nil {
 		c.settings = settings

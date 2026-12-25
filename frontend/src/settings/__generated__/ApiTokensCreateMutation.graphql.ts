@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<566bb150930b8f1ee84a401b42ff5911>>
- * @relayHash 56fa98ee9fd0f78f4e02bf2b9c936214
+ * @generated SignedSource<<10e1dc0c578808e155ccd59466b61e11>>
+ * @relayHash de9ee8c21d8eabe271029bc645b05846
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID beb248d8b703c3c2b8e887d72689d0e9ee5d8b2fb2bdb9b0037444c32575c5a4
+// @relayRequestID 375a0e51b7f224d9b6973286061391d0bd9e66c67ba5372950ca4cdfb3937729
 
 import { ConcreteRequest } from 'relay-runtime';
 export type ApiTokensCreateMutation$variables = {
@@ -16,6 +16,9 @@ export type ApiTokensCreateMutation$variables = {
 };
 export type ApiTokensCreateMutation$data = {
   readonly createApiToken: {
+    readonly apiToken: {
+      readonly id: string;
+    };
     readonly token: string;
   };
 };
@@ -53,6 +56,24 @@ v1 = [
         "kind": "ScalarField",
         "name": "token",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "ApiToken",
+        "kind": "LinkedField",
+        "name": "apiToken",
+        "plural": false,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "id",
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -76,7 +97,7 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "id": "beb248d8b703c3c2b8e887d72689d0e9ee5d8b2fb2bdb9b0037444c32575c5a4",
+    "id": "375a0e51b7f224d9b6973286061391d0bd9e66c67ba5372950ca4cdfb3937729",
     "metadata": {},
     "name": "ApiTokensCreateMutation",
     "operationKind": "mutation",
@@ -85,6 +106,6 @@ return {
 };
 })();
 
-(node as any).hash = "5a56f09c421cdf66fe17e33b8987e5cf";
+(node as any).hash = "371736610d1bfd27094c1a853c978a57";
 
 export default node;

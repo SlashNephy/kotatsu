@@ -141,7 +141,7 @@ type pending struct {
 //   - version_number を (種別、network_id) ごとに「確認済み」として保存し、同じ version の NIT が来たら比較するのを省く。
 //   - 食い違いを初めて見たら、その version と時刻を保存するだけで、通知しない。同じ version の食い違いを、
 //     間隔 (interval) 以上あけてもう一度読んだら、通知する。放送に古い構成の情報が混ざることがあるからである。
-//     間隔より前に読んだものは、2 回目に数えない。version が変わったら、数え直す。
+//     間隔より前に読んだものは、2 回目に数えない。version が変わるか、間に確認済みの構成を読んだら、数え直す。
 //   - 読めたトランスポートストリームが 1 つもない構成は使わない。読み違いで、全部が消えたと判断しないためである。
 //
 // 比較するのは 1 つずつ順に行う。2 つの経路から同時に来ても、二重に通知しないためである。
@@ -180,6 +180,9 @@ func (c *Comparer) Observe(obs *Observation, known []Known) (*Change, bool) {
 	k := key{kind: obs.Kind, networkID: obs.NetworkID}
 	sig := signatureOf(obs.Version, broadcast)
 	if signature, ok := c.checked[k]; ok && signature == sig {
+		// 確認済みの構成を読み直せたので、間に読んだ食い違いは、混ざった古い構成とみなして数え直す。
+		delete(c.pending, k)
+
 		return nil, false
 	}
 	change := compare(obs, broadcast, known)

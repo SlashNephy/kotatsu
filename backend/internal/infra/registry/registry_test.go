@@ -139,3 +139,32 @@ func migratedPool(t *testing.T) *pgxpool.Pool {
 
 	return pool
 }
+
+// TestRunKeepsHeartbeatsAfterDatabaseHangs は、ハートビートの問い合わせが、DB への接続が応答のないまま詰まって返らなくても、打ち切り、
+// DB が戻ったらまたハートビートを書くことを確認する。書けないままだと、動いているインスタンスが止まったものとみなされる。
+func TestRunKeepsHeartbeatsAfterDatabaseHangs(t *testing.T) {
+	t.Parallel()
+
+	pool := migratedPool(t)
+	db := databasetest.NewSwitch(t, pool)
+	clk := clocktest.NewFake(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))
+	r := registry.New(db.Pool, clk, id.New())
+	reader := registry.New(pool, clk, id.New())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- r.Run(ctx, slog.New(slog.DiscardHandler), []string{roleKyusu}, addressA)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		assert.NoError(t, <-done)
+	})
+	require.Eventually(t, func() bool { return len(addresses(t, reader, roleKyusu)) == 1 }, 5*time.Second, 20*time.Millisecond)
+
+	db.Hang()
+	require.Eventually(t, func() bool { return db.Hung() > 0 }, 2*registry.HeartbeatInterval, 20*time.Millisecond)
+	db.Up()
+	clk.Advance(2 * registry.AliveTTL)
+	require.Empty(t, addresses(t, reader, roleKyusu))
+	require.Eventually(t, func() bool { return len(addresses(t, reader, roleKyusu)) == 1 }, 4*registry.HeartbeatInterval, 20*time.Millisecond)
+}

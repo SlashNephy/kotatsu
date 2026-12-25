@@ -224,6 +224,46 @@ func (q *Queries) GetReservationByProgram(ctx context.Context, arg GetReservatio
 	return i, err
 }
 
+const getReservationForUpdate = `-- name: GetReservationForUpdate :one
+SELECT id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE id = $1 FOR UPDATE
+`
+
+// 読んでから書き換えるまでの間に、追従やほかのユーザーが書き換えないよう、行をロックする。
+func (q *Queries) GetReservationForUpdate(ctx context.Context, id uuid.UUID) (Reservation, error) {
+	row := q.db.QueryRow(ctx, getReservationForUpdate, id)
+	var i Reservation
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.ServiceID,
+		&i.EventID,
+		&i.StartAt,
+		&i.EndAt,
+		&i.Name,
+		&i.ReservedName,
+		&i.Description,
+		&i.Extended,
+		&i.Genres,
+		&i.Enabled,
+		&i.FollowEventRelay,
+		&i.Settings,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+		&i.AssignmentState,
+		&i.AssignedTuner,
+		&i.PlannedStartAt,
+		&i.PlannedEndAt,
+		&i.AssignmentPeers,
+		&i.RelayedFrom,
+		&i.DisabledReason,
+		&i.DisabledServiceID,
+		&i.EpisodeRecheckWaived,
+	)
+	return i, err
+}
+
 const insertProgramReservation = `-- name: InsertProgramReservation :one
 INSERT INTO reservations (
   id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres,
@@ -585,33 +625,58 @@ func (q *Queries) ListReservationsByPrograms(ctx context.Context, arg ListReserv
 	return items, nil
 }
 
-const promoteRuleReservation = `-- name: PromoteRuleReservation :execrows
+const promoteReservation = `-- name: PromoteReservation :execrows
 UPDATE reservations
 SET kind = 'program', enabled = true, disabled_reason = NULL, disabled_service_id = NULL,
   follow_event_relay = $1, settings = $2, updated_at = $3, updated_by = $4
-WHERE service_id = $5 AND event_id = $6 AND kind = 'rule'
+WHERE service_id = $5 AND event_id = $6 AND (kind = 'rule' OR ($7::boolean AND NOT enabled))
 `
 
-type PromoteRuleReservationParams struct {
+type PromoteReservationParams struct {
 	FollowEventRelay bool
 	Settings         []byte
 	Now              time.Time
 	UpdatedBy        *uuid.UUID
 	ServiceID        int64
 	EventID          *int64
+	EnableExisting   bool
 }
 
-// ルール予約を、手動の番組予約に切り替え、手動の設定を書き込む (設計書 4.1)。無効にしたルール予約も、有効に戻す。
+// ルール予約を、有効な手動の番組予約にし、手動の設定を書き込む (設計書 4.1)。有効な手動の予約は変えない。
+// enable_existing なら、無効にした手動予約とリレー予約も、同じく有効に戻す。
 // Kotatsu が無効にした理由も消す (#1500)。一致したルールとの関連は残す。
-func (q *Queries) PromoteRuleReservation(ctx context.Context, arg PromoteRuleReservationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, promoteRuleReservation,
+func (q *Queries) PromoteReservation(ctx context.Context, arg PromoteReservationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, promoteReservation,
 		arg.FollowEventRelay,
 		arg.Settings,
 		arg.Now,
 		arg.UpdatedBy,
 		arg.ServiceID,
 		arg.EventID,
+		arg.EnableExisting,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revertToDisabledRuleReservation = `-- name: RevertToDisabledRuleReservation :execrows
+UPDATE reservations SET kind = 'rule', enabled = false, settings = '{}', updated_at = $1, updated_by = $2
+WHERE id = $3 AND kind = 'program' AND relayed_from IS NULL
+  AND EXISTS (SELECT 1 FROM reservation_rules rr WHERE rr.reservation_id = reservations.id)
+`
+
+type RevertToDisabledRuleReservationParams struct {
+	Now       time.Time
+	UpdatedBy *uuid.UUID
+	ID        uuid.UUID
+}
+
+// ルールにも一致する手動の番組予約を、無効にしたルール予約に戻す (設計書 4.3)。ルール予約は設定の上書きを持たない。
+// リレー予約と、ルールに一致していない予約は変えない。
+func (q *Queries) RevertToDisabledRuleReservation(ctx context.Context, arg RevertToDisabledRuleReservationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revertToDisabledRuleReservation, arg.Now, arg.UpdatedBy, arg.ID)
 	if err != nil {
 		return 0, err
 	}
