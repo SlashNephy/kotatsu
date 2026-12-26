@@ -454,6 +454,16 @@ export const Skipped: Story = {
   args: { url: '/reservations?skipped=true', overrides: withSkipped },
 };
 
+// 視聴者ロールのユーザーが開いたとき。予約のボタンを出さず、予約を作るのは管理者かメンバーだと案内する。
+export const SkippedViewer: Story = {
+  args: {
+    url: '/reservations?skipped=true',
+    overrides: merge(withSkipped, (root) => ({
+      viewer: () => ({ ...call<Node>(root, 'viewer'), role: 'VIEWER' }),
+    })),
+  },
+};
+
 // スキップした番組を予約できなかったとき。
 export const SkippedReserveError: Story = {
   args: {

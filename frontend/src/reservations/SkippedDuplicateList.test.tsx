@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter } from '../test/route';
@@ -30,6 +30,7 @@ describe('重複でスキップした理由 (#1498)', () => {
   test('スキップした理由ごとに、録った放送局と日時か、代わりに録る放送を出す', async () => {
     const environment = createTestEnvironment(() => ({
       data: {
+        viewer: { id: 'User:1', role: 'MEMBER' },
         skippedDuplicates: [
           {
             program: program('Program:1', '夜のニュース', 'こたつテスト1', '2026-11-20T12:00:00Z'),
@@ -107,6 +108,7 @@ describe('前のエピソードの理由 (#1499)', () => {
   test('前のエピソードとしてスキップした番組に、一番大きい話数を出す', async () => {
     const environment = createTestEnvironment(() => ({
       data: {
+        viewer: { id: 'User:1', role: 'MEMBER' },
         skippedDuplicates: [
           {
             program: program('Program:6', '灯台の地図 #2', 'こたつテスト1', '2026-11-20T12:00:00Z'),
@@ -139,6 +141,7 @@ describe('録った録画を開く (#2559)', () => {
     });
     const environment = createTestEnvironment(() => ({
       data: {
+        viewer: { id: 'User:1', role: 'MEMBER' },
         skippedDuplicates: [
           {
             program: program('Program:1', '灯台の地図 #2', 'こたつテスト1', '2026-11-20T12:00:00Z'),
@@ -167,5 +170,62 @@ describe('録った録画を開く (#2559)', () => {
     expect(links).toHaveLength(1);
     expect(links[0]!.getAttribute('href')).toBe('/recordings/Recording%3A1');
     expect(screen.getAllByText('録った録画は残っていません')).toHaveLength(1);
+  });
+});
+
+describe('ロールごとの予約の操作', () => {
+  // renderAs は、スキップした番組が 1 つある一覧を、role のユーザーで出す。reserved は、予約しようとした番組の ID。
+  async function renderAs(role: string) {
+    const reserved: unknown[] = [];
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'SkippedDuplicateListReserveMutation') {
+        reserved.push(variables['program']);
+
+        return { data: { createProgramReservation: { id: 'Reservation:1' } } };
+      }
+
+      return {
+        data: {
+          viewer: { id: 'User:1', role },
+          skippedDuplicates: [
+            {
+              program: program(
+                'Program:1',
+                '夜のニュース',
+                'こたつテスト1',
+                '2026-11-20T12:00:00Z',
+              ),
+              rules,
+              reason: 'DUPLICATE_TITLE',
+              lastRecordedAt: '2026-11-18T13:00:00Z',
+              recorded: null,
+              instead: null,
+              laterEpisode: null,
+            },
+          ],
+        },
+      };
+    });
+    await renderWithRouter(<SkippedDuplicateList />, environment);
+    await screen.findByText('灯台の地図 に一致。2026/11/18 に録画済み');
+
+    return reserved;
+  }
+
+  test('視聴者には、サーバーが拒否する予約のボタンも、手動で予約する案内も出さない', async () => {
+    await renderAs('VIEWER');
+
+    expect(screen.queryByRole('button', { name: '予約する' })).toBeNull();
+    expect(screen.queryByText(/手動で予約できます/)).toBeNull();
+    expect(screen.getByText(/録り直したい番組の予約は、管理者かメンバーが作ります$/)).toBeDefined();
+  });
+
+  test.each(['MEMBER', 'ADMIN'])('%s は、案内を読んで予約できる', async (role) => {
+    const reserved = await renderAs(role);
+
+    expect(screen.getByText(/手動で予約できます/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '予約する' }));
+
+    await waitFor(() => expect(reserved).toEqual(['Program:1']));
   });
 });

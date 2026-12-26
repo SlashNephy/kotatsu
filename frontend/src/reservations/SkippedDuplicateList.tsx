@@ -30,6 +30,7 @@ const dateFormat = zonedFormat({ year: 'numeric', month: 'numeric', day: 'numeri
 
 // SkippedDuplicateList は、ルールに一致したが、重複の回避、同じエピソードをまとめる設定、前のエピソードを録らない設定で予約しなかった番組の一覧
 // (設計書 4.4、#469、#1498、#1499)。録り直したい番組は、ここから手動で予約する。手動予約は、これらの対象にならない。
+// 視聴者ロールのユーザーは予約を作れないので、一覧だけを出す (設計書 9.7)。
 export function SkippedDuplicateList() {
   const { t } = useTranslation();
   // 予約やルールが変わったら、読み直す。
@@ -38,6 +39,9 @@ export function SkippedDuplicateList() {
   const data = useLazyLoadQuery<SkippedDuplicateListQuery>(
     graphql`
       query SkippedDuplicateListQuery {
+        viewer {
+          role
+        }
         skippedDuplicates {
           program {
             id
@@ -91,6 +95,7 @@ export function SkippedDuplicateList() {
       }
     }
   `);
+  const canEdit = data.viewer.role !== 'VIEWER';
   const [failed, setFailed] = useState(false);
   const [reservingId, setReservingId] = useState<string | null>(null);
 
@@ -119,7 +124,7 @@ export function SkippedDuplicateList() {
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed">
-        {t('reservations.skipped.description')}
+        {t(canEdit ? 'reservations.skipped.description' : 'reservations.skipped.descriptionViewer')}
       </Text>
       {failed && (
         <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(false)}>
@@ -256,16 +261,18 @@ export function SkippedDuplicateList() {
                       ))}
                     </Group>
                   </Stack>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    flex="none"
-                    loading={reserving && reservingId === program.id}
-                    disabled={reserving && reservingId !== program.id}
-                    onClick={() => onReserve(program.id)}
-                  >
-                    {t('reservations.skipped.reserve')}
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      size="xs"
+                      variant="default"
+                      flex="none"
+                      loading={reserving && reservingId === program.id}
+                      disabled={reserving && reservingId !== program.id}
+                      onClick={() => onReserve(program.id)}
+                    >
+                      {t('reservations.skipped.reserve')}
+                    </Button>
+                  )}
                 </Group>
               </Card>
             );

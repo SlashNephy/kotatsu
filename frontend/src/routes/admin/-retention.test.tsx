@@ -10,9 +10,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function settingsResponse() {
+function settingsResponse(role = 'ADMIN') {
   return {
     data: {
+      viewer: { id: 'User:1', role },
       systemSettings: {
         archiveRetentionDays: 30,
         notificationRetentionDays: 90,
@@ -44,6 +45,20 @@ function field(index: number): HTMLElement {
 
   return input;
 }
+
+// 保持期間は全員が読めるので、サーバーは画面の問い合わせを拒否しない。変えられるのは管理者だけ。
+describe('管理者でないユーザー', () => {
+  test.each(['MEMBER', 'VIEWER'])(
+    '%s が URL を直接開くと、入力欄を出さずに、管理者だけが使えることを示す',
+    async (role) => {
+      const environment = createTestEnvironment(() => settingsResponse(role));
+      await renderRoute(Route, '/admin/retention', '/admin/retention', environment);
+
+      expect(await screen.findByText('この画面は管理者だけが使えます')).toBeDefined();
+      expect(screen.queryByRole('textbox')).toBeNull();
+    },
+  );
+});
 
 describe('保持期間 (#1452)', () => {
   test('触っていない欄は、読み直した値に合わせる', async () => {
