@@ -138,6 +138,62 @@ func TestMoveThroughLinkedDirectory(t *testing.T) {
 	assert.FileExists(t, filepath.Join(mount, "real", "a.m2ts"))
 }
 
+// TestMoveKeepsLinkedDirectories は、プールの中を指すシンボリックリンクの下から録画を移しても、リンクを消さないことを確認する (#3281)。
+func TestMoveKeepsLinkedDirectories(t *testing.T) {
+	t.Parallel()
+
+	const target, link, linked, moved = "disk2", "link", "link/a.m2ts", "moved.m2ts"
+	tests := []struct {
+		name string
+		// from は、移す前のファイル。want は、移した後のファイル。
+		from, want string
+		move       func(store *kago.Store) error
+	}{
+		{name: "BeginMove で移して Finish で終える", from: linked, want: moved, move: func(store *kago.Store) error {
+			move, err := store.BeginMove(poolMain, linked, moved)
+			if err != nil {
+				return err
+			}
+
+			return move.Finish()
+		}},
+		{name: "BeginRename で移して Finish で終える", from: linked, want: moved, move: func(store *kago.Store) error {
+			move, err := store.BeginRename(poolMain, linked, "", moved, 1)
+			if err != nil {
+				return err
+			}
+
+			return move.Finish()
+		}},
+		{name: "リンクの下に移して Undo で戻す", from: moved, want: moved, move: func(store *kago.Store) error {
+			move, err := store.BeginMove(poolMain, moved, linked)
+			if err != nil {
+				return err
+			}
+
+			return move.Undo()
+		}},
+		{name: "Restore で戻す", from: linked, want: moved, move: func(store *kago.Store) error {
+			return store.Restore(poolMain, linked, moved)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mount := t.TempDir()
+			linkDirectory(t, mount, target, link)
+			require.NoError(t, os.WriteFile(filepath.Join(mount, tt.from), []byte("recording"), 0o600))
+
+			require.NoError(t, tt.move(kago.New(map[string]string{poolMain: mount}, nil)))
+
+			assert.FileExists(t, filepath.Join(mount, tt.want))
+			assertLinkedDirectory(t, mount, target, link)
+			assert.NoFileExists(t, filepath.Join(mount, linked))
+		})
+	}
+}
+
 // TestMoveWithoutHardLinks は、ハードリンクを作れないときは、すぐに名前を変え、終えることも戻すこともできることを確認する。
 // ハードリンクを作れないものとして、ディレクトリを移す。
 func TestMoveWithoutHardLinks(t *testing.T) {
