@@ -60,7 +60,8 @@ func (q *Queries) InsertRelayedReservation(ctx context.Context, arg InsertRelaye
 const listFinishedReservations = `-- name: ListFinishedReservations :many
 SELECT r.id
 FROM reservations r
-WHERE greatest(r.planned_end_at, r.end_at) <= $1::timestamptz
+LEFT JOIN recordings recorded ON recorded.reservation_id = r.id
+WHERE greatest(r.planned_end_at, r.end_at, recorded.overtime_until) <= $1::timestamptz
   AND NOT EXISTS (SELECT 1 FROM recording_assignments a WHERE a.reservation_id = r.id AND a.state <> 'finished')
   AND NOT EXISTS (SELECT 1 FROM recordings rec WHERE rec.reservation_id = r.id AND rec.state = 'recording')
 ORDER BY r.id
@@ -69,6 +70,7 @@ ORDER BY r.id
 // 放送が終わって before より前に録画の予定の終わりが過ぎ、録画も終わった予約。
 // 担当が終わっていないか、録画中の録画があれば、引き継ぎや延長の途中なので含めない。
 // 割り当ての後に放送が延びると、予定の終わりより番組の終わりが後になるので、遅いほうで比較する。
+// 延長した録画では、延長した終わりとも比較する。終わった後も ListReservationsToRelay でリレー先を待つためである。
 func (q *Queries) ListFinishedReservations(ctx context.Context, before time.Time) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listFinishedReservations, before)
 	if err != nil {
@@ -181,8 +183,9 @@ SELECT r.id, r.kind, r.service_id, r.settings,
   p.related_items AS program_related_items
 FROM reservations r
 JOIN programs p ON p.service_id = r.service_id AND p.event_id = r.event_id
+LEFT JOIN recordings rec ON rec.reservation_id = r.id
 WHERE r.event_id IS NOT NULL AND r.enabled AND r.follow_event_relay
-  AND coalesce(r.planned_end_at, r.end_at) > $1::timestamptz
+  AND greatest(coalesce(r.planned_end_at, r.end_at), rec.overtime_until) > $1::timestamptz
   AND p.start_at < coalesce(r.planned_end_at, r.end_at)
   AND p.related_items @> '[{"type": "relay"}]'::jsonb
 ORDER BY r.id
@@ -200,6 +203,8 @@ type ListReservationsToRelayRow struct {
 // イベントリレーで別のサービスに続く番組の、有効で追従する予約と、その番組の関連。
 // 延長で臨時のサブチャンネルへ移るときは、移る先の番組が、移った時点で初めて EPG に出ることがあるので、
 // 予約の終わりが過ぎても、終わりが since より後の予約は追う (#639)。EID が再利用された番組 (予約の終わりより後に始まる) は除く。
+// 予約の終わりは、過ぎると延長しても動かないので、延長した録画では、録画に残した延長した終わりとの遅いほうで比較する。
+// 録画が終わった直後にリレー先が出ることがあるので、録画の状態では絞らない。
 func (q *Queries) ListReservationsToRelay(ctx context.Context, since time.Time) ([]ListReservationsToRelayRow, error) {
 	rows, err := q.db.Query(ctx, listReservationsToRelay, since)
 	if err != nil {
