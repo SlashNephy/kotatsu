@@ -6,7 +6,7 @@ import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
-import { createFailingEnvironment, renderRoute } from '../../test/route';
+import { createDemoEnvironment, createFailingEnvironment, renderRoute } from '../../test/route';
 import { Route } from './$ruleId';
 
 afterEach(() => {
@@ -21,13 +21,44 @@ describe('RulePage', () => {
     const { environment, requested } = createFailingEnvironment('Rule:1');
     const { router } = await renderRoute(Route, '/rules/$ruleId', '/rules/Rule:1', environment);
     expect(
-      await screen.findByText('読み込めませんでした。時間をおいてやり直してください'),
+      await screen.findByText('読み込めませんでした。時間をおいてやり直してください。'),
     ).toBeTruthy();
 
     await act(() => router.navigate({ to: '/rules/$ruleId', params: { ruleId: 'Rule:2' } }));
 
-    expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください')).toBeNull();
+    expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください。')).toBeNull();
     expect(requested.some((variables) => variables.includes('Rule:2'))).toBe(true);
+  });
+
+  test('ファイル名のテンプレートが誤っていれば保存させず、直せば保存できる', async () => {
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { addEventListener: () => undefined, removeEventListener: () => undefined },
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, 'fonts');
+    });
+    let id = '';
+    const environment = createDemoEnvironment((root) => {
+      id = (root['rules'] as () => { id: string }[])()[0]!.id;
+
+      return {
+        previewFileName: ({ template }: { template: string }) =>
+          template === '{{'
+            ? { fileName: null, error: '1: unclosed action' }
+            : { fileName: 'x.m2ts', error: null },
+      };
+    });
+    await renderRoute(Route, '/rules/$ruleId', `/rules/${id}`, environment);
+    const template = await screen.findByRole('textbox', { name: 'ファイル名のテンプレート' });
+    const save = () => screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
+    expect(save().disabled).toBe(false);
+
+    fireEvent.change(template, { target: { value: '{{' } });
+    await waitFor(() => expect(save().disabled).toBe(true));
+
+    fireEvent.change(template, { target: { value: '{{.Name}}' } });
+    expect(save().disabled).toBe(false);
   });
 
   test('その場で新しいグループを作って選び、保存するとルールがそのグループに入る (#1493)', async () => {
@@ -74,7 +105,7 @@ describe('RulePage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
       target: { value: '深夜アニメ' },
     });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'グループを作る' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'グループを作成' })));
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'グループ' })).toHaveProperty(
         'value',

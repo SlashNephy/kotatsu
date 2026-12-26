@@ -70,8 +70,9 @@ describe('RecordingPage', () => {
     expect(await screen.findByText('まだ解析していません')).toBeTruthy();
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 
-    // まだ解析していない録画では、「CMの区間」のカードのボタンから頼む。
-    fireEvent.click(screen.getByRole('button', { name: 'CMの区間を解析する' }));
+    // 「CMの区間」のカードの三点のメニューから頼む。
+    fireEvent.click(screen.getByRole('button', { name: 'CMの区間のほかの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'CMの区間を解析する' }));
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText('解析を待っています')).toBeTruthy();
 

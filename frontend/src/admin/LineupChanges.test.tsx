@@ -91,7 +91,7 @@ describe('LineupChanges', () => {
     await renderWithRouter(<LineupChanges />, environment);
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      '既読にできませんでした。時間をおいてやり直してください',
+      '既読にできませんでした。時間をおいてやり直してください。',
     );
   });
 });

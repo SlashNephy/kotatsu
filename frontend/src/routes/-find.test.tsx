@@ -99,7 +99,7 @@ describe('FindPage', () => {
     expect(
       (
         screen.getByRole('textbox', {
-          name: '番組、録画、ライブラリ、予約、ルールを探す',
+          name: '番組、録画、ライブラリ、予約、ルールを検索',
         }) as HTMLInputElement
       ).value,
     ).toBe('こたつ探偵');
@@ -149,7 +149,7 @@ describe('FindPage', () => {
 
     for (const name of ['番組', '視聴予約']) {
       const section = await screen.findByRole('region', { name });
-      expect(within(section).getByText(/〜/).textContent).toMatch(/ \d{2}:\d{2}〜終了未定/);
+      expect(within(section).getByText(/〜/).textContent).toMatch(/ \d{2}:\d{2} 〜 終了未定/);
     }
   });
 });

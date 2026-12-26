@@ -9,13 +9,14 @@ import { EmptyState, HighlightedText, ProgramTitle, zonedFormat } from '../futon
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { RecordingThumbnail } from '../recordings/RecordingThumbnail';
-import { stateColor, stateKey } from '../recordings/states';
+import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
 import type { SiteSearchResults_search$key } from './__generated__/SiteSearchResults_search.graphql';
 import classes from './SiteSearchResults.module.css';
 import { siteSearchKeywords } from './siteSearch';
 import { SiteSearchLibraryFiles } from './SiteSearchLibraryFiles';
 import { Row, SectionView, type Section } from './SiteSearchSection';
 import { startSearchState } from './searchParams';
+import { ReservedBadge } from '../reservations/ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -215,11 +216,7 @@ export function SiteSearchResults({
           title={<ProgramTitle name={node.name} highlights={highlights} />}
           meta={broadcast(node.startAt, null, node.service)}
           badges={
-            node.state === 'COMPLETED' ? null : (
-              <Badge size="xs" variant="light" color={stateColor(node.state)}>
-                {t(stateKey(node.state))}
-              </Badge>
-            )
+            node.state === 'COMPLETED' ? null : <RecordingStateBadge state={node.state} size="xs" />
           }
         />
       )),
@@ -362,11 +359,7 @@ export function SiteSearchResults({
           badges={
             node.reservation == null && !node.watchReserved ? null : (
               <>
-                {node.reservation != null && (
-                  <Badge size="xs" variant="light" color="mikan">
-                    {t('search.site.reserved')}
-                  </Badge>
-                )}
+                {node.reservation != null && <ReservedBadge size="xs" />}
                 {node.watchReserved && (
                   <Badge size="xs" variant="light" color="gray">
                     {t('search.site.watchReserved')}
@@ -437,7 +430,7 @@ function Broadcast({
     <Text size="xs" c="dimmed" truncate>
       {dateTimeFormat.format(Date.parse(start))}
       {end !== null &&
-        `〜${endUndecided ? t('guide.detail.endUndecided') : timeFormat.format(Date.parse(end))}`}
+        ` 〜 ${endUndecided ? t('guide.detail.endUndecided') : timeFormat.format(Date.parse(end))}`}
       <span className={classes.separator} aria-hidden>
         ·
       </span>

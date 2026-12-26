@@ -7,6 +7,8 @@ import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { ColorSchemeToggle } from '../futon';
 import { authApi } from './api';
+import { rememberLineupAlert } from '../notifications/lineupAlerts';
+import { browserStorage } from '../yunomi/volume';
 import { unsubscribeDevicePush } from './logout';
 import { formatVersion } from './version';
 import { mutate } from '../settings/mutate';
@@ -69,6 +71,8 @@ export function UserMenu() {
       await removeAllOfflineRecordings().catch(() => {});
     }
     // ログアウトに失敗しても (セッションが切れているときなど)、ログインの画面へ移す。
+    // 次に開いた人のログインの画面に、前の管理者へのお知らせを出さない。
+    rememberLineupAlert(browserStorage(), null);
     void authApi.logout().finally(() => window.location.assign(`${import.meta.env.BASE_URL}login`));
   };
 

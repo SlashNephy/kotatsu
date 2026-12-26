@@ -6,7 +6,7 @@ import { graphql } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, ProgramTitle, zonedFormat } from '../futon';
+import { EmptyState, ProgramTitle, zonedFormat, DateText } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { WatchReserveButton } from './WatchReserveButton';
@@ -91,14 +91,14 @@ export function WatchReservationList() {
                     </Anchor>
                   </Text>
                   <Group gap="xs">
-                    <Text size="xs" c="dimmed">
+                    <DateText range>
                       {t('range', {
                         from: dateTimeFormat.format(start),
                         to: program.endUndecided
                           ? t('guide.detail.endUndecided')
                           : timeFormat.format(Date.parse(program.endAt)),
                       })}
-                    </Text>
+                    </DateText>
                     <Text size="xs">
                       <ServiceLabel name={program.service.name} logoUrl={program.service.logoUrl} />
                     </Text>
