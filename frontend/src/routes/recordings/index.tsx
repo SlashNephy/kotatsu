@@ -79,6 +79,7 @@ import {
   type RecordingFilterForm,
   type RecordingListSearch,
 } from '../../recordings/listSearch';
+import { recordingCellRows } from '../../recordings/cardRows';
 import { RecordingCard } from '../../recordings/RecordingCard';
 import { recordingStates, stateKey } from '../../recordings/states';
 import { graphQLErrorDetails } from '../../relay/environment';
@@ -562,17 +563,6 @@ function RecordingGridError({ error, retry }: { error: Error; retry: () => void 
 // recordingChannels は、録画の一覧に関わるデータの種類。
 const recordingChannels: readonly ChangeChannel[] = ['RECORDINGS'];
 
-// captionedCell は、カードと、その下の当たった字幕を、横に並ぶ録画と 2 行に分けて揃えるスタイル。
-// 字幕の数は録画ごとに違うので、行を分けないと、字幕の少ない録画のカードが縦に伸びて、中が空く。
-const captionedCell = {
-  display: 'grid',
-  gridRow: 'span 2',
-  gridTemplateRows: 'subgrid',
-  // 1fr だと、長い番組名でカラムが広がる。
-  gridTemplateColumns: 'minmax(0, 1fr)',
-  rowGap: 0,
-} as const;
-
 // RecordingGrid は、絞り込んだ録画のグリッド。続きは、同じ絞り込みで、カーソルから読む。
 function RecordingGrid({
   filter,
@@ -682,8 +672,6 @@ function RecordingGrid({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
-  // 字幕の文で探したときは、カードの下に当たった字幕を並べる。
-  const captioned = recordings.some(({ captionMatches }) => captionMatches.length > 0);
   // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
   // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
   // 予約の一覧 (#2339) と同じく、一覧から消えても選んだことは残し、一覧に戻ればまた選んだ状態で出す。
@@ -781,6 +769,9 @@ function RecordingGrid({
         <SimpleGrid
           cols={{ base: 2, sm: 3, lg: 4 }}
           spacing="sm"
+          // カードの行をグリッドの行に合わせるので、行の間は空けず、カードの下に余白を付ける。
+          verticalSpacing={0}
+          mb="calc(-1 * var(--mantine-spacing-sm))"
           aria-busy={stale}
           opacity={stale ? 0.6 : 1}
         >
@@ -791,20 +782,15 @@ function RecordingGrid({
               <Box
                 key={recording.id}
                 pos="relative"
-                style={captioned ? captionedCell : undefined}
+                mb="sm"
+                style={recordingCellRows}
                 data-watched-card
               >
                 {/* 選んでいる間は、カードのリンクにキーボードでも移れないようにし、選ぶ操作だけを受ける。 */}
-                <Box
-                  inert={selecting}
-                  style={
-                    captioned
-                      ? captionedCell
-                      : { display: 'flex', flexDirection: 'column', height: '100%' }
-                  }
-                >
+                <Box inert={selecting} style={recordingCellRows}>
                   <RecordingCard
                     recording={recording}
+                    aligned
                     highlights={nameHighlights(filter.keywords)}
                     listSearch={listSearch}
                     onOpen={() => setOpened(recording.id)}
