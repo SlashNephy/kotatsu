@@ -444,7 +444,7 @@ func TestResolveUnnumberedNeighbors(t *testing.T) {
 
 	const (
 		weekly   = "港町の灯台で暮らす二人が、毎週一つずつ古い地図の謎を解いていく物語をお届けします。どうぞお楽しみに。"
-		overseas = work + " 海外版 #4"
+		remaster = work + " リマスター #4"
 	)
 	type item struct {
 		name, description string
@@ -487,17 +487,17 @@ func TestResolveUnnumberedNeighbors(t *testing.T) {
 			// 別の話数の放送と概要が同じなら毎週同じ番組紹介なので、概要の一致でシリーズ名の違いを緩めない。
 			name:     "a weekly summary shared with a range",
 			recorded: []item{{name: ep4, description: weekly}, {name: work + " #1~#3", description: weekly}},
-			target:   item{name: overseas, description: weekly},
+			target:   item{name: remaster, description: weekly},
 		},
 		{
 			name:     "a weekly summary shared with separated episodes",
 			recorded: []item{{name: ep4, description: weekly}, {name: work + " #1 霧笛 #2 潮騒", description: weekly}},
-			target:   item{name: overseas, description: weekly},
+			target:   item{name: remaster, description: weekly},
 		},
 		{
 			name:     "a weekly summary shared with a decimal episode",
 			recorded: []item{{name: ep4, description: weekly}, {name: work + " #3.5", description: weekly}},
-			target:   item{name: overseas, description: weekly},
+			target:   item{name: remaster, description: weekly},
 		},
 	}
 	for _, tt := range tests {
