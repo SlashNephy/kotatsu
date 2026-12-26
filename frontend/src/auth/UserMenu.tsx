@@ -11,9 +11,9 @@ import { unsubscribeDevicePush } from './logout';
 import { formatVersion } from './version';
 import { mutate } from '../settings/mutate';
 import {
-  refreshOfflineRecordings,
+  countOfflineRecordings,
   removeAllOfflineRecordings,
-  savedOfflineRecordings,
+  type OfflineCounts,
 } from '../offline/store';
 import type { UserMenuQuery } from './__generated__/UserMenuQuery.graphql';
 import type { UserMenuUnsubscribeMutation } from './__generated__/UserMenuUnsubscribeMutation.graphql';
@@ -46,8 +46,8 @@ export function UserMenu() {
   // 新しいバージョンは、管理者にだけ届く (#506)。
   const latest = data.version.latestRelease;
   const environment = useRelayEnvironment();
-  // 端末に保存した録画があるときに、消すかどうかを尋ねるダイアログ (#1365)。
-  const [savedCount, setSavedCount] = useState<number | null>(null);
+  // 端末に保存した録画か、保存している途中のものがあるときに、消すかどうかを尋ねるダイアログ (#1365)。
+  const [offline, setOffline] = useState<OfflineCounts | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
   // logout は、この端末の購読を解除してからログアウトする。removeOffline なら、端末に保存した録画も消す。
@@ -73,27 +73,29 @@ export function UserMenu() {
   };
 
   const requestLogout = () => {
-    // 一覧を読み直してから、保存した録画の有無で分ける。読めない端末では、保存した録画はない。
-    void refreshOfflineRecordings()
-      .catch(() => {})
-      .then(() => {
-        const count = savedOfflineRecordings().length;
-        if (count > 0) {
-          setSavedCount(count);
-        } else {
-          void logout(false);
-        }
-      });
+    // 保存している途中のものも、ログアウトした後に保存し終えると、この端末を使う人が見られるので、同じく尋ねる。
+    void countOfflineRecordings().then((counts) => {
+      if (counts.saved + counts.saving > 0) {
+        setOffline(counts);
+      } else {
+        void logout(false);
+      }
+    });
   };
 
   return (
     <>
-      {savedCount !== null && (
-        <Modal opened onClose={() => setSavedCount(null)} title={t('auth.logoutOfflineTitle')}>
+      {offline !== null && (
+        <Modal opened onClose={() => setOffline(null)} title={t('auth.logoutOfflineTitle')}>
           <Stack>
-            <Text size="sm">{t('auth.logoutOfflineDescription', { count: savedCount })}</Text>
+            {offline.saved > 0 && (
+              <Text size="sm">{t('auth.logoutOfflineDescription', { count: offline.saved })}</Text>
+            )}
+            {offline.saving > 0 && (
+              <Text size="sm">{t('auth.logoutOfflineSaving', { count: offline.saving })}</Text>
+            )}
             <Group justify="flex-end">
-              <Button variant="default" disabled={loggingOut} onClick={() => setSavedCount(null)}>
+              <Button variant="default" disabled={loggingOut} onClick={() => setOffline(null)}>
                 {t('reservations.cancel')}
               </Button>
               <Button variant="default" disabled={loggingOut} onClick={() => void logout(false)}>

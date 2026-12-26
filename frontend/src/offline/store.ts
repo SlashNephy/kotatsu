@@ -949,6 +949,33 @@ export function savedOfflineRecordings(): readonly OfflineMeta[] {
   return snapshot.saved ?? [];
 }
 
+// OfflineCounts は、端末に置いた録画の件数。saved は保存し終えたもの、saving は保存している途中のもの。
+export type OfflineCounts = { saved: number; saving: number };
+
+// countOfflineRecordings は、端末に置いた録画を、一覧を読み直してから数える。saving には、このタブが保存しているもののほかに、
+// ほかのタブとブラウザ (Background Fetch) が保存しているものと、止まったが続きから保存できるもの (#2837) も入れる。
+// 一覧を読み直すと書きかけの残りは消えるので、その後に meta.json のないディレクトリがあれば、保存している途中とみなす。
+export async function countOfflineRecordings(): Promise<OfflineCounts> {
+  // このタブが保存し始めたばかりのものは、まだディレクトリがない。
+  const saving = new Set(controllers.keys());
+  try {
+    await refreshOfflineRecordings();
+    for await (const [name, handle] of (await rootDirectory()).entries()) {
+      if (handle.kind === 'directory') {
+        saving.add(name);
+      }
+    }
+  } catch {
+    // 端末の保存先を読めなければ、保存した録画はない。
+  }
+  const saved = savedOfflineRecordings();
+  for (const { id } of saved) {
+    saving.delete(id);
+  }
+
+  return { saved: saved.length, saving: saving.size };
+}
+
 // useOfflineRecordings は、保存した録画の一覧と、保存している録画の進み具合を返す。
 // 画面を移っても保存は続くので、状態はモジュールに持つ。タブを閉じると、このタブが受け取っている保存は止まり、次に開いたときに
 // 続きから保存する。ブラウザが受け取っている保存 (Background Fetch) は、タブを閉じても続く (#2837)。

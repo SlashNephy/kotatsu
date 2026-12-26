@@ -175,6 +175,7 @@
     "logout": "ログアウト",
     "logoutOfflineTitle": "端末に保存した録画も消しますか？",
     "logoutOfflineDescription": "この端末に{{count}}件の録画が保存されています。残すと、ログアウトした後も、この端末を使う人が見られます",
+    "logoutOfflineSaving": "この端末に{{count}}件の録画を保存している途中です。残すと、保存し終えた後に、この端末を使う人が見られます",
     "logoutKeepOffline": "残してログアウト",
     "logoutRemoveOffline": "消してログアウト",
     "errors": {

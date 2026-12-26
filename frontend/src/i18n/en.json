@@ -177,6 +177,9 @@
     "logout": "Log out",
     "logoutOfflineTitle": "Also delete recordings saved on this device?",
     "logoutOfflineDescription": "{{count}} recordings are saved on this device. If you keep them, anyone using this device can watch them after you log out.",
+    "logoutOfflineSaving": "{{count}} recordings are still being saved to this device. If you keep them, anyone using this device can watch them once they have finished saving.",
+    "logoutOfflineSaving_one": "{{count}} recording is still being saved to this device. If you keep it, anyone using this device can watch it once it has finished saving.",
+    "logoutOfflineSaving_other": "{{count}} recordings are still being saved to this device. If you keep them, anyone using this device can watch them once they have finished saving.",
     "logoutKeepOffline": "Keep and log out",
     "logoutRemoveOffline": "Delete and log out",
     "errors": {
