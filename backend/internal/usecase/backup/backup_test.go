@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -369,6 +370,75 @@ func TestRestoreRejects(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRestoreFailureExplainsNextStep は、戻すのに失敗したときのエラーから、次に何をすればよいかが分かることを確認する (#3303)。
+// 使っている DB を誤って指したときに、その DB を消すよう案内しないことも確認する。
+func TestRestoreFailureExplainsNextStep(t *testing.T) {
+	t.Parallel()
+
+	const (
+		recreateHint  = "recreate the database before restoring again"
+		checkHint     = "check that this is the intended database"
+		leftoverHint  = "recreate this one only if a failed restore left these tables"
+		newDBHint     = "restore into a new empty database"
+		failedRestore = "the restore failed partway"
+	)
+	source := newDB(t)
+	sourceDir := t.TempDir()
+	insertSeed(t, source, sourceDir)
+	identity := newIdentity(t)
+	var buf bytes.Buffer
+	_, err := backup.Write(t.Context(), writeOptions(source, kago.New(nil, nil).WithDataDir(sourceDir)), &buf, []age.Recipient{identity.Recipient()})
+	require.NoError(t, err)
+	data := buf.Bytes()
+	restore := func(t *testing.T, target *pgxpool.Pool, data []byte, identity age.Identity) error {
+		t.Helper()
+		_, err := backup.Restore(t.Context(), restoreOptions(target, kago.New(nil, nil).WithDataDir(t.TempDir())), bytes.NewReader(data), []age.Identity{identity})
+
+		return err
+	}
+
+	t.Run("流し込みに失敗した後、同じ DB でやり直す", func(t *testing.T) {
+		t.Parallel()
+
+		target := newEmptyDB(t)
+		err := restore(t, target, data[:len(data)*3/4], identity)
+		require.ErrorContains(t, err, failedRestore)
+		require.ErrorContains(t, err, recreateHint)
+		// 失敗した理由も残す。
+		require.ErrorIs(t, err, backup.ErrInvalidBackup)
+
+		err = restore(t, target, data, identity)
+		require.ErrorIs(t, err, backup.ErrDatabaseNotEmpty)
+		require.ErrorContains(t, err, leftoverHint)
+	})
+
+	t.Run("使っている DB を指した", func(t *testing.T) {
+		t.Parallel()
+
+		target := newDB(t)
+		insertSeed(t, target, t.TempDir())
+		err := restore(t, target, data, identity)
+		require.ErrorIs(t, err, backup.ErrDatabaseNotEmpty)
+		// どの DB を指しているかを示し、確認と、別の空の DB に戻すことを先に案内する。
+		require.ErrorContains(t, err, strconv.Quote(target.Config().ConnConfig.Database))
+		require.ErrorContains(t, err, checkHint)
+		require.ErrorContains(t, err, newDBHint)
+		assert.NotContains(t, err.Error(), recreateHint)
+		assert.Less(t, strings.Index(err.Error(), checkHint), strings.Index(err.Error(), leftoverHint))
+	})
+
+	t.Run("DB を変える前に失敗した", func(t *testing.T) {
+		t.Parallel()
+
+		target := newEmptyDB(t)
+		err := restore(t, target, data, newIdentity(t))
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), recreateHint)
+		// 作り直さなくても、同じ DB に戻せる。
+		require.NoError(t, restore(t, target, data, identity))
+	})
 }
 
 // TestWriteCaptures は、キャプチャの行があるのにデータディレクトリがなければ出力せず、画像だけがなければ、行だけを出力して数えることを確認する。
