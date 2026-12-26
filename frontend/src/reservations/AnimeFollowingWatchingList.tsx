@@ -148,6 +148,7 @@ export function AnimeFollowingWatchingList() {
   };
   const onReserve = (programId: string) => {
     setFailed(null);
+    setCreated(null);
     setBusy(programId);
     reserve({
       variables: { program: programId },

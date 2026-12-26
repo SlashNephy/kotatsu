@@ -210,4 +210,40 @@ describe('通知のページの続き (#2544)', () => {
     expect(shown()).toEqual([3, 2, 1]);
     expect(screen.queryAllByText('新着')).toHaveLength(0);
   });
+
+  test('すべて既読にするのに失敗した後、やり直して成功したら、失敗の表示を消す', async () => {
+    let failing = true;
+    let marked = false;
+    const environment = createTestEnvironment((request) => {
+      if (request.name === 'NotificationListMarkAllMutation') {
+        if (failing) {
+          return new Error('failed');
+        }
+        marked = true;
+
+        return { data: { markAllNotificationsRead: true } };
+      }
+
+      return {
+        data: {
+          unreadNotificationCount: marked ? 0 : 20,
+          notifications: {
+            edges: range(120, 21),
+            pageInfo: { hasNextPage: true, endCursor: 'before:21' },
+          },
+        },
+      };
+    });
+    await renderWithRouter(<NotificationList first={100} pageable markRestAction />, environment);
+    fireEvent.click(await screen.findByRole('button', { name: 'すべて既読にする' }));
+    await screen.findByRole('alert');
+
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'すべて既読にする' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'すべて既読にする' })).toBeNull(),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

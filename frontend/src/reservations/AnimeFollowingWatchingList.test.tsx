@@ -122,4 +122,33 @@ describe('フォロー中の人が見ている作品 (#1968)', () => {
 
     expect(await screen.findByRole('link', { name: 'ルールを開く' })).toBeTruthy();
   });
+
+  test('ルールを作った後、放送の予約が失敗したら、ルールを作った表示を消す', async () => {
+    const environment = createTestEnvironment((request) => {
+      switch (request.name) {
+        case 'AnimeFollowingWatchingListCreateRuleMutation':
+          return {
+            data: { createAnimeFollowingWatchingRule: { id: 'Rule:1', name: '灯台の地図' } },
+          };
+        case 'AnimeFollowingWatchingListReserveMutation':
+          return new Error('failed');
+        default:
+          return {
+            data: {
+              viewer: { id: 'User:1', role: 'MEMBER' },
+              animeRecordSettings: connected,
+              animeFollowingWatching: { enabled: true, works: [work(2)] },
+            },
+          };
+      }
+    });
+    await renderWithRouter(<AnimeFollowingWatchingList />, environment);
+    fireEvent.click(await screen.findByRole('button', { name: 'ルールを作る' }));
+    await screen.findByRole('link', { name: 'ルールを開く' });
+
+    fireEvent.click(screen.getByRole('button', { name: '予約する' }));
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'ルールを開く' })).toBeNull();
+  });
 });

@@ -106,17 +106,20 @@ export function AnimeWishlistList() {
   `);
   const [failed, setFailed] = useState<'rule' | 'reserve' | 'refresh' | null>(null);
   const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
+  // refreshed は、取り込みを始めた表示を出しているかどうか。refreshes は、取り込み直しを頼んだ回数。
+  // 次の操作で表示を消しても読み直すよう、分けて持つ。
   const [refreshed, setRefreshed] = useState(false);
+  const [refreshes, setRefreshes] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   // 取り込み直しを頼んだら、少し待ってから読み直す。
   useEffect(() => {
-    if (!refreshed) {
+    if (refreshes === 0) {
       return undefined;
     }
     const timer = setTimeout(() => setFetchKey((key) => key + 1), refreshDelayMs);
 
     return () => clearTimeout(timer);
-  }, [refreshed]);
+  }, [refreshes]);
 
   const wishlist = data.animeWishlist;
   useAnimeWishlistImportOnOpen(wishlist.enabled && wishlist.imports.length > 0);
@@ -139,9 +142,14 @@ export function AnimeWishlistList() {
     );
   }
 
-  const onCreateRule = (tid: number) => {
+  // start は、操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
+  const start = () => {
     setFailed(null);
     setCreated(null);
+    setRefreshed(false);
+  };
+  const onCreateRule = (tid: number) => {
+    start();
     setBusy(`rule:${tid}`);
     createRule({
       variables: { tid },
@@ -163,7 +171,7 @@ export function AnimeWishlistList() {
     });
   };
   const onReserve = (programId: string) => {
-    setFailed(null);
+    start();
     setBusy(programId);
     reserve({
       variables: { program: programId },
@@ -184,8 +192,7 @@ export function AnimeWishlistList() {
     });
   };
   const onRefresh = () => {
-    setFailed(null);
-    setRefreshed(false);
+    start();
     refresh({
       variables: {},
       onCompleted: (_, errors) => {
@@ -195,6 +202,7 @@ export function AnimeWishlistList() {
           return;
         }
         setRefreshed(true);
+        setRefreshes((count) => count + 1);
       },
       onError: () => setFailed('refresh'),
     });

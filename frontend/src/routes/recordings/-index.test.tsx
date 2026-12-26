@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -172,5 +172,43 @@ describe('RecordingsPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '選んだ1件を削除' }).at(-1)!);
 
     expect((await screen.findByRole('alert')).textContent).toContain('削除できませんでした');
+  });
+
+  test('まとめての削除が成功した後、次の削除が失敗したら、前の成功の表示を消す', async () => {
+    let calls = 0;
+    const environment = createDemoEnvironment((root) => ({
+      deleteRecordings: (args: { ids: string[] }) => {
+        if (++calls > 1) {
+          throw new Error('failed');
+        }
+
+        return (root.deleteRecordings as (args: { ids: string[] }) => unknown)(args);
+      },
+    }));
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const removeFirst = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+      // デモの録画は時刻で変わるので、番組名ではなく、選べる最初の録画を選ぶ。
+      const box = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          '[data-watched-card] [role=checkbox][aria-disabled=false]',
+        );
+        expect(found).not.toBeNull();
+
+        return found!;
+      });
+      fireEvent.click(box);
+      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を削除' }));
+      const dialog = await screen.findByRole('dialog', { name: '録画をまとめて削除' });
+      await act(async () =>
+        fireEvent.click(within(dialog).getByRole('button', { name: '選んだ1件を削除' })),
+      );
+    };
+    await removeFirst();
+    await screen.findByText('1件の録画を削除しました');
+
+    await removeFirst();
+    await screen.findByText('削除できませんでした。時間をおいてやり直してください。');
+    expect(screen.queryByText('1件の録画を削除しました')).toBeNull();
   });
 });

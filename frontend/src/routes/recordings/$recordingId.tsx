@@ -583,6 +583,11 @@ function Recording({ recordingId }: { recordingId: string }) {
   const others = recording.files.filter((file) => file.kind === 'OTHER' && file.url != null);
   const failed = (errors: readonly unknown[] | null | undefined) =>
     errors != null && errors.length > 0;
+  // start は、操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
+  const start = () => {
+    setError(null);
+    setRegenerated(null);
+  };
   // saveSource は、端末に保存する録画 (#480)。録画を終えた録画だけを保存できる。
   const saveSource: SaveSource | null =
     segments.length > 0 && recording.state !== 'RECORDING' && recording.recordedUntil != null
@@ -613,7 +618,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   const canRedetectCm = canEdit && cmDetected;
   const canDetectCm = canEdit && !cmDetected && !cmDetectionActive(recording.cmDetection.state);
   // 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。
-  const requestCmDetection = () =>
+  const requestCmDetection = () => {
+    start();
     detectCm({
       variables: { id: recording.id },
       onCompleted: (_response, errors) => {
@@ -622,12 +628,12 @@ function Recording({ recordingId }: { recordingId: string }) {
 
           return;
         }
-        setRegenerated(null);
         // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
         refreshCm();
       },
       onError: () => setError(t('recordings.actionError')),
     });
+  };
 
   // 前に字幕を生成したことがあれば、字幕のカードの三点のメニューから生成し直しを頼む。
   // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
@@ -636,7 +642,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   const canGenerateCaptions =
     canEdit && !captionsGenerated && !autoCaptionsActive(recording.autoCaptionsStatus.state);
   // 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。
-  const requestCaptions = () =>
+  const requestCaptions = () => {
+    start();
     generateCaptions({
       variables: { id: recording.id },
       onCompleted: (_response, errors) => {
@@ -645,12 +652,12 @@ function Recording({ recordingId }: { recordingId: string }) {
 
           return;
         }
-        setRegenerated(null);
         // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
         refreshCaptions();
       },
       onError: () => setError(t('recordings.actionError')),
     });
+  };
 
   return (
     <Grid>
@@ -808,7 +815,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                     {/* 画像の不具合を修正したときなどに、代表画像とプレビュー画像を作り直す (#476)。作り直すまでは、今の画像を出す。 */}
                     <Menu.Item
                       leftSection={<RefreshCw size={14} aria-hidden />}
-                      onClick={() =>
+                      onClick={() => {
+                        start();
                         regenerate({
                           variables: { id: recording.id },
                           onCompleted: (response, errors) => {
@@ -823,15 +831,16 @@ function Recording({ recordingId }: { recordingId: string }) {
                             });
                           },
                           onError: () => setError(t('recordings.actionError')),
-                        })
-                      }
+                        });
+                      }}
                     >
                       {t('recordings.regenerateImages')}
                     </Menu.Item>
                     {/* インデックスとドロップなどの集計を、録画ファイルから作り直す。終われば画像も作り直す (#476)。 */}
                     <Menu.Item
                       leftSection={<ScanSearch size={14} aria-hidden />}
-                      onClick={() =>
+                      onClick={() => {
+                        start();
                         reanalyze({
                           variables: { id: recording.id },
                           onCompleted: (response, errors) => {
@@ -846,8 +855,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                             });
                           },
                           onError: () => setError(t('recordings.actionError')),
-                        })
-                      }
+                        });
+                      }}
                     >
                       {t('recordings.reanalyze')}
                     </Menu.Item>
@@ -1313,7 +1322,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                     leftSection={<Save size={14} aria-hidden />}
                     disabled={!tagsChanged}
                     loading={savingTags}
-                    onClick={() =>
+                    onClick={() => {
+                      start();
                       saveTags({
                         variables: { id: recording.id, tags },
                         onCompleted: (_response, errors) => {
@@ -1323,12 +1333,11 @@ function Recording({ recordingId }: { recordingId: string }) {
                             return;
                           }
                           // 保存したら、サーバーが返したタグを出す。応答を待つ間に続けて変えたタグは、保存していないので残す。
-                          setError(null);
                           setEditedTags((current) => (current === tags ? null : current));
                         },
                         onError: () => setError(t('recordings.actionError')),
-                      })
-                    }
+                      });
+                    }}
                   >
                     {t('recordings.saveTags')}
                   </Button>
@@ -1349,14 +1358,18 @@ function Recording({ recordingId }: { recordingId: string }) {
               description={t('recordings.protectDescription')}
               checked={recording.protected}
               disabled={protecting}
-              onChange={(e) =>
+              onChange={(e) => {
+                start();
                 protect({
                   variables: { id: recording.id, protected: e.currentTarget.checked },
-                  onCompleted: (_response, errors) =>
-                    setError(failed(errors) ? t('recordings.actionError') : null),
+                  onCompleted: (_response, errors) => {
+                    if (failed(errors)) {
+                      setError(t('recordings.actionError'));
+                    }
+                  },
                   onError: () => setError(t('recordings.actionError')),
-                })
-              }
+                });
+              }}
             />
           )}
           {error !== null && (
@@ -1381,19 +1394,22 @@ function Recording({ recordingId }: { recordingId: string }) {
                 color="red"
                 leftSection={<EyeOff size={16} aria-hidden />}
                 loading={settingWatched}
-                onClick={() =>
+                onClick={() => {
+                  start();
                   setWatched({
                     variables: { id: recording.id, watched: false },
                     onCompleted: (_response, errors) => {
-                      setError(failed(errors) ? t('recordings.actionError') : null);
+                      if (failed(errors)) {
+                        setError(t('recordings.actionError'));
+                      }
                       setUnwatching(false);
                     },
                     onError: () => {
                       setError(t('recordings.actionError'));
                       setUnwatching(false);
                     },
-                  })
-                }
+                  });
+                }}
               >
                 {t('recordings.unwatch')}
               </Button>
@@ -1425,7 +1441,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                 color="red"
                 leftSection={<Trash2 size={16} aria-hidden />}
                 loading={removing}
-                onClick={() =>
+                onClick={() => {
+                  start();
                   remove({
                     variables: { id: recording.id },
                     onCompleted: (_response, errors) => {
@@ -1441,8 +1458,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                       setDeleting(false);
                       setError(t('recordings.deleteError'));
                     },
-                  })
-                }
+                  });
+                }}
               >
                 {t('recordings.delete')}
               </Button>
