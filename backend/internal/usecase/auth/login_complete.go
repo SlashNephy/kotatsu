@@ -37,20 +37,16 @@ type LoginResult struct {
 // throttledChallenge は、challenge で待っているログインを引き、そのユーザーとアドレスの試行回数の制限の
 // キーを返す。待ち時間の中なら ThrottledError を返す。
 func (l *Logins) throttledChallenge(ctx context.Context, tx pgx.Tx, token string, client *ClientInfo) (*sqlc.LoginChallenge, *loginAttempt, error) {
-	row, err := l.challenge(ctx, tx, token)
+	// challenge がユーザーの行をロックするので、同じユーザーの第二要素の確認は、待っているログインをまたいで 1 つずつになる。
+	// 同時に送った試行が、どれも前の失敗を見ずに待ち時間を素通りしないようにするためである。
+	row, username, err := l.challenge(ctx, tx, token)
 	if err != nil {
 		return nil, nil, err
 	}
-	// 同じユーザーの第二要素の確認を、待っているログインをまたいで 1 つずつにする。
-	// 同時に送った試行が、どれも前の失敗を見ずに待ち時間を素通りしないようにするためである。
-	user, err := sqlc.New(tx).LockUser(ctx, row.UserID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to lock the user: %w", err)
-	}
 	attempt := &loginAttempt{
-		pairKey: pairThrottleKey(user.Username, client.SourceIP), secondFactorKey: secondFactorThrottleKey(row.UserID).key,
-		username: user.Username,
-		keys:     append(throttleKeys(user.Username, client.SourceIP), secondFactorThrottleKey(row.UserID)),
+		pairKey: pairThrottleKey(username, client.SourceIP), secondFactorKey: secondFactorThrottleKey(row.UserID).key,
+		username: username,
+		keys:     append(throttleKeys(username, client.SourceIP), secondFactorThrottleKey(row.UserID)),
 		now:      l.clock.Now(),
 	}
 	if err := checkThrottleIn(ctx, tx, attempt.keys, attempt.now); err != nil {
@@ -72,19 +68,30 @@ type loginAttempt struct {
 	now  time.Time
 }
 
-// challenge は、トークンの指す、第二要素の確認を待つログインを引き、ロックする。
-func (l *Logins) challenge(ctx context.Context, tx pgx.Tx, token string) (*sqlc.LoginChallenge, error) {
-	row, err := sqlc.New(tx).GetLoginChallengeForUpdate(ctx, sqlc.GetLoginChallengeForUpdateParams{
-		TokenHash: hashToken(token), Now: l.clock.Now(),
-	})
+// challenge は、トークンの指す、第二要素の確認を待つログインを引き、ユーザーの行と一緒にロックする。ユーザー名も返す。
+//
+// パスワードの設定とユーザーの無効化は、ユーザーの行をロックしてから、待っているログインを消す。
+// 逆の順でロックするとデッドロックするので、同じ順でロックする。
+func (l *Logins) challenge(ctx context.Context, tx pgx.Tx, token string) (*sqlc.LoginChallenge, string, error) {
+	q := sqlc.New(tx)
+	tokenHash := hashToken(token)
+	user, err := q.LockLoginChallengeUser(ctx, sqlc.LockLoginChallengeUserParams{TokenHash: tokenHash, Now: l.clock.Now()})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrLoginChallengeInvalid
+		return nil, "", ErrLoginChallengeInvalid
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to get the login challenge: %w", err)
+		return nil, "", fmt.Errorf("failed to lock the user: %w", err)
+	}
+	// ユーザーのロックを待つ間に、待っているログインが消えるか、期限が切れることがあるので、ロックした後に引く。
+	row, err := q.GetLoginChallengeForUpdate(ctx, sqlc.GetLoginChallengeForUpdateParams{TokenHash: tokenHash, Now: l.clock.Now()})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", ErrLoginChallengeInvalid
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to get the login challenge: %w", err)
 	}
 
-	return &row, nil
+	return &row, user.Username, nil
 }
 
 // SecondFactorMethods は、待っているログインのユーザーが使える第二要素を返す。空なら、TOTP を登録させる。
@@ -231,18 +238,14 @@ func startSession(
 func (l *Logins) BeginEnrollment(ctx context.Context, db Database, token string) (*TOTPEnrollment, error) {
 	var enrollment *TOTPEnrollment
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		row, err := l.challenge(ctx, tx, token)
+		row, username, err := l.challenge(ctx, tx, token)
 		if err != nil {
 			return err
-		}
-		user, err := sqlc.New(tx).LockUser(ctx, row.UserID)
-		if err != nil {
-			return fmt.Errorf("failed to lock the user: %w", err)
 		}
 		if err := l.requireNoSecondFactor(ctx, tx, row); err != nil {
 			return err
 		}
-		enrollment, err = l.factors.BeginTOTP(ctx, tx, row.UserID, user.Username)
+		enrollment, err = l.factors.BeginTOTP(ctx, tx, row.UserID, username)
 
 		return err
 	})

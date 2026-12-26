@@ -392,15 +392,20 @@ func TestStaleLoginThrottlesAreDeleted(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "SELECT failures FROM login_throttles WHERE key = 'ip:192.168.1.10'"))
 }
 
+// oldHash は、古いパラメーターの Argon2id で作った、パスワードのハッシュを返す。
+func oldHash(secret string) string {
+	salt := []byte("0123456789abcdef")
+
+	return fmt.Sprintf("$argon2id$v=19$m=8192,t=1,p=1$%s$%s", base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(argon2.IDKey([]byte(secret), salt, 1, 8*1024, 1, 32)))
+}
+
 // TestPasswordLoginRehashes は、古いパラメーターのハッシュでログインすると、今のパラメーターで作り直すことを確認する。
 func TestPasswordLoginRehashes(t *testing.T) {
 	t.Parallel()
 
 	f := newLoginFixture(t)
-	salt := []byte("0123456789abcdef")
-	old := fmt.Sprintf("$argon2id$v=19$m=8192,t=1,p=1$%s$%s", base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(argon2.IDKey([]byte(loginPhrase), salt, 1, 8*1024, 1, 32)))
-	_, err := f.db.Exec(t.Context(), "UPDATE users SET password_hash = $1 WHERE id = $2", old, f.user.ID)
+	_, err := f.db.Exec(t.Context(), "UPDATE users SET password_hash = $1 WHERE id = $2", oldHash(loginPhrase), f.user.ID)
 	require.NoError(t, err)
 
 	_, _, err = f.logins.Password(t.Context(), f.db, loginName, loginPhrase, f.client)

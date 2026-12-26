@@ -479,7 +479,11 @@ func (o *OIDC) userFor(ctx context.Context, tx pgx.Tx, claims *oidcClaims, clien
 	q := sqlc.New(tx)
 	identity, err := q.GetOIDCIdentity(ctx, sqlc.GetOIDCIdentityParams{Issuer: claims.issuer, Subject: claims.subject})
 	if err == nil {
-		user, err := q.GetUser(ctx, identity.UserID)
+		// 無効かどうかを確認してからセッションを作り終えるまでの間に、ユーザーを無効にさせない。
+		user, err := q.GetUserForUpdate(ctx, identity.UserID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: the user was deleted", ErrOIDCAccessDenied)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to get the user: %w", err)
 		}

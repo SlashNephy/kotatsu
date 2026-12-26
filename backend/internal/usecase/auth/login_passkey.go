@@ -104,6 +104,14 @@ func (l *Logins) verifyDiscoverablePasskey(
 	if err != nil {
 		return nil, fmt.Errorf("failed to find the passkey: %w", err)
 	}
+	// 無効かどうかを確認してからセッションを作り終えるまでの間に、ユーザーを無効にさせない。
+	_, err = sqlc.New(tx).LockUser(ctx, row.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("%w: the user was deleted", ErrInvalidPasskey)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock the user: %w", err)
+	}
 	user, err := loadWebAuthnUser(ctx, tx, row.UserID, rp.Config.RPID)
 	if err != nil {
 		return nil, err
@@ -144,7 +152,7 @@ func (l *Logins) BeginPasskeySecondFactor(ctx context.Context, db Database, toke
 	}
 	var assertion *PasskeyAssertion
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		row, err := l.challenge(ctx, tx, token)
+		row, _, err := l.challenge(ctx, tx, token)
 		if err != nil {
 			return err
 		}
