@@ -4,6 +4,7 @@ import { userEvent } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { asViewer, call, merge, minutesAgo } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { confirmDialog } from '../menu';
 
 // 字幕の外字 (/admin/captions) の画面 (#2056)。置き換えのテーブルの有無、入力の誤り、足している途中、保存の失敗を並べる。
 // 字幕の自動生成のモデル (CaptionModels) は /admin/recording の画面にあるので、そちらの Story で見る。
@@ -44,9 +45,10 @@ export const Rows: Story = { args: { overrides: withRows(rows) } };
 export const InvalidText: Story = {
   args: { overrides: withRows(rows) },
   play: async ({ canvas }) => {
-    const [first] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
-    if (first !== undefined) {
-      await userEvent.clear(first);
+    // 先頭は、足す外字の欄。
+    const [, registered] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
+    if (registered !== undefined) {
+      await userEvent.clear(registered);
       await userEvent.tab();
     }
   },
@@ -57,8 +59,7 @@ export const NewValid: Story = {
   args: { overrides: withRows(rows) },
   play: async ({ canvas }) => {
     await userEvent.type(await canvas.findByLabelText('MD5'), '00112233445566778899aabbccddeeff');
-    const inputs = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
-    const added = inputs.at(-1);
+    const [added] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
     if (added !== undefined) {
       await userEvent.type(added, '㊙');
     }
@@ -70,12 +71,11 @@ export const Adding: Story = {
   args: { overrides: withRows(rows), hold: ({ name }) => name === 'captionsMutation' },
   play: async ({ canvas }) => {
     await userEvent.type(await canvas.findByLabelText('MD5'), '00112233445566778899aabbccddeeff');
-    const inputs = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
-    const added = inputs.at(-1);
+    const [added] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
     if (added !== undefined) {
       await userEvent.type(added, '㊙');
     }
-    await userEvent.click(await canvas.findByRole('button', { name: '足す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '追加' }));
   },
 };
 
@@ -85,9 +85,10 @@ export const SaveFailed: Story = {
     overrides: (root: DemoRoot) => ({ ...withRows(rows)(root), updateSystemSettings: failing() }),
   },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
+      await confirmDialog('削除');
     }
   },
 };

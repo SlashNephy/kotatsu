@@ -1,4 +1,4 @@
-import { Alert, Anchor, Stack, Title } from '@mantine/core';
+import { Stack, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,13 +7,14 @@ import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../../changes/DataChanges';
 import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
+import { graphQLErrorDetails } from '../../../relay/environment';
 import { WatchRuleEditor, watchRuleEditorFragment } from '../../../watch/WatchRuleEditor';
 import type { WatchRuleEditor_watchRule$key } from '../../../watch/__generated__/WatchRuleEditor_watchRule.graphql';
 import { emptyWatchRuleForm, fromWatchRule } from '../../../watch/watchRuleForm';
 import type { WatchRuleIdQuery } from './__generated__/WatchRuleIdQuery.graphql';
 import { readableParams } from '../../../futon/readableId';
 import { withSelectedServices } from '../../../conditions/goneServices';
+import { LoadErrorAlert } from '../../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/rules/watch/$watchRuleId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -59,22 +60,18 @@ function WatchRulePage() {
       {/* 同じルートのまま別の視聴ルールへ移ったときは、前の視聴ルールのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={watchRuleId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {error instanceof WatchRuleNotFoundError ||
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              error instanceof WatchRuleNotFoundError ||
               graphQLErrorDetails(error).code === 'NOT_FOUND'
                 ? t('watchRules.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+                : undefined
+            }
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <WatchRule key={watchRuleId} watchRuleId={watchRuleId} />

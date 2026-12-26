@@ -270,19 +270,31 @@ function AutoSaveConflictModal({
   );
 }
 
-// useNumberRangeMessage は、数の欄の値が範囲から外れているときに出す理由を作る関数を返す。
-export function useNumberRangeMessage() {
-  const { t } = useTranslation();
+type NumberRange = {
+  min: number | undefined;
+  max: number | undefined;
+  integer: boolean;
+};
 
-  return ({
-    min,
-    max,
-    integer,
-  }: {
-    min: number | undefined;
-    max: number | undefined;
-    integer: boolean;
-  }) => {
+// numberProblem は、数の欄の値が保存できないなら、何が誤りかを返す。保存できるなら null を返す。
+function numberProblem(draft: number | string, { min, max, integer }: NumberRange) {
+  if (typeof draft !== 'number' || !Number.isFinite(draft)) {
+    return 'notNumber';
+  }
+  if (integer && !Number.isInteger(draft)) {
+    return 'notInteger';
+  }
+  if (min !== undefined && draft < min) {
+    return 'tooSmall';
+  }
+
+  return max !== undefined && draft > max ? 'tooLarge' : null;
+}
+
+// useNumberError は、数の欄の値が保存できないなら、何が誤りかと直し方を書いた文を返す関数を返す。保存できるなら null を返す。
+export function useNumberError() {
+  const { t } = useTranslation();
+  const fix = ({ min, max, integer }: NumberRange) => {
     const kind = integer ? 'integer' : 'number';
     if (min !== undefined && max !== undefined) {
       return t(`settings.autosave.${kind}Range`, { min, max });
@@ -295,6 +307,17 @@ export function useNumberRangeMessage() {
     }
 
     return t(`settings.autosave.${kind}`);
+  };
+
+  return (draft: number | string, range: NumberRange) => {
+    const problem = numberProblem(draft, range);
+
+    return problem === null
+      ? null
+      : t('settings.autosave.invalid', {
+          problem: t(`settings.autosave.${problem}`),
+          fix: fix(range),
+        });
   };
 }
 
@@ -335,7 +358,7 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
     ...props
   } = allProps;
   const { t } = useTranslation();
-  const rangeMessage = useNumberRangeMessage();
+  const numberError = useNumberError();
   const field = useAutoSaveField<number | null, number | string>({
     value,
     toDraft: (saved) => saved ?? '',
@@ -344,15 +367,10 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
         return nullable === true ? { value: null } : { error: t('settings.autosave.required') };
       }
       const number = typeof draft === 'number' ? draft : Number.NaN;
-      const outOfRange =
-        !Number.isFinite(number) ||
-        (allowDecimal === false && !Number.isInteger(number)) ||
-        (min !== undefined && number < min) ||
-        (max !== undefined && number > max);
-      if (outOfRange) {
-        return { error: rangeMessage({ min, max, integer: allowDecimal === false }) };
-      }
-      const invalid = validate?.(number) ?? null;
+      const invalid =
+        numberError(number, { min, max, integer: allowDecimal === false }) ??
+        validate?.(number) ??
+        null;
 
       return invalid === null ? { value: number } : { error: invalid };
     },

@@ -6,7 +6,7 @@
 export type ShownAutoCaption = { badge: string; text: string };
 
 // AutoCaptionCanvasSize は、描く canvas の大きさ。fontSize は、描く文の文字の大きさ。
-// scale は、画面の 1px を、描く canvas の何 px にするか。枠の線、角の丸み、文字の影に使う。
+// scale は、画面の 1px を、描く canvas の何 px にするか。帯の角の丸みと、文字の影に使う。
 export type AutoCaptionCanvasSize = {
   width: number;
   height: number;
@@ -35,10 +35,7 @@ const boxPaddingY = 0.35;
 const boxGap = 0.6;
 const lineHeightRatio = 1.45;
 const badgeFontRatio = 0.55;
-const badgeMarginTop = 0.3;
-const badgePaddingX = 0.45;
-const badgePaddingY = 0.1;
-const badgeBorder = 1;
+const badgeMarginTop = 0.6;
 
 // graphemes は、文を、絵文字や結合文字を分けない文字の単位に分ける。
 const graphemes = new Intl.Segmenter('ja', { granularity: 'grapheme' });
@@ -71,14 +68,10 @@ export function autoCaptionLayout(
   size: AutoCaptionCanvasSize,
   measure: (text: string, fontSize: number) => number,
 ): AutoCaptionLayout {
-  const { width, height, fontSize, scale } = size;
+  const { width, height, fontSize } = size;
   const badgeFontSize = fontSize * badgeFontRatio;
-  const badgeWidth =
-    measure(caption.badge, badgeFontSize) +
-    badgeFontSize * badgePaddingX * 2 +
-    badgeBorder * 2 * scale;
-  const badgeHeight =
-    badgeFontSize * lineHeightRatio + badgeFontSize * badgePaddingY * 2 + badgeBorder * 2 * scale;
+  const badgeWidth = measure(caption.badge, badgeFontSize);
+  const badgeHeight = badgeFontSize * lineHeightRatio;
   const paddingX = fontSize * boxPaddingX;
   const paddingY = fontSize * boxPaddingY;
   const gap = fontSize * boxGap;
@@ -184,26 +177,11 @@ export function drawAutoCaption(
 
   context.textBaseline = 'middle';
   context.textAlign = 'left';
-  const border = badgeBorder * scale;
-  context.strokeStyle = 'rgb(255 255 255 / 70%)';
-  context.lineWidth = border;
-  context.beginPath();
-  context.roundRect(
-    badge.x + border / 2,
-    badge.y + border / 2,
-    badge.width - border,
-    badge.height - border,
-    4 * scale,
-  );
-  context.stroke();
-  context.fillStyle = '#fff';
+  context.fillStyle = 'rgb(255 255 255 / 75%)';
   context.font = fontOf(layout.badgeFontSize);
-  context.fillText(
-    shown.caption.badge,
-    badge.x + border + layout.badgeFontSize * badgePaddingX,
-    badge.y + badge.height / 2,
-  );
+  context.fillText(shown.caption.badge, badge.x, badge.y + badge.height / 2);
 
+  context.fillStyle = '#fff';
   context.font = fontOf(fontSize);
   context.shadowColor = '#000';
   context.shadowBlur = 3 * scale;

@@ -523,8 +523,8 @@ func TestVODRestartsEncoder(t *testing.T) {
 
 	encoder := new(fakeVODEncoder)
 	f := newVODFixture(t, encoder)
-	// 録画は 6.006 秒なので、セグメントは 0〜3 番目の 4 つ。
-	recordingID := f.recording(t, "completed", loadTestTS(t))
+	// 要求する 0〜3 番目のセグメントをすべて録画の中に収める。録画の外のセグメントは、エンコーダーが先に書いていなければ 404 になる。
+	recordingID := f.longRecording(t, time.Minute)
 
 	tests := []struct {
 		segment    int
