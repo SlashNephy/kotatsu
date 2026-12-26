@@ -105,13 +105,40 @@ func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 	// トークンを変えたときに入れたジョブが、何も照合せずに終わる。River は、JobSnooze で待つジョブの試行の回数を増やさず、
 	// 待つ間は、同じ引数の定期のジョブを足さない。
 	if result.Paused && result.ContinueAfter > 0 {
-		return river.JobSnooze(result.ContinueAfter)
+		merged, err := w.mergeWaiting(ctx, job.Args, result.ContinueAfter)
+		if err != nil {
+			return err
+		}
+		if !merged {
+			return river.JobSnooze(result.ContinueAfter)
+		}
 	}
 	if err := river.RecordOutput(ctx, result); err != nil {
 		return fmt.Errorf("failed to record the job output: %w", err)
 	}
 
 	return nil
+}
+
+// mergeWaiting は、管理者の操作で入れたジョブ args が wait だけ待つ代わりに、同じ種類の定期の照合と同じ引数のジョブに任せ、任せられたら true を返す。
+// 操作ごとのジョブが別々に待つと、控え終えたときに一斉に動き、どれも同じ番組を問い合わせるためである。
+// 任せたジョブは、控え終えてから照合の条件を読むので、待つ間に変わった条件をすべて反映する。
+// 同じ引数のジョブが動いている最中なら、変わる前の条件で照合しているかもしれないので、任せない。
+func (w *MatchWorker) mergeWaiting(ctx context.Context, args MatchArgs, wait time.Duration) (bool, error) {
+	if args.Request == "" {
+		return false, nil
+	}
+	client, err := river.ClientFromContextSafely[pgx.Tx](ctx)
+	if err != nil {
+		return false, fmt.Errorf("failed to get the River client: %w", err)
+	}
+	opts := &river.InsertOpts{ScheduledAt: w.matcher.clock.Now().Add(wait)}
+	inserted, err := client.Insert(ctx, MatchArgs{Mode: args.Mode, Request: ""}, opts)
+	if err != nil {
+		return false, fmt.Errorf("failed to enqueue the drama match after the wait: %w", err)
+	}
+
+	return !inserted.UniqueSkippedAsDuplicate || inserted.Job.State != rivertype.JobStateRunning, nil
 }
 
 // MatchPeriodicJobs は、ドラマの番組を照合する定期ジョブを返す。

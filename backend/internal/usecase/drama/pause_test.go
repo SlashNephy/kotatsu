@@ -3,6 +3,8 @@ package drama_test
 import (
 	"context"
 	"log/slog"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -160,6 +162,98 @@ func TestMatchJobsKeepRateLimited(t *testing.T) {
 	assert.True(t, got.Finalized)
 	_, found = matchOf(t, f.db, grService, jst(16, 16, 0))
 	assert.True(t, found)
+}
+
+// TestMatchRequestsDuringRateLimitAreMerged は、問い合わせを控えている間に管理者が何度も条件を変えても、待つジョブが照合の種類ごとに 1 つにまとまり、
+// 控え終えたときに同じ問い合わせを繰り返さず、変えた条件をすべて反映することを確認する (設計書 3.9)。
+func TestMatchRequestsDuringRateLimitAreMerged(t *testing.T) {
+	t.Parallel()
+
+	const (
+		changes = 5
+		// modes は、管理者の操作で動かす照合の種類の数 (MatchModeHorizon と MatchModeFinalize)。
+		modes = 2
+	)
+	f := newFixture(t, 0)
+	// まとめたジョブが控え終える前に動き出さないよう、River が使う OS の時計より先の時刻にする。
+	f.clk.Advance(10 * 365 * 24 * time.Hour)
+	titles := make([]string, 0, changes)
+	for i := range changes {
+		titles = append(titles, "架空のドラマ"+strconv.Itoa(i)+"号")
+		start := f.clk.Now().Add(time.Duration(i+1) * time.Hour)
+		insertProgram(t, f.db, grService, int64(i), start, start.Add(time.Hour), titles[i], genreDrama)
+	}
+	f.fake.setLimited(true)
+	_, err := f.matcher.MatchHorizon(t.Context())
+	require.NoError(t, err)
+	require.Len(t, f.fake.takeRequests(), 1)
+
+	client := startMatchJobs(t, f)
+	overrides := drama.NewOverrides(f.clk, audit.NewRecorder(f.clk), client)
+	for _, title := range titles {
+		require.NoError(t, overrides.Update(t.Context(), f.db, audit.System("test"), drama.TitleKeyOf(title),
+			&drama.OverrideChange{SeriesID: new(int32(moPapa)), Exclude: false, Reset: false}))
+	}
+	isWaiting := func(job *matchJob) bool { return job.State == rivertype.JobStateScheduled }
+	wake := func() {
+		t.Helper()
+		f.clk.Advance(time.Minute)
+		for _, job := range waitMatchJobs(t, f, func(job *matchJob) bool { return isCompleted(job) || isWaiting(job) }) {
+			if isWaiting(job) {
+				_, err := client.JobRetry(t.Context(), job.ID)
+				require.NoError(t, err)
+			}
+		}
+	}
+	waiting := slices.DeleteFunc(waitMatchJobs(t, f, func(job *matchJob) bool { return isCompleted(job) || isWaiting(job) }), isCompleted)
+	assert.Len(t, waiting, modes)
+	assert.Empty(t, f.fake.takeRequests())
+
+	// 控え終えても 429 が返れば、待つジョブの数より多くは問い合わせない。
+	wake()
+	waitMatchJobs(t, f, func(job *matchJob) bool { return isCompleted(job) || (isWaiting(job) && job.Snoozes > 0) })
+	assert.LessOrEqual(t, len(f.fake.takeRequests()), modes)
+
+	f.fake.setLimited(false)
+	wake()
+	waitMatchJobs(t, f, isCompleted)
+	requests := f.fake.takeRequests()
+	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(requests))), len(requests), "each request is sent once: %v", requests)
+	for i := range titles {
+		got, found := matchOf(t, f.db, grService, f.clk.Now().Add(time.Duration(i+1)*time.Hour-2*time.Minute))
+		if assert.True(t, found) {
+			assert.Equal(t, new(int32(moPapa)), got.SeriesID)
+		}
+	}
+}
+
+// TestMatchRequestDuringRateLimitNextToRunningJob は、同じ種類の定期の照合が動いている最中に頼まれた照合を、そのジョブに任せず、別に待たせることを確認する。
+// 動いているジョブは、変わる前の条件で照合しているかもしれないからである。
+func TestMatchRequestDuringRateLimitNextToRunningJob(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 0)
+	insertProgram(t, f.db, grService, 1, jst(15, 22, 15), jst(15, 23, 9), "もうパパ！　＃７", genreDrama)
+	f.fake.setLimited(true)
+	_, err := f.matcher.MatchHorizon(t.Context())
+	require.NoError(t, err)
+
+	client := startMatchJobs(t, f)
+	for _, mode := range []string{drama.MatchModeHorizon, drama.MatchModeFinalize} {
+		insertMatchJob(t, f, client, mode)
+	}
+	isWaiting := func(job *matchJob) bool { return job.State == rivertype.JobStateScheduled && job.Snoozes == 1 }
+	periodic := waitMatchJobs(t, f, isWaiting)
+	require.Len(t, periodic, 2)
+	_, err = f.db.Exec(t.Context(), `UPDATE river_job SET state = 'running'`)
+	require.NoError(t, err)
+
+	require.NoError(t, drama.EnqueueStart(t.Context(), f.db, client))
+	isPeriodic := func(job *matchJob) bool {
+		return slices.ContainsFunc(periodic, func(p *matchJob) bool { return p.ID == job.ID })
+	}
+	found := waitMatchJobs(t, f, func(job *matchJob) bool { return isPeriodic(job) || isWaiting(job) })
+	assert.Len(t, found, len(periodic)+2, "the requested jobs wait on their own")
 }
 
 // TestMatchJobsWithRejectedToken は、TMDB に 401 で拒否されたトークンでは、429 で控えている間でも、続きを待たずにジョブを終えることを確認する。
