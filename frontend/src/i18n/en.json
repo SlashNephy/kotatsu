@@ -2628,6 +2628,7 @@
         "trimmed": "To fit the URL limit, {{count}} of the oldest log lines will be left out.",
         "copy": "Copy",
         "copied": "Copied",
+        "copyFailed": "Could not copy the report. Use \"Download\" to save it instead.",
         "download": "Download",
         "cancel": "Cancel",
         "open": "Open on GitHub"
