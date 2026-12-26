@@ -1224,6 +1224,65 @@ describe('ブラウザが受け取り終えた後の保存', () => {
     expect(saving.result).toEqual({ kind: 'saved', size: 3 });
   });
 
+  test('字幕のフォントを読む間にタブを読み直しても、すぐに保存し直せる', async () => {
+    let fontRequested = false;
+    fetchFont = () => {
+      fontRequested = true;
+
+      return new Promise(() => {});
+    };
+    void store.saveRecording(source);
+    await vi.waitFor(() => expect(fontRequested).toBe(true));
+    // 読み直したページは、前のページのロックが空いた後に、一覧を読み直してから保存する。
+    locks.held.clear();
+    fetchFont = () => Promise.resolve(new Response('font'));
+    const reloaded = await openTab();
+    await reloaded.refreshOfflineRecordings();
+    const saving = track(reloaded);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(saving.result).toBeNull();
+    fetching().settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  describe('Service Worker が書いている途中でブラウザが終了した後', () => {
+    let reopened: Store;
+
+    beforeEach(async () => {
+      const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+      directory.put('video.m2ts', '');
+      directory.put(
+        'pending.json',
+        JSON.stringify({
+          ...JSON.parse(pendingOf(null)),
+          mode: 'background',
+          startedAt: new Date().toISOString(),
+        }),
+      );
+      reopened = await openTab();
+    });
+
+    test('一覧を読み直したら、書きかけの残りをすぐに消す', async () => {
+      await reopened.refreshOfflineRecordings();
+
+      expect(recordings.children.has('rec-1')).toBe(false);
+    });
+
+    test('待たずに、同じ録画を保存し直せる', async () => {
+      const saving = track(reopened);
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(saving.result).toBeNull();
+      fetching().settle();
+      work(3);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+    });
+  });
+
   test('保存を始めるまでの間に、ほかのタブが同じ録画の受け取りを始めたら、消さずにその進み具合を追う', async () => {
     let other!: FakeFetch;
     // このタブが、受け取りの登録がないことを確認してから、ロックを取るまでの間に、ほかのタブが受け取りを始める。

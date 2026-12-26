@@ -157,6 +157,17 @@ async function readPending(directory: FileSystemDirectoryHandle): Promise<Pendin
   }
 }
 
+// hasVideo は、録画のディレクトリに、映像のファイルがあるかを返す。書いている途中のものも含む。
+async function hasVideo(directory: FileSystemDirectoryHandle): Promise<boolean> {
+  try {
+    await directory.getFileHandle(videoName);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // backgroundFetchOf は、録画 id を保存する Background Fetch の登録を返す。なければ null を返す。Chromium は、受け取り終えると、
 // Service Worker が書き始める前に登録を返さなくなるので、null でも、書いている途中か、これから書くことがある (workerOverdue)。
 async function backgroundFetchOf(id: string): Promise<BackgroundFetchRegistration | null> {
@@ -199,9 +210,9 @@ const settledAt = new Map<string, number>();
 
 // workerOverdue は、ブラウザが受け取り終えた録画 id を、Service Worker が書き始めないまま、workerGraceMs を過ぎたかを返す。
 // Service Worker は、録画のロックを持って書き、終わったら pending.json かディレクトリを消す。そのため、登録が消え、ロックが空いていて、
-// pending.json が残っているのは、これから書き始めるときか、Service Worker が途中で止まったときだけである。すぐには見分けられないので、
-// 時間で分ける。受け取りを頼む前や受け取っている途中から数えると、受け取り終えたものをすぐに消してしまうので、
-// 録画のロックを持っているか、自分が追っている受け取りの登録が消え、ロックが空いていることを確認してから呼ぶ。
+// pending.json が残っているのは、これから書き始めるときか、Service Worker が止まったときだけである。映像を書き始める前に止まったものは、
+// すぐには見分けられないので、時間で分ける (書き始めた後のものは classifyLeftover が見分ける)。
+// 受け取りを頼む前や受け取っている途中から数えると、受け取り終えたものをすぐに消してしまうので、録画のロックを持っているか、自分が追っている受け取りの登録が消え、ロックが空いていることを確認してから呼ぶ。
 // Web Locks のないブラウザでは確認できないので、待たない。
 function workerOverdue(id: string, pending: Pending): boolean {
   if (navigator.locks === undefined) {
@@ -218,7 +229,7 @@ function workerOverdue(id: string, pending: Pending): boolean {
 type Receiving = { kind: 'wait'; pending: Pending; fetch: BackgroundFetchRegistration };
 
 // Leftover は、meta.json のない録画のディレクトリを、どう扱うか。resume は続きから保存し、wait はブラウザが受け取り終えるのを待ち、
-// settled は受け取りの登録がなく (受け取り終えたか、まだ頼んでいない)、remove は書きかけの残りとして消す。
+// settled は受け取りの登録も映像のファイルもなく (Service Worker が書き始める前か、まだ頼んでいない)、remove は書きかけの残りとして消す。
 // settled を消してよいかは、録画のロックを持って workerOverdue で決める。
 type Leftover =
   | { kind: 'resume'; pending: Pending }
@@ -228,6 +239,8 @@ type Leftover =
 
 // classifyLeftover は、meta.json のない録画 id のディレクトリを、続きから保存するか、待つか、消すかに分ける (#2837)。
 // 登録を読めなければ、受け取っている途中のものを受け取り終えたと取り違えないよう、例外を投げる。
+// 映像のファイルは、Service Worker が書き始めるときに作り、終わったら途中の記録かディレクトリを消す。途中の記録と両方あれば、
+// 書いている途中か、途中で止まっている (ブラウザの終了など)。消す側は録画のロックを持って呼ぶので、書いている途中のものは消さない。
 async function classifyLeftover(
   directory: FileSystemDirectoryHandle,
   id: string,
@@ -238,8 +251,11 @@ async function classifyLeftover(
   }
   if (pending.mode === 'background') {
     const fetch = await backgroundFetchOf(id);
+    if (fetch !== null) {
+      return { kind: 'wait', pending, fetch };
+    }
 
-    return fetch === null ? { kind: 'settled', pending } : { kind: 'wait', pending, fetch };
+    return (await hasVideo(directory)) ? { kind: 'remove' } : { kind: 'settled', pending };
   }
 
   return { kind: 'resume', pending };
@@ -685,14 +701,16 @@ async function saveInBackground(
         throw new DOMException('not enough storage', 'QuotaExceededError');
       }
       requestPersistence();
+      // 途中の記録を書いてから受け取りを頼むまでの間にタブを閉じると、その記録は、Service Worker が書き始めるのを待っているものと
+      // 見分けられず、しばらく保存し直せない。時間のかかるフォントは、途中の記録を書く前に読む。
+      await cacheFonts(controller.signal);
+      controller.signal.throwIfAborted();
       root = recordings;
       await removeDirectory(root, id);
       const directory = await root.getDirectoryHandle(id, { create: true });
       const pending = pendingOf(source, 'background', null);
       pending.streamUrl += `#${pending.meta.saveId}`;
       await writeText(directory, pendingName, JSON.stringify(pending));
-      await cacheFonts(controller.signal);
-      controller.signal.throwIfAborted();
       // 途中の記録のない受け取りが残っていると、同じ ID では頼めない。受け取り終えても書けないので、止める。
       await (await backgroundFetchOf(id))?.abort();
       const requests = [
