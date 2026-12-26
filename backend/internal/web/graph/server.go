@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
@@ -49,6 +50,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/webhook"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webpush"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
+	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 )
 
 const (
@@ -311,6 +313,7 @@ func NewHandlers(opts *Options) *Handlers {
 	// gqlgen は、深さと複雑度を確認する前にクエリを検証する。検証には、並べたフィールドの数の 2 乗に比例する時間がかかるので、
 	// 構文解析のときに字句の数で拒む。
 	server.SetParserTokenLimit(MaxQueryTokens)
+	server.AroundOperations(disableMutationCompression)
 	server.SetErrorPresenter(errorPresenter(o.Logger))
 	server.SetRecoverFunc(recoverFunc(o.Logger))
 
@@ -323,6 +326,17 @@ func NewHandlers(opts *Options) *Handlers {
 		Screen:   guard(newPersistedQueryResolver(o.PersistedQueries, resolver.queries, schema.Schema(), o.Logger).middleware(handler)),
 		Internal: guard(handler),
 	}
+}
+
+// disableMutationCompression は、ミューテーションの応答を圧縮させない。発行した API トークン、TOTP の秘密鍵、署名付き URL など、
+// 秘密の値を返す操作は、どれもミューテーションである (設計書 9.5)。操作を足すたびに選び分けなくてよいよう、まとめて外す。
+// 秘密の値を返すクエリは、リゾルバーで httpserver.DisableCompression を呼ぶ。
+func disableMutationCompression(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
+	if operation := graphql.GetOperationContext(ctx).Operation; operation != nil && operation.Operation == ast.Mutation {
+		httpserver.DisableCompression(ctx)
+	}
+
+	return next(ctx)
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、

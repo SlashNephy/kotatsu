@@ -1156,8 +1156,9 @@ func handleSessionRoutes(router *echo.Echo, session func(http.Handler) http.Hand
 
 // handleGraphQL は、GraphQL (/internal/graphql) を echo のルーターに登録する (#1606)。セッションの Cookie を読む。
 // メソッドの扱いは GraphQL のハンドラーに任せるので (GET でのクエリは受け付けない。設計書 9.5)、どのメソッドも渡す。
+// 番組表のように大きい応答があるので、圧縮する。秘密の値を返す操作は、GraphQL のハンドラーが圧縮から外す (設計書 9.1、9.5)。
 func handleGraphQL(router *echo.Echo, session func(http.Handler) http.Handler, graphQL http.Handler) {
-	router.Any("/internal/graphql", echo.WrapHandler(session(graphQL)), httpserver.Component("graphql"))
+	router.Any("/internal/graphql", echo.WrapHandler(session(httpserver.Compress(graphQL))), httpserver.Component("graphql"))
 }
 
 // echoPattern は、http.ServeMux のパスの書き方 ({channel}) を、echo の書き方 (:channel) に直す。
@@ -1191,13 +1192,31 @@ type publicAPI struct {
 // notFoundOrApp は、echo のルートに当たらないリクエストに答えるハンドラーを返す。/api と /internal の下のパスは 404 にし、
 // ほかは画面 (app) を返す (設計書 9.1、#1605)。どちらの下の端点も、echo のルーターで受ける (#1606)。
 func notFoundOrApp(app http.Handler) http.Handler {
+	compressed := httpserver.Compress(app)
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, apiPathPrefix) || strings.HasPrefix(r.URL.Path, internalPathPrefix) {
 			http.NotFound(w, r)
 
 			return
 		}
-		app.ServeHTTP(w, r)
+		compressed.ServeHTTP(w, r)
+	})
+}
+
+// compressPlaylist は、kyusu への中継 (relay) のうち、プレイリストの応答だけを圧縮するハンドラーを返す (設計書 7.3)。
+// 仮想 HLS のプレイリストは番組の長さに比例して大きくなり、再生している間、繰り返し再取得される。
+// セグメントは映像なので縮まない。包まずに、届いた順に流す。
+func compressPlaylist(relay http.Handler) http.Handler {
+	compressed := httpserver.Compress(relay)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("file") == kyusu.PlaylistName {
+			compressed.ServeHTTP(w, r)
+
+			return
+		}
+		relay.ServeHTTP(w, r)
 	})
 }
 
@@ -1234,13 +1253,13 @@ func newStreamRoutes(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewDataBroadcastHandler(opener, streamLogger)))))
 	// サーバー側でのトランスコードは、インスタンスの登録簿で検索した kyusu にプロキシする (設計書 7.3)。
 	routes.add(http.MethodGet, "/internal/streams/services/:id/hls/:preset/:audio/:file",
-		authorizer.SessionStream(watches.Track(liveWatch, timeshift.SegmentLinger, kyusu.NewRelay(instances, kyusuToken, streamLogger))))
+		authorizer.SessionStream(watches.Track(liveWatch, timeshift.SegmentLinger, compressPlaylist(kyusu.NewRelay(instances, kyusuToken, streamLogger)))))
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/hls/:preset/:audio/:file",
-		authorizer.SessionStream(kyusu.NewRecordingRelay(instances, kyusuToken, streamLogger)))
+		authorizer.SessionStream(compressPlaylist(kyusu.NewRecordingRelay(instances, kyusuToken, streamLogger))))
 	routes.add(http.MethodGet, "/internal/streams/timeshift/:id/hls/:preset/:audio/:file",
-		authorizer.SessionStream(watches.Track(bufferWatch, timeshift.SegmentLinger, kyusu.NewTimeshiftRelay(instances, kyusuToken, streamLogger))))
+		authorizer.SessionStream(watches.Track(bufferWatch, timeshift.SegmentLinger, compressPlaylist(kyusu.NewTimeshiftRelay(instances, kyusuToken, streamLogger)))))
 	routes.add(http.MethodGet, "/internal/streams/library/:id/hls/:preset/:audio/:file",
-		authorizer.SessionStream(kyusu.NewLibraryRelay(instances, kyusuToken, streamLogger)))
+		authorizer.SessionStream(compressPlaylist(kyusu.NewLibraryRelay(instances, kyusuToken, streamLogger))))
 	// ライブラリのファイルは、このインスタンスに設定したライブラリのものだけ流せる (設計書 5.8)。
 	routes.add(http.MethodGet, "/internal/streams/library/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindLibrary, streamapi.NewLibraryHandler(librarySource, streamLogger)))))
@@ -1344,18 +1363,18 @@ func newMediaRoutes(
 		authorizer.Session(handlers.tvtplay))
 	// 録画の時間帯の実況の過去ログは、過去ログ API から取ってプロキシする (設計書 7.4)。
 	jikkyoComments := jikkyoapi.NewCommentsHandler(deps.DB, jikkyoTable, jikkyoClient, deps.Clock, logger.With(slog.String("component", "jikkyo")))
-	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.CommentsFileName, authorizer.Session(jikkyoComments))
+	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.CommentsFileName, authorizer.Session(httpserver.Compress(jikkyoComments)))
 	// ライブラリのファイルの過去ログも、TS から読んだ局と時間帯で、同じくプロキシする (設計書 5.8)。
 	routes.add(http.MethodGet, "/internal/media/library/:id/"+jikkyoapi.CommentsFileName,
-		authorizer.Session(jikkyoapi.NewLibraryCommentsHandler(jikkyoComments, libraries.source)))
+		authorizer.Session(httpserver.Compress(jikkyoapi.NewLibraryCommentsHandler(jikkyoComments, libraries.source))))
 	// ライブラリのファイルの代表画像とプレビュー画像も、データディレクトリから配信する (設計書 5.8)。
 	routes.add(http.MethodGet, "/internal/media/library/:id/:file",
 		authorizer.Session(filelib.NewImageHandler(libraries.source, libraries.indexer, streamLogger)))
 	// 同じエピソードの別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
 	// 上映会のコメント (NICOLOG) も、tenban が取得してプロキシする (#1363)。
-	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.NicologCommentsFileName, authorizer.Session(jikkyoapi.NewNicologCommentsHandler(jikkyoComments,
-		nicolog.NewClient(&nicolog.Options{HTTPClient: nicolog.NewHTTPClient(deps.Network), URL: ""}))))
-	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.OtherCommentsFileName, authorizer.Session(jikkyoapi.NewOtherCommentsHandler(jikkyoComments)))
+	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.NicologCommentsFileName, authorizer.Session(httpserver.Compress(jikkyoapi.NewNicologCommentsHandler(jikkyoComments,
+		nicolog.NewClient(&nicolog.Options{HTTPClient: nicolog.NewHTTPClient(deps.Network), URL: ""})))))
+	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.OtherCommentsFileName, authorizer.Session(httpserver.Compress(jikkyoapi.NewOtherCommentsHandler(jikkyoComments))))
 	// ライブの実況のコメントは、tenban が NX-Jikkyo との間をプロキシする (設計書 7.4)。視聴者の IP アドレスを第三者に渡さないためである。
 	routes.add(http.MethodGet, echoPattern(jikkyoapi.LivePath), httpserver.RequireSameOriginUpgrade(jikkyoapi.NewLiveHandler(&jikkyoapi.LiveOptions{
 		Pool: deps.DB, Table: jikkyoTable, Client: jikkyoClient, Relay: jikkyo.NewRelay(jikkyoClient),
@@ -1526,17 +1545,17 @@ func handleEPGStationAPI(
 	}
 	prefix := epgstationPathPrefix + "api/"
 	routes := map[string]http.Handler{
-		"version":           http.HandlerFunc(h.Version),
-		"config":            http.HandlerFunc(h.Config),
-		"channels":          http.HandlerFunc(h.Channels),
+		"version":           httpserver.Compress(http.HandlerFunc(h.Version)),
+		"config":            httpserver.Compress(http.HandlerFunc(h.Config)),
+		"channels":          httpserver.Compress(http.HandlerFunc(h.Channels)),
 		"channels/:id/logo": streamapi.NewLogoHandler(logos, servicelogo.NewStore(deps.DB), streamLogger),
-		"schedules":         http.HandlerFunc(h.Schedules),
+		"schedules":         httpserver.Compress(http.HandlerFunc(h.Schedules)),
 		// mode は、EPGStation のエンコードの設定の番号。Kotatsu は無変換の TS だけを返すので、読まない。
 		// 開いたままのライブの TS も、管理者が無効にしたか、トークンを取り消したら止める (#1769)。
 		"streams/live/:id/m2ts": streams.Count(streamapi.StreamKindLive, httpserver.StopOnShutdown(
 			epgstationapi.StopWhenRevoked(urlGate, tokens, streamapi.NewLiveHandler(opener, streamLogger)))),
-		"recorded":     http.HandlerFunc(h.Recorded),
-		"recorded/:id": http.HandlerFunc(h.RecordedItem),
+		"recorded":     httpserver.Compress(http.HandlerFunc(h.Recorded)),
+		"recorded/:id": httpserver.Compress(http.HandlerFunc(h.RecordedItem)),
 		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は Range に答える。
 		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
 		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
