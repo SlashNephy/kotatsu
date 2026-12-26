@@ -31,7 +31,10 @@ export function InfoPopover({ name, children }: Props) {
         </ActionIcon>
       </Popover.Target>
       <Popover.Dropdown>
-        <Text size="sm">{children}</Text>
+        {/* URL のような長い語も、枠の中で折り返す。 */}
+        <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+          {children}
+        </Text>
       </Popover.Dropdown>
     </Popover>
   );

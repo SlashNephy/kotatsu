@@ -37,14 +37,22 @@ import {
   Activity,
 } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  startTransition,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, zonedFormat, CardTitle, MoreMenu, useConfirm, SubTitle } from '../../futon';
+import { EmptyState, CardTitle, MoreMenu, useConfirm, SubTitle } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { AdminPage } from '../../admin/AdminPage';
+import { AnimeImports } from '../../admin/AnimeImports';
 import { canSaveClientApp } from '../../admin/clientApp';
 import {
   GoogleDriveSettings,
@@ -95,7 +103,7 @@ import type {
   DramaTitleOverrideInput,
   integrationsDramaOverrideMutation,
 } from './__generated__/integrationsDramaOverrideMutation.graphql';
-import type { AnimeImportSource, CommentSource } from './__generated__/integrationsQuery.graphql';
+import type { CommentSource } from './__generated__/integrationsQuery.graphql';
 import type { integrationsQuery } from './__generated__/integrationsQuery.graphql';
 import type { integrationsRevokeStreamUrlMutation } from './__generated__/integrationsRevokeStreamUrlMutation.graphql';
 import type {
@@ -952,31 +960,6 @@ function WebPushSubjectSetting({
   );
 }
 
-const importedAtFormat = zonedFormat({
-  year: 'numeric',
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-// importSourceKeys は、取り込み元の名前の翻訳のキー。
-const importSourceKeys = {
-  SAYA_DEFINITIONS: 'admin.settings.animeSourceSaya',
-  ARM: 'admin.settings.animeSourceArm',
-  SYOBOCAL_TITLES: 'admin.settings.animeSourceSyobocalTitles',
-  ANNICT_WORKS: 'admin.settings.animeSourceAnnictWorks',
-} as const satisfies Partial<Record<AnimeImportSource, string>>;
-
-type AnimeImportItem = {
-  source: AnimeImportSource;
-  checkedAt: string;
-  importedAt: string | null | undefined;
-  itemCount: number;
-  error: string | null | undefined;
-};
-
 // AnimeLinkingSettings は、しょぼいカレンダー、Annict、AniList との連携 (アニメの番組と作品の結びつき) を使うかどうかを変え (設計書 3.8)、
 // 連携先の情報を取り込んだ様子を出す。
 function AnimeLinkingSettings({
@@ -986,7 +969,7 @@ function AnimeLinkingSettings({
   children,
 }: {
   enabled: boolean;
-  imports: readonly AnimeImportItem[];
+  imports: ComponentProps<typeof AnimeImports>['imports'];
   onSave: (enabled: boolean) => Promise<boolean>;
   children?: ReactNode;
 }) {
@@ -1005,35 +988,7 @@ function AnimeLinkingSettings({
         {imports.length === 0 ? (
           <EmptyState icon={Clapperboard} title={t('admin.settings.animeNotImported')} />
         ) : (
-          <Stack gap={4} data-testid="anime-imports">
-            {imports.map((item) => (
-              <Group key={item.source} gap="xs" wrap="nowrap" align="flex-start">
-                <Text size="sm" fw={700} w={200}>
-                  {item.source in importSourceKeys
-                    ? t(importSourceKeys[item.source as keyof typeof importSourceKeys])
-                    : item.source}
-                </Text>
-                <Stack gap={0}>
-                  <Text size="sm">
-                    {item.importedAt == null
-                      ? t('admin.settings.animeNeverImported')
-                      : t('admin.settings.animeImported', {
-                          at: importedAtFormat.format(Date.parse(item.importedAt)),
-                          items: item.itemCount,
-                        })}
-                  </Text>
-                  {item.error != null && (
-                    <Text size="xs" c="red">
-                      {t('admin.settings.animeImportFailed', {
-                        at: importedAtFormat.format(Date.parse(item.checkedAt)),
-                        error: item.error,
-                      })}
-                    </Text>
-                  )}
-                </Stack>
-              </Group>
-            ))}
-          </Stack>
+          <AnimeImports imports={imports} />
         )}
         {children}
       </Stack>

@@ -2602,9 +2602,9 @@
       "animeEnabled": "しょぼいカレンダー、Annict、AniListとの連携を有効にする",
       "animeHelp": "アニメと特撮の番組を、しょぼいカレンダーで作品と話数に結びつけ、番組と録画の詳細に話数、サブタイトル、AnnictとAniListへのリンクを出します。有効にすると、しょぼいカレンダーとGitHubへ問い合わせます",
       "animeNotImported": "連携先の情報はまだ取り込んでいません。有効にすると取り込み始め、1日ごとに取り込み直します",
-      "animeNeverImported": "まだ取り込めていません",
-      "animeImported": "{{at}}に{{items}}件を取り込みました",
-      "animeImportFailed": "{{at}}に取り込めませんでした：{{error}}",
+      "animeNeverImported": "未取り込み",
+      "animeImported": "{{items}}件・{{at}}",
+      "animeImportFailed": "失敗",
       "animeSourceSaya": "チャンネルの対応",
       "animeSourceArm": "作品IDの対応（arm）",
       "animeSourceSyobocalTitles": "しょぼいカレンダーのタイトル",
@@ -2664,7 +2664,13 @@
       "dramaOverrideExcluded": "結びつけない",
       "dramaOverrideReset": "削除",
       "dramaOverrideProgram": "番組名",
-      "dramaOverrideSeries": "TMDBの作品のIDかURL"
+      "dramaOverrideSeries": "TMDBの作品のIDかURL",
+      "animeImportFailedReason": "{{at}}に取り込めませんでした：{{error}}",
+      "animeImportFailure": "{{name}}の失敗",
+      "animeImportSource": "情報",
+      "animeImportCount": "件数",
+      "animeImportedAt": "最終更新",
+      "animeImportState": "状態"
     },
     "recording": {
       "title": "録画の既定値",

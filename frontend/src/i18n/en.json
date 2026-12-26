@@ -2695,8 +2695,8 @@
       "animeHelp": "Matches anime and tokusatsu programs to works and episodes on Syobocal, and shows the episode number, subtitle, and links to Annict and AniList on program and recording details. When enabled, Kotatsu sends requests to Syobocal and GitHub",
       "animeNotImported": "No linking data has been imported yet. Once enabled, it is imported and refreshed every day",
       "animeNeverImported": "Not imported yet",
-      "animeImported": "Imported {{items}} items at {{at}}",
-      "animeImportFailed": "Failed to import at {{at}}: {{error}}",
+      "animeImported": "{{items}} items, {{at}}",
+      "animeImportFailed": "Failed",
       "animeSourceSaya": "Channel mapping",
       "animeSourceArm": "Work ID mapping (arm)",
       "animeSourceSyobocalTitles": "Syobocal titles",
@@ -2756,7 +2756,13 @@
       "dramaOverrideExcluded": "Not linked",
       "dramaOverrideReset": "Remove",
       "dramaOverrideProgram": "Program title",
-      "dramaOverrideSeries": "TMDB series ID or URL"
+      "dramaOverrideSeries": "TMDB series ID or URL",
+      "animeImportFailedReason": "Import failed at {{at}}: {{error}}",
+      "animeImportFailure": "Failure of {{name}}",
+      "animeImportSource": "Data",
+      "animeImportCount": "Items",
+      "animeImportedAt": "Last updated",
+      "animeImportState": "Status"
     },
     "recording": {
       "title": "Recording defaults",
