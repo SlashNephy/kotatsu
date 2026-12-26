@@ -2,14 +2,22 @@
 SELECT * FROM storage_pools ORDER BY id;
 
 -- name: UpsertStoragePool :one
+-- 設定を保存する。消しても空きが増えなかった記録も消し、止めていた自動削除を再開する (設計書 6.1)。
 INSERT INTO storage_pools (id, priority, min_free_bytes, low_since, updated_at)
 VALUES (@id, @priority, @min_free_bytes, NULL, @now)
-ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes, updated_at = EXCLUDED.updated_at
+ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes, updated_at = EXCLUDED.updated_at,
+  unfreed_bytes = 0, unfreed_counted_bytes = 0, unfreed_at = NULL, unfreed_free_bytes = NULL, deletion_paused_at = NULL
 RETURNING *;
 
 -- name: MarkStoragePoolLow :execrows
 -- 空き容量が閾値を下回ったままになったことを記録する。すでに記録していれば何もしない (0 行)。
 UPDATE storage_pools SET low_since = @now WHERE id = @id AND low_since IS NULL;
+
+-- name: SaveStoragePoolUnfreed :exec
+-- 録画を消しても空きが増えなかった記録を残す。確認を始めてから管理者が設定を保存していれば、自動削除を再開したので、何もしない。
+UPDATE storage_pools SET unfreed_bytes = @bytes, unfreed_counted_bytes = @counted_bytes, unfreed_at = @at, unfreed_free_bytes = @free_bytes,
+  deletion_paused_at = @paused_at
+WHERE id = @id AND updated_at = @settings_updated_at;
 
 -- name: RecordStoragePoolMeasurement :exec
 -- 容量の管理が計測した、プールの容量と空き容量を残す (#957)。設定の行がなければ、既定値で作る。設定を変えた日時 (updated_at) は変えない。

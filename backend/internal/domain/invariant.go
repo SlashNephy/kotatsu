@@ -16,6 +16,8 @@ const (
 	InvariantSingleHolder Invariant = "single-holder"
 	// InvariantStaleGenerationRejected は「古い世代の拒否」。
 	InvariantStaleGenerationRejected Invariant = "stale-generation-rejected"
+	// InvariantNoFutileDeletion は「空きの増えない削除の停止」。
+	InvariantNoFutileDeletion Invariant = "no-futile-deletion"
 )
 
 // Attr は、ログに条件の名前を付ける属性を返す。

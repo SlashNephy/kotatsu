@@ -1135,14 +1135,19 @@ type SetupToken struct {
 }
 
 type StoragePool struct {
-	ID           string
-	Priority     int32
-	MinFreeBytes int64
-	LowSince     *time.Time
-	UpdatedAt    time.Time
-	TotalBytes   *int64
-	FreeBytes    *int64
-	MeasuredAt   *time.Time
+	ID                  string
+	Priority            int32
+	MinFreeBytes        int64
+	LowSince            *time.Time
+	UpdatedAt           time.Time
+	TotalBytes          *int64
+	FreeBytes           *int64
+	MeasuredAt          *time.Time
+	UnfreedBytes        int64
+	UnfreedCountedBytes int64
+	UnfreedAt           *time.Time
+	UnfreedFreeBytes    *int64
+	DeletionPausedAt    *time.Time
 }
 
 type StreamUrl struct {

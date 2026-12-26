@@ -94,7 +94,7 @@ func (q *Queries) ListDeletableRecordings(ctx context.Context, arg ListDeletable
 }
 
 const listStoragePools = `-- name: ListStoragePools :many
-SELECT id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at FROM storage_pools ORDER BY id
+SELECT id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at FROM storage_pools ORDER BY id
 `
 
 func (q *Queries) ListStoragePools(ctx context.Context) ([]StoragePool, error) {
@@ -115,6 +115,11 @@ func (q *Queries) ListStoragePools(ctx context.Context) ([]StoragePool, error) {
 			&i.TotalBytes,
 			&i.FreeBytes,
 			&i.MeasuredAt,
+			&i.UnfreedBytes,
+			&i.UnfreedCountedBytes,
+			&i.UnfreedAt,
+			&i.UnfreedFreeBytes,
+			&i.DeletionPausedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -147,7 +152,7 @@ const lockStoragePool = `-- name: LockStoragePool :one
 INSERT INTO storage_pools (id, priority, min_free_bytes, low_since, updated_at)
 VALUES ($1, 0, 0, NULL, $2)
 ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
-RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at
+RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at
 `
 
 type LockStoragePoolParams struct {
@@ -168,6 +173,11 @@ func (q *Queries) LockStoragePool(ctx context.Context, arg LockStoragePoolParams
 		&i.TotalBytes,
 		&i.FreeBytes,
 		&i.MeasuredAt,
+		&i.UnfreedBytes,
+		&i.UnfreedCountedBytes,
+		&i.UnfreedAt,
+		&i.UnfreedFreeBytes,
+		&i.DeletionPausedAt,
 	)
 	return i, err
 }
@@ -214,11 +224,42 @@ func (q *Queries) RecordStoragePoolMeasurement(ctx context.Context, arg RecordSt
 	return err
 }
 
+const saveStoragePoolUnfreed = `-- name: SaveStoragePoolUnfreed :exec
+UPDATE storage_pools SET unfreed_bytes = $1, unfreed_counted_bytes = $2, unfreed_at = $3, unfreed_free_bytes = $4,
+  deletion_paused_at = $5
+WHERE id = $6 AND updated_at = $7
+`
+
+type SaveStoragePoolUnfreedParams struct {
+	Bytes             int64
+	CountedBytes      int64
+	At                *time.Time
+	FreeBytes         *int64
+	PausedAt          *time.Time
+	ID                string
+	SettingsUpdatedAt time.Time
+}
+
+// 録画を消しても空きが増えなかった記録を残す。確認を始めてから管理者が設定を保存していれば、自動削除を再開したので、何もしない。
+func (q *Queries) SaveStoragePoolUnfreed(ctx context.Context, arg SaveStoragePoolUnfreedParams) error {
+	_, err := q.db.Exec(ctx, saveStoragePoolUnfreed,
+		arg.Bytes,
+		arg.CountedBytes,
+		arg.At,
+		arg.FreeBytes,
+		arg.PausedAt,
+		arg.ID,
+		arg.SettingsUpdatedAt,
+	)
+	return err
+}
+
 const upsertStoragePool = `-- name: UpsertStoragePool :one
 INSERT INTO storage_pools (id, priority, min_free_bytes, low_since, updated_at)
 VALUES ($1, $2, $3, NULL, $4)
-ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes, updated_at = EXCLUDED.updated_at
-RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at
+ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes, updated_at = EXCLUDED.updated_at,
+  unfreed_bytes = 0, unfreed_counted_bytes = 0, unfreed_at = NULL, unfreed_free_bytes = NULL, deletion_paused_at = NULL
+RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at
 `
 
 type UpsertStoragePoolParams struct {
@@ -228,6 +269,7 @@ type UpsertStoragePoolParams struct {
 	Now          time.Time
 }
 
+// 設定を保存する。消しても空きが増えなかった記録も消し、止めていた自動削除を再開する (設計書 6.1)。
 func (q *Queries) UpsertStoragePool(ctx context.Context, arg UpsertStoragePoolParams) (StoragePool, error) {
 	row := q.db.QueryRow(ctx, upsertStoragePool,
 		arg.ID,
@@ -245,6 +287,11 @@ func (q *Queries) UpsertStoragePool(ctx context.Context, arg UpsertStoragePoolPa
 		&i.TotalBytes,
 		&i.FreeBytes,
 		&i.MeasuredAt,
+		&i.UnfreedBytes,
+		&i.UnfreedCountedBytes,
+		&i.UnfreedAt,
+		&i.UnfreedFreeBytes,
+		&i.DeletionPausedAt,
 	)
 	return i, err
 }
