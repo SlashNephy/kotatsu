@@ -70,6 +70,47 @@ function inlineAppleTouchIcon(): Plugin {
   };
 }
 
+// preloadLatinFont は、本文のフォントのうち、英数字のファイル (太さ 400 と 700。1 つ 22 KB ほど) を先に読み込む link を index.html に足す。
+// 英数字の幅はフォントごとに違うので、端末のフォントで描いた後に替わると、折り返しが変わって下の内容が動く。
+// 日本語の文字の幅はどのフォントでもほぼ同じなので、先に読み込まない。
+function preloadLatinFont(): Plugin {
+  return {
+    name: 'kotatsu:preload-latin-font',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle, path }) {
+        // Storybook の画面 (iframe.html) は、本文のフォントを読まない。
+        if (path !== '/index.html') {
+          return [];
+        }
+
+        return ['400', '700'].map((weight) => {
+          const name = `m-plus-rounded-1c-latin-${weight}-normal.woff2`;
+          const file = Object.values(bundle ?? {}).find(
+            (output) => output.type === 'asset' && output.names.includes(name),
+          );
+          if (file === undefined) {
+            throw new Error(`the font to preload is not in the bundle: ${name}`);
+          }
+
+          return {
+            tag: 'link',
+            attrs: {
+              rel: 'preload',
+              as: 'font',
+              type: 'font/woff2',
+              href: `/${file.fileName}`,
+              crossorigin: true,
+            },
+            injectTo: 'head' as const,
+          };
+        });
+      },
+    },
+  };
+}
+
 // BundledPackage は、画面に同梱するパッケージ 1 つと、そのライセンスの文書。licenses.json に書き、/about の画面が読む (#1604)。
 type BundledPackage = {
   name: string;
@@ -284,6 +325,7 @@ export default defineConfig(({ mode }) => ({
     }),
     react(),
     inlineAppleTouchIcon(),
+    preloadLatinFont(),
     bundledLicenses(),
     mpeg2toh264Sources(),
     ...(mode === 'demo' ? [demoStream()] : []),

@@ -40,6 +40,8 @@ const (
 	maxImportedRecordings = 100
 	// maxImportedDays は、EPGStation からインポートした録画を照合するときに、1 回に問い合わせる ChID と日の組の数の上限 (付録 A)。
 	maxImportedDays = 14
+	// maxArchivedPrograms は、確定させる前にアーカイブへ移した番組を、1 回に照合する数の上限 (付録 A)。
+	maxArchivedPrograms = 50
 	// maxSpanDays は、しょぼいカレンダーに 1 回で問い合わせる期間の長さの上限 (日)。
 	maxSpanDays = 7
 	// maxProgLookupItems は、db.php が 1 回に返す放送時間データの数の上限。これだけ返ってきたら、続きがあるかもしれない。
@@ -109,6 +111,8 @@ type target struct {
 	recordingID uuid.UUID
 	// library は、ライブラリのファイルの放送を照合するかどうか (#2930)。
 	library bool
+	// archived は、過去の番組 (アーカイブ) を照合するかどうか。
+	archived bool
 }
 
 // Episode は、番組に結びついたエピソード 1 つ。
@@ -235,7 +239,8 @@ func (m *Matcher) MatchHorizon(ctx context.Context) (*MatchResult, error) {
 	return result, nil
 }
 
-// Finalize は、放送が終わり、まだアーカイブへ移していない番組を、放送が終わった後に引いた放送時間データで照合し直し、結びつきを確定させる。
+// Finalize は、放送が終わった番組を、放送が終わった後に引いた放送時間データで照合し直し、結びつきを確定させる。
+// 確定させる前にアーカイブへ移した番組も、新しいものから maxArchivedPrograms 件ずつ確定させる。
 // 確定させた番組は、それからは照合し直さない。しょぼいカレンダーに問い合わせられなかった番組は確定させず、次の機会に回す。
 func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 	result := new(MatchResult)
@@ -253,7 +258,7 @@ func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 		return nil, err
 	}
 	rows, err := sqlc.New(m.db).ListAnimeProgramsToFinalize(ctx, sqlc.ListAnimeProgramsToFinalizeParams{
-		ServiceIds: slices.Sorted(maps.Keys(channels)), Now: m.clock.Now(),
+		ServiceIds: slices.Sorted(maps.Keys(channels)), Now: m.clock.Now(), MaxArchived: maxArchivedPrograms,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the anime programs to finalize: %w", err)
@@ -262,7 +267,7 @@ func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 	for _, row := range rows {
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: row.EventID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: row.EndAt, recordingID: uuid.Nil(), library: false,
+			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: row.EndAt, recordingID: uuid.Nil(), library: false, archived: row.Archived,
 		})
 	}
 	if err := m.match(ctx, targets, true, result); err != nil {
@@ -339,7 +344,7 @@ func (m *Matcher) MatchImported(ctx context.Context) (*MatchResult, error) {
 		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: 0, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: nil, channelID: channelID, fetchedAfter: row.EndAt, recordingID: row.ID, library: false,
+			series: nil, channelID: channelID, fetchedAfter: row.EndAt, recordingID: row.ID, library: false, archived: false,
 		})
 	}
 	// 放送の終わった録画なので、確定させるときと同じく、問い合わせられなかった録画は照合したことにせず、次の機会に回す。
@@ -366,9 +371,10 @@ func (m *Matcher) channels(ctx context.Context) (map[int64]int32, error) {
 	return syobocalChannels(ctx, m.db)
 }
 
-// copyImported は、インポートした録画と同じ番組を照合していれば、その結びつきをコピーし、true を返す。
+// copyImported は、インポートした録画と同じ番組の結びつきを確定させていれば、その結びつきをコピーし、true を返す。
+// インポートした録画には、後で変わった番組の結びつきを反映しないので、確定させていない結びつきはコピーしない。
 func (m *Matcher) copyImported(ctx context.Context, recordingID uuid.UUID, serviceID int64, startAt, now time.Time) (bool, error) {
-	matched, err := sqlc.New(m.db).ProgramAnimeMatchExists(ctx, sqlc.ProgramAnimeMatchExistsParams{ServiceID: serviceID, StartAt: startAt})
+	matched, err := sqlc.New(m.db).ProgramAnimeMatchFinalized(ctx, sqlc.ProgramAnimeMatchFinalizedParams{ServiceID: serviceID, StartAt: startAt})
 	if err != nil {
 		return false, fmt.Errorf("failed to read the anime match of the program: %w", err)
 	}
@@ -399,7 +405,7 @@ func (m *Matcher) programs(
 		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: row.EventID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: fetchedAfter, recordingID: uuid.Nil(), library: false,
+			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: fetchedAfter, recordingID: uuid.Nil(), library: false, archived: false,
 		})
 	}
 
@@ -509,9 +515,8 @@ func (m *Matcher) cachedPrograms(ctx context.Context, targets []*target) (map[in
 	if len(channelIDs) == 0 {
 		return byChannel, nil
 	}
-	// StOffset で前後にずれた放送時間データも拾えるよう、前後に 1 日広げて読む。
 	cached, err := sqlc.New(m.db).ListSyobocalPrograms(ctx, sqlc.ListSyobocalProgramsParams{
-		ChannelIds: slices.Sorted(maps.Keys(channelIDs)), RangeStart: from.Add(-day), RangeEnd: to.Add(day),
+		ChannelIds: slices.Sorted(maps.Keys(channelIDs)), RangeStart: from, RangeEnd: to,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the syobocal programs: %w", err)
@@ -674,10 +679,13 @@ func (m *Matcher) write(ctx context.Context, t *target, episodes []*Episode, fin
 		if channels[t.serviceID] != t.channelID {
 			return nil
 		}
-		if err := q.DeleteMovedProgramAnimeMatches(ctx, sqlc.DeleteMovedProgramAnimeMatchesParams{
-			ServiceID: t.serviceID, EventID: t.eventID, StartAt: t.startAt,
-		}); err != nil {
-			return fmt.Errorf("failed to delete the moved anime match: %w", err)
+		// イベント ID は使い回されるので、過去の番組と同じイベント ID の、番組表の番組は別の放送である。その結びつきは消さない。
+		if !t.archived {
+			if err := q.DeleteMovedProgramAnimeMatches(ctx, sqlc.DeleteMovedProgramAnimeMatchesParams{
+				ServiceID: t.serviceID, EventID: t.eventID, StartAt: t.startAt,
+			}); err != nil {
+				return fmt.Errorf("failed to delete the moved anime match: %w", err)
+			}
 		}
 		var finalizedAt *time.Time
 		if finalize {
@@ -731,6 +739,9 @@ func (m *Matcher) writeRecording(ctx context.Context, recordingID uuid.UUID, epi
 				return fmt.Errorf("failed to save a recording anime episode: %w", err)
 			}
 		}
+		if err := q.FillRecordingHistoryAnime(ctx, &recordingID); err != nil {
+			return fmt.Errorf("failed to fill the anime episode of the recording history: %w", err)
+		}
 
 		return nil
 	})
@@ -757,6 +768,9 @@ func CopyToRecording(ctx context.Context, tx sqlc.DBTX, recordingID uuid.UUID, s
 		RecordingID: recordingID, ServiceID: serviceID, StartAt: startAt,
 	}); err != nil {
 		return fmt.Errorf("failed to copy the anime episodes to the recording: %w", err)
+	}
+	if err := q.FillRecordingHistoryAnime(ctx, &recordingID); err != nil {
+		return fmt.Errorf("failed to fill the anime episode of the recording history: %w", err)
 	}
 
 	return nil
@@ -785,38 +799,33 @@ func replaceEpisodes(ctx context.Context, q *sqlc.Queries, serviceID int64, star
 const maxEpisodes = 100
 
 // episodesOf は、番組 t と放送時間が重なるしょぼいカレンダーの放送時間データから、結びつけるエピソードを決める。
-// 放送時間データの放送時間 (StOffset でずらしたもの) と番組の放送時間が、短いほうの半分以上重なれば結びつける。
+// 放送時間データの放送時間と番組の放送時間が、短いほうの半分以上重なれば結びつける。StTime と EdTime は StOffset だけ
+// ずらした後の時刻なので、StOffset は足さない。
 // 2 話連続の放送では、番組 1 つに放送時間データが 2 つ重なるので、両方に結びつける。
 func episodesOf(t *target, candidates []*sqlc.SyobocalProgram) []*Episode {
-	type matched struct {
-		start   time.Time
-		program *sqlc.SyobocalProgram
-	}
-	found := []matched{}
+	found := []*sqlc.SyobocalProgram{}
 	for _, candidate := range candidates {
 		if candidate.Deleted {
 			continue
 		}
-		offset := time.Duration(candidate.OffsetSeconds) * time.Second
-		start, end := candidate.StartAt.Add(offset), candidate.EndAt.Add(offset)
-		overlap := minTime(end, t.endAt).Sub(maxTime(start, t.startAt))
-		shorter := min(end.Sub(start), t.endAt.Sub(t.startAt))
+		overlap := minTime(candidate.EndAt, t.endAt).Sub(maxTime(candidate.StartAt, t.startAt))
+		shorter := min(candidate.EndAt.Sub(candidate.StartAt), t.endAt.Sub(t.startAt))
 		if overlap <= 0 || overlap*2 < shorter {
 			continue
 		}
-		found = append(found, matched{start: start, program: candidate})
+		found = append(found, candidate)
 	}
-	slices.SortFunc(found, func(a, b matched) int {
-		if c := a.start.Compare(b.start); c != 0 {
+	slices.SortFunc(found, func(a, b *sqlc.SyobocalProgram) int {
+		if c := a.StartAt.Compare(b.StartAt); c != 0 {
 			return c
 		}
 
-		return cmp.Compare(a.program.Pid, b.program.Pid)
+		return cmp.Compare(a.Pid, b.Pid)
 	})
 
 	episodes := make([]*Episode, 0, min(len(found), maxEpisodes))
-	for _, f := range found[:min(len(found), maxEpisodes)] {
-		episodes = append(episodes, episodeOf(f.program))
+	for _, program := range found[:min(len(found), maxEpisodes)] {
+		episodes = append(episodes, episodeOf(program))
 	}
 
 	return episodes
@@ -863,7 +872,9 @@ func (m *Matcher) prune(ctx context.Context, now time.Time) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("failed to prune the syobocal programs: %w", err)
 	}
-	lookups, err := q.PruneSyobocalLookups(ctx, before.Add(-day))
+	// 放送時間データを消した日の問い合わせの記録を残すと、照合し直すときに引き直さず、放送がなかったものとして扱ってしまう。
+	// その日の始まりが期間を過ぎたら、記録も消す。
+	lookups, err := q.PruneSyobocalLookups(ctx, before)
 	if err != nil {
 		return 0, fmt.Errorf("failed to prune the syobocal lookups: %w", err)
 	}
