@@ -4,6 +4,7 @@
 -- 放送時間が分かるのは、録画に結びついた作品の放送 (anime_episode_broadcasts) だけなので、それで見分けられるものだけを戻す。
 
 -- 録画履歴の、誤って結びついたエピソード。重複の回避が別のエピソードを録画済みとみなさないよう、空にする。
+-- 録画を照合し直したときに、nekonote が埋める。
 UPDATE "recording_history" h SET "syobocal_tid" = NULL, "anime_count" = NULL
 FROM "recordings" r
 JOIN "recording_anime_episodes" e ON e."recording_id" = r."id"
@@ -35,11 +36,14 @@ WHERE m."finalized_at" IS NOT NULL AND p."service_id" = m."service_id" AND p."ev
     )
   );
 
--- 番組の結びつきがない録画 (インポートした録画など) は、照合した記録を消す。nekonote が、まだ照合していない録画として照合し直す。
+-- 番組の結びつきがない録画と、番組の結びつきを反映しないインポートした録画は、照合した記録を消す。nekonote が、まだ照合していない録画として照合し直す。
 DELETE FROM "recording_anime_matches" m
 USING "recordings" r
 WHERE r."id" = m."recording_id"
-  AND NOT EXISTS (SELECT 1 FROM "program_anime_matches" p WHERE p."service_id" = r."service_id" AND p."start_at" = r."start_at")
+  AND (
+    NOT EXISTS (SELECT 1 FROM "program_anime_matches" p WHERE p."service_id" = r."service_id" AND p."start_at" = r."start_at")
+    OR EXISTS (SELECT 1 FROM "import_sources" s WHERE s."kind" = 'recorded' AND s."target_id" = r."id")
+  )
   AND (
     EXISTS (
       SELECT 1 FROM "recording_anime_episodes" e
@@ -51,6 +55,22 @@ WHERE r."id" = m."recording_id"
       NOT EXISTS (SELECT 1 FROM "recording_anime_episodes" e WHERE e."recording_id" = r."id" AND e."syobocal_pid" IS NOT NULL)
       AND EXISTS (SELECT 1 FROM "anime_episode_broadcasts" b WHERE b."offset_seconds" <> 0 AND b."start_at" = r."start_at")
     )
+  );
+
+-- ライブラリのファイルの放送も、照合した記録を消す。次にファイルを見たときに照合し直す。終わりの時刻は持たないので、放送と同じ長さとみなす。
+DELETE FROM "library_anime_matches" m
+WHERE EXISTS (
+    SELECT 1 FROM "library_anime_episodes" e
+    JOIN "anime_episode_broadcasts" b ON b."pid" = e."syobocal_pid" AND b."offset_seconds" <> 0
+    WHERE e."service_id" = m."service_id" AND e."start_at" = m."start_at"
+      AND greatest(b."start_at" - m."start_at", m."start_at" - b."start_at") * 2 > b."end_at" - b."start_at"
+  )
+  OR (
+    NOT EXISTS (
+      SELECT 1 FROM "library_anime_episodes" e
+      WHERE e."service_id" = m."service_id" AND e."start_at" = m."start_at" AND e."syobocal_pid" IS NOT NULL
+    )
+    AND EXISTS (SELECT 1 FROM "anime_episode_broadcasts" b WHERE b."offset_seconds" <> 0 AND b."start_at" = m."start_at")
   );
 
 -- 放送時間データを消した後も残っている問い合わせの記録を消し、照合し直すときに引き直させる。

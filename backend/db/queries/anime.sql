@@ -199,10 +199,11 @@ WHERE (e.service_id, e.start_at) IN (SELECT unnest(@service_ids::bigint[]), unne
 ORDER BY e.service_id, e.start_at, e.position;
 
 -- name: PruneSyobocalPrograms :execrows
-DELETE FROM syobocal_programs WHERE end_at < @before;
+-- 過去の番組を照合するために引いたばかりのデータは、照合に使っている途中かもしれないので残す。
+DELETE FROM syobocal_programs WHERE end_at < @before AND fetched_at < @before;
 
 -- name: PruneSyobocalLookups :execrows
-DELETE FROM syobocal_lookups WHERE day_start < @before;
+DELETE FROM syobocal_lookups WHERE day_start < @before AND fetched_at < @before;
 
 -- name: PruneProgramAnimeMatches :execrows
 -- 番組表からも過去の番組からもなくなった番組の結びつきを消す。照合したばかりの結びつきは、番組を書く途中かもしれないので残す。
@@ -307,6 +308,21 @@ WHERE e.service_id = @service_id AND e.start_at = @start_at;
 
 -- name: ProgramAnimeMatchExists :one
 SELECT EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = @service_id AND start_at = @start_at);
+
+-- name: ProgramAnimeMatchFinalized :one
+-- 番組の結びつきを確定させたかを返す。確定させていない結びつきは、後で変わることがある。
+SELECT EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = @service_id AND start_at = @start_at AND finalized_at IS NOT NULL);
+
+-- name: FillRecordingHistoryAnime :exec
+-- 録画履歴に TID と話数がなければ、録画の結びつきから埋める。条件は InsertRecordingHistoryFromRecording と同じ。
+UPDATE recording_history h SET syobocal_tid = a.syobocal_tid, anime_count = a.count_start
+FROM (
+  SELECT min(e.syobocal_tid)::integer AS syobocal_tid, min(e.count_start)::double precision AS count_start
+  FROM recording_anime_episodes e
+  WHERE e.recording_id = @recording_id
+  HAVING count(*) = 1 AND min(e.count_start) = min(e.count_end)
+) a
+WHERE h.recording_id = @recording_id AND h.syobocal_tid IS NULL;
 
 -- name: InsertRecordingAnimeEpisode :exec
 INSERT INTO recording_anime_episodes (

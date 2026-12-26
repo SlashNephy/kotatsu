@@ -371,9 +371,10 @@ func (m *Matcher) channels(ctx context.Context) (map[int64]int32, error) {
 	return syobocalChannels(ctx, m.db)
 }
 
-// copyImported は、インポートした録画と同じ番組を照合していれば、その結びつきをコピーし、true を返す。
+// copyImported は、インポートした録画と同じ番組の結びつきを確定させていれば、その結びつきをコピーし、true を返す。
+// インポートした録画には、後で変わった番組の結びつきを反映しないので、確定させていない結びつきはコピーしない。
 func (m *Matcher) copyImported(ctx context.Context, recordingID uuid.UUID, serviceID int64, startAt, now time.Time) (bool, error) {
-	matched, err := sqlc.New(m.db).ProgramAnimeMatchExists(ctx, sqlc.ProgramAnimeMatchExistsParams{ServiceID: serviceID, StartAt: startAt})
+	matched, err := sqlc.New(m.db).ProgramAnimeMatchFinalized(ctx, sqlc.ProgramAnimeMatchFinalizedParams{ServiceID: serviceID, StartAt: startAt})
 	if err != nil {
 		return false, fmt.Errorf("failed to read the anime match of the program: %w", err)
 	}
@@ -738,6 +739,9 @@ func (m *Matcher) writeRecording(ctx context.Context, recordingID uuid.UUID, epi
 				return fmt.Errorf("failed to save a recording anime episode: %w", err)
 			}
 		}
+		if err := q.FillRecordingHistoryAnime(ctx, &recordingID); err != nil {
+			return fmt.Errorf("failed to fill the anime episode of the recording history: %w", err)
+		}
 
 		return nil
 	})
@@ -764,6 +768,9 @@ func CopyToRecording(ctx context.Context, tx sqlc.DBTX, recordingID uuid.UUID, s
 		RecordingID: recordingID, ServiceID: serviceID, StartAt: startAt,
 	}); err != nil {
 		return fmt.Errorf("failed to copy the anime episodes to the recording: %w", err)
+	}
+	if err := q.FillRecordingHistoryAnime(ctx, &recordingID); err != nil {
+		return fmt.Errorf("failed to fill the anime episode of the recording history: %w", err)
 	}
 
 	return nil

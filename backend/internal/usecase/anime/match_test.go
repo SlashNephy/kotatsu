@@ -454,6 +454,79 @@ func TestFinalizeArchivedProgram(t *testing.T) {
 	assert.Zero(t, result.Programs)
 }
 
+// TestFinalizeKeepsLookedUpPrograms は、過去の番組を確定させる途中で、別のジョブが古い放送時間データを消しても、引いたばかりのデータは残り、
+// 正しく結びつくことを確認する。
+func TestFinalizeKeepsLookedUpPrograms(t *testing.T) {
+	t.Parallel()
+
+	db, clk, client, horizon := newMatchFixture(t)
+	insertProgram(t, db, grService, 7, jst(5, 0, 0), jst(5, 0, 30), genreAnime)
+	client.programs = append(client.programs, syobocalProgram(700, 70, grChannel, jst(5, 0, 0), jst(5, 0, 30), "3", "", "", 0))
+	archiveProgram(t, db, grService, 1)
+	archiveProgram(t, db, grService, 7)
+	_, err := db.Exec(t.Context(), `DELETE FROM programs`)
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at) VALUES ($1, $2, 1, $2), ($1, $3, 7, $3)`,
+		grService, jst(2, 0, 0), jst(5, 0, 0))
+	require.NoError(t, err)
+	clk.Set(jst(20, 0, 0))
+	hooked := &secondLookupHook{fakeSyobocal: client, hook: func() {
+		_, err := horizon.MatchHorizon(t.Context())
+		assert.NoError(t, err)
+	}}
+
+	_, err = anime.NewMatcher(db, clk, hooked, slog.New(slog.DiscardHandler)).Finalize(t.Context())
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, hooked.calls.Load(), int32(2))
+	for _, start := range []time.Time{jst(2, 0, 0), jst(5, 0, 0)} {
+		assert.NotNil(t, matchOf(t, db, grService, start).finalized)
+		assert.Len(t, episodesOfProgram(t, db, grService, start), 1)
+	}
+}
+
+// secondLookupHook は、2 回目の問い合わせに答える前に hook を呼ぶ、モックのしょぼいカレンダー。
+type secondLookupHook struct {
+	*fakeSyobocal
+
+	hook  func()
+	calls atomic.Int32
+}
+
+var _ anime.SyobocalClient = new(secondLookupHook)
+
+func (h *secondLookupHook) ProgLookup(ctx context.Context, channelIDs []int32, from, to time.Time) ([]*syobocal.Program, error) {
+	if h.calls.Add(1) == 2 {
+		h.hook()
+	}
+
+	return h.fakeSyobocal.ProgLookup(ctx, channelIDs, from, to)
+}
+
+// TestMatchReopenedRecording は、番組の結びつきが未確定に戻り、照合した記録を消したインポートした録画に、未確定の結びつきをコピーせず、
+// しょぼいカレンダーの放送に結びつけることと、録画履歴の空のエピソードを埋めることを確認する。
+func TestMatchReopenedRecording(t *testing.T) {
+	t.Parallel()
+
+	db, clk, _, matcher := newMatchFixture(t)
+	recordingID := insertRecording(t, db, grService, jst(2, 0, 0), jst(2, 0, 30), true)
+	for _, query := range []string{
+		`INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at) SELECT service_id, start_at, 1, start_at FROM recordings`,
+		`INSERT INTO program_anime_episodes (service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, is_first, is_last)
+			SELECT service_id, start_at, 0, 'syobocal', 99, 999, 26, 26, false, false FROM recordings`,
+		`INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at, recording_id)
+			SELECT id, service_id, 'テスト', 'テスト', start_at, end_at, start_at, id FROM recordings`,
+	} {
+		_, err := db.Exec(t.Context(), query)
+		require.NoError(t, err)
+	}
+	clk.Set(jst(20, 0, 0))
+
+	_, err := matcher.MatchImported(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []float64{5}, recordingEpisodes(t, db, recordingID))
+	assert.True(t, exists(t, db, `SELECT 1 FROM recording_history WHERE recording_id = $1 AND syobocal_tid = 10 AND anime_count = 5`, recordingID))
+}
+
 // TestMatchMovedProgram は、放送時間が変わった番組 (設計書 4.6) の、前の放送時間の結びつきを消すことを確認する。
 // 前の放送時間の番組をアーカイブへ移していれば、同じイベント ID でも別の放送なので、その結びつきは残す。
 func TestMatchMovedProgram(t *testing.T) {

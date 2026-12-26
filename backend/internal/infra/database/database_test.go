@@ -232,16 +232,19 @@ func TestMigrateRematchesOffsetAnime(t *testing.T) {
 		pid int32
 		// program は、番組の結びつきを持つかどうか。持たなければ、録画の結びつきだけを持つ。
 		program bool
+		// imported は、インポートした録画かどうか。
+		imported bool
 		// rematch は、照合し直す対象に戻すかどうか。history は、録画履歴のエピソードを残すかどうか。
 		rematch bool
 		history bool
 	}{
-		{name: "1 時間後の別の番組に結びついた番組", start: time.Hour, pid: 1, program: true, rematch: true, history: false},
-		{name: "1 時間後の別の番組に結びついた、番組のない録画", start: time.Hour + time.Minute, pid: 1, program: false, rematch: true, history: false},
-		{name: "繰り下げた放送の時刻で、結びつかなかった番組", start: 0, pid: 0, program: true, rematch: true, history: true},
-		{name: "繰り下げた放送に正しく結びついた番組", start: 5 * time.Minute, pid: 1, program: true, rematch: false, history: true},
-		{name: "繰り下げのない放送に、後で放送が移って重ならなくなった番組", start: 3 * time.Hour, pid: 2, program: true, rematch: false, history: true},
-		{name: "放送のない時刻の、結びつかなかった番組", start: 4 * time.Hour, pid: 0, program: true, rematch: false, history: true},
+		{name: "1 時間後の別の番組に結びついた、番組のあるインポートした録画", start: time.Hour + 2*time.Minute, pid: 1, program: true, imported: true, rematch: true, history: false},
+		{name: "1 時間後の別の番組に結びついた番組", start: time.Hour, pid: 1, program: true, imported: false, rematch: true, history: false},
+		{name: "1 時間後の別の番組に結びついた、番組のない録画", start: time.Hour + time.Minute, pid: 1, program: false, imported: false, rematch: true, history: false},
+		{name: "繰り下げた放送の時刻で、結びつかなかった番組", start: 0, pid: 0, program: true, imported: false, rematch: true, history: true},
+		{name: "繰り下げた放送に正しく結びついた番組", start: 5 * time.Minute, pid: 1, program: true, imported: false, rematch: false, history: true},
+		{name: "繰り下げのない放送に、後で放送が移って重ならなくなった番組", start: 3 * time.Hour, pid: 2, program: true, imported: false, rematch: false, history: true},
+		{name: "放送のない時刻の、結びつかなかった番組", start: 4 * time.Hour, pid: 0, program: true, imported: false, rematch: false, history: true},
 	}
 	recordings := make([]uuid.UUID, len(tests))
 	for i, tt := range tests {
@@ -258,11 +261,17 @@ func TestMigrateRematchesOffsetAnime(t *testing.T) {
 				VALUES ($1, $2, $2, $3, $4, false, true, 'テスト', '', 'テスト', '', '{}', '[]', '[]', $3, $3, $3)`, serviceID, i, start, end)
 			exec("INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at, finalized_at) VALUES ($1, $2, $3, $2, $2)", serviceID, start, i)
 		}
+		if tt.imported {
+			exec("INSERT INTO import_sources (source, kind, source_id, target_id, created_at) VALUES ('epgstation', 'recorded', '1', $1, $2)", recordings[i], start)
+		}
+		exec("INSERT INTO library_anime_matches (service_id, start_at, matched_at) VALUES ($1, $2, $2)", serviceID, start)
 		if tt.pid == 0 {
 			continue
 		}
 		exec(`INSERT INTO recording_anime_episodes (recording_id, position, source, syobocal_tid, syobocal_pid, is_first, is_last)
 			VALUES ($1, 0, 'syobocal', 10, $2, false, false)`, recordings[i], tt.pid)
+		exec(`INSERT INTO library_anime_episodes (service_id, start_at, position, source, syobocal_tid, syobocal_pid, is_first, is_last)
+			VALUES ($1, $2, 0, 'syobocal', 10, $3, false, false)`, serviceID, start, tt.pid)
 		if tt.program {
 			exec(`INSERT INTO program_anime_episodes (service_id, start_at, position, source, syobocal_tid, syobocal_pid, is_first, is_last)
 				VALUES ($1, $2, 0, 'syobocal', 10, $3, false, false)`, serviceID, start, tt.pid)
@@ -275,15 +284,17 @@ func TestMigrateRematchesOffsetAnime(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var finalized, matched, history bool
+			var finalized, matched, history, library bool
 			require.NoError(t, pool.QueryRow(t.Context(), `SELECT
 				EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = $1 AND start_at = $2 AND finalized_at IS NOT NULL),
 				EXISTS (SELECT 1 FROM recording_anime_matches WHERE recording_id = $3),
-				EXISTS (SELECT 1 FROM recording_history WHERE recording_id = $3 AND syobocal_tid IS NOT NULL)`,
-				serviceID, base.Add(tt.start), recordings[i]).Scan(&finalized, &matched, &history))
+				EXISTS (SELECT 1 FROM recording_history WHERE recording_id = $3 AND syobocal_tid IS NOT NULL),
+				EXISTS (SELECT 1 FROM library_anime_matches WHERE service_id = $1 AND start_at = $2)`,
+				serviceID, base.Add(tt.start), recordings[i]).Scan(&finalized, &matched, &history, &library))
 			assert.Equal(t, tt.program && !tt.rematch, finalized)
-			assert.Equal(t, tt.program || !tt.rematch, matched, "the recording of a program is rewritten when the program is matched again")
+			assert.Equal(t, (tt.program && !tt.imported) || !tt.rematch, matched, "the recording of a program is rewritten when the program is matched again")
 			assert.Equal(t, tt.history, history)
+			assert.Equal(t, !tt.rematch, library)
 		})
 	}
 	var lookups int

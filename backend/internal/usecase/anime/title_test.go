@@ -267,16 +267,18 @@ func TestCopyToRecording(t *testing.T) {
 }
 
 // TestMatchImported は、EPGStation からインポートした録画を、録画のサービスと開始時刻で照合し、照合した録画は照合し直さないことを確認する。
-// 番組を照合していれば、しょぼいカレンダーに問い合わせずにコピーする。
+// 番組の結びつきを確定させていれば、しょぼいカレンダーに問い合わせずにコピーする。
 func TestMatchImported(t *testing.T) {
 	t.Parallel()
 
 	db, clk, client, matcher := newMatchFixture(t)
 	_, err := matcher.MatchHorizon(t.Context())
 	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `UPDATE program_anime_matches SET finalized_at = matched_at`)
+	require.NoError(t, err)
 	client.takeCalls()
 
-	// 番組を照合した録画と、番組表にない古い録画。
+	// 番組の結びつきを確定させた録画と、番組表にない古い録画。
 	copied := insertRecording(t, db, grService, jst(2, 0, 0), jst(2, 0, 30), true)
 	old := insertRecording(t, db, bsService, time.Date(2024, 4, 1, 13, 0, 0, 0, time.UTC), time.Date(2024, 4, 1, 13, 30, 0, 0, time.UTC), true)
 	// コピーが入る前に Kotatsu で録った番組の録画も照合する (#1658)。時刻予約の録画 (event_id がない) は照合しない。

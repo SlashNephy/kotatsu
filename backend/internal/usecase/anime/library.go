@@ -92,7 +92,7 @@ func EnqueueLibraryMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter, br
 }
 
 // MatchLibrary は、ライブラリのファイルの放送 broadcast を照合し、結びつきを書く (#2930)。
-// 同じ放送の番組を照合していれば、その結びつきをコピーする。番組が番組表と過去の番組から消えても、結びつきを残すためである。
+// 同じ放送の番組の結びつきを確定させていれば、その結びつきをコピーする。番組が番組表と過去の番組から消えても、結びつきを残すためである。
 // なければ、インポートした録画 (MatchImported) と同じく、放送のサービスと開始時刻で照合する。Kotatsu のサービスがない局や、
 // しょぼいカレンダーの ChID に対応しないサービスの放送は、番組名を解析して結びつける。
 // しょぼいカレンダーに問い合わせられなければ、照合したことにせず、1 時間たった後の報告に回す (EnqueueLibraryMatchTx)。
@@ -145,9 +145,9 @@ func (m *Matcher) MatchLibrary(ctx context.Context, broadcast *LibraryBroadcast)
 	return result, nil
 }
 
-// copyLibrary は、ライブラリのファイルの放送と同じ番組を照合していれば、その結びつきをコピーし、true を返す。
+// copyLibrary は、ライブラリのファイルの放送と同じ番組の結びつきを確定させていれば、その結びつきをコピーし、true を返す。
 func (m *Matcher) copyLibrary(ctx context.Context, broadcast *LibraryBroadcast, now time.Time) (bool, error) {
-	matched, err := sqlc.New(m.db).ProgramAnimeMatchExists(ctx, sqlc.ProgramAnimeMatchExistsParams{
+	matched, err := sqlc.New(m.db).ProgramAnimeMatchFinalized(ctx, sqlc.ProgramAnimeMatchFinalizedParams{
 		ServiceID: broadcast.ServiceID, StartAt: broadcast.StartAt,
 	})
 	if err != nil {
