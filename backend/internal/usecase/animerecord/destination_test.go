@@ -9,6 +9,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 )
 
@@ -247,6 +248,137 @@ func TestAniListRecordEpisode(t *testing.T) {
 			assert.Equal(t, fake.server.URL+"/anime/600", recorded.URL)
 		})
 	}
+}
+
+// TestAniListRecordEpisodeOfSplitWorks は、1 つの TID に複数の作品が対応するとき、しょぼいカレンダーの通しの話数を、
+// 放送の始まった順に並べた作品の話数に振り分けて記録し、振り分けられなければ記録しないことを確認する (設計書 3.8)。
+func TestAniListRecordEpisodeOfSplitWorks(t *testing.T) {
+	t.Parallel()
+
+	type work struct {
+		id       int32
+		episodes *int
+		start    [3]int
+	}
+	// 1 期 (601)、2 期 (602)、3 期 (603) を、対応の順では 2 期から並べる。
+	first, second, airing := work{601, new(12), [3]int{2025, 4, 5}}, work{602, new(12), [3]int{2025, 10, 4}}, work{603, nil, [3]int{2026, 1, 10}}
+	special := work{604, new(1), [3]int{2023, 12, 1}}
+	tests := []struct {
+		name    string
+		works   []work
+		episode *animerecord.Episode
+		rules   *animerecord.StatusRules
+		// wantSave は、AniList に送る内容。nil なら、何も送らずに ErrPermanent を返す。
+		wantSave map[string]any
+		// wantNumber は、記録した作品での話数。
+		wantNumber float64
+	}{
+		{
+			name: "1 期の最後", works: []work{second, first}, episode: &animerecord.Episode{Number: new(12.0)},
+			wantSave: map[string]any{keyMediaID: 601.0, keyProgress: 12.0}, wantNumber: 12,
+		},
+		{
+			name: "2 期の最初", works: []work{second, first}, episode: &animerecord.Episode{Number: new(13.0)},
+			wantSave: map[string]any{keyMediaID: 602.0, keyProgress: 1.0}, wantNumber: 1,
+		},
+		{
+			name: "2 期の最終話は、2 期だけを見終えたことにする", works: []work{second, first},
+			episode: &animerecord.Episode{Number: new(24.0), Last: true}, rules: &animerecord.StatusRules{WatchedOnLast: true},
+			wantSave: map[string]any{keyMediaID: 602.0, keyProgress: 12.0, keyStatus: "COMPLETED"}, wantNumber: 12,
+		},
+		{
+			name: "2 期の総集編は、その前のエピソードまで見たことにする", works: []work{second, first}, episode: &animerecord.Episode{Number: new(18.5)},
+			wantSave: map[string]any{keyMediaID: 602.0, keyProgress: 6.0}, wantNumber: 6.5,
+		},
+		{
+			name: "1 期の後の総集編は、1 期を最後まで見たことにする", works: []work{second, first}, episode: &animerecord.Episode{Number: new(12.5)},
+			wantSave: map[string]any{keyMediaID: 601.0, keyProgress: 12.0}, wantNumber: 12.5,
+		},
+		{
+			name: "全話数の決まっていない最後の作品は、残りをすべて受ける", works: []work{airing, second, first}, episode: &animerecord.Episode{Number: new(30.0)},
+			wantSave: map[string]any{keyMediaID: 603.0, keyProgress: 6.0}, wantNumber: 6,
+		},
+		{
+			name:  "放送の始まりの分からない作品が 1 つなら、最後にする",
+			works: []work{{602, new(12), [3]int{}}, first}, episode: &animerecord.Episode{Number: new(13.0)},
+			wantSave: map[string]any{keyMediaID: 602.0, keyProgress: 1.0}, wantNumber: 1,
+		},
+		{
+			name: "1 話だけの特番は、本編の話数に数えない", works: []work{special, first}, episode: &animerecord.Episode{Number: new(1.0)},
+			wantSave: map[string]any{keyMediaID: 601.0, keyProgress: 1.0}, wantNumber: 1,
+		},
+		{
+			name:    "1 話だけの作品が続くときは、話数の順の作品にする",
+			works:   []work{{606, new(1), [3]int{2025}}, {605, new(1), [3]int{2024}}},
+			episode: &animerecord.Episode{Number: new(2.0)}, wantSave: map[string]any{keyMediaID: 606.0, keyProgress: 1.0}, wantNumber: 1,
+		},
+		{name: "全話数の合計を超える話数", works: []work{second, first}, episode: &animerecord.Episode{Number: new(25.0)}},
+		{name: "全話数の分からない作品が途中にある", works: []work{second, {601, nil, [3]int{2024}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "放送の始まりの分からない作品が 2 つある", works: []work{{602, new(12), [3]int{}}, {601, new(12), [3]int{}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "放送の始まりが同じ日", works: []work{second, {601, new(12), second.start}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "同じ年に始まり、片方の月が分からない", works: []work{second, {601, new(12), [3]int{2025}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "同じ月に始まり、片方の日が分からない", works: []work{second, {601, new(12), [3]int{2025, 10}}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "途中の作品の全話数が 0", works: []work{second, {601, new(0), first.start}}, episode: &animerecord.Episode{Number: new(3.0)}},
+		{name: "話数がない", works: []work{special, first}, episode: &animerecord.Episode{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeService(t)
+			fake.tokens["token"] = true
+			ids := []int32{}
+			for _, w := range tt.works {
+				ids = append(ids, w.id)
+				fake.media[w.id] = w.episodes
+				fake.starts[w.id] = w.start
+			}
+			rules := tt.rules
+			if rules == nil {
+				rules = &animerecord.StatusRules{}
+			}
+			anilist := animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeRecord), new(clock.Real), fake.server.URL)
+
+			recorded, err := anilist.RecordEpisode(t.Context(), "token", ids, tt.episode, rules)
+			_, _, saves := fake.snapshot()
+			if tt.wantSave == nil {
+				require.ErrorIs(t, err, animerecord.ErrPermanent)
+				assert.Empty(t, saves)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []map[string]any{tt.wantSave}, saves)
+			workID := number(tt.wantSave[keyMediaID])
+			assert.Equal(t, fake.server.URL+"/anime/"+jsonID(workID), recorded.URL)
+			assert.Equal(t, &animerecord.WorkEpisode{WorkID: workID, Number: tt.wantNumber}, recorded.Episode)
+		})
+	}
+}
+
+// TestAniListWorkIDs は、Annict の複数の作品が同じ AniList の作品に対応しても、1 つの作品として返すことを確認する。
+// 2 つに数えると、話数を振り分ける作品とみなして、放送中の作品に記録できなくなる。
+func TestAniListWorkIDs(t *testing.T) {
+	t.Parallel()
+
+	anilist := animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeRecord), new(clock.Real), "")
+	works := []*anime.Work{{AniListID: new(int32(602))}, {AniListID: nil}, {AniListID: new(int32(601))}, {AniListID: new(int32(602))}}
+
+	assert.Equal(t, []int32{602, 601}, anilist.WorkIDs(works))
+}
+
+// TestAniListRecordEpisodeOfMissingWork は、対応する作品の一部が AniList になければ、話数を振り分けられないので記録しないことを確認する。
+func TestAniListRecordEpisodeOfMissingWork(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeService(t)
+	fake.tokens["token"] = true
+	fake.media[602] = new(12)
+	anilist := animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeRecord), new(clock.Real), fake.server.URL)
+
+	_, err := anilist.RecordEpisode(t.Context(), "token", []int32{601, 602}, &animerecord.Episode{Number: new(3.0)}, &animerecord.StatusRules{})
+	require.ErrorIs(t, err, animerecord.ErrPermanent)
+	_, _, saves := fake.snapshot()
+	assert.Empty(t, saves)
 }
 
 // TestGraphQLErrors は、記録先のエラーを、送り直すものと送り直さないものに分け、エラーにトークンを入れないことを確認する。

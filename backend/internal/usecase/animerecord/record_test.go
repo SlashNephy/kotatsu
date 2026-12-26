@@ -1064,6 +1064,34 @@ VALUES ($1, $2, 10, 'watching', 'title', 2, now())`, f.alice.UserID, destination
 	}
 }
 
+// TestRecordSplitWorksAdvancesOnlyTheRecordedWork は、1 つの TID に複数の AniList の作品が対応するとき、
+// 記録した作品の見たいリストだけを、その作品での話数まで進めることを確認する (設計書 3.8)。
+func TestRecordSplitWorksAdvancesOnlyTheRecordedWork(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAniList)
+	const secondID = aniListID + 1
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_works (source, syobocal_tid, position, annict_work_id, anilist_id, mal_id) VALUES ('arm', $1, 1, NULL, $2, NULL)`, testTID, secondID)
+	require.NoError(t, err)
+	// 番組は第 3 話と第 4 話なので、2 話で終わる 1 期の次の、2 期の第 1 話と第 2 話になる。
+	f.anilist.media[aniListID], f.anilist.starts[aniListID] = new(2), [3]int{2025, 10, 4}
+	f.anilist.media[secondID], f.anilist.starts[secondID] = new(12), [3]int{2026, 4, 4}
+	for _, workID := range []int32{aniListID, secondID} {
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_wishlist_entries (user_id, destination, work_id, status, title, progress, fetched_at)
+VALUES ($1, $2, $3, 'watching', 'title', 0, now())`, f.alice.UserID, animerecord.DestinationAniList, workID)
+		require.NoError(t, err)
+	}
+	live := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil}
+	_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, []*animerecord.Interval{interval(12, 0, 12, 10)})
+	require.NoError(t, err)
+	jobs := f.inserter.taken()
+	require.Len(t, jobs, 1)
+
+	require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+
+	assert.Equal(t, []string{jsonID(aniListID) + "|-|-|-|-|0", jsonID(secondID) + "|-|-|-|-|2"}, wishlistProgress(t, f))
+}
+
 // wishlistProgress は、見たいリストの作品の、次に見るエピソードと進み具合を、作品 ID の順に返す。NULL は「-」にする。
 func wishlistProgress(t *testing.T, f *recordFixture) []string {
 	t.Helper()
