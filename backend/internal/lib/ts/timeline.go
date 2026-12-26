@@ -35,6 +35,8 @@ type videoRun struct {
 	// last は、最後の PES。count は PES の数。
 	last  videoMark
 	count int
+	// closed は、最後の PES の後に映像のパケットが欠けたので、この並びに PES を足さないこと。
+	closed bool
 	// marks は、最初の PES と、そこから 1 秒ごとの PES。
 	marks []videoMark
 	// clocks は、前後の映像の PES がどちらもこの並びに入った、放送の時刻。pending は、次の映像の PES を待っているもの。なければ nil。
@@ -75,7 +77,7 @@ func ticksToDuration(ticks int64) time.Duration {
 func newVideoRun(packet, pts int64) *videoRun {
 	first := videoMark{packet: packet, pts: pts, ticks: 0}
 
-	return &videoRun{last: first, count: 1, marks: []videoMark{first}, clocks: []videoClock{}, pending: nil, startedAt: time.Time{}}
+	return &videoRun{last: first, count: 1, closed: false, marks: []videoMark{first}, clocks: []videoClock{}, pending: nil, startedAt: time.Time{}}
 }
 
 // Elapsed は、packet 番目のパケットから始まる、PTS が pts の PES の、最初の I フレームからの時間を返す。
@@ -100,6 +102,15 @@ func (t *Timeline) Elapsed(packet, pts int64) (time.Duration, bool) {
 // begin は、最初の I フレームから数え始める。packet は I フレームのパケットの番号、pts はその PTS。
 func (t *Timeline) begin(packet, pts int64) {
 	t.runs = append(t.runs, newVideoRun(packet, pts))
+}
+
+// interrupt は、映像のパケットが欠けたことを記録し、次の映像の PES から新しい並びを始めさせる。
+// 途切れた間に変わった PTS が、偶然続いて見えることがあるため。
+func (t *Timeline) interrupt() {
+	// 最後の並びは、PTS が壊れていただけとみなして破棄することがあるので、その前の並びも終わらせる。
+	for _, run := range t.runs[max(len(t.runs)-2, 0):] {
+		run.closed = true
+	}
 }
 
 // addVideo は、映像の PES を並びに足す。PTS が飛んだら、新しい並びを始める。stableVideoPES 個続かなかった並びは、
@@ -154,7 +165,7 @@ func (t *Timeline) runAt(packet int64) *videoRun {
 
 // continues は、PTS が pts の PES が、並びの続きかどうかを返す。
 func (r *videoRun) continues(pts int64) bool {
-	return ptsDistance(r.last.pts, pts) <= maxVideoDisorder
+	return !r.closed && ptsDistance(r.last.pts, pts) <= maxVideoDisorder
 }
 
 func (r *videoRun) add(packet, pts int64) {

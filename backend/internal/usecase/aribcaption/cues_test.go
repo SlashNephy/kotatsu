@@ -130,6 +130,47 @@ func TestBuildCues(t *testing.T) {
 	}
 }
 
+// TestBuildCuesEndWithBroadcastTime は、始まりに放送の時刻から求めた時間を使った字幕の、終わりの決め方を確認する。
+// どの場合も、始まりは PTS の差を足すと 100 秒、放送の時刻から求めると 80 秒になる。
+func TestBuildCuesEndWithBroadcastTime(t *testing.T) {
+	t.Parallel()
+
+	const line = "ずれた字幕"
+	tests := []struct {
+		name string
+		// pts は、画面を消す字幕文の、base からの PTS の差 (秒)。
+		pts int64
+		// elapsed は、画面を消す字幕文の、放送の時刻から求めた時間。known は、それが分かったかどうか。
+		elapsed time.Duration
+		known   bool
+		want    time.Duration
+	}{
+		{name: "終わりの放送の時刻も離れている", pts: 105, elapsed: 85 * time.Second, known: true, want: 85 * time.Second},
+		{name: "終わりの放送の時刻が分からない", pts: 105, elapsed: 0, known: false, want: 105 * time.Second},
+		{name: "終わりの放送の時刻が分からず、PTS が戻る", pts: 90, elapsed: 0, known: false, want: 100 * time.Second},
+		{name: "PTS が戻り、放送の時刻との差が 10 秒以内になる", pts: 82, elapsed: 85 * time.Second, known: true, want: 85 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			captions := []ts.Caption{
+				{PTS: 1100 * sec, Packet: 1, Text: line, Cleared: true},
+				{PTS: (1000 + tt.pts) * sec, Packet: 2, Text: "", Cleared: true},
+			}
+			elapsed := func(packet, _ int64) (time.Duration, bool) {
+				if packet == 1 {
+					return 80 * time.Second, true
+				}
+
+				return tt.elapsed, tt.known
+			}
+			assert.Equal(t, []aribcaption.Cue{{Start: 80 * time.Second, End: tt.want, Text: line}},
+				aribcaption.BuildCues(captions, 1000*sec, nil, 0, elapsed))
+		})
+	}
+}
+
 // TestBuildCuesWithBroadcastTime は、放送の時刻から求めた時間が、PTS の差を足した時間と 10 秒より離れているときだけ、それを使うことを確認する。
 // 続きの字幕は、放送の時刻を読めなければ、PTS の差を足した時間に戻す。
 func TestBuildCuesWithBroadcastTime(t *testing.T) {

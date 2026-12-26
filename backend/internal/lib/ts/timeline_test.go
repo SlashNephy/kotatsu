@@ -11,206 +11,269 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/tstest"
 )
 
-// TestTimelineElapsed は、PTS が途中で変わる TS で、PES の、最初の I フレームからの時間を、放送の時刻の差で求めることと、
-// 確かでないときは求めないことを確認する (設計書 6.1)。
+const (
+	// timelineSec は、PTS の 1 秒 (90 kHz)。
+	timelineSec = ts.PTSClock
+	// timelineFirst は、最初の I フレームの PTS (秒)。
+	timelineFirst = 1000
+	// timelineJoined は、つなぎ目の後の部分の、最初の I フレームからの時間 (秒)。timelineChanged は、変わった後の PTS (秒)。
+	timelineJoined, timelineChanged = 60, 500
+)
+
+// timelineClock は、最初の I フレームから at 秒後の、放送の時刻を返す。
+func timelineClock(at int) time.Time {
+	return time.Date(2026, 11, 27, 23, 59, 30, 0, time.FixedZone("JST", 9*60*60)).Add(time.Duration(at) * time.Second)
+}
+
+// writeVideo は、PTS が pts 秒から続く映像を、1 秒に 10 個の PES で seconds 秒分足す。
+func writeVideo(s *tstest.Stream, pts, seconds uint64) {
+	for i := range seconds * 10 {
+		s.Keyframe((pts*timelineSec + i*timelineSec/10) % (1 << 33))
+	}
+}
+
+// writePlay は、最初の I フレームから at 秒後の映像を、5 秒ごとの TOT と一緒に、seconds 秒分足す。seconds は 5 の倍数にする。
+func writePlay(s *tstest.Stream, pts uint64, at int, seconds uint64) {
+	for i := uint64(0); i < seconds; i += 5 {
+		writeVideo(s, pts+i, 1)
+		s.TOT(timelineClock(at))
+		writeVideo(s, pts+i+1, 4)
+		at += 5
+	}
+}
+
+// elapsedAt は、before の後に始まる PES の、最初の I フレームからの時間を返す。pts はその PES の PTS (90 kHz)。
+// before と after は、その PES より前と後の TS を足す。after が nil なら、ここで TS が終わる。
+func elapsedAt(t *testing.T, before, after func(s *tstest.Stream), pts int64) (time.Duration, bool) {
+	t.Helper()
+
+	stream := tstest.NewStream(programNum)
+	before(stream)
+	packet := int64(len(stream.Bytes())/ts.PacketSize) + 1
+	// 時間を求める PES の代わりに、同じ場所に PAT と PMT を置く。
+	stream.Tables()
+	if after != nil {
+		after(stream)
+	}
+	scanner := ts.NewCueScanner(programNum)
+	_, err := scanner.Write(stream.Bytes())
+	require.NoError(t, err)
+
+	return scanner.Timeline().Elapsed(packet, pts)
+}
+
+// TestTimelineElapsed は、PTS が途中で変わる TS で、PES の、最初の I フレームからの時間を、放送の時刻の差で求めることを確認する (設計書 6.1)。
 func TestTimelineElapsed(t *testing.T) {
 	t.Parallel()
 
-	const (
-		sec = ts.PTSClock
-		// first は、最初の I フレームの PTS (秒)。
-		first = 1000
-		// joined は、つなぎ目の後の部分の、最初の I フレームからの時間 (秒)。changed は、変わった後の PTS (秒)。
-		joined, changed = 60, 500
-	)
-	startedAt := time.Date(2026, 11, 27, 23, 59, 30, 0, time.FixedZone("JST", 9*60*60))
-	clock := func(at int) time.Time { return startedAt.Add(time.Duration(at) * time.Second) }
-	// video は、PTS が pts 秒から続く映像を、1 秒に 10 個の PES で seconds 秒分足す。
-	video := func(s *tstest.Stream, pts, seconds uint64) {
-		for i := range seconds * 10 {
-			s.Keyframe((pts*sec + i*sec/10) % (1 << 33))
-		}
-	}
-	// play は、最初の I フレームから at 秒後の映像を、5 秒ごとの TOT と一緒に、seconds 秒分足す。seconds は 5 の倍数にする。
-	play := func(s *tstest.Stream, pts uint64, at int, seconds uint64) {
-		for i := uint64(0); i < seconds; i += 5 {
-			video(s, pts+i, 1)
-			s.TOT(clock(at))
-			video(s, pts+i+1, 4)
-			at += 5
-		}
-	}
 	tests := []struct {
-		name string
-		// before と after は、時間を求める PES より前と後の TS を足す。after が nil なら、ここで TS が終わる。
+		name          string
 		before, after func(s *tstest.Stream)
-		// pts は、時間を求める PES の PTS (90 kHz)。
-		pts    int64
-		want   time.Duration
-		wantOK bool
+		pts           int64
+		want          time.Duration
 	}{
 		{
 			name:   "PTS が続いていれば、PTS の差と同じになる",
-			before: func(s *tstest.Stream) { play(s, first, 0, 15) }, after: func(s *tstest.Stream) { play(s, first+15, 15, 15) },
-			pts: (first+15)*sec + 123, want: 15*time.Second + 123*time.Second/sec, wantOK: true,
+			before: func(s *tstest.Stream) { writePlay(s, timelineFirst, 0, 15) }, after: func(s *tstest.Stream) { writePlay(s, timelineFirst+15, 15, 15) },
+			pts: (timelineFirst+15)*timelineSec + 123, want: 15*time.Second + 123*time.Second/timelineSec,
 		},
 		{
 			name: "変わった後は、放送の時刻の差で求める",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 15)
-				play(s, changed, joined, 10)
+				writePlay(s, timelineFirst, 0, 15)
+				writePlay(s, timelineChanged, timelineJoined, 10)
 			},
-			after: func(s *tstest.Stream) { play(s, changed+10, joined+10, 10) },
-			pts:   (changed+10)*sec + 123, want: (joined+10)*time.Second + 123*time.Second/sec, wantOK: true,
+			after: func(s *tstest.Stream) { writePlay(s, timelineChanged+10, timelineJoined+10, 10) },
+			pts:   (timelineChanged+10)*timelineSec + 123, want: (timelineJoined+10)*time.Second + 123*time.Second/timelineSec,
 		},
 		{
 			name: "変わった後に一周する",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 15)
-				play(s, (1<<33)/sec-5, joined, 15)
+				writePlay(s, timelineFirst, 0, 15)
+				writePlay(s, (1<<33)/timelineSec-5, timelineJoined, 15)
 			},
-			after: func(s *tstest.Stream) { play(s, (1<<33)/sec+10, joined+15, 10) },
-			pts:   ((1<<33)/sec+10)*sec - (1 << 33), want: (joined + 15) * time.Second, wantOK: true,
+			after: func(s *tstest.Stream) { writePlay(s, (1<<33)/timelineSec+10, timelineJoined+15, 10) },
+			pts:   ((1<<33)/timelineSec+10)*timelineSec - (1 << 33), want: (timelineJoined + 15) * time.Second,
 		},
 		{
 			name: "変わった後に元の続きに戻れば、PTS の差と同じになる",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 15)
-				play(s, changed, joined, 15)
-				play(s, first+200, 200, 10)
+				writePlay(s, timelineFirst, 0, 15)
+				writePlay(s, timelineChanged, timelineJoined, 15)
+				writePlay(s, timelineFirst+200, 200, 10)
 			},
-			after: func(s *tstest.Stream) { play(s, first+210, 210, 5) },
-			pts:   (first + 210) * sec, want: 210 * time.Second, wantOK: true,
+			after: func(s *tstest.Stream) { writePlay(s, timelineFirst+210, 210, 5) },
+			pts:   (timelineFirst + 210) * timelineSec, want: 210 * time.Second,
 		},
 		{
 			name: "壊れた PTS が 9 個続いても、前の PTS の続きとする",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 5)
+				writePlay(s, timelineFirst, 0, 5)
 				for i := range uint64(9) {
-					s.Keyframe((changed + i*i) * sec)
+					s.Keyframe((timelineChanged + i*i) * timelineSec)
 				}
 			},
-			after: func(s *tstest.Stream) { play(s, first+5, 5, 5) },
-			pts:   (first + 5) * sec, want: 5 * time.Second, wantOK: true,
+			after: func(s *tstest.Stream) { writePlay(s, timelineFirst+5, 5, 5) },
+			pts:   (timelineFirst + 5) * timelineSec, want: 5 * time.Second,
 		},
 		{
 			name:   "最初の I フレームより前に届いた PES",
-			before: func(*tstest.Stream) {}, after: func(s *tstest.Stream) { play(s, first, 0, 15) },
-			pts: (first - 1) * sec, want: -time.Second, wantOK: true,
+			before: func(*tstest.Stream) {}, after: func(s *tstest.Stream) { writePlay(s, timelineFirst, 0, 15) },
+			pts: (timelineFirst - 1) * timelineSec, want: -time.Second,
 		},
 		{
 			name:   "最後の映像より後に届いた PES",
-			before: func(s *tstest.Stream) { play(s, first, 0, 15) },
-			pts:    (first + 15) * sec, want: 15 * time.Second, wantOK: true,
+			before: func(s *tstest.Stream) { writePlay(s, timelineFirst, 0, 15) },
+			pts:    (timelineFirst + 15) * timelineSec, want: 15 * time.Second,
 		},
 		{
 			name: "つなぎ目の直後の、映像より先に届いた時刻を、前の PTS と組にしない",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 10)
-				s.TOT(clock(joined))
-				play(s, changed, joined, 10)
+				writePlay(s, timelineFirst, 0, 10)
+				s.TOT(timelineClock(timelineJoined))
+				writePlay(s, timelineChanged, timelineJoined, 10)
 			},
-			after: func(s *tstest.Stream) { play(s, changed+10, joined+10, 10) },
-			pts:   (changed + 10) * sec, want: (joined + 10) * time.Second, wantOK: true,
+			after: func(s *tstest.Stream) { writePlay(s, timelineChanged+10, timelineJoined+10, 10) },
+			pts:   (timelineChanged + 10) * timelineSec, want: (timelineJoined + 10) * time.Second,
 		},
 		{
 			name: "1 つだけ外れた時刻に引きずられない",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 10)
-				s.TDT(clock(3600))
-				play(s, first+10, 10, 5)
-				play(s, changed, joined, 10)
+				writePlay(s, timelineFirst, 0, 10)
+				s.TDT(timelineClock(3600))
+				writePlay(s, timelineFirst+10, 10, 5)
+				writePlay(s, timelineChanged, timelineJoined, 10)
 			},
 			after: func(s *tstest.Stream) {
-				s.TDT(clock(-86400))
-				play(s, changed+10, joined+10, 10)
+				s.TDT(timelineClock(-86400))
+				writePlay(s, timelineChanged+10, timelineJoined+10, 10)
 			},
-			pts: (changed + 10) * sec, want: (joined + 10) * time.Second, wantOK: true,
-		},
-		{
-			name: "外れた時刻が 2 つ以上あれば求めない",
-			before: func(s *tstest.Stream) {
-				play(s, first, 0, 15)
-				play(s, changed, joined, 10)
-			},
-			after: func(s *tstest.Stream) { play(s, changed+10, joined+100, 10) },
-			pts:   (changed + 10) * sec,
+			pts: (timelineChanged + 10) * timelineSec, want: (timelineJoined + 10) * time.Second,
 		},
 		{
 			name: "30 時間途切れない",
 			before: func(s *tstest.Stream) {
 				for i := range uint64(30 * 60 * 60) {
-					s.Keyframe(((first + i) * sec) % (1 << 33))
+					s.Keyframe(((timelineFirst + i) * timelineSec) % (1 << 33))
 					if i%3600 == 1800 {
-						s.TOT(startedAt.Add(time.Duration(i) * time.Second))
+						s.TOT(timelineClock(int(i)))
 					}
 				}
 			},
-			pts: ((first + 30*60*60) * sec) % (1 << 33), want: 30 * time.Hour, wantOK: true,
+			pts: ((timelineFirst + 30*60*60) * timelineSec) % (1 << 33), want: 30 * time.Hour,
 		},
 		{
-			name: "最後の時刻だけが外れていれば求めない",
+			name: "変わった PTS が偶然続いて見える所で途切れても、後の時刻だけで求める",
 			before: func(s *tstest.Stream) {
-				play(s, first, 0, 15)
-				play(s, changed, joined, 10)
+				writePlay(s, timelineFirst, 0, 15)
+				s.Interrupt()
+				writePlay(s, timelineFirst+15, timelineJoined, 10)
 			},
-			after: func(s *tstest.Stream) { play(s, changed+10, joined+100, 5) },
-			pts:   (changed + 10) * sec,
-		},
-		{
-			name: "変わった後の時刻が 1 つだけなら求めない",
-			before: func(s *tstest.Stream) {
-				play(s, first, 0, 15)
-				play(s, changed, joined, 5)
-			},
-			after: func(s *tstest.Stream) { video(s, changed+5, 5) },
-			pts:   (changed + 5) * sec,
-		},
-		{
-			name: "最初の PTS が続く間に時刻がなければ求めない",
-			before: func(s *tstest.Stream) {
-				video(s, first, 15)
-				play(s, changed, joined, 10)
-			},
-			after: func(s *tstest.Stream) { play(s, changed+10, joined+10, 10) },
-			pts:   (changed + 10) * sec,
-		},
-		{
-			name:   "映像から離れた PTS では求めない",
-			before: func(s *tstest.Stream) { play(s, first, 0, 15) }, after: func(s *tstest.Stream) { play(s, first+15, 15, 15) },
-			pts: (first + 21) * sec,
-		},
-		{
-			name:   "PTS が変わった所の、映像の間に届いた PES では求めない",
-			before: func(s *tstest.Stream) { play(s, first, 0, 15) }, after: func(s *tstest.Stream) { play(s, changed, joined, 15) },
-			pts: (first + 15) * sec,
-		},
-		{
-			name:   "I フレームがなければ求めない",
-			before: func(s *tstest.Stream) { s.Frame(first * sec).TOT(clock(0)).Frame((first + 1) * sec).TOT(clock(1)) },
-			after:  func(s *tstest.Stream) { s.Frame((first + 2) * sec) },
-			pts:    (first + 2) * sec,
+			after: func(s *tstest.Stream) { writePlay(s, timelineFirst+25, timelineJoined+10, 10) },
+			pts:   (timelineFirst + 25) * timelineSec, want: (timelineJoined + 10) * time.Second,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			stream := tstest.NewStream(programNum)
-			tt.before(stream)
-			packet := int64(len(stream.Bytes())/ts.PacketSize) + 1
-			// 時間を求める PES の代わりに、同じ場所に PAT と PMT を置く。
-			stream.Tables()
-			if tt.after != nil {
-				tt.after(stream)
-			}
-
-			scanner := ts.NewCueScanner(programNum)
-			_, err := scanner.Write(stream.Bytes())
-			require.NoError(t, err)
-			got, ok := scanner.Timeline().Elapsed(packet, tt.pts)
-			assert.Equal(t, tt.wantOK, ok)
+			got, ok := elapsedAt(t, tt.before, tt.after, tt.pts)
+			assert.True(t, ok)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestTimelineElapsedUnknown は、放送の時刻が確かでなければ、時間を求めないことを確認する (設計書 6.1)。
+func TestTimelineElapsedUnknown(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		before, after func(s *tstest.Stream)
+		pts           int64
+	}{
+		{
+			name: "外れた時刻が 2 つ以上あれば求めない",
+			before: func(s *tstest.Stream) {
+				writePlay(s, timelineFirst, 0, 15)
+				writePlay(s, timelineChanged, timelineJoined, 10)
+			},
+			after: func(s *tstest.Stream) { writePlay(s, timelineChanged+10, timelineJoined+100, 10) },
+			pts:   (timelineChanged + 10) * timelineSec,
+		},
+		{
+			name: "最後の時刻だけが外れていれば求めない",
+			before: func(s *tstest.Stream) {
+				writePlay(s, timelineFirst, 0, 15)
+				writePlay(s, timelineChanged, timelineJoined, 10)
+			},
+			after: func(s *tstest.Stream) { writePlay(s, timelineChanged+10, timelineJoined+100, 5) },
+			pts:   (timelineChanged + 10) * timelineSec,
+		},
+		{
+			name: "変わった PTS が偶然続いて見える所で途切れ、後に時刻がなければ求めない",
+			before: func(s *tstest.Stream) {
+				writePlay(s, timelineFirst, 0, 15)
+				s.Interrupt()
+				writeVideo(s, timelineFirst+15, 5)
+			},
+			after: func(s *tstest.Stream) { writeVideo(s, timelineFirst+20, 5) },
+			pts:   (timelineFirst + 20) * timelineSec,
+		},
+		{
+			name: "壊れた PTS の直後に途切れ、前の PTS が偶然続いて見えても、前の時刻では求めない",
+			before: func(s *tstest.Stream) {
+				writePlay(s, timelineFirst, 0, 15)
+				s.Keyframe(timelineChanged * timelineSec).Interrupt()
+				writeVideo(s, timelineFirst+15, 5)
+			},
+			after: func(s *tstest.Stream) { writeVideo(s, timelineFirst+20, 5) },
+			pts:   (timelineFirst + 20) * timelineSec,
+		},
+		{
+			name: "変わった後の時刻が 1 つだけなら求めない",
+			before: func(s *tstest.Stream) {
+				writePlay(s, timelineFirst, 0, 15)
+				writePlay(s, timelineChanged, timelineJoined, 5)
+			},
+			after: func(s *tstest.Stream) { writeVideo(s, timelineChanged+5, 5) },
+			pts:   (timelineChanged + 5) * timelineSec,
+		},
+		{
+			name: "最初の PTS が続く間に時刻がなければ求めない",
+			before: func(s *tstest.Stream) {
+				writeVideo(s, timelineFirst, 15)
+				writePlay(s, timelineChanged, timelineJoined, 10)
+			},
+			after: func(s *tstest.Stream) { writePlay(s, timelineChanged+10, timelineJoined+10, 10) },
+			pts:   (timelineChanged + 10) * timelineSec,
+		},
+		{
+			name:   "映像から離れた PTS では求めない",
+			before: func(s *tstest.Stream) { writePlay(s, timelineFirst, 0, 15) }, after: func(s *tstest.Stream) { writePlay(s, timelineFirst+15, 15, 15) },
+			pts: (timelineFirst + 21) * timelineSec,
+		},
+		{
+			name:   "PTS が変わった所の、映像の間に届いた PES では求めない",
+			before: func(s *tstest.Stream) { writePlay(s, timelineFirst, 0, 15) }, after: func(s *tstest.Stream) { writePlay(s, timelineChanged, timelineJoined, 15) },
+			pts: (timelineFirst + 15) * timelineSec,
+		},
+		{
+			name: "I フレームがなければ求めない",
+			before: func(s *tstest.Stream) {
+				s.Frame(timelineFirst * timelineSec).TOT(timelineClock(0)).Frame((timelineFirst + 1) * timelineSec).TOT(timelineClock(1))
+			},
+			after: func(s *tstest.Stream) { s.Frame((timelineFirst + 2) * timelineSec) },
+			pts:   (timelineFirst + 2) * timelineSec,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, ok := elapsedAt(t, tt.before, tt.after, tt.pts)
+			assert.False(t, ok)
 		})
 	}
 }

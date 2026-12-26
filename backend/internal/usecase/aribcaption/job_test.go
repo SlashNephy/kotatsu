@@ -389,6 +389,9 @@ func TestWorkerAlignsAfterPTSIsRenumbered(t *testing.T) {
 			gaps, want := []map[string]time.Time{}, []storedCue{}
 			for i := range tt.parts {
 				p := &tt.parts[i]
+				if i > 0 {
+					stream.Interrupt()
+				}
 				p.write(stream, recordedFrom)
 				if i > 0 {
 					gaps = append(gaps, map[string]time.Time{"from": at(tt.parts[i-1].to), "to": at(p.from)})

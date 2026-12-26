@@ -60,8 +60,9 @@ type CueScanner struct {
 	layoutKnown bool
 	// layoutChanged は、PMT で音声の構成が変わり、次の音声の PTS で変わった時刻を記録するのを待っていること。
 	layoutChanged bool
-	// packets は、読んだパケットの数。
+	// packets は、読んだパケットの数。videoCC は、最後に読んだ映像のパケットの continuity_counter。
 	packets  int64
+	videoCC  uint8
 	timeline Timeline
 	carry    [PacketSize]byte
 	carryLen int
@@ -76,7 +77,7 @@ func NewCueScanner(serviceID uint16) *CueScanner {
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
 		generation: -1, videoPID: NullPID, iframes: nil, audioPID: NullPID, audioCount: 0,
 		channels: adtsChannelUnknown, pendingPTS: noPTS, pendingChannels: adtsChannelUnknown, pendingCount: 0,
-		layoutKnown: false, layoutChanged: false, packets: 0, timeline: Timeline{runs: []*videoRun{}},
+		layoutKnown: false, layoutChanged: false, packets: 0, videoCC: 0, timeline: Timeline{runs: []*videoRun{}},
 		carry: [PacketSize]byte{}, carryLen: 0,
 		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}},
 	}
@@ -138,11 +139,8 @@ func (s *CueScanner) handle(b []byte) {
 
 		return
 	}
-	if pkt.pid == s.videoPID && s.iframes != nil && s.cues.FirstKeyframePTS == nil {
-		if entry, ok := s.iframes.feed(&pkt, 0); ok {
-			s.cues.FirstKeyframePTS = new(entry.PTS)
-			s.timeline.begin(s.packets, entry.PTS)
-		}
+	if pkt.pid == s.videoPID {
+		s.handleVideoPacket(&pkt)
 	}
 	if !pkt.payloadUnitStart {
 		return
@@ -161,6 +159,21 @@ func (s *CueScanner) handle(b []byte) {
 		}
 	case s.audioPID:
 		s.handleAudio(&pkt)
+	}
+}
+
+// handleVideoPacket は、映像のパケットから、欠けた所と最初の I フレームを探す。
+func (s *CueScanner) handleVideoPacket(pkt *packet) {
+	if pkt.continuityCounter != (s.videoCC+1)&0x0F {
+		s.timeline.interrupt()
+	}
+	s.videoCC = pkt.continuityCounter
+	if s.iframes == nil || s.cues.FirstKeyframePTS != nil {
+		return
+	}
+	if entry, ok := s.iframes.feed(pkt, 0); ok {
+		s.cues.FirstKeyframePTS = new(entry.PTS)
+		s.timeline.begin(s.packets, entry.PTS)
 	}
 }
 

@@ -42,14 +42,13 @@ func buildCues(
 	}
 	toDuration := func(ticks int64) time.Duration { return time.Duration(ticks) * time.Second / ts.PTSClock }
 	// sum は、base から、字幕文ごとの PTS の差を足した時間。放送の時刻から求めた時間は足さないので、元の PTS に戻れば、正しい時間に戻る。
-	// known は、最後に求めた時刻について、放送の時刻が分かったかどうか。
-	var sum, at time.Duration
+	// found は、最後に求めた時刻の、放送の時刻から求めた時間。known は、それが分かったかどうか。
+	var sum, at, found time.Duration
 	var known bool
 	prev := base
 	locate := func(packet, pts int64) time.Duration {
 		sum += toDuration(ts.PTSDiff(prev, pts))
 		prev = pts
-		var found time.Duration
 		found, known = elapsed(packet, pts)
 		if known && (found-sum).Abs() > maxClockError {
 			return found
@@ -61,9 +60,13 @@ func buildCues(
 	// startSum は、start を求めたときの sum。
 	var start, startSum time.Duration
 	emit := func(end time.Duration) {
-		// 終わりの放送の時刻が分からなければ、始まりに放送の時刻を使わなかったときと同じ終わりにする。
-		if !known {
+		switch {
+		case !known:
+			// 始まりに放送の時刻を使わなかったときと同じ終わりにする。
 			end = max(end, startSum)
+		case start != startSum && end < max(start, startSum):
+			// 始まりには放送の時刻を使い、PTS の差を足した終わりは始まりと前後するので、終わりにも放送の時刻を使う。
+			end = found
 		}
 		text := strings.TrimSpace(screen.String())
 		screen.Reset()

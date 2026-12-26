@@ -147,6 +147,15 @@ func dataUnit(parameter byte, body []byte) []byte {
 	return append(unit, body...)
 }
 
+// Interrupt は、ここでパケットが欠けたことにする。この後のパケットの continuity_counter は、どの PID でも続かなくなる。
+func (s *Stream) Interrupt() *Stream {
+	for pid := range s.cc {
+		s.cc[pid] += 5
+	}
+
+	return s
+}
+
 // Bytes は、足したパケットをつないで返す。
 func (s *Stream) Bytes() []byte {
 	return slices.Concat(s.packets...)
