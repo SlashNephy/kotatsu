@@ -262,7 +262,9 @@ func TestRecorderWaitsForDelayedBroadcast(t *testing.T) {
 	require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
 
 	// 遅れて始まった番組が終わったら、後ろのマージンを録って止める。遅れた分は、途切れた区間にしない。
-	f.clock.Advance(programStart().Add(40 * time.Minute).Sub(f.clock.Now()))
+	// 時計は、予定の終わりから ExtensionStep が過ぎる手前までしか進めない。過ぎるまで進めると、録画が次の EIT[p/f] を読む前に、
+	// EIT[p/f] が届いていないとみなして止まることがある。
+	f.clock.Advance(programStart().Add(30*time.Minute + recording.ExtensionStep - time.Minute).Sub(f.clock.Now()))
 	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 7, 8))
 	require.Eventually(t, func() bool {
 		var ended *time.Time
