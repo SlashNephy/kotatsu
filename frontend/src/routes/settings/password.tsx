@@ -96,33 +96,46 @@ function ChangePassword() {
     oidcError === undefined ? null : oidcErrorMessage(t, oidcError),
   );
   const [done, setDone] = useState(false);
-  // needsReauthentication は、直近の認証から時間が経っていて、もう一度確認する必要があるかどうか。
-  const [needsReauthentication, setNeedsReauthentication] = useState(false);
+  // checking は、開いたときに、再認証が要るかを確認している途中かどうか。
+  const [checking, setChecking] = useState(true);
+  // reauthentication は、出している再認証の画面。出していなければ null。
+  // resend は、再認証を終えたら変更を送り直すパスワード。変えようとして再認証を求められたときだけ持つ。
+  const [reauthentication, setReauthentication] = useState<{ resend?: string } | null>(null);
   // ほかの重要な操作のある画面の SudoGate と同じく、開いたときに、必要なら再認証させる (#981)。
   // IdP で再認証すると、ページを離れ、入れたパスワードが消えるため。この画面は全体がカードなので、カードを重ねる
   // SudoGate ではなく、フォームの代わりに再認証の画面を出す。
+  // 確認が済むまでは、フォームを出さない。入力の途中で再認証の画面に替わると、残りの文字が欄に入らず、
+  // 途中までのパスワードを設定するおそれがあるため。
   // 確認できなくても、入力は始めさせる。必要なら、変えるときに再認証を求められる。
   useEffect(() => {
     let active = true;
-    authApi.reauthenticationStatus().then(
-      ({ recent }) => {
-        if (active && !recent) {
-          setNeedsReauthentication(true);
+    authApi
+      .reauthenticationStatus()
+      .then(
+        ({ recent }) => {
+          if (active && !recent) {
+            setReauthentication({});
+          }
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        if (active) {
+          setChecking(false);
         }
-      },
-      () => undefined,
-    );
+      });
 
     return () => {
       active = false;
     };
   }, []);
 
-  const change = () => {
+  // change は、パスワードを value に変える。再認証を求められたら、終えた後に、欄の値ではなく同じ value を送り直す。
+  const change = (value: string) => {
     setError(null);
     setDone(false);
     commit({
-      variables: { password },
+      variables: { password: value },
       onCompleted: () => {
         setDone(true);
         setPassword('');
@@ -130,7 +143,7 @@ function ChangePassword() {
       onError: (caught) => {
         const details = graphQLErrorDetails(caught);
         if (details.code === 'REAUTHENTICATION_REQUIRED') {
-          setNeedsReauthentication(true);
+          setReauthentication({ resend: value });
 
           return;
         }
@@ -149,12 +162,22 @@ function ChangePassword() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    change();
+    change(password);
   };
 
-  if (needsReauthentication) {
+  if (checking) {
+    return <PageLoader />;
+  }
+
+  if (reauthentication !== null) {
     return (
       <Stack>
+        {/* IdP での再認証に失敗して戻ってきたときの理由。 */}
+        {error !== null && (
+          <Alert color="red" role="alert">
+            {error}
+          </Alert>
+        )}
         <Reauthenticate
           methods={{
             totp: data.secondFactors.totp,
@@ -163,11 +186,13 @@ function ChangePassword() {
             oidc,
           }}
           returnTo={path}
-          // 再認証を終えたら、入力済みのパスワードで、もう一度変更を試みる。入れる前に確認したときは、入力に進む。
+          // 変えようとして再認証を求められたときは、押したときのパスワードで、もう一度変更を試みる。
+          // 開いたときの再認証なら、入力に進む。
           onDone={() => {
-            setNeedsReauthentication(false);
-            if (password !== '') {
-              change();
+            setReauthentication(null);
+            setError(null);
+            if (reauthentication.resend !== undefined) {
+              change(reauthentication.resend);
             }
           }}
         />
@@ -175,7 +200,7 @@ function ChangePassword() {
           component="button"
           type="button"
           size="sm"
-          onClick={() => setNeedsReauthentication(false)}
+          onClick={() => setReauthentication(null)}
         >
           {t('settings.password.cancel')}
         </Anchor>
