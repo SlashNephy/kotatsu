@@ -3,7 +3,7 @@ import { userEvent } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { call } from '../conditions';
-import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { failing, holdAll, PageStory } from '../PageStory';
 
 // 保存期間 (/admin/retention) の画面 (#2056)。
 const meta = {
@@ -42,9 +42,13 @@ const failingLeaf = (fail: () => never) => (root: DemoRoot) => ({
   systemSettings: () => ({ ...call<object>(root, 'systemSettings'), archiveRetentionDays: fail }),
 });
 
-// 管理者でないとき (サーバーが FORBIDDEN で拒んだ)。
+// 管理者でないとき。日数は読めるが、変えられないので、入力欄の代わりに、管理者だけが使える画面であることを示す。
 export const Forbidden: Story = {
-  args: { overrides: failingLeaf(failingWith({ code: 'FORBIDDEN' })) },
+  args: {
+    overrides: (root) => ({
+      viewer: () => ({ ...call<object>(root, 'viewer'), role: 'MEMBER' }),
+    }),
+  },
 };
 
 // 設定を読めなかったとき。

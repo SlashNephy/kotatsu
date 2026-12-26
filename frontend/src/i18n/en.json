@@ -1029,6 +1029,7 @@
     "skipped": {
       "tab": "Skipped as duplicates",
       "description": "These programs matched a rule but were not reserved, because a program with the same name or the same episode has already been recorded, the same episode will be recorded from another broadcast, or it is an earlier episode of a series you follow. You can reserve a program manually if you want to record it again. Manual reservations are not subject to duplicate avoidance, episode bundling, or skipping earlier episodes.",
+      "descriptionViewer": "These programs matched a rule but were not reserved, because a program with the same name or the same episode has already been recorded, the same episode will be recorded from another broadcast, or it is an earlier episode of a series you follow. To record one of them again, ask an admin or a member to reserve it.",
       "empty": "No programs were skipped by duplicate avoidance",
       "reason": "Matched {{rules}}. Recorded on {{date}}",
       "reasonRecordedEpisode": "Matched {{rules}}. The same episode was recorded on {{service}} on {{date}}",
