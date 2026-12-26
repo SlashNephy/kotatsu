@@ -10,7 +10,7 @@
   pointer-events: none;
 }
 
-/* 放送の字幕 (aribb24.js の枠) と見分けられるよう、半透明の黒い帯に、「自動生成」のマークを添える。 */
+/* 放送の字幕 (aribb24.js の枠) と見分けられるよう、半透明の黒い帯に、「自動生成」を薄い文字で添える。 */
 .box {
   display: flex;
   align-items: flex-start;
@@ -26,12 +26,10 @@
 
 .badge {
   flex: none;
-  margin-top: 0.3em;
-  padding: 0.1em 0.45em;
-  border: 1px solid rgb(255 255 255 / 70%);
-  border-radius: 4px;
+  /* 文の 1 行目と、縦の真ん中を合わせる。 */
+  margin-top: 0.6em;
+  color: rgb(255 255 255 / 75%);
   font-size: 0.55em;
-  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
