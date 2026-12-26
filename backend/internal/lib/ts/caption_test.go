@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -448,7 +447,7 @@ func scanCaptionGroups(t *testing.T, groups []captionGroup, replace func(md5 str
 	return captionsOf(scanner)
 }
 
-// captionsOf は、scanner が集めた字幕文を、パケットの番号を除いて返す。番号は TestCaptionPacketOrder で確認する。
+// captionsOf は、scanner が集めた字幕文を、パケットの番号を除いて返す。番号は TestCaptionPacket で確認する。
 func captionsOf(scanner *ts.CaptionScanner) []ts.Caption {
 	captions := slices.Clone(scanner.Captions())
 	for i := range captions {
@@ -458,42 +457,31 @@ func captionsOf(scanner *ts.CaptionScanner) []ts.Caption {
 	return captions
 }
 
-// TestCaptionPacketOrder は、字幕文のパケットの番号が、CueScanner の VideoJumps の番号と同じ数え方で、映像の PTS が戻った所との前後が
-// 分かることを確認する。いくつかのパケットに分かれた字幕文では、始まりのパケットの番号にする。
-func TestCaptionPacketOrder(t *testing.T) {
+// TestCaptionPacket は、字幕文のパケットの番号が、TS の先頭から 1 つずつ数えたものになることを確認する。
+// いくつかのパケットに分かれた字幕文では、始まりのパケットの番号にする。
+func TestCaptionPacket(t *testing.T) {
 	t.Parallel()
 
 	text := captionStatementGroup(captionUnit(0x20, bytes.Repeat([]byte(hiraganaA), 200)))
 	var cc, videoCC byte
 	pkts := captionStream()
-	// video は、PTS が from から続く、続いているとみなされる数の映像の PES を足す。
-	video := func(from uint64) {
-		for i := range uint64(10) {
-			pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, from+i, nil))
-		}
-	}
-	video(100 * ts.PTSClock)
-	before := len(pkts)
 	pkts = append(pkts, captionPESPackets(&cc, 100*ts.PTSClock, captionMgmtA, captionManagementGroup())...)
-	first := len(pkts) + 1
+	want := make([]int64, 0, 3)
+	want = append(want, int64(len(pkts)), int64(len(pkts))+1)
 	pkts = append(pkts, captionPESPackets(&cc, 101*ts.PTSClock, captionTextA, text)...)
-	rewound := len(pkts) + 1
-	video(50 * ts.PTSClock)
-	second := len(pkts) + 1
-	pkts = append(pkts, captionPESPackets(&cc, 51*ts.PTSClock, captionTextA, text)...)
+	pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, 102*ts.PTSClock, nil))
+	want = append(want, int64(len(pkts))+1)
+	pkts = append(pkts, captionPESPackets(&cc, 103*ts.PTSClock, captionTextA, text)...)
 
-	captions, cues := ts.NewCaptionScanner(programNum, nil), ts.NewCueScanner(programNum)
-	_, err := io.MultiWriter(captions, cues).Write(join(pkts))
+	scanner := ts.NewCaptionScanner(programNum, nil)
+	_, err := scanner.Write(join(pkts))
 	require.NoError(t, err)
 
-	packets := make([]int64, 0, len(captions.Captions()))
-	for _, caption := range captions.Captions() {
-		packets = append(packets, caption.Packet)
+	got := make([]int64, 0, len(want))
+	for _, caption := range scanner.Captions() {
+		got = append(got, caption.Packet)
 	}
-	assert.Equal(t, []int64{int64(first) - 1, int64(first), int64(second)}, packets)
-	assert.Equal(t, []ts.VideoJump{
-		{Packet: int64(rewound), BeforePacket: int64(before), Before: 100*ts.PTSClock + 9, After: 50 * ts.PTSClock},
-	}, cues.Cues().VideoJumps)
+	assert.Equal(t, want, got)
 }
 
 // TestCaptionScannerUnknownDRCS は、置き換える文字を引けなかった外字を、MD5 ごとに 1 つずつ、画像と一緒に集めることを確認する (#2926)。

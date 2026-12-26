@@ -42,7 +42,7 @@ const (
 type Caption struct {
 	// PTS は、字幕文の PES の PTS (90 kHz、33 ビット)。
 	PTS int64
-	// Packet は、字幕文の PES が始まるパケットの番号。TS の先頭から数える。PTS が途中で戻る TS で、映像との前後を知るのに使う。
+	// Packet は、字幕文の PES が始まるパケットの番号。TS の先頭から 1 つずつ数える。Timeline.Elapsed に渡す。
 	Packet int64
 	// Text は、字幕文が書いた文。画面を消してから書いた文だけを含む。書かなければ空。
 	Text string
