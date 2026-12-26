@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import type { DemoRoot } from '../demo';
 import { createDemoEnvironment, renderWithRouter } from '../test/route';
-import { libraryHit, withLibraryFiles } from '../test/siteSearch';
+import { addRule, libraryHit, withLibraryFiles } from '../test/siteSearch';
 import { HeaderSearch } from './HeaderSearch';
 
 afterEach(() => {
@@ -91,6 +92,56 @@ describe('HeaderSearch (#1627)', () => {
     expect(screen.queryByRole('region', { name: 'ライブラリ' })).toBeNull();
     expect(sent).toContain('HeaderSearchQuery');
     expect(sent).not.toContain('SiteSearchLibraryFilesQuery');
+  });
+
+  test('同じ語で探し直したら、前の結果を出したまま再取得し、増えたルールを足す', async () => {
+    let demo: DemoRoot = {};
+    let sent = 0;
+    let held = false;
+    const environment = createDemoEnvironment(
+      (root) => {
+        demo = root;
+
+        return {};
+      },
+      {
+        hold: (request) => {
+          if (request.name !== 'HeaderSearchQuery') {
+            return false;
+          }
+          sent += 1;
+
+          return held;
+        },
+      },
+    );
+    await renderWithRouter(<HeaderSearch />, environment);
+    const search = async () => {
+      fireEvent.click(screen.getByRole('button', { name: '検索' }));
+      const input = await screen.findByRole('textbox');
+      // 続けて打った途中の語では探さない。
+      fireEvent.change(input, { target: { value: 'こた' } });
+      fireEvent.change(input, { target: { value: 'こたつ探偵' } });
+
+      return screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 });
+    };
+    const close = () => fireEvent.click(screen.getByRole('button', { name: '検索', hidden: true }));
+    await search();
+    expect(sent).toBe(1);
+    close();
+    addRule(demo, 'こたつ探偵の再放送');
+
+    await search();
+    expect(sent).toBe(2);
+    expect(await screen.findByRole('link', { name: /^こたつ探偵の再放送/ })).toBeTruthy();
+    close();
+
+    // 応答を待つ間は読み込み中に戻さず、前の結果を出す。
+    held = true;
+    const rules = await search();
+    expect(sent).toBe(3);
+    expect(within(rules).getByRole('link', { name: /^こたつ探偵の再放送/ })).toBeTruthy();
+    expect(screen.queryByText('探しています…')).toBeNull();
   });
 
   test('日本語入力で変換している間は探さず、確定してから探す', async () => {

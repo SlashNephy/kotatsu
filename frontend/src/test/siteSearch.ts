@@ -42,3 +42,10 @@ export function withLibraryFiles(
     }),
   });
 }
+
+// addRule は、デモのサーバーに、name をキーワードにする録画ルールを足す。画面を通さずに増えたルールを、探し直して見つけるのに使う。
+export function addRule(root: DemoRoot, name: string) {
+  (root['createRule'] as (args: object) => unknown)({
+    input: { name, conditions: { keywords: [{ text: name, fields: ['NAME'] }] } },
+  });
+}

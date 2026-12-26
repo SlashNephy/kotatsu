@@ -1,5 +1,5 @@
 import { Stack, Text, TextInput, Title } from '@mantine/core';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
+import { startSearchState } from '../search/searchParams';
 import { maxSiteSearchQuery, parseFindSearch } from '../search/siteSearch';
 import { SiteSearchResults } from '../search/SiteSearchResults';
 import type { findSiteSearchQuery } from './__generated__/findSiteSearchQuery.graphql';
@@ -28,6 +29,17 @@ function FindPage() {
   const navigate = Route.useNavigate();
   const { q, program } = Route.useSearch();
   const query = q?.trim() ?? '';
+  // searchedAt は、最後に探し始めた時刻。同じ語で探し直したときも再取得するよう、fetchKey に使う。
+  // 番組の詳細を開閉する遷移は時刻を持たないので、前の時刻を残し、再取得しない。
+  // location は useSearch より先に変わるので、語が揃うまで待つ。待たないと、前の語でも再取得する。
+  const start = useLocation({
+    select: ({ search, state }) =>
+      parseFindSearch(search).q === q ? state.searchStart : undefined,
+  });
+  const [searchedAt, setSearchedAt] = useState(start);
+  if (start !== undefined && start !== searchedAt) {
+    setSearchedAt(start);
+  }
   useDocumentTitle(query === '' ? [t('search.site.title')] : [query, t('search.site.title')]);
 
   return (
@@ -37,20 +49,27 @@ function FindPage() {
       <FindInput
         key={query}
         initial={query}
-        onSubmit={(next) => void navigate({ search: next === '' ? {} : { q: next } })}
+        onSubmit={(next) =>
+          void navigate({
+            search: next === '' ? {} : { q: next },
+            state: startSearchState(),
+            // 同じ語で探し直したときは、「戻る」で同じ結果に戻らないよう、履歴に積まない。
+            replace: next === query,
+          })
+        }
       />
       {query === '' ? (
         <Text size="sm" c="dimmed">
           {t('search.site.noQuery')}
         </Text>
       ) : (
-        // 語を変えたら、前の語の失敗を解き、新しい語で探し直す。
+        // 語を変えたときと、同じ語で探し直したときは、前の失敗を解いて読み直す。
         <ErrorBoundary
-          resetKey={query}
+          resetKey={`${searchedAt ?? 0} ${query}`}
           fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
         >
           <Suspense fallback={<PageLoader />}>
-            <Results query={query} />
+            <Results query={query} searchedAt={searchedAt} />
           </Suspense>
         </ErrorBoundary>
       )}
@@ -87,7 +106,7 @@ function FindInput({ initial, onSubmit }: { initial: string; onSubmit: (query: s
   );
 }
 
-function Results({ query }: { query: string }) {
+function Results({ query, searchedAt }: { query: string; searchedAt: number | undefined }) {
   const data = useLazyLoadQuery<findSiteSearchQuery>(
     graphql`
       query findSiteSearchQuery($query: String!, $first: Int!) {
@@ -100,6 +119,7 @@ function Results({ query }: { query: string }) {
       }
     `,
     { query, first: pageSize },
+    { fetchKey: searchedAt ?? 0, fetchPolicy: 'store-and-network' },
   );
 
   return <SiteSearchResults search={data.siteSearch} libraries={data.libraries} first={pageSize} />;
