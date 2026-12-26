@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -460,6 +461,79 @@ func TestAnalyzeWorkerExcludesHandoverOverlap(t *testing.T) {
 			assert.Equal(t, []string{ts.PIDKindVideo}, kinds)
 		})
 	}
+}
+
+// TestAnalyzeWorkerExcludesLongHandoverOverlap は、長く録ってから引き継いだ録画でも、重なりより前のドロップを前のセグメントで数え、
+// 「ドロップあり」のままにすることを確認する。引き継ぎが PTS の半周 (約 13 時間 15 分) より後でも変わらない。
+func TestAnalyzeWorkerExcludesLongHandoverOverlap(t *testing.T) {
+	t.Parallel()
+
+	const (
+		hour     = int64(3600 * ts.PTSClock)
+		halfWrap = int64(1) << 32
+		firstPTS = 1000
+	)
+	tests := []struct {
+		name string
+		// handover は、前のセグメントの最初の I フレームから、後のセグメントの最初の I フレームまでのティックの数。
+		handover int64
+	}{
+		{name: "12 時間", handover: 12 * hour},
+		{name: "ちょうど半周", handover: halfWrap},
+		{name: "半周を 1 ティック超える", handover: halfWrap + 1},
+		{name: "20 時間", handover: 20 * hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			// PAT や PMT は test.ts のものを使い、映像だけを、離れた I フレームに置き換える。
+			tables := []byte{}
+			for packet := range slices.Chunk(loadTestTS(t), ts.PacketSize) {
+				if int(packet[1]&0x1F)<<8|int(packet[2]) != videoPID {
+					tables = append(tables, packet...)
+				}
+			}
+			earlier := slices.Clone(tables)
+			var cc byte
+			for at := int64(0); at < tt.handover; at += hour {
+				earlier = append(earlier, iframePacket(cc, firstPTS+at)...)
+				// 次の I フレームの前で 1 パケット落とす。重なりの前のドロップは最初の 1 つだけにする。
+				if cc++; at == 0 {
+					cc++
+				}
+			}
+			earlier = append(earlier, iframePacket(cc, firstPTS+tt.handover)...)
+			// 重なった区間のドロップは数えない。
+			earlier = append(earlier, iframePacket(cc+2, firstPTS+tt.handover+ts.PTSClock)...)
+			later := slices.Concat(tables, iframePacket(0, firstPTS+tt.handover), iframePacket(1, firstPTS+tt.handover+ts.PTSClock))
+			recordingID := f.recording(t, completedWithErrors, earlier, later)
+			_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET started_at = started_at + interval '1 minute' WHERE recording_id = $1 AND path = $2",
+				recordingID, segmentNames()[1])
+			require.NoError(t, err)
+			require.NoError(t, f.analyze(t, recordingID))
+
+			var drops int64
+			var state string
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT drops, state FROM recordings WHERE id = $1", recordingID).Scan(&drops, &state))
+			assert.Equal(t, int64(1), drops)
+			assert.Equal(t, completedWithErrors, state)
+		})
+	}
+}
+
+// iframePacket は、continuity_counter が cc で、PTS が pts の MPEG-2 の I フレームが始まる、映像の PID のパケットを作る。
+func iframePacket(cc byte, pts int64) []byte {
+	packet := bytes.Repeat([]byte{0xFF}, ts.PacketSize)
+	copy(packet, []byte{
+		0x47, 0x40 | videoPID>>8, videoPID & 0xFF, 0x10 | cc&0x0F,
+		0x00, 0x00, 0x01, 0xE0, 0x00, 0x00, 0x80, 0x80, 0x05,
+		0x21 | byte(pts>>30&0x07)<<1, byte(pts >> 22 & 0xFF), byte(pts>>15&0x7F)<<1 | 1, byte(pts >> 7 & 0xFF), byte(pts&0x7F)<<1 | 1,
+		0x00, 0x00, 0x01, 0x00, 0x00, 1 << 3,
+	})
+
+	return packet
 }
 
 // TestAnalyzeWorkerWaitsForJoin は、同じ録画のセグメントをほかでつないでいる間は、読まずに後でやり直すことを確認する (#476)。
