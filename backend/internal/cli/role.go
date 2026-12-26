@@ -433,7 +433,7 @@ func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 	recorder := recording.NewRecorder(deps.DB, deps.Clock, tuner, store, settings.RecordingDefaults, location,
 		logger.With(slog.String("component", "recorder")), &recording.RecorderOptions{
 			TuningTime: 0, Tick: 0, RetryInterval: 0, ReleaseAfter: 0,
-			Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), DatabaseTimeout: 0, PersistentErrorRetry: 0,
+			Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), DatabaseTimeout: 0, PersistentErrorRetry: 0, SyncFile: nil,
 		})
 	recordingOptions := mikanWorkerOptions(deps)
 	// 録画できずに手放したら、取らずにいる期限を登録簿に書き、古いバイナリの mikan が担当を任せずに取るようにする (#2200)。
