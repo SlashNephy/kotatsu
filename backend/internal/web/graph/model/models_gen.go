@@ -762,9 +762,9 @@ type ChannelTypeInput struct {
 
 // ファイルの見つからない録画を DB から消した結果。
 type CleanUpMissingRecordingsPayload struct {
-	// セグメントのファイルが 1 つも見つからず、DB から消した録画の数。
+	// セグメントのファイルが 1 つも見つからず、ほかに動画も残っていないので、DB から消した録画の数。
 	DeletedRecordings int `json:"deletedRecordings"`
-	// 一部のセグメントだけが見つからない録画で、記録を消したセグメントの数。
+	// 残した録画で、記録を消したセグメントの数。
 	PrunedSegments int `json:"prunedSegments"`
 	// 保護しているか録画中で、消さなかった録画の数。
 	Skipped int `json:"skipped"`
@@ -1698,8 +1698,11 @@ type MissingRecording struct {
 	Recording *Recording `json:"recording"`
 	// 録画のセグメントの数。
 	Segments int `json:"segments"`
-	// そのうち、ファイルが見つからないものの数。segments と同じなら、録画ごと消す。
+	// そのうち、ファイルが見つからないものの数。
 	MissingSegments int `json:"missingSegments"`
+	// 片付けると、録画ごと消すかどうか。セグメントが 1 つも見つからず、変換した MP4 などの動画も残っていないときに true になる。
+	// false なら、録画は残し、見つからないセグメントの記録だけを消す。
+	DeletesRecording bool `json:"deletesRecording"`
 }
 
 type Mutation struct {

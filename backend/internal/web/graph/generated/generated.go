@@ -999,9 +999,10 @@ type ComplexityRoot struct {
 	}
 
 	MissingRecording struct {
-		MissingSegments func(childComplexity int) int
-		Recording       func(childComplexity int) int
-		Segments        func(childComplexity int) int
+		DeletesRecording func(childComplexity int) int
+		MissingSegments  func(childComplexity int) int
+		Recording        func(childComplexity int) int
+		Segments         func(childComplexity int) int
 	}
 
 	Mutation struct {
@@ -6100,6 +6101,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LogSource.Version(childComplexity), true
 
+	case "MissingRecording.deletesRecording":
+		if e.ComplexityRoot.MissingRecording.DeletesRecording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MissingRecording.DeletesRecording(childComplexity), true
 	case "MissingRecording.missingSegments":
 		if e.ComplexityRoot.MissingRecording.MissingSegments == nil {
 			break
@@ -15367,17 +15374,22 @@ type MissingRecording {
   recording: Recording!
   "録画のセグメントの数。"
   segments: Int!
-  "そのうち、ファイルが見つからないものの数。segments と同じなら、録画ごと消す。"
+  "そのうち、ファイルが見つからないものの数。"
   missingSegments: Int!
+  """
+  片付けると、録画ごと消すかどうか。セグメントが 1 つも見つからず、変換した MP4 などの動画も残っていないときに true になる。
+  false なら、録画は残し、見つからないセグメントの記録だけを消す。
+  """
+  deletesRecording: Boolean!
 }
 
 """
 ファイルの見つからない録画を DB から消した結果。
 """
 type CleanUpMissingRecordingsPayload {
-  "セグメントのファイルが 1 つも見つからず、DB から消した録画の数。"
+  "セグメントのファイルが 1 つも見つからず、ほかに動画も残っていないので、DB から消した録画の数。"
   deletedRecordings: Int!
-  "一部のセグメントだけが見つからない録画で、記録を消したセグメントの数。"
+  "残した録画で、記録を消したセグメントの数。"
   prunedSegments: Int!
   "保護しているか録画中で、消さなかった録画の数。"
   skipped: Int!
@@ -15394,7 +15406,8 @@ extend type Query {
 extend type Mutation {
   """
   録画 ids のセグメントのファイルを確認し直し、見つからないものの記録を DB から消す。ファイルは触らない。管理者だけが使える。
-  セグメントが 1 つも見つからなければ録画を消し、一部だけなら、見つからないセグメントの記録だけを消す。監査ログに残す。
+  セグメントが 1 つも見つからなければ録画を消し、一部だけなら、見つからないセグメントの記録だけを消す。
+  1 つも見つからなくても、変換した MP4 などの動画が残っていれば、録画は残す。監査ログに残す。
   """
   cleanUpMissingRecordings(ids: [ID!]!): CleanUpMissingRecordingsPayload!
 }
@@ -20619,6 +20632,8 @@ func (ec *executionContext) childFields_MissingRecording(ctx context.Context, fi
 		return ec.fieldContext_MissingRecording_segments(ctx, field)
 	case "missingSegments":
 		return ec.fieldContext_MissingRecording_missingSegments(ctx, field)
+	case "deletesRecording":
+		return ec.fieldContext_MissingRecording_deletesRecording(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MissingRecording", field.Name)
 }
@@ -39418,6 +39433,29 @@ func (ec *executionContext) _MissingRecording_missingSegments(ctx context.Contex
 }
 func (ec *executionContext) fieldContext_MissingRecording_missingSegments(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("MissingRecording", field, false, false, "Int")
+}
+
+func (ec *executionContext) _MissingRecording_deletesRecording(ctx context.Context, field graphql.CollectedField, obj *model.MissingRecording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MissingRecording_deletesRecording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DeletesRecording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MissingRecording_deletesRecording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MissingRecording", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _Mutation_createGuideView(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -76436,6 +76474,11 @@ func (ec *executionContext) _MissingRecording(ctx context.Context, sel ast.Selec
 			}
 		case "missingSegments":
 			out.Values[i] = ec._MissingRecording_missingSegments(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deletesRecording":
+			out.Values[i] = ec._MissingRecording_deletesRecording(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

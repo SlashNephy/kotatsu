@@ -42,7 +42,9 @@ func (r *Resolver) missingRecordings(ctx context.Context) ([]*model.MissingRecor
 	for _, m := range missing {
 		// 探している間に消えた録画は飛ばす。
 		if recording, ok := byID[GlobalID(recordingType, m.RecordingID.String())]; ok {
-			result = append(result, &model.MissingRecording{Recording: recording, Segments: m.Segments, MissingSegments: m.MissingSegments})
+			result = append(result, &model.MissingRecording{
+				Recording: recording, Segments: m.Segments, MissingSegments: m.MissingSegments, DeletesRecording: m.DeletesRecording,
+			})
 		}
 	}
 

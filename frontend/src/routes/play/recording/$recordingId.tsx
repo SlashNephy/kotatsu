@@ -323,6 +323,26 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
   if (recording === null) {
     return <Alert color="amber">{t('recordings.notFound')}</Alert>;
   }
+  // 再生するのは TS のセグメントなので、MP4 などのその他のファイルしかない録画では、それを再生できる録画の画面へ案内する (#3301)。
+  if (
+    !stillRecording &&
+    recording.files.length > 0 &&
+    recording.files.every((file) => file.kind === 'OTHER')
+  ) {
+    return (
+      <Alert color="amber">
+        {t('recordings.otherFilesOnly')}{' '}
+        <Anchor
+          inherit
+          renderRoot={(props) => (
+            <Link {...props} to="/recordings/$recordingId" params={{ recordingId }} />
+          )}
+        >
+          {t('recordings.openDetail')}
+        </Anchor>
+      </Alert>
+    );
+  }
   const { recordedFrom, gaps } = recording;
   // gapMarks は、録画が途切れた位置のマーク (#479)。途切れた区間はシークバーの長さに含めないので (#754)、長さのないマークにし、
   // カーソルを乗せたら、途切れていた長さを出す。

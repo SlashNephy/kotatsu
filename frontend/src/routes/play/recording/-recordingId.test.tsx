@@ -143,4 +143,39 @@ describe('recordings PlayPage', () => {
 
     expect(await screen.findByText(want)).toBeTruthy();
   });
+
+  // TS を消して MP4 だけが残った録画でも、アニメの画面などの「再生」はここへ移る (#3301)。
+  test(
+    'TS がなく、その他のファイルだけの録画では、録画の画面へ案内する',
+    { timeout: 20000 },
+    async () => {
+      let recordingId = '';
+      const environment = createDemoEnvironment((root) => {
+        const { recordings, node } = root as {
+          recordings: (args: { first: number }) => { edges: { node: { id: string } }[] };
+          node: (args: { id: string }) => object;
+        };
+        recordingId = recordings({ first: 1 }).edges[0]!.node.id;
+
+        return {
+          node: (args: { id: string }) => ({
+            ...node(args),
+            recordedUntil: '2026-11-11T00:30:00+09:00',
+            files: [{ kind: 'OTHER', size: 1000 }],
+          }),
+        };
+      });
+      await renderRoute(
+        Route,
+        '/play/recording/$recordingId',
+        `/play/recording/${encodeURIComponent(recordingId)}`,
+        environment,
+      );
+
+      const link = await screen.findByRole('link', { name: '録画の画面を開く' });
+      expect(decodeURIComponent(link.getAttribute('href') ?? '')).toBe(
+        `/recordings/${recordingId}`,
+      );
+    },
+  );
 });

@@ -34,6 +34,7 @@ const query = graphql`
       }
       segments
       missingSegments
+      deletesRecording
     }
   }
 `;
@@ -198,7 +199,11 @@ export function MissingRecordings() {
                     </Table.Td>
                     <Table.Td>
                       {m.missingSegments === m.segments
-                        ? t('admin.missing.allMissing')
+                        ? t(
+                            m.deletesRecording
+                              ? 'admin.missing.allMissing'
+                              : 'admin.missing.allMissingKept',
+                          )
                         : t('admin.missing.someMissing', {
                             missing: m.missingSegments,
                             segments: m.segments,

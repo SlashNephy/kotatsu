@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<73166dfab12ac45c202adddbb5d1e9b9>>
- * @relayHash 2e40165c3a04e57637ff0fac1eb2113c
+ * @generated SignedSource<<02533f4bcae1e2db3c1a5b7e7f51bece>>
+ * @relayHash 7c37254b0b1fa26d5b15a97653225fa2
  * @lightSyntaxTransform
  */
 
@@ -8,12 +8,13 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 10ce89b6485a338fa08eaf45da080095d59d864e1adc1d89689f169d5b9036ff
+// @relayRequestID 3920d91542b18aeedff732d57b6c178c61655ed0c3eccc933393f8b51c80c2f5
 
 import { ConcreteRequest } from 'relay-runtime';
 export type MissingRecordingsQuery$variables = Record<PropertyKey, never>;
 export type MissingRecordingsQuery$data = {
   readonly missingRecordings: ReadonlyArray<{
+    readonly deletesRecording: boolean;
     readonly missingSegments: number;
     readonly recording: {
       readonly id: string;
@@ -91,6 +92,13 @@ var v0 = [
         "kind": "ScalarField",
         "name": "missingSegments",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "deletesRecording",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -114,7 +122,7 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "id": "10ce89b6485a338fa08eaf45da080095d59d864e1adc1d89689f169d5b9036ff",
+    "id": "3920d91542b18aeedff732d57b6c178c61655ed0c3eccc933393f8b51c80c2f5",
     "metadata": {},
     "name": "MissingRecordingsQuery",
     "operationKind": "query",
@@ -123,6 +131,6 @@ return {
 };
 })();
 
-(node as any).hash = "0742e8840eb8043ff3519a357d3c79ab";
+(node as any).hash = "f4059c42a172acad92d03234f4f693fe";
 
 export default node;

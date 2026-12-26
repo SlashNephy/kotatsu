@@ -1568,6 +1568,8 @@
       "FAILED": "Failed"
     },
     "notFound": "Recording not found",
+    "otherFilesOnly": "This recording has no TS files, so it cannot be played here. You can play its MP4 or other video files from \"Other files\" on the recording page.",
+    "openDetail": "Open the recording page",
     "stop": {
       "title": "Stop recording",
       "description": "Recording stops now. What has been recorded so far is kept.",
@@ -2174,6 +2176,7 @@
       "recordedFrom": "Recording started",
       "segments": "Missing files",
       "allMissing": "All (removes the whole recording)",
+      "allMissingKept": "All (keeps the recording because it has another video file, such as an MP4)",
       "someMissing": "{{missing}} of {{segments}} (removes only the missing ones)",
       "protected": "(Protected, so not removed)",
       "select": "Select {{name}}",
