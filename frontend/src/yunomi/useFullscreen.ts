@@ -4,6 +4,13 @@ import { loadFullscreenLandscape, lockLandscape, unlockOrientation } from './lan
 import { browserStorage } from './volume';
 import { usePlayerTile } from './playerTile';
 import { useWatchMini } from './WatchHost';
+import {
+  fillWindow,
+  releaseFullscreen,
+  subscribeWindowFill,
+  unfillWindow,
+  windowFillElement,
+} from './windowFill';
 
 // useFullscreen は、プレイヤーを全画面にする。映像だけでなく、操作バーや重ねたものも一緒に出す。
 // 全画面にするのは、視聴の画面の外枠か、並べた画面 (#2925) の枚の外枠 (target) にする。プレイヤーの要素 (box) を全画面にすると、局を替えてプレイヤーを作り直したときに
@@ -13,86 +20,6 @@ import { useWatchMini } from './WatchHost';
 // doc は、プレイヤーがある文書。プレイヤーを別のウィンドウに移している間は、そのウィンドウの文書を渡す。
 // 全画面の API が使えないとき (iPadOS のホーム画面に追加したアプリなど) と、全画面を拒まれたときは、プレイヤーをウィンドウいっぱいに
 // 広げて、全画面の代わりにする (#2775)。拒まれた理由は、コンソールに出す。
-// windowFill は、全画面の代わりに、ウィンドウいっぱいに広げている要素 (#2775)。全画面の要素 (document.fullscreenElement) と同じく、
-// プレイヤーの外に持つ。ライブ視聴で局を替えてプレイヤーを作り直しても、外枠を広げたまま残すためである (#2812)。
-let windowFill: { element: HTMLElement; style: string } | null = null;
-const windowFillListeners = new Set<() => void>();
-
-function notifyWindowFill() {
-  for (const listener of windowFillListeners) {
-    listener();
-  }
-}
-
-// onWindowFillKey は、広げている間の Esc で、全画面と同じく戻す。
-function onWindowFillKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    unfillWindow();
-  }
-}
-
-// fillWindow は、element をウィンドウいっぱいに広げる。全画面の API と違ってブラウザの枠は消えないが、映像と操作バーを大きく出せる。
-// すでに広げていれば、何もしない (広げる前の style を上書きしない)。
-function fillWindow(element: HTMLElement) {
-  if (windowFill !== null) {
-    return;
-  }
-  windowFill = { element, style: element.style.cssText };
-  Object.assign(element.style, {
-    position: 'fixed',
-    inset: '0',
-    width: '100vw',
-    height: '100dvh',
-    zIndex: '1000',
-    background: 'black',
-    border: 'none',
-    borderRadius: '0',
-  });
-  element.ownerDocument.addEventListener('keydown', onWindowFillKey);
-  notifyWindowFill();
-}
-
-// unfillWindow は、広げた要素を、広げる前の style に戻す。
-function unfillWindow() {
-  if (windowFill === null) {
-    return;
-  }
-  const { element, style } = windowFill;
-  windowFill = null;
-  element.style.cssText = style;
-  element.ownerDocument.removeEventListener('keydown', onWindowFillKey);
-  notifyWindowFill();
-}
-
-function subscribeWindowFill(onChange: () => void): () => void {
-  windowFillListeners.add(onChange);
-
-  return () => windowFillListeners.delete(onChange);
-}
-
-// releaseFullscreen は、全画面にした要素が画面から外れたら、固定した向きと、広げた表示を戻す。要素が残っていれば、何もしない。
-function releaseFullscreen(doc: Document) {
-  // 全画面のまま画面を離れても (スリープタイマーで一覧へ戻るなど)、固定した向きを残さない。
-  // 局を替えてプレイヤーを作り直すときは、外枠が全画面のまま残るので、固定も残す。
-  const element = doc.fullscreenElement;
-  if (element == null || !element.isConnected) {
-    unlockOrientation();
-  }
-  // 広げた外枠が画面から外れたら (視聴の画面を離れたら)、戻す。局を替えるときは外枠が残るので、広げたままにする。
-  // 外枠を外すのは、プレイヤーを外した後なので、少し待ってから確認する。
-  setTimeout(() => {
-    if (windowFill !== null && !windowFill.element.isConnected) {
-      unfillWindow();
-    }
-  }, 0);
-}
-
-// useReleaseFullscreen は、全画面にする外枠を描くコンポーネントで使い、外枠を外したら全画面の後始末をする。替えた局を読んでいる間や
-// 読めなかったときは、後始末をするプレイヤー (useFullscreen) がないからである。
-export function useReleaseFullscreen() {
-  useEffect(() => () => releaseFullscreen(document), []);
-}
-
 export function useFullscreen(
   boxRef: RefObject<HTMLElement | null>,
   target: HTMLElement | null = null,
@@ -119,7 +46,7 @@ export function useFullscreen(
     },
     () => owns(doc.fullscreenElement),
   );
-  const filled = useSyncExternalStore(subscribeWindowFill, () => owns(windowFill?.element));
+  const filled = useSyncExternalStore(subscribeWindowFill, () => owns(windowFillElement()));
   const mini = useWatchMini();
 
   useEffect(() => {
@@ -147,7 +74,7 @@ export function useFullscreen(
   return {
     active: fullscreen || filled,
     toggle: () => {
-      if (windowFill !== null && owns(windowFill.element)) {
+      if (owns(windowFillElement())) {
         unfillWindow();
 
         return;

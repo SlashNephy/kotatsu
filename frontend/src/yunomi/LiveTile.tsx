@@ -13,7 +13,7 @@ import type { LiveTileRecordingsQuery } from './__generated__/LiveTileRecordings
 import classes from './LiveTile.module.css';
 import { LivePlayer } from './LivePlayer';
 import { PlayerTileContext } from './playerTile';
-import { useReleaseFullscreen } from './useFullscreen';
+import { useReleaseFullscreen } from './windowFill';
 
 // recordingsQuery は、視聴が切れたときに、理由として示す録画中の録画。ライブ視聴の画面と同じものを読む。
 const recordingsQuery = graphql`

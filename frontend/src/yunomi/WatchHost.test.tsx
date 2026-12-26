@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -13,9 +13,11 @@ vi.mock('@tanstack/react-router', () => ({
     navigated.push(options);
   },
 }));
+import { useFullscreen } from './useFullscreen';
 import { browserStorage } from './volume';
 import {
   useHostedWatch,
+  useWatchFullscreenTarget,
   useWatchMedia,
   useWatchMini,
   WatchHost,
@@ -201,6 +203,100 @@ describe('小さなプレイヤー', () => {
 
     expect(screen.getByTestId('mode').textContent).toBe('page');
     expect(screen.getByTestId('host').querySelector('video')).toBe(video);
+  });
+});
+
+// FullscreenPlayer は、全画面にできるプレイヤーの代わり。視聴の画面と同じく、外枠を全画面にする。
+function FullscreenPlayer({ service }: { service: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { active, toggle } = useFullscreen(box, useWatchFullscreenTarget());
+
+  return (
+    <div ref={box}>
+      <button type="button" onClick={toggle}>
+        {service}:{active ? '全画面' : '通常'}
+      </button>
+    </div>
+  );
+}
+
+// LiveRoute は、ライブ視聴のルートの代わり。局を替えるとプレイヤーを作り直す。service が null なら、局を読めなかったことにする。
+function LiveRoute({ service }: { service: string | null }) {
+  return (
+    <>
+      {useHostedWatch(
+        service === null ? (
+          <p>読めませんでした</p>
+        ) : (
+          <FullscreenPlayer key={service} service={service} />
+        ),
+      )}
+    </>
+  );
+}
+
+describe('全画面のまま局を替えたとき', () => {
+  // settle は、プレイヤーを外した後の、少し待ってからの後始末を済ませる。
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const frameOf = () => screen.getByTestId('host').firstElementChild as HTMLElement;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const name of ['fullscreenEnabled', 'fullscreenElement']) {
+      Reflect.deleteProperty(document, name);
+    }
+  });
+
+  test('ウィンドウいっぱいに広げたまま局を替えたら、読めない局を挟んでも広げたままにする', async () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    const { rerender } = render(<App route={<LiveRoute service="1" />} />);
+    act(() => screen.getByRole('button', { name: '1:通常' }).click());
+
+    for (const service of ['2', null, '3']) {
+      rerender(<App route={<LiveRoute service={service} />} />);
+      await settle();
+      expect(frameOf().style.position).toBe('fixed');
+    }
+    act(() => screen.getByRole('button', { name: '3:全画面' }).click());
+
+    expect(frameOf().style.position).toBe('');
+    expect(screen.getByRole('button', { name: '3:通常' })).toBeTruthy();
+  });
+
+  test('ウィンドウいっぱいに広げたまま替えた局を読めず、視聴の画面を離れたら、次に開く画面に広げた状態を残さない', async () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    const { rerender } = render(<App route={<LiveRoute service="1" />} />);
+    act(() => screen.getByRole('button', { name: '1:通常' }).click());
+    rerender(<App route={<LiveRoute service={null} />} />);
+    await settle();
+    rerender(<App route={null} />);
+    await settle();
+    rerender(<App route={<LiveRoute service="2" />} />);
+
+    expect(screen.getByRole('button', { name: '2:通常' })).toBeTruthy();
+    expect(frameOf().style.position).toBe('');
+  });
+
+  test('全画面のまま替えた局を読めなくても横向きの固定を残し、視聴の画面を離れたら外す', async () => {
+    const unlock = vi.fn();
+    vi.stubGlobal('screen', { orientation: { lock: () => Promise.resolve(), unlock } });
+    let fullscreen: Element | null = null;
+    // ブラウザは、全画面の要素が文書から外れると、全画面を解く。
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => (fullscreen?.isConnected === true ? fullscreen : null),
+    });
+    const { rerender } = render(<App route={<LiveRoute service="1" />} />);
+    fullscreen = frameOf();
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')));
+    rerender(<App route={<LiveRoute service="2" />} />);
+    rerender(<App route={<LiveRoute service={null} />} />);
+    await settle();
+    expect(unlock).not.toHaveBeenCalled();
+
+    rerender(<App route={null} />);
+    await settle();
+    expect(unlock).toHaveBeenCalled();
   });
 });
 
