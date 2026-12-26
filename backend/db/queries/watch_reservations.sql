@@ -54,11 +54,13 @@ ORDER BY p.start_at, due.service_id, due.event_id, due.user_id;
 
 -- name: PruneWatchReservations :execrows
 -- 放送が終わった番組と、EPG から消えた番組の視聴予約を消す。終了時刻が未定の番組は、TakeDueWatchReservations と同じく、
--- 放送が終わっていないとする (#2321)。
+-- 放送が終わっていないとする (#2321)。バックアップから戻した後、番組表に戻るのを待つ番組 (awaited_programs) のものは残す (設計書 11.4)。
 DELETE FROM watch_reservations w
 WHERE NOT EXISTS (
   SELECT 1 FROM programs p
   WHERE p.service_id = w.service_id AND p.event_id = w.event_id AND (p.end_undecided OR p.end_at > @now)
+) AND NOT EXISTS (
+  SELECT 1 FROM awaited_programs a WHERE a.service_id = w.service_id AND a.event_id = w.event_id
 );
 
 -- name: GetWatchReminderMinutes :one

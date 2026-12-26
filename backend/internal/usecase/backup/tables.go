@@ -77,6 +77,7 @@ func includedTables() []string {
 		"watch_rules",
 		"watch_reservations",
 		"watch_rule_dismissals",
+		awaitedProgramsTable,
 		"captures",
 		"import_sources",
 		"timeshift_channels",
@@ -149,7 +150,7 @@ const refersToSessions = "refers to sessions"
 // 戻した後は、マイグレーションが作った空のテーブル (と、マイグレーションが入れた行) のまま始める。
 func excludedTables() map[string]string {
 	return map[string]string{
-		"programs":        "the EPG is fetched again from the tuner server",
+		"programs":        "the EPG is fetched again from the tuner server; awaited_programs holds the times of the programs to wait for",
 		"epg_changes":     "the change log of programs; its versions start over with change_versions",
 		"change_versions": "the versions of change notifications start over after a restore",
 		// 照合のカーソルは epg_changes のバージョンを持つ。バージョンが 1 から数え直すので、残すと、照合が変更を読み飛ばす。
@@ -180,6 +181,26 @@ func nullColumns() map[string][]string {
 	return map[string][]string{
 		// Web Push の購読は残し、ログインしたセッションとの結びつきだけを外す。セッションを失効させたときに購読を止めるのに使うカラムである。
 		"web_push_subscriptions": {"session_id"},
+	}
+}
+
+// awaitedProgramsTable は、戻した後、番組表に戻るのを待つ番組のテーブル (設計書 11.4)。
+const awaitedProgramsTable = "awaited_programs"
+
+// tableSources は、テーブルの行の代わりに、バックアップに書く行を返す問い合わせを、テーブルごとに返す。
+func tableSources() map[string]string {
+	return map[string]string{
+		// programs を入れないので、視聴予約と手で外した記録のある番組の時刻だけを書く。戻した後、番組表を再取得するまで、
+		// EPG から消えた番組として片付けないようにするためである。戻した後にまだ待っている番組は、そのまま書く。
+		awaitedProgramsTable: `
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.end_undecided
+FROM programs p
+WHERE EXISTS (SELECT 1 FROM watch_reservations w WHERE w.service_id = p.service_id AND w.event_id = p.event_id)
+  OR EXISTS (SELECT 1 FROM watch_rule_dismissals d WHERE d.service_id = p.service_id AND d.event_id = p.event_id)
+UNION ALL
+SELECT a.service_id, a.event_id, a.start_at, a.end_at, a.end_undecided
+FROM awaited_programs a
+WHERE NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = a.service_id AND p.event_id = a.event_id)`,
 	}
 }
 
