@@ -88,6 +88,7 @@ import { ExternalStreamURL } from '../streams/ExternalStreamURL';
 import { runCommand, type PlayerCommands } from './commands';
 import { copyPageUrl } from './shareUrl';
 import { useCapture } from './PlayerTools';
+import { TileBarItem, TileMenuItems } from './TileControls';
 import { decodeVideoLag } from './decodeReading';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { useServerClockOffset } from './serverClock';
@@ -889,6 +890,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     retryingImmediately.current = false;
   };
 
+  // onCatchUp は、放送から遅れているときに、放送中の位置へ戻る操作。遅れていなければ undefined。
+  const onCatchUp = timeshift.behind ? timeshift.goLive : behind ? reload : undefined;
   const controlBar = (
     <PlayerControls
       visible={controls.visible}
@@ -922,29 +925,31 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       status={
         timeshift.behind ? (
           <>
-            <LiveStatus onCatchUp={timeshift.goLive} />
+            <LiveStatus onCatchUp={onCatchUp} />
             {` · ${formatClock(timeshift.clockAt(timeshift.position))}`}
           </>
         ) : (
-          <LiveStatus onCatchUp={behind ? reload : undefined} />
+          <LiveStatus onCatchUp={onCatchUp} />
         )
       }
       end={
         <>
-          <CommandButton
-            commands={commands}
-            command="toggleCaptions"
-            label={t('player.captions')}
-            icon={Captions}
-            active={captions}
-          />
-          <CommandButton
-            commands={commands}
-            command="toggleJikkyo"
-            label={t('jikkyo.toggle')}
-            icon={MessageSquareText}
-            active={jikkyoEnabled}
-          />
+          <TileBarItem>
+            <CommandButton
+              commands={commands}
+              command="toggleCaptions"
+              label={t('player.captions')}
+              icon={Captions}
+              active={captions}
+            />
+            <CommandButton
+              commands={commands}
+              command="toggleJikkyo"
+              label={t('jikkyo.toggle')}
+              icon={MessageSquareText}
+              active={jikkyoEnabled}
+            />
+          </TileBarItem>
           <CommandButton
             commands={commands}
             command="toggleDataBroadcast"
@@ -961,6 +966,15 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                 : qualityHintMessage(t, adaptive.hint)
             }
           >
+            <TileMenuItems
+              commands={commands}
+              video={videoState}
+              playButton={timeshift.available}
+              captions={captions}
+              jikkyo={jikkyoEnabled}
+              capture={capture}
+              onCatchUp={onCatchUp}
+            />
             <QualitySelect
               choices={choices}
               quality={quality}

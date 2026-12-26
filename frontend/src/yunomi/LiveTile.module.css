@@ -28,3 +28,13 @@
   color: var(--mantine-primary-color-contrast);
   pointer-events: none;
 }
+
+/* 操作バーのメニューは枚の外まで広がるので、開いている間は、その枚をほかの枚の「この枚を外す」のボタンなどより上に描く。
+   その枚のボタンと「音を出しています」のマークは、メニューに重なって項目を押せなくするので隠す (#3287)。 */
+.tile:has([role='dialog'], [role='menu']) {
+  z-index: 3;
+}
+
+.tile:has([role='dialog'], [role='menu']) > :is(.toolbar, .badge) {
+  visibility: hidden;
+}

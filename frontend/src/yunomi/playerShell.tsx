@@ -44,6 +44,7 @@ import type { PlaybackRoute } from './route';
 import { ScrubBubble } from './ScrubBubble';
 import { copyPositionUrl } from './shareUrl';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { TileBarItem } from './TileControls';
 import { useSleepTimer, type SleepTimer } from './sleepTimer';
 import { swipeVolumeStep } from './swipe';
 import { useSwipeControlsSetting, volumeChangeable } from './swipeControls';
@@ -538,7 +539,9 @@ export function PlayerToolButtons({
   return (
     <>
       {/* 幅 375px ほどのスマートフォンでは、15 秒のシークのボタン (#1572) と再生位置を収めるため、キャプチャのボタンも外す。 */}
-      <CaptureButton capture={capture} optional={captureOptional ? 'compact' : false} />
+      <TileBarItem>
+        <CaptureButton capture={capture} optional={captureOptional ? 'compact' : false} />
+      </TileBarItem>
       <ShortcutsHelp
         opened={shell.shortcutsOpen}
         onClose={() => shell.setShortcutsOpen(false)}
