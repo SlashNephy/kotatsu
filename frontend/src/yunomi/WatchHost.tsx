@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { trackKeyboardFocus } from './keyboardFocus';
 import { loadMiniPlayer } from './miniPlayer';
 import type { PlayerMedia } from './playerMedia';
 import { browserStorage } from './volume';
@@ -142,6 +143,8 @@ export function useCloseWatch(): () => void {
 // WatchHostProvider は、視聴の画面のホストを用意する。ルートの Outlet と WatchHost の両方を包む。
 export function WatchHostProvider({ children }: { children: ReactNode }) {
   const [store] = useState(createWatchStore);
+  // プレイヤーのない画面でボタンへ移したフォーカスも、プレイヤーを開いた後に見分けられるよう、アプリの根元で見分け続ける (設計書 7.5)。
+  useEffect(() => trackKeyboardFocus(window), []);
 
   return <WatchStoreContext value={store}>{children}</WatchStoreContext>;
 }

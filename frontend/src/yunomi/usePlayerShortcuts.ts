@@ -1,7 +1,7 @@
-import { useEffect, useRef, useInsertionEffect, useState } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { runCommand, type PlayerCommands } from './commands';
-import { createKeyboardFocus } from './keyboardFocus';
+import { focusedByKeyboard, trackKeyboardFocus } from './keyboardFocus';
 import { listenKeyDown, playerViews, pressesButton, shortcutFor, useKeymap } from './shortcuts';
 import { usePlayerInputsSuspended } from './playerTile';
 
@@ -31,15 +31,12 @@ export function usePlayerShortcuts(
     keymapRef.current = keymap;
   });
 
-  // 別のウィンドウを開閉しても、元のウィンドウの見分けを失わないよう、画面を離れるまで使い続ける。
-  const [keyboardFocus] = useState(createKeyboardFocus);
-
   useEffect(() => {
-    const stopTracking = playerViews(pipWindow).map((view) => keyboardFocus.track(view));
+    const stopTracking = playerViews(pipWindow).map(trackKeyboardFocus);
     const onKeyDown = (event: KeyboardEvent) => {
       // キーボードでフォーカスを移したボタンは、スペースで押せるようにする。マウスで押した後のボタンにもフォーカスは残るが、
       // そのときのスペースは、これまでどおり操作に使う。
-      if (pressesButton(event) && keyboardFocus.has(event.target)) {
+      if (pressesButton(event) && focusedByKeyboard(event.target)) {
         return;
       }
       const id = shortcutFor(event, keymapRef.current);
@@ -59,5 +56,5 @@ export function usePlayerShortcuts(
         stop();
       }
     };
-  }, [pipWindow, keyboardFocus]);
+  }, [pipWindow]);
 }

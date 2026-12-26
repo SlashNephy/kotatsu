@@ -1,9 +1,10 @@
-import { cleanup, renderHook } from '@testing-library/react';
+import { cleanup, render, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { PlayerTileContext } from './playerTile';
 import { usePlayerShortcuts } from './usePlayerShortcuts';
+import { WatchHostProvider } from './WatchHost';
 
 afterEach(() => {
   cleanup();
@@ -209,6 +210,76 @@ describe('部品にフォーカスがあるときのスペース', () => {
     expect(togglePlay).toHaveBeenCalledOnce();
     expect(other.press(' ').defaultPrevented).toBe(false);
     expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  // 局を替えると、プレイヤーを作り直す。ヘッダーのボタンなど、プレイヤーの外の部品には、フォーカスが残る。
+  test('プレイヤーを作り直しても、ボタンにマウスとキーボードのどちらでフォーカスを移したかを忘れない', () => {
+    const togglePlay = vi.fn();
+    const first = renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    button.focus('mouse');
+    button.press('b');
+    first.unmount();
+    const second = renderHook(() => usePlayerShortcuts({ togglePlay }));
+
+    expect(button.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+
+    const other = place('button');
+    other.focus('keyboard');
+    second.unmount();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+
+    expect(other.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  // ライブ視聴と録画の再生を行き来する間など、プレイヤーのない画面で移したフォーカスも見分ける。
+  test('プレイヤーのない間に移したフォーカスも、マウスとキーボードのどちらで移したかを見分ける', () => {
+    const togglePlay = vi.fn();
+    render(createElement(WatchHostProvider, null, null));
+    const live = renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    const other = place('button');
+    button.focus('keyboard');
+    live.unmount();
+    other.focus('mouse');
+    button.focus('mouse');
+    button.press('x');
+    const recording = renderHook(() => usePlayerShortcuts({ togglePlay }));
+
+    expect(button.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+
+    recording.unmount();
+    other.focus('mouse');
+    button.focus('keyboard');
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+
+    expect(button.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  test('プレイヤーと画面の根元を外したら、ウィンドウに付けた listener をすべて外す', () => {
+    const listening = new Map<unknown, string>();
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const host = render(createElement(WatchHostProvider, null, null));
+    const player = renderHook(() => usePlayerShortcuts({ togglePlay: vi.fn() }));
+    const types = ['focusin', 'focusout', 'pointerdown', 'keydown'];
+    for (const [type, listener] of add.mock.calls) {
+      if (types.includes(type)) {
+        listening.set(listener, type);
+      }
+    }
+    expect(new Set(listening.values())).toEqual(new Set(types));
+    player.unmount();
+    host.unmount();
+    for (const [, listener] of remove.mock.calls) {
+      listening.delete(listener);
+    }
+
+    expect([...listening.values()]).toEqual([]);
   });
 
   test('マウスで押したボタンでは、ほかのキーを押した後も、再生と一時停止に使う', () => {
