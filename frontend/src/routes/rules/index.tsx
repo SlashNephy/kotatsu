@@ -58,7 +58,7 @@ import {
   type RuleSortKey,
   type RuleStateFilter,
 } from '../../rules/listFilter';
-import { CreateRuleGroupButton, RuleGroupHeader } from '../../rules/RuleGroupHeader';
+import { RuleListMenu, RuleGroupHeader } from '../../rules/RuleGroupHeader';
 import { RuleGroupSelect } from '../../rules/RuleGroupSelect';
 import { outOfValidity } from '../../rules/validity';
 import { WatchRuleList } from '../../watch/WatchRuleList';
@@ -489,7 +489,7 @@ function Rules() {
             </Button>
           )}
           {/* グループは、ルールの一覧を分けて並べるためのもの (#1493)。ルールの編集の画面でも作れる。 */}
-          <CreateRuleGroupButton />
+          <RuleListMenu />
         </Group>
       )}
       {data.rules.length > 0 && (

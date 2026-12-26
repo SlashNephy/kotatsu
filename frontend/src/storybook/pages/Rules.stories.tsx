@@ -4,6 +4,7 @@ import { userEvent, within } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { GraphQLRequestError } from '../../relay/environment';
 import { asViewer, call, merge, withStorage } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, holdAll, PageStory } from '../PageStory';
 
 // ルールの一覧 (/rules) の画面 (#2056)。ルールの状態 (無効、有効期間の外)、グループの見出しと操作、探す語と絞り込み、
@@ -203,7 +204,7 @@ export const GroupReorderError: Story = {
 // 空のグループを作るダイアログ。
 export const CreateGroup: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'グループを作成' }));
+    await chooseInMenu(canvas, 'ルールの操作', 'グループを作成');
   },
 };
 
@@ -211,7 +212,7 @@ export const CreateGroup: Story = {
 export const CreateGroupInvalid: Story = {
   args: { overrides: withGroups },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'グループを作成' }));
+    await chooseInMenu(canvas, 'ルールの操作', 'グループを作成');
     await userEvent.type(
       await body.findByRole('textbox', { name: 'グループの名前' }),
       'アニメ{Enter}',

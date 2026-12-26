@@ -7,7 +7,6 @@ import {
   Modal,
   Stack,
   Text,
-  TextInput,
   Title,
   UnstyledButton,
 } from '@mantine/core';
@@ -21,10 +20,11 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
+import { MoreMenu, NameDialog } from '../futon';
 import { graphQLErrorDetails } from '../relay/environment';
 import type { RuleGroupHeaderCreateMutation } from './__generated__/RuleGroupHeaderCreateMutation.graphql';
 import type { RuleGroupHeaderDeleteMutation } from './__generated__/RuleGroupHeaderDeleteMutation.graphql';
@@ -279,62 +279,33 @@ function RuleGroupNameDialog({
   onSubmit,
 }: NameDialogProps) {
   const { t } = useTranslation();
-  const [name, setName] = useState(initialName);
-  const [error, setError] = useState<string | null>(null);
-  // 開き直したら、今の名前から入れ直す。
-  const [wasOpened, setWasOpened] = useState(opened);
-  if (opened !== wasOpened) {
-    setWasOpened(opened);
-    if (opened) {
-      setName(initialName);
-      setError(null);
-    }
-  }
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (name.trim() === '' || saving) {
-      return;
-    }
-    setError(null);
-    onSubmit(name, (cause) =>
-      setError(
-        graphQLErrorDetails(Array.isArray(cause) ? { source: { errors: cause } } : cause).code ===
-          'BAD_USER_INPUT'
-          ? t('rules.groups.nameInvalid')
-          : t('rules.groups.error'),
-      ),
-    );
-  };
 
   return (
-    <Modal opened={opened} onClose={onClose} title={title}>
-      <form onSubmit={submit}>
-        <Stack>
-          <TextInput
-            label={t('rules.groups.name')}
-            value={name}
-            maxLength={100}
-            required
-            data-autofocus
-            error={error}
-            onChange={(event) => setName(event.currentTarget.value)}
-          />
-          <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>
-              {t('rules.cancel')}
-            </Button>
-            <Button type="submit" loading={saving} disabled={name.trim() === ''}>
-              {submitLabel}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
+    <NameDialog
+      opened={opened}
+      title={title}
+      label={t('rules.groups.name')}
+      submitLabel={submitLabel}
+      initialName={initialName}
+      maxLength={100}
+      saving={saving}
+      onClose={onClose}
+      onSubmit={(name, failed) =>
+        onSubmit(name, (cause) =>
+          failed(
+            graphQLErrorDetails(Array.isArray(cause) ? { source: { errors: cause } } : cause)
+              .code === 'BAD_USER_INPUT'
+              ? t('rules.groups.nameInvalid')
+              : t('rules.groups.error'),
+          ),
+        )
+      }
+    />
   );
 }
 
-// CreateRuleGroupButton は、ルールの一覧で、空のグループを作るボタン (#1493)。作ったグループは、一覧の最後に並ぶ。
-export function CreateRuleGroupButton() {
+// RuleListMenu は、ルールの一覧の「⋮」のメニュー。空のグループを作れる (#1493)。作ったグループは、一覧の最後に並ぶ。
+export function RuleListMenu() {
   const { t } = useTranslation();
   const [opened, setOpened] = useState(false);
   const [create, creating] = useMutation<RuleGroupHeaderCreateMutation>(graphql`
@@ -349,13 +320,14 @@ export function CreateRuleGroupButton() {
 
   return (
     <>
-      <Button
-        variant="default"
-        leftSection={<FolderPlus size={16} aria-hidden />}
-        onClick={() => setOpened(true)}
-      >
-        {t('rules.groups.createButton')}
-      </Button>
+      <MoreMenu name={t('rules.title')}>
+        <Menu.Item
+          leftSection={<FolderPlus size={16} aria-hidden />}
+          onClick={() => setOpened(true)}
+        >
+          {t('rules.groups.createButton')}
+        </Menu.Item>
+      </MoreMenu>
       <RuleGroupNameDialog
         opened={opened}
         title={t('rules.groups.createTitle')}
