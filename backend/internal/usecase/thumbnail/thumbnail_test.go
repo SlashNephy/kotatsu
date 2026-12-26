@@ -463,3 +463,33 @@ func TestGenerateAvoidsCMAcrossGap(t *testing.T) {
 		})
 	}
 }
+
+// TestGeneratePreviewAfterPTSGoesBack は、1 つのファイルの途中で PTS が戻っても、再生と同じく I フレーム 1 つ分の間隔に詰め、
+// 戻った後の場面もプレビュー画像に入れることを確認する (設計書 7.2)。途切れた録画をつなぐと、途切れた間に放送局の PTS が戻ることがある。
+func TestGeneratePreviewAfterPTSGoesBack(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		back time.Duration
+	}{
+		{name: "少し戻る", back: 10 * time.Second},
+		{name: "録画の長さより大きく戻る", back: time.Hour},
+		{name: "同じ PTS に戻る", back: time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := segment(t, 0, 10, time.Second, 0)
+			for i := 5; i < len(s.Index); i++ {
+				s.Index[i].PTS = (s.Index[i].PTS - int64(tt.back/time.Second)*ts.PTSClock + 1<<33) % (1 << 33)
+			}
+			result, err := thumbnail.NewGenerator(&fakeExtractor{}, &thumbnail.Options{Preview: true, Interval: time.Second}).
+				Generate(t.Context(), []thumbnail.Segment{s})
+			require.NoError(t, err)
+			assert.Equal(t, []float64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, result.Manifest.Times)
+			assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, tileMarkers(t, result.Preview, len(result.Manifest.Times)))
+		})
+	}
+}
