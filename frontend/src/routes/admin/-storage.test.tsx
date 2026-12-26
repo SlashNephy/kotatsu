@@ -14,7 +14,9 @@ const gb = 1e9;
 
 // serve は、空き容量が 100 GB、閾値が 10 GB のプールを返し、プールの保存を sent に積む環境を作る。
 // 見つからない録画などの欄の問い合わせには、応えずに待たせる。
+// saved.minFree は、保存してある閾値。書き換えて画面を読み直すと、ほかの管理者が変えたときの値になる。
 function serve() {
+  const saved = { minFree: 10 * gb };
   const sent: unknown[] = [];
   const environment = createTestEnvironment((request, variables) => {
     if (request.name === 'storagePoolMutation') {
@@ -42,7 +44,7 @@ function serve() {
               id: 'main',
               path: '/rec',
               priority: 0,
-              minFreeBytes: 10 * gb,
+              minFreeBytes: saved.minFree,
               freeBytes: 100 * gb,
               totalBytes: 1000 * gb,
             },
@@ -52,7 +54,7 @@ function serve() {
     };
   });
 
-  return { environment, sent };
+  return { environment, sent, saved };
 }
 
 describe('保存先プールの空き容量の閾値 (#1740)', () => {
@@ -88,6 +90,67 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
     await screen.findByRole('status');
 
     expect(sent).toEqual([{ minFreeBytes: 200 * gb }]);
+  });
+
+  // ask は、今の空き容量を超える閾値を入れ、確認を出す。
+  const ask = async () => {
+    const minFree = await screen.findByRole('textbox', { name: /容量の閾値/ });
+    fireEvent.change(minFree, { target: { value: '200' } });
+    await act(async () => fireEvent.keyDown(minFree, { key: 'Enter' }));
+    expect(screen.getByRole('button', { name: '保存する' })).toBeTruthy();
+
+    return minFree;
+  };
+
+  test('確認を出した後に欄を書き換えたら、確認を取り下げ、保存してある値に戻しても出し直さない', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await ask();
+
+    fireEvent.change(minFree, { target: { value: '10' } });
+    expect(screen.queryByRole('button', { name: '保存する' })).toBeNull();
+    await act(async () => fireEvent.blur(minFree));
+
+    expect(screen.queryByRole('button', { name: '保存する' })).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test('書き換えた値も今の空き容量を超えるなら、その値で確認し直す', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await ask();
+
+    fireEvent.change(minFree, { target: { value: '300' } });
+    await act(async () => fireEvent.blur(minFree));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '保存する' })));
+
+    expect(sent).toEqual([{ minFreeBytes: 300 * gb }]);
+  });
+
+  test('書き換えずに欄を離れても、確認は残る', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await ask();
+
+    await act(async () => fireEvent.blur(minFree));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '保存する' })));
+
+    expect(sent).toEqual([{ minFreeBytes: 200 * gb }]);
+  });
+
+  test('確認の間にほかの管理者が閾値を変えたら、確認を取り下げ、変わった値を出す', async () => {
+    const { environment, sent, saved } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await ask();
+
+    saved.minFree = 20 * gb;
+    await act(async () => {
+      await fetchQuery(environment, storageQueryNode, {}).toPromise();
+    });
+
+    expect(minFree).toHaveProperty('value', '20');
+    expect(screen.queryByRole('button', { name: '保存する' })).toBeNull();
+    expect(sent).toEqual([]);
   });
 });
 
