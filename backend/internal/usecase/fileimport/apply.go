@@ -83,6 +83,8 @@ type Result struct {
 	AlreadyRecorded int
 	// Skipped は、インポートできなかったファイルと、その理由。
 	Skipped []*Skipped
+	// UnreadableDirs は、読む権限がなく、中を探さずに飛ばしたディレクトリと、その理由。
+	UnreadableDirs []*Skipped
 }
 
 // Imported は、インポートしたファイルと、録画にした番組。
@@ -93,7 +95,7 @@ type Imported struct {
 	StartAt     time.Time
 }
 
-// Skipped は、インポートできなかったファイル。
+// Skipped は、インポートできなかったファイルか、中を探せなかったディレクトリ。
 type Skipped struct {
 	Path   string
 	Reason string
@@ -141,7 +143,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	if err != nil {
 		return nil, err
 	}
-	entries, err := im.store.ScanImportable(opts.PoolID)
+	scanned, err := im.store.ScanImportable(opts.PoolID, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +161,10 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 		actor = audit.System(importSource)
 	}
 
-	result := &Result{Imported: []*Imported{}, AlreadyImported: 0, AlreadyRecorded: 0, Skipped: []*Skipped{}}
+	result := &Result{Imported: []*Imported{}, AlreadyImported: 0, AlreadyRecorded: 0, Skipped: []*Skipped{}, UnreadableDirs: []*Skipped{}}
+	for _, unreadable := range scanned.Unreadable {
+		result.UnreadableDirs = append(result.UnreadableDirs, &Skipped{Path: unreadable.Path, Reason: unreadable.Err.Error()})
+	}
 	files, err := recordedFiles(ctx, db)
 	if err != nil {
 		return nil, err
@@ -168,8 +173,8 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	defer checker.Close()
 	a := &applier{importer: im, db: db, opts: opts, actor: actor, services: services, recorded: files, checker: checker, result: result}
 	now := im.clock.Now()
-	for _, entry := range entries {
-		if entry.SegmentDir || !inDir(entry.Path, dir) || !slices.Contains(extensions(), strings.ToLower(path.Ext(entry.Path))) {
+	for _, entry := range scanned.Entries {
+		if entry.SegmentDir || !slices.Contains(extensions(), strings.ToLower(path.Ext(entry.Path))) {
 			continue
 		}
 		if !utf8.ValidString(entry.Path) {
@@ -232,11 +237,6 @@ func cleanDir(dir string) (string, error) {
 	}
 
 	return cleaned, nil
-}
-
-// inDir は、プールの中のパス rel が、ディレクトリ dir の中にあるかを返す。dir が空ならプールの全体。
-func inDir(rel, dir string) bool {
-	return dir == "" || strings.HasPrefix(rel, dir+"/")
 }
 
 // sourceID は、プールのファイルの、import_sources の ID を返す。プールとパス、大きさ、更新日時の SHA-256 の先頭の 8 バイト。
