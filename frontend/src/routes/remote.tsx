@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Alert,
-  Badge,
   Button,
   Card,
   Group,
@@ -217,14 +216,10 @@ function PlayerRemote({ player }: { player: Player }) {
           </Alert>
         )}
         <Stack gap={4}>
-          <Group gap="xs">
-            <Badge variant="light">
-              {t(state.kind === 'LIVE' ? 'remote.kindLive' : 'remote.kindRecording')}
-            </Badge>
-            <Text size="sm" c="dimmed">
-              {deviceName(player.userAgent) ?? t('remote.unknownDevice')}
-            </Text>
-          </Group>
+          <Text size="sm" c="dimmed">
+            {t(state.kind === 'LIVE' ? 'remote.kindLive' : 'remote.kindRecording')} ·{' '}
+            {deviceName(player.userAgent) ?? t('remote.unknownDevice')}
+          </Text>
           {state.title != null && (
             <Text fw={700}>
               <ProgramTitle name={state.title} />
