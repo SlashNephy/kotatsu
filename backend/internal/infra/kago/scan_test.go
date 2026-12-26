@@ -96,10 +96,10 @@ func TestScan(t *testing.T) {
 			require.NoError(t, os.Symlink("/etc/hostname", filepath.Join(dir, "リンク.m2ts")))
 			store := kago.New(map[string]string{poolMain: dir}, nil).WithDataDir(dir)
 
-			entries, err := store.Scan(tt.poolID)
+			scanned, err := store.Scan(tt.poolID)
 			require.NoError(t, err)
 			got := map[string]int64{}
-			for _, entry := range entries {
+			for _, entry := range scanned.Entries {
 				got[entry.Path] = entry.Size
 				assert.Equal(t, kago.IsSegmentDir(tt.poolID, entry.Path), entry.SegmentDir, entry.Path)
 			}
@@ -159,12 +159,12 @@ func TestScanOwnSameDirectory(t *testing.T) {
 			}
 
 			for _, id := range store.ScanPoolIDs() {
-				entries, err := store.ScanOwn(id)
+				scanned, err := store.ScanOwn(id)
 				require.NoError(t, err)
 				if id == tt.want {
-					assert.Len(t, entries, 1, id)
+					assert.Len(t, scanned.Entries, 1, id)
 				} else {
-					assert.Empty(t, entries, id)
+					assert.Empty(t, scanned.Entries, id)
 				}
 			}
 		})

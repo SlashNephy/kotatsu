@@ -1,6 +1,7 @@
 package kago
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -32,6 +33,22 @@ type Entry struct {
 	ChangedAt time.Time
 }
 
+// ScanResult は、プールを走査した結果。
+type ScanResult struct {
+	// Entries は、見つけたファイルと、生成ファイルのディレクトリ。
+	Entries []*Entry
+	// Unreadable は、読む権限がなく、中を走査できずに飛ばしたディレクトリ。中のファイルはないのではなく、あるかどうかが分からない。
+	Unreadable []*UnreadableDir
+}
+
+// UnreadableDir は、読む権限がなく、走査できずに飛ばしたディレクトリ。
+type UnreadableDir struct {
+	// Path は、プール内の相対パス (/ 区切り)。
+	Path string
+	// Err は、読めなかった理由。
+	Err error
+}
+
 // newEntry は、root の中のファイル rel の Entry を返す。
 func newEntry(root *os.Root, rel string, info fs.FileInfo) *Entry {
 	return &Entry{Path: rel, SegmentDir: false, Size: info.Size(), ModifiedAt: info.ModTime(), ChangedAt: latest(info.ModTime(), changeTime(root, rel, info))}
@@ -58,35 +75,39 @@ func (s *Store) ScanPoolIDs() []string {
 // Scan は、プールの中のファイルと、生成ファイルのディレクトリを返す。生成ファイルのディレクトリの中には入らず、1 つとして返す。
 // 隠しファイル (. で始まる名前) と lost+found、シンボリックリンクのような普通のファイルでないものは返さない。
 // 走査している間に消えたファイルとディレクトリは返さない。
+// 読む権限のないディレクトリは飛ばして ScanResult.Unreadable に入れる。プールのディレクトリそのものを読めないときと、
+// 入出力のエラーのような、権限のほかの理由で読めないときは、飛ばさずにエラーを返す。
 // プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。
-func (s *Store) Scan(poolID string) ([]*Entry, error) {
-	return s.scan(poolID, []os.FileInfo{})
+func (s *Store) Scan(poolID string) (*ScanResult, error) {
+	return s.scan(poolID, []os.FileInfo{}, "")
 }
 
 // ScanOwn は、Scan と同じくプールの中を返す。ただし、設定が重なっていて、ほかのプールかデータディレクトリがこのプールの中にあれば、
 // その中は返さない。中のファイルの扱いは、そのプールかデータディレクトリとして決めるためである。
 // 同じディレクトリを指すものがいくつもあれば、そのうちの 1 つ (scanRank の小さいもの) だけが中を返し、ほかは空を返す。
-func (s *Store) ScanOwn(poolID string) ([]*Entry, error) {
+func (s *Store) ScanOwn(poolID string) (*ScanResult, error) {
 	others, own, err := s.otherRoots(poolID, slices.Collect(maps.Keys(s.mounts)))
 	if err != nil {
 		return nil, err
 	}
 	if !own {
-		return []*Entry{}, nil
+		return &ScanResult{Entries: []*Entry{}, Unreadable: []*UnreadableDir{}}, nil
 	}
 
-	return s.scan(poolID, others)
+	return s.scan(poolID, others, "")
 }
 
-// ScanImportable は、Scan と同じくプールの中を返す。ただし、データディレクトリとタイムシフトのディレクトリがプールの中にあれば、その中は返さない。
+// ScanImportable は、Scan と同じく、プールのディレクトリ dir (/ 区切り。空ならプールの全体) の中を返す。dir の外は、dir までの親のディレクトリの
+// 一覧だけを読む。dir か親のディレクトリを読めなければ、何も走査できていないので、エラーを返す。
+// データディレクトリとタイムシフトのディレクトリがプールの中にあれば、その中は返さない。
 // ほかのプールの中は返す。どのプールとしてインポートするかは、頼んだ人が選ぶためである。
-func (s *Store) ScanImportable(poolID string) ([]*Entry, error) {
+func (s *Store) ScanImportable(poolID, dir string) (*ScanResult, error) {
 	others, _, err := s.otherRoots(poolID, []string{DataPoolID, TimeshiftPoolID})
 	if err != nil {
 		return nil, err
 	}
 
-	return s.scan(poolID, others)
+	return s.scan(poolID, others, dir)
 }
 
 // Owns は、プールの rel が、ScanOwn がこのプールのものとして走査する場所にあるかを返す。
@@ -185,8 +206,8 @@ func sameAny(info os.FileInfo, others []os.FileInfo) bool {
 	return slices.ContainsFunc(others, func(other os.FileInfo) bool { return os.SameFile(info, other) })
 }
 
-// scan は、Scan の本体。others のどれかと同じディレクトリの中には入らない。
-func (s *Store) scan(poolID string, others []os.FileInfo) ([]*Entry, error) {
+// scan は、Scan の本体。others のどれかと同じディレクトリの中と、ディレクトリ dir (空ならプールの全体) の外には入らない。
+func (s *Store) scan(poolID string, others []os.FileInfo, dir string) (*ScanResult, error) {
 	mount, ok := s.mounts[poolID]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
@@ -197,49 +218,120 @@ func (s *Store) scan(poolID string, others []os.FileInfo) ([]*Entry, error) {
 	}
 	defer root.Close()
 
-	entries := []*Entry{}
-	err = fs.WalkDir(scanFS{FS: root.FS()}, ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return ignoreRemoved(err, rel == ".")
-		}
-		if rel == "." {
-			return nil
-		}
-		skip, err := skipped(root, rel, d, others)
-		switch {
-		case err != nil:
-			return ignoreRemoved(err, false)
-		case skip && d.IsDir():
-			return fs.SkipDir
-		case skip:
-			return nil
-		case d.IsDir() && IsSegmentDir(poolID, rel):
-			entry, err := segmentDirEntry(root, rel)
-			// 中にディレクトリのあるものは、生成ファイルのディレクトリとしては消せないので、返さない。走査している間に消えたものも返さない。
-			if errors.Is(err, ErrInvalidPath) || errors.Is(err, fs.ErrNotExist) {
-				return fs.SkipDir
-			}
-			if err != nil {
-				return err
-			}
-			entries = append(entries, entry)
+	return scanRoot(root, root.FS(), poolID, others, dir)
+}
 
-			return fs.SkipDir
-		case d.Type().IsRegular():
-			info, err := d.Info()
-			if err != nil {
-				return ignoreRemoved(err, false)
-			}
-			entries = append(entries, newEntry(root, rel, info))
-		}
-
-		return nil
-	})
-	if err != nil {
+// scanRoot は、プール poolID のディレクトリ root を、fsys を通して走査する。
+func scanRoot(root *os.Root, fsys fs.FS, poolID string, others []os.FileInfo, dir string) (*ScanResult, error) {
+	s := &scanner{
+		root: root, poolID: poolID, others: others, dir: dir,
+		result: &ScanResult{Entries: []*Entry{}, Unreadable: []*UnreadableDir{}}, unreadable: map[string]struct{}{},
+	}
+	if err := fs.WalkDir(scanFS{FS: fsys}, ".", s.visit); err != nil {
 		return nil, fmt.Errorf("failed to scan pool %s: %w", poolID, err)
 	}
 
-	return entries, nil
+	return s.result, nil
+}
+
+// scanner は、1 回の走査の状態を持つ。
+type scanner struct {
+	root   *os.Root
+	poolID string
+	others []os.FileInfo
+	// dir は、走査するディレクトリ。空ならプールの全体。
+	dir    string
+	result *ScanResult
+	// unreadable は、result.Unreadable に入れたディレクトリのパス。
+	unreadable map[string]struct{}
+}
+
+// visit は、fs.WalkDir が見つけた rel を、走査の結果に足す。
+func (s *scanner) visit(rel string, d fs.DirEntry, err error) error {
+	switch {
+	case err != nil:
+		return s.failed(rel, rel, err)
+	case rel == ".":
+		return nil
+	case d.IsDir():
+		return s.visitDir(rel, d)
+	case s.inside(rel):
+		return s.visitFile(rel, d)
+	default:
+		return nil
+	}
+}
+
+// visitDir は、ディレクトリ rel の中に入らないなら、fs.SkipDir を返す。生成ファイルのディレクトリは、1 つとして結果に足す。
+// dir までの親のディレクトリも、隠しディレクトリやほかのプールなら入らない。
+func (s *scanner) visitDir(rel string, d fs.DirEntry) error {
+	if !s.inside(rel) && !s.leadsToDir(rel) {
+		return fs.SkipDir
+	}
+	skip, err := skipped(s.root, rel, d, s.others)
+	if err != nil {
+		return cmp.Or(s.failed(rel, path.Dir(rel), err), fs.SkipDir)
+	}
+	if skip {
+		return fs.SkipDir
+	}
+	if !IsSegmentDir(s.poolID, rel) {
+		return nil
+	}
+	entry, err := segmentDirEntry(s.root, rel)
+	switch {
+	case err == nil:
+		s.result.Entries = append(s.result.Entries, entry)
+	case errors.Is(err, ErrInvalidPath), errors.Is(err, fs.ErrNotExist):
+		// 中にディレクトリのあるものは、生成ファイルのディレクトリとしては消せないので、返さない。走査している間に消えたものも返さない。
+	default:
+		return cmp.Or(s.failed(rel, rel, err), fs.SkipDir)
+	}
+
+	return fs.SkipDir
+}
+
+// visitFile は、ディレクトリでない rel が、普通のファイルなら結果に足す。
+func (s *scanner) visitFile(rel string, d fs.DirEntry) error {
+	skip, err := skipped(s.root, rel, d, s.others)
+	if err != nil || skip || !d.Type().IsRegular() {
+		return err
+	}
+	info, err := d.Info()
+	if err != nil {
+		return s.failed(rel, path.Dir(rel), err)
+	}
+	s.result.Entries = append(s.result.Entries, newEntry(s.root, rel, info))
+
+	return nil
+}
+
+// inside は、rel が、走査するディレクトリの中にあるかを返す。
+func (s *scanner) inside(rel string) bool {
+	return s.dir == "" || strings.HasPrefix(rel, s.dir+"/")
+}
+
+// leadsToDir は、rel が、走査するディレクトリか、そこまでの親のディレクトリかを返す。
+func (s *scanner) leadsToDir(rel string) bool {
+	return rel == "." || rel == s.dir || strings.HasPrefix(s.dir, rel+"/")
+}
+
+// failed は、rel を確認できなかったエラー err を、続けてよければ nil にする。走査している間に消えたものは無視する。
+// ディレクトリ dir に権限がないためなら、dir を飛ばしたことを結果に残す。権限のほかの理由 (入出力のエラーなど) なら、ディスクの障害かもしれないので、
+// エラーのままにする。走査の始まりのディレクトリと、そこまでの親なら、何も走査できていないので、権限がなくてもエラーのままにする。
+func (s *scanner) failed(rel, dir string, err error) error {
+	if err = ignoreRemoved(err, rel == "."); err == nil {
+		return nil
+	}
+	if !errors.Is(err, fs.ErrPermission) || s.leadsToDir(dir) {
+		return err
+	}
+	if _, ok := s.unreadable[dir]; !ok {
+		s.unreadable[dir] = struct{}{}
+		s.result.Unreadable = append(s.result.Unreadable, &UnreadableDir{Path: dir, Err: err})
+	}
+
+	return nil
 }
 
 // scanFS は、走査するファイルシステム。Windows では、消えかけのディレクトリを読むと、見つからないエラーではなく、アクセスを拒否されたエラーになる。
