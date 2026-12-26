@@ -38,6 +38,9 @@ type Reservation struct {
 	// PlannedEnd は、録画が始まっている予約の、前の計算で録画する予定だった終わり。始まっていないか、ゼロ値なら無視する。
 	// 本編の終わりより前 (一部のみ) なら、それより後ろは、自身の優先度の順番が来るまで譲れない区間にしない (#2300)。
 	PlannedEnd time.Time
+	// HeldSince は、録画が始まった後に番組が繰り下がった予約の、録画がチューナーを使い始めた時刻 (#3306)。繰り下がっていなければゼロ値。
+	// ゼロ値でなければ、新しい開始を待つ間も、Tuner のチューナーを使っているものとする。
+	HeldSince time.Time
 }
 
 func (r *Reservation) channel() channelKey {
@@ -152,6 +155,9 @@ type placed struct {
 	rank int
 }
 
+// seededRank は、どの需要 (0 から) よりも先に置いた時間帯の rank の最大。
+const seededRank = -1
+
 // newPlaced は、予約 r をチューナーに置いた placed を返す。
 // 譲れない区間は、本編にする。録画が始まった予約は、すでに録った開始マージンを含めて、録画の始まりから本編の終わりまでにする。
 // 終了マージンは、録画の前と同じく、後の録画に譲る。録画が始まったときに戻すと、後の録画の冒頭が欠ける (#520)。
@@ -188,6 +194,8 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 //  4. 同じチューナーで別のチャンネルの予約が隣り合い、マージンどうしが重なるときは、前の録画の終了マージンを先に削り、
 //     次に後の録画の開始マージンを削る。マージンだけで重なるなら、本編は削らない。
 //
+// 録画が始まった後に番組が繰り下がった予約は、新しい開始を待つ時間帯も、どの需要よりも先に、録画しているチューナーに置く (#3306)。
+//
 // 戻り値は、予約と同じ順に並べる。
 func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 	// 候補のチューナーを番号の順に見て、渡された並び順で結果が変わらないようにする。
@@ -196,6 +204,7 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 	slices.SortStableFunc(queue, compareDemands)
 
 	byTuner := seedBlocks(tuners)
+	seedHolds(reservations, tuners, byTuner, queue)
 	results := map[uuid.UUID]*Assignment{}
 	for rank := 0; len(queue) > 0; rank++ {
 		d := queue[0]
@@ -267,10 +276,11 @@ func settle(byTuner map[int][]*placed, results map[uuid.UUID]*Assignment) {
 	for tuner, list := range byTuner {
 		trim(list)
 		for _, p := range list {
-			r := p.reservation
-			if r.ChannelType == blockChannelType {
+			// Kotatsu の外の予約と、繰り下がった番組を待つ時間帯は、予約の割り当てではない。
+			if p.rank <= seededRank {
 				continue
 			}
+			r := p.reservation
 			state := domain.AssignmentStateOK
 			switch {
 			case !p.start.Before(p.end):
@@ -298,10 +308,11 @@ func seedBlocks(tuners []*Tuner) map[int][]*placed {
 			}
 			r := &Reservation{
 				ID: uuid.Nil(), ChannelType: blockChannelType, Channel: "", Service: 0,
-				StartAt: b.Start, EndAt: b.End, StartMargin: 0, EndMargin: 0, Priority: 0, Recording: false, Tuner: tuner.Index, PlannedEnd: time.Time{},
+				StartAt: b.Start, EndAt: b.End, StartMargin: 0, EndMargin: 0, Priority: 0, Recording: false, Tuner: tuner.Index,
+				PlannedEnd: time.Time{}, HeldSince: time.Time{},
 			}
 			// 録画が始まった需要 (rank 0 から) よりも先に置いたとみなす。
-			byTuner[tuner.Index] = append(byTuner[tuner.Index], newPlaced(r, -1-i))
+			byTuner[tuner.Index] = append(byTuner[tuner.Index], newPlaced(r, seededRank-i))
 		}
 	}
 

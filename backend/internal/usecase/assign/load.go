@@ -10,6 +10,16 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
+const (
+	// holdGrace は、担当の行が最後に更新されてから、録画がチューナーを使っているとみなす時間 (付録 A)。mikan が落ちるか担当を手放しても、
+	// ほかの mikan か再起動した mikan がすぐに続きを録るので、その間にチューナーをほかの予約に空けない。
+	// リースの期限 (10 秒) と、担当を探す間隔 (5 秒) より長くする。
+	holdGrace = time.Minute
+	// delayTolerance は、録画を始めた時刻が、予定の始まりよりこの時間を超えて早ければ、始めた後に番組が繰り下がったとみなす時間。
+	// mikan は、チューニングのために予定の始まりより 5 秒早く録画を始める。それを繰り下げとみなすと、前の番組の録画の終わりを削ってしまう。
+	delayTolerance = 30 * time.Second
+)
+
 // Inputs は、割り当ての入力。Rows と Reservations は同じ順に並ぶ。
 type Inputs struct {
 	Rows         []sqlc.ListAssignableReservationsRow
@@ -21,7 +31,7 @@ type Inputs struct {
 // defaults が nil を返せば、録画設定の既定値を使う。shareByService は、相乗りの単位をサービスにするかどうか (EDCB、#1536)。
 func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Time, shareByService bool) (*Inputs, error) {
 	q := sqlc.New(db)
-	rows, err := q.ListAssignableReservations(ctx, now)
+	rows, err := q.ListAssignableReservations(ctx, sqlc.ListAssignableReservationsParams{HeldAfter: now.Add(-holdGrace), Now: now})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list reservations: %w", err)
 	}
@@ -47,6 +57,7 @@ func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Tim
 // inputs は、DB の予約を割り当ての入力にする。録画設定は、全体の既定値に、ルール予約ならルールの上書き、
 // さらに予約自体の上書きを重ねて求める。予定の始まりが過ぎた予約は、録画が始まったものとして、割り当てたチューナーから動かさない。
 // 録画が始まった予約には、前の計算の予定の終わりも渡す。一部のみの予定なら、その後ろを優先度の高い予約に譲ったままにするためである (#2300)。
+// 録画が始まった後に番組が繰り下がっても、mikan が録っている間は、録画が始まったものとする (#3306)。
 func inputs(
 	ctx context.Context,
 	q *sqlc.Queries,
@@ -88,16 +99,8 @@ func inputs(
 		if shareByService {
 			service = row.ServiceID
 		}
-		recording := row.PlannedStartAt != nil && !row.PlannedStartAt.After(now) &&
-			row.AssignedTuner != nil && row.AssignmentState != domain.AssignmentStateConflict
-		tuner := 0
-		var plannedEnd time.Time
-		if recording {
-			tuner = int(*row.AssignedTuner)
-			if row.PlannedEndAt != nil {
-				plannedEnd = row.PlannedEndAt.UTC()
-			}
-		}
+		startMargin := time.Duration(settings.StartMarginSeconds) * time.Second
+		progress := progressOf(&row, startMargin, now)
 		reservations = append(reservations, &Reservation{
 			ID:          row.ID,
 			ChannelType: row.ChannelType,
@@ -105,16 +108,58 @@ func inputs(
 			Service:     service,
 			StartAt:     row.StartAt.UTC(),
 			EndAt:       row.EndAt.UTC(),
-			StartMargin: time.Duration(settings.StartMarginSeconds) * time.Second,
+			StartMargin: startMargin,
 			EndMargin:   time.Duration(settings.EndMarginSeconds) * time.Second,
 			Priority:    settings.Priority,
-			Recording:   recording,
-			Tuner:       tuner,
-			PlannedEnd:  plannedEnd,
+			Recording:   progress.recording,
+			Tuner:       progress.tuner,
+			PlannedEnd:  progress.plannedEnd,
+			HeldSince:   progress.heldSince,
 		})
 	}
 
 	return reservations, nil
+}
+
+// progress は、予約の録画がどこまで進んでいるか。始まっていなければゼロ値。項目の意味は、Reservation の同じ名前の項目と同じ。
+type progress struct {
+	recording  bool
+	tuner      int
+	plannedEnd time.Time
+	heldSince  time.Time
+}
+
+// progressOf は、予約 row の録画がどこまで進んでいるかを返す。
+func progressOf(row *sqlc.ListAssignableReservationsRow, startMargin time.Duration, now time.Time) progress {
+	if row.AssignedTuner == nil || row.AssignmentState == domain.AssignmentStateConflict {
+		return progress{recording: false, tuner: 0, plannedEnd: time.Time{}, heldSince: time.Time{}}
+	}
+	p := progress{
+		recording: row.PlannedStartAt != nil && !row.PlannedStartAt.After(now), tuner: int(*row.AssignedTuner), plannedEnd: time.Time{}, heldSince: time.Time{},
+	}
+	if row.PlannedEndAt != nil {
+		p.plannedEnd = row.PlannedEndAt.UTC()
+	}
+	if row.HeldSince != nil {
+		start := row.StartAt.Add(-startMargin)
+		switch {
+		case row.HeldSince.Before(start.Add(-delayTolerance)):
+			p.recording, p.heldSince = true, row.HeldSince.UTC()
+			// 番組が動いてから初めての計算では、前の予定の終わりは動く前の番組のものなので、一部のみで録る予定だったとみなさない。
+			// 動く前から一部のみなら、その後ろは優先度の高い予約に譲ったままにする (#2300)。
+			if row.PlannedStartAt != nil && row.PlannedStartAt.Before(start) && row.AssignmentState != domain.AssignmentStatePartial {
+				p.plannedEnd = time.Time{}
+			}
+		case !row.StartAt.After(now) && row.PlannedStartAt != nil && row.HeldSince.Before(row.PlannedStartAt.Add(-delayTolerance)):
+			// 繰り下げが取り消された直後は、予定の始まりが、まだ繰り下がった後の時刻になっている。
+			p.recording = true
+		}
+	}
+	if !p.recording {
+		return progress{recording: false, tuner: 0, plannedEnd: time.Time{}, heldSince: time.Time{}}
+	}
+
+	return p
 }
 
 // usableTuners は、割り当てに使えるチューナーと、Kotatsu の外の予約がそれぞれをふさぐ時間帯を返す (#1536)。

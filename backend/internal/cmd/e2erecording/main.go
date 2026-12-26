@@ -29,6 +29,8 @@
 //     終えずに、番組の終わりが決まるまで続きを録る (設計書 5.1、5.4)。
 //   - yield-tuner: チューナーが 1 本しかなく、後ろの優先度の高い予約に本編の終わりを削られた録画で、番組の終わりが未定になる。
 //     延長せずに予定の終わりでチューナーを譲り、後ろの予約を始まりから録る (設計書 5.1)。
+//   - delayed-after-start: チューナーが 1 本しかなく、録り始めた後に番組が繰り下がる。待っている間に始まる別のチャンネルの予約を、
+//     始まる前に競合にして通知し、待っている録画を中止すれば、その予約を始まりから録る (設計書 4.5、#3306)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -113,7 +115,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,delayed-after-start",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -203,6 +205,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return timeReservationLinks, true
 	case "yield-tuner":
 		return yieldTuner, true
+	case "delayed-after-start":
+		return delayedAfterStart, true
 	case "lost-commit":
 		return lostCommit, true
 	case "handover-overtime":

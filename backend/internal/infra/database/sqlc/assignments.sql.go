@@ -30,12 +30,22 @@ func (q *Queries) ClearDisabledAssignments(ctx context.Context) (int64, error) {
 
 const listAssignableReservations = `-- name: ListAssignableReservations :many
 SELECT r.id, r.kind, r.start_at, r.end_at, r.settings, r.assignment_state, r.assigned_tuner,
-  r.planned_start_at, r.planned_end_at, r.assignment_peers, r.service_id, s.channel_type, s.channel
+  r.planned_start_at, r.planned_end_at, r.assignment_peers, r.service_id, s.channel_type, s.channel,
+  held.created_at AS held_since
 FROM reservations r
 JOIN services s ON s.id = r.service_id
-WHERE r.enabled AND coalesce(r.planned_end_at, r.end_at) > $1::timestamptz
+LEFT JOIN recordings held ON held.reservation_id = r.id AND held.state = 'recording' AND EXISTS (
+  SELECT 1 FROM recording_assignments a
+  WHERE a.reservation_id = r.id AND a.state IN ('recording', 'handover') AND a.updated_at > $1::timestamptz
+)
+WHERE r.enabled AND coalesce(r.planned_end_at, r.end_at) > $2::timestamptz
 ORDER BY r.id
 `
+
+type ListAssignableReservationsParams struct {
+	HeldAfter time.Time
+	Now       time.Time
+}
 
 type ListAssignableReservationsRow struct {
 	ID              uuid.UUID
@@ -51,11 +61,15 @@ type ListAssignableReservationsRow struct {
 	ServiceID       int64
 	ChannelType     string
 	Channel         string
+	HeldSince       *time.Time
 }
 
 // 割り当ての対象の予約。有効で、録画の予定の終わりがまだ来ていないもの。
-func (q *Queries) ListAssignableReservations(ctx context.Context, now time.Time) ([]ListAssignableReservationsRow, error) {
-	rows, err := q.db.Query(ctx, listAssignableReservations, now)
+// held_since は、mikan が担当を持って録っている録画の、録画を始めた時刻。録っていなければ NULL (#3306)。
+// mikan が落ちるか担当を手放すと、担当の行は更新されなくなる。再起動した mikan かほかの mikan が続きを録るまでの間を見込み、
+// 最後の更新が @held_after より後なら、録っているとみなす。
+func (q *Queries) ListAssignableReservations(ctx context.Context, arg ListAssignableReservationsParams) ([]ListAssignableReservationsRow, error) {
+	rows, err := q.db.Query(ctx, listAssignableReservations, arg.HeldAfter, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +91,7 @@ func (q *Queries) ListAssignableReservations(ctx context.Context, now time.Time)
 			&i.ServiceID,
 			&i.ChannelType,
 			&i.Channel,
+			&i.HeldSince,
 		); err != nil {
 			return nil, err
 		}
