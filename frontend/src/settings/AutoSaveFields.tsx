@@ -304,6 +304,8 @@ type AutoSaveNumberInputProps = Omit<
 > & {
   // validate は、範囲のほかに確認することがあれば、理由を返す。
   validate?: (value: number) => string | null;
+  // onEdit は、利用者が欄を書き換えたときに呼ぶ。入れた値について出している確認を、取り下げるのに使う。
+  onEdit?: () => void;
 } & (
     | {
         // nullable は、空の欄を、値がない (null) として保存してよいかどうか。
@@ -331,6 +333,7 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
     min,
     max,
     allowDecimal = true,
+    onEdit,
     onSave: _onSave,
     ...props
   } = allProps;
@@ -374,7 +377,10 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
         allowDecimal={allowDecimal}
         clampBehavior="none"
         value={field.draft}
-        onChange={field.setDraft}
+        onChange={(next) => {
+          field.setDraft(next);
+          onEdit?.();
+        }}
         onBlur={() => field.commit()}
         onKeyDown={field.onKeyDown}
         error={field.error}

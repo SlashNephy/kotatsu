@@ -195,6 +195,7 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
 // PoolEditor は、保存先プールの優先順位と容量の閾値を変える。閾値は GB で入力する。
 // どちらも、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
 // 次の確認 (数分ごと) で古い録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
+// 確認は、欄の値と食い違わないよう、欄を書き換えるか、保存してある閾値がほかで変わったら取り下げる。
 function PoolEditor({
   pool,
   onSave,
@@ -210,8 +211,12 @@ function PoolEditor({
   onSave: (input: StoragePoolInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  // confirming は、確認してから保存する閾値 (バイト)。
-  const [confirming, setConfirming] = useState<number | null>(null);
+  // confirming は、確認してから保存する閾値 (バイト)。base は、確認を出したときの、保存してある閾値。
+  const [confirming, setConfirming] = useState<{ minFreeBytes: number; base: number } | null>(null);
+  // 確認の間にほかの管理者が閾値を変えたら、欄は変わった値になるので、確認も取り下げる。
+  if (confirming !== null && confirming.base !== pool.minFreeBytes) {
+    setConfirming(null);
+  }
   // resetKey を変えると、閾値の欄を作り直し、保存してある値に戻す。確認してやめたときに使う。
   const [resetKey, setResetKey] = useState(0);
   const saveMinFree = (gb: number) => {
@@ -222,7 +227,7 @@ function PoolEditor({
       minFreeBytes > pool.minFreeBytes &&
       minFreeBytes > pool.freeBytes
     ) {
-      setConfirming(minFreeBytes);
+      setConfirming({ minFreeBytes, base: pool.minFreeBytes });
 
       return Promise.resolve(false);
     }
@@ -269,13 +274,15 @@ function PoolEditor({
           decimalScale={1}
           value={pool.minFreeBytes / bytesPerGB}
           onSave={saveMinFree}
+          // 保存してある値に戻しただけでは onSave が呼ばれないので、書き換えたときに取り下げる。
+          onEdit={() => setConfirming(null)}
         />
       </Group>
       {confirming !== null && (
         <Alert color="red" role="alert">
           <Stack gap="xs">
             <Text size="sm">
-              {t('admin.system.poolMinFreeConfirm', { free: formatBytes(confirming) })}
+              {t('admin.system.poolMinFreeConfirm', { free: formatBytes(confirming.minFreeBytes) })}
             </Text>
             <Group gap="xs">
               <Button
@@ -283,7 +290,7 @@ function PoolEditor({
                 color="red"
                 onClick={() => {
                   setConfirming(null);
-                  void onSave({ minFreeBytes: confirming });
+                  void onSave({ minFreeBytes: confirming.minFreeBytes });
                 }}
               >
                 {t('admin.system.poolMinFreeConfirmSave')}
