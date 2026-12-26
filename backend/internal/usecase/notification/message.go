@@ -59,6 +59,10 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 
 		return text
 	case domain.NotificationKindStorageLow:
+		if paused, _ := payload["deletionPaused"].(bool); paused {
+			return "保存先の空き容量が足りません。録画を消しても空きが増えないので、古い録画の自動削除を止めています"
+		}
+
 		return "保存先の空き容量が足りません"
 	case domain.NotificationKindTunerServerUnreachable:
 		return "チューナーサーバーに接続できません"

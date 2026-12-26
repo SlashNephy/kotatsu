@@ -993,7 +993,15 @@ CREATE TABLE storage_pools (
   -- 計測していないか、設定から外したプールでは NULL。
   total_bytes bigint,
   free_bytes bigint,
-  measured_at timestamptz
+  measured_at timestamptz,
+  -- 容量の管理が録画を消しても、空きが増えなかった記録 (設計書 6.1)。続けて増えなかった削除で消したファイルの大きさの合計 (バイト)、
+  -- そのうち自動削除を止める判断に数える分 (1 件の上限まで)、最後に消した日時と、消す前の空き容量 (バイト)。空きが増えるか、設定を保存すると、0 か NULL に戻す。
+  unfreed_bytes bigint NOT NULL DEFAULT 0,
+  unfreed_counted_bytes bigint NOT NULL DEFAULT 0,
+  unfreed_at timestamptz,
+  unfreed_free_bytes bigint,
+  -- 消しても空きが増えないので、古い録画の自動削除を止めた日時。止めていなければ NULL。
+  deletion_paused_at timestamptz
 );
 
 -- ユーザーがピン留めしたサービス (#485)。端末をまたいで同期し、ライブの一覧と番組表の「ピン留め」のタブに出す。
