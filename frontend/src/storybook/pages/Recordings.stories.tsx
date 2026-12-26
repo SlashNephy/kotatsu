@@ -92,6 +92,56 @@ export const ByRuleNoMatch: Story = {
   args: { url: '/recordings?rule=Rule:1', overrides: { recordings: emptyRecordings } },
 };
 
+// captionMatch は、録画を始めてから seconds 秒後に出た字幕。
+const captionMatch = (recordedFrom: unknown, source: string, seconds: number, text: string) => ({
+  source,
+  from: new Date(Date.parse(String(recordedFrom)) + seconds * 1000).toISOString(),
+  text,
+});
+
+// 字幕の文で探したとき。1 枚目は放送の字幕と自動生成の字幕の両方、2 枚目は放送の字幕だけ、3 枚目は自動生成の字幕だけに一致する。
+export const CaptionMatches: Story = {
+  args: {
+    url: `/recordings?captionKeywords=${encodeURIComponent(JSON.stringify([{ text: '天気' }]))}`,
+    overrides: (root: DemoRoot) => ({
+      recordings: (args: { first: number }) => {
+        const page = call<{ pageInfo: object; edges: { node: Record<string, unknown> }[] }>(
+          root,
+          'recordings',
+          { first: args.first },
+        );
+        const matches = [
+          [
+            ['ARIB', 62, 'では、天気をお伝えします。'],
+            ['AUTO', 63, 'では天気をお伝えします'],
+            ['ARIB', 340, '週末の天気は、下り坂に\n向かう見込みです。'],
+            ['AUTO', 341, '週末の天気は下り坂に向かう見込みです'],
+          ],
+          [['ARIB', 1205, 'あすの天気です。']],
+          [
+            [
+              'AUTO',
+              3725,
+              '天気が良ければ山の上から海まで見渡せるということで朝早くから大勢の人が集まっていました',
+            ],
+          ],
+        ] as const;
+
+        return {
+          ...page,
+          pageInfo: { ...page.pageInfo, hasNextPage: false },
+          edges: page.edges.slice(0, matches.length).map((edge, i) => ({
+            ...edge,
+            captionMatches: (matches[i] ?? []).map(([source, seconds, text]) =>
+              captionMatch(edge.node['recordedFrom'], source, seconds, text),
+            ),
+          })),
+        };
+      },
+    }),
+  },
+};
+
 // 続きがあり、「さらに読み込む」を出すとき。
 export const HasMore: Story = {
   args: {

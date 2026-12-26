@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -82,24 +82,18 @@ export function CaptionMatchList({
               >
                 {position}
               </Text>
-              <Badge
-                size="xs"
-                variant="light"
-                color="gray"
-                radius="sm"
-                tt="none"
-                miw="5em"
-                style={{ flexShrink: 0 }}
-              >
-                {t(
-                  match.source === 'ARIB'
-                    ? 'recordings.captionSource.ARIB'
-                    : 'recordings.captionSource.AUTO',
+              {/* 狭い画面で文が細切れにならないよう、文に 8 文字分の幅が取れなければ、「自動生成」を文の下に回す。 */}
+              <Group gap="0 6px" align="flex-start" flex={1} miw={0}>
+                <Text size="xs" lineClamp={2} flex="1 1 8em" style={{ whiteSpace: 'pre-line' }}>
+                  <HighlightedText text={text} keywords={keywords} />
+                </Text>
+                {/* 自動生成した字幕には誤りが混ざるので、放送の字幕と見分けられるようにする。 */}
+                {match.source === 'AUTO' && (
+                  <Text size="xs" c="dimmed" ml="auto">
+                    {t('recordings.captionSourceAuto')}
+                  </Text>
                 )}
-              </Badge>
-              <Text size="xs" lineClamp={2} style={{ whiteSpace: 'pre-line' }}>
-                <HighlightedText text={text} keywords={keywords} />
-              </Text>
+              </Group>
             </Group>
           </Anchor>
         );

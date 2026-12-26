@@ -1523,10 +1523,7 @@
     "captionKeywords": "Caption text",
     "captionKeywordsDescription": "Shows recordings whose broadcast captions or generated captions contain all keywords (AND search). Within the same kind of captions, the keywords may be in different captions. Up to the first 20 matching captions are shown for each recording.",
     "captionKeywordsAnyDescription": "Searches broadcast captions and generated captions, and shows recordings that match any of the keywords (OR search). Up to the first 20 matching captions are shown for each recording.",
-    "captionSource": {
-      "ARIB": "Captions",
-      "AUTO": "Generated"
-    },
+    "captionSourceAuto": "Generated",
     "captionMatchPlay": "Play from {{position}}: {{text}}",
     "captionMatchesMore": "Show {{count}} more",
     "captionMatchesLimit": "Showing up to the first {{count}} matching captions",
