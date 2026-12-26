@@ -3,6 +3,7 @@ package timeshift_test
 import (
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,23 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
+
+// insertChunk は、地上波の 0 番目のサービスの、base から start 後に始まり end 後に終わるチャンクを記録し、その ID を返す。
+// end が 0 なら、書いている途中のチャンクにする。
+func insertChunk(t *testing.T, e *env, base time.Time, start, end time.Duration) uuid.UUID {
+	t.Helper()
+
+	chunkID, serviceID, started := id.New(), grService(0), base.Add(start)
+	require.NoError(t, e.q.InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
+		ID: chunkID, ServiceID: serviceID, Path: chunkPath(serviceID, started), Size: 0, StartedAt: started, Now: started,
+	}))
+	if end > 0 {
+		_, err := e.q.CloseTimeshiftChunk(t.Context(), sqlc.CloseTimeshiftChunkParams{ID: chunkID, Size: 0, EndedAt: new(base.Add(end))})
+		require.NoError(t, err)
+	}
+
+	return chunkID
+}
 
 // TestPlayablePrograms は、バッファの番組ごとに、再生できる範囲の始まりと、チャンクの間の途切れた区間を求めることを確認する (設計書 7.2)。
 func TestPlayablePrograms(t *testing.T) {
@@ -130,15 +148,7 @@ func TestPlayablePrograms(t *testing.T) {
 			serviceID := grService(0)
 			base := e.clk.Now().Add(-time.Hour)
 			for _, c := range tt.chunks {
-				chunkID := id.New()
-				started := base.Add(c.start)
-				require.NoError(t, e.q.InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
-					ID: chunkID, ServiceID: serviceID, Path: chunkPath(serviceID, started), Size: 0, StartedAt: started, Now: started,
-				}))
-				if c.end > 0 {
-					_, err := e.q.CloseTimeshiftChunk(t.Context(), sqlc.CloseTimeshiftChunkParams{ID: chunkID, Size: 0, EndedAt: new(base.Add(c.end))})
-					require.NoError(t, err)
-				}
+				insertChunk(t, e, base, c.start, c.end)
 			}
 			eventIDs := make([]int64, len(tt.programs))
 			for i, p := range tt.programs {
@@ -166,6 +176,134 @@ func TestPlayablePrograms(t *testing.T) {
 				wants = append(wants, want{start: p.StartedAt.Sub(base), playableFrom: p.PlayableFrom.Sub(base), gaps: gaps, fromStart: p.FromStart})
 			}
 			assert.Equal(t, tt.want, wants)
+		})
+	}
+}
+
+// TestPlayableProgramsFromStart は、番組の替わりに気づいて記録した番組でも、切れている間に替わって途中から録ったかもしれなければ、
+// 頭から録れていないとすることを確認する (設計書 5.7)。続けて録っているときと、途切れが短いときは、頭から録れているとする。
+func TestPlayableProgramsFromStart(t *testing.T) {
+	t.Parallel()
+
+	const (
+		minute = time.Minute
+		second = time.Second
+	)
+	// 時間は、今の 1 時間前からの時間で表す。end が 0 なら、書いている途中のチャンク。
+	type period struct{ start, end time.Duration }
+	tests := []struct {
+		name   string
+		chunks []period
+		// pruned は、録った後に破棄したチャンク。
+		pruned []period
+		// previous は、前の番組を記録し始めた時刻。changed は、番組の替わりに気づいた時刻。
+		previous, changed time.Duration
+		// resumed は、mikan が録り直して、前の番組を新しい行に記録し始めた時刻。0 なら、前の番組は 1 つの行に記録されている。
+		resumed time.Duration
+		want    bool
+	}{
+		{
+			name:   "長く切れて、開き直してから 3 秒で気づいた",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 0}}, changed: 45*minute + 3*second, want: false,
+		},
+		{
+			name:   "長く切れて、開き直した最初のデータで気づいた",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 0}}, changed: 45 * minute, want: false,
+		},
+		{
+			name:   "長く切れて、開き直した直後にまた短く切れた",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 45*minute + 2*second}, {45*minute + 4*second, 0}}, changed: 45*minute + 6*second, want: false,
+		},
+		{
+			name:   "長く切れて、開き直した後の短い途切れを除くと、10 秒録れていない",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 45*minute + 2*second}, {45*minute + 11*second, 0}}, changed: 45*minute + 12*second, want: false,
+		},
+		{
+			name:   "長く切れて録り直し、同じ番組を記録してから替わった",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 0}}, resumed: 45*minute + 2*second, changed: 45*minute + 6*second, want: true,
+		},
+		{
+			name:   "長く切れても、開き直してから 10 秒録った後に替わった",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 0}}, changed: 45*minute + 10*second, want: true,
+		},
+		{
+			name:   "番組の境目で切れたが、10 秒で開き直した",
+			chunks: []period{{0, 5 * minute}, {5*minute + 10*second, 0}}, changed: 5*minute + 13*second, want: true,
+		},
+		{
+			name:   "番組の境目で切れて、開き直すまでに 10 秒を超えた",
+			chunks: []period{{0, 5 * minute}, {5*minute + 11*second, 0}}, changed: 5*minute + 13*second, want: false,
+		},
+		{
+			name:   "番組の境目の前に短く切れて、開き直してから替わった",
+			chunks: []period{{0, 5 * minute}, {5*minute + 2*second, 0}}, changed: 5*minute + 8*second, want: true,
+		},
+		{
+			name:   "続けて録っていて、チャンクを区切った直後に替わった",
+			chunks: []period{{0, 5 * minute}, {5 * minute, 0}}, changed: 5*minute + second, want: true,
+		},
+		{
+			name:   "引き継ぎでチャンクが重なっている間に替わった",
+			chunks: []period{{0, 5 * minute}, {5*minute - 3*second, 0}}, changed: 5*minute - second, want: true,
+		},
+		{
+			name:   "録り始めてすぐに、録っていた番組が替わった",
+			chunks: []period{{0, 0}}, previous: second, changed: 4 * second, want: true,
+		},
+		{
+			name:   "直前まで続けて録ったチャンクを破棄した",
+			chunks: []period{{5 * minute, 0}}, pruned: []period{{0, 5 * minute}}, changed: 5*minute + second, want: true,
+		},
+		{
+			name:   "長く切れる前のチャンクを破棄した",
+			chunks: []period{{45 * minute, 0}}, pruned: []period{{0, 5 * minute}}, changed: 45*minute + 3*second, want: false,
+		},
+		{
+			name:   "前の番組を録ったチャンクの記録が残っていない",
+			chunks: []period{{45 * minute, 0}}, changed: 45*minute + 3*second, want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newEnv(t)
+			e.configure(t, 0)
+			serviceID := grService(0)
+			base := e.clk.Now().Add(-time.Hour)
+			for _, c := range tt.chunks {
+				insertChunk(t, e, base, c.start, c.end)
+			}
+			for _, c := range tt.pruned {
+				chunkID := insertChunk(t, e, base, c.start, c.end)
+				require.NoError(t, e.q.RecordPrunedTimeshiftChunk(t.Context(), chunkID))
+				_, err := e.q.DeleteTimeshiftChunk(t.Context(), chunkID)
+				require.NoError(t, err)
+			}
+			changed := base.Add(tt.changed)
+			require.NoError(t, e.q.StartTimeshiftProgram(t.Context(), sqlc.StartTimeshiftProgramParams{
+				ServiceID: serviceID, StartedAt: base.Add(tt.previous), EventID: 1, Name: "前の番組",
+			}))
+			if tt.resumed > 0 {
+				_, err := e.q.EndTimeshiftProgram(t.Context(), sqlc.EndTimeshiftProgramParams{ServiceID: serviceID, EndedAt: new(base.Add(5 * minute))})
+				require.NoError(t, err)
+				require.NoError(t, e.q.StartTimeshiftProgram(t.Context(), sqlc.StartTimeshiftProgramParams{
+					ServiceID: serviceID, StartedAt: base.Add(tt.resumed), EventID: 1, Name: "前の番組",
+				}))
+			}
+			_, err := e.q.EndTimeshiftProgram(t.Context(), sqlc.EndTimeshiftProgramParams{ServiceID: serviceID, EndedAt: &changed})
+			require.NoError(t, err)
+			require.NoError(t, e.q.StartTimeshiftProgram(t.Context(), sqlc.StartTimeshiftProgramParams{
+				ServiceID: serviceID, StartedAt: changed, EventID: 2, Name: "次の番組",
+			}))
+
+			got, err := timeshift.PlayablePrograms(t.Context(), e.pool, serviceID, e.clk.Now())
+			require.NoError(t, err)
+			require.NotEmpty(t, got)
+			program := got[len(got)-1]
+			require.Equal(t, int64(2), program.EventID)
+			assert.True(t, changed.Equal(program.PlayableFrom), "the program is playable from %s", program.PlayableFrom)
+			assert.Equal(t, tt.want, program.FromStart)
 		})
 	}
 }
@@ -213,15 +351,7 @@ func TestPlayableBuffer(t *testing.T) {
 			serviceID := grService(0)
 			base := e.clk.Now().Add(-time.Hour)
 			for _, c := range tt.chunks {
-				chunkID := id.New()
-				started := base.Add(c.start)
-				require.NoError(t, e.q.InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
-					ID: chunkID, ServiceID: serviceID, Path: chunkPath(serviceID, started), Size: 0, StartedAt: started, Now: started,
-				}))
-				if c.end > 0 {
-					_, err := e.q.CloseTimeshiftChunk(t.Context(), sqlc.CloseTimeshiftChunkParams{ID: chunkID, Size: 0, EndedAt: new(base.Add(c.end))})
-					require.NoError(t, err)
-				}
+				insertChunk(t, e, base, c.start, c.end)
 			}
 
 			got, ok, err := timeshift.PlayableBuffer(t.Context(), e.pool, serviceID, e.clk.Now())
