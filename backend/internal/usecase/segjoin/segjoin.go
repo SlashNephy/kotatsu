@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"time"
 	"uuid"
@@ -72,6 +73,8 @@ var (
 	errRecordingNotFound = errors.New("the recording no longer exists")
 	errNotFinished       = errors.New("the recording has not finished")
 	errNotReplaced       = errors.New("the joined file is not in place")
+	errNotOwned          = errors.New("the file is not the one that was joined")
+	errOwnerUnknown      = errors.New("failed to look up the owner of the file")
 )
 
 // Inserter は、ジョブをトランザクションの中で投入する。*jobs.Client が満たす。
@@ -105,6 +108,8 @@ type FinalizeArgs struct {
 	// PoolID と Path は、つないだファイルの保存先 (最初のセグメントの保存先)。一時ファイルの場所は JoiningPath で求める。
 	PoolID string `json:"poolId"`
 	Path   string `json:"path"`
+	// Joining は、つないだ一時ファイルの、つないだときの大きさと更新日時。これを足す前に投入したジョブでは nil。
+	Joining *Stamp `json:"joining,omitempty"`
 	// Removed は、消す、つないだ元のセグメント。生成ファイルのディレクトリも一緒に消す。
 	Removed []File `json:"removed"`
 }
@@ -114,6 +119,25 @@ type File struct {
 	ID     uuid.UUID `json:"id"`
 	PoolID string    `json:"poolId"`
 	Path   string    `json:"path"`
+	// Stamp は、つないだときの大きさと更新日時。これを足す前に投入したジョブでは nil。
+	Stamp *Stamp `json:"stamp,omitempty"`
+}
+
+// Stamp は、つないだときのファイルの大きさと更新日時。消すときに、名前を使い直した別の録画のファイルと取り違えないよう、比較する。
+// 録画のファイルは、作ってから DB に記録する。DB に届かない間は記録が何時間も遅れるので、DB の記録だけでは見分けられない。
+type Stamp struct {
+	Size       int64     `json:"size"`
+	ModifiedAt time.Time `json:"modifiedAt"`
+}
+
+func newStamp(info os.FileInfo) *Stamp {
+	return &Stamp{Size: info.Size(), ModifiedAt: info.ModTime()}
+}
+
+// matches は、info が s を控えたファイルのものかを返す。s が nil なら、見分けられないので false を返す。
+// 更新日時は、マウントの方法で細かさが変わることがあるので、秒で比較する。
+func (s *Stamp) matches(info os.FileInfo) bool {
+	return s != nil && s.Size == info.Size() && s.ModifiedAt.Unix() == info.ModTime().Unix()
 }
 
 // PendingFiles は、終わっていない FinalizeArgs のジョブが置き換えるファイルと、消すファイルを返す。置き換えるファイルの ID は uuid.Nil() にする。
@@ -136,7 +160,7 @@ func PendingFiles(ctx context.Context, db sqlc.DBTX) ([]File, error) {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return nil, fmt.Errorf("failed to decode a join job: %w", err)
 		}
-		files = append(files, File{ID: uuid.Nil(), PoolID: args.PoolID, Path: args.Path})
+		files = append(files, File{ID: uuid.Nil(), PoolID: args.PoolID, Path: args.Path, Stamp: nil})
 		files = append(files, args.Removed...)
 	}
 	if err := rows.Err(); err != nil {
@@ -284,25 +308,40 @@ func (w *JoinWorker) Work(ctx context.Context, job *river.Job[JoinArgs]) error {
 		return fmt.Errorf("failed to acquire a connection: %w", err)
 	}
 	defer conn.Release()
-	key := job.Args.RecordingID.String()
-	locked, err := sqlc.New(conn).TryLockRecordingJoin(ctx, key)
+	unlock, locked, err := lock(ctx, conn, job.Args.RecordingID.String())
 	if err != nil {
-		return fmt.Errorf("failed to lock the recording: %w", err)
+		return err
 	}
 	if !locked {
 		return river.JobSnooze(lockedSnooze)
 	}
-	defer func() {
+	defer unlock()
+
+	return w.work(ctx, conn, job)
+}
+
+// lock は、録画の ID か joiningKey の advisory lock を、セッション conn で取る。取れなければ false を返す。取れたら、返した関数で外す。
+func lock(ctx context.Context, conn *pgxpool.Conn, key string) (func(), bool, error) {
+	locked, err := sqlc.New(conn).TryLockRecordingJoin(ctx, key)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to lock %s: %w", key, err)
+	}
+
+	return func() {
 		if _, err := sqlc.New(conn).UnlockRecordingJoin(context.WithoutCancel(ctx), key); err != nil {
 			// 接続を閉じれば、ロックも外れる。
 			_ = conn.Conn().Close(context.WithoutCancel(ctx))
 		}
-	}()
-
-	return w.work(ctx, job)
+	}, locked, nil
 }
 
-func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
+// joiningKey は、プール poolID の path につなぐ一時ファイルの、ロックの名前を返す。録画を消すと、同じ名前を別の録画が使えるようになる。
+// 一時ファイルは、あれば上書きするので、書くジョブと消すジョブが録画をまたいで重ならないよう、このロックを取る。
+func joiningKey(poolID, path string) string {
+	return poolID + "/" + filepath.ToSlash(JoiningPath(path))
+}
+
+func (w *JoinWorker) work(ctx context.Context, conn *pgxpool.Conn, job *river.Job[JoinArgs]) error {
 	q := sqlc.New(w.db)
 	recording, err := q.GetRecording(ctx, job.Args.RecordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -332,6 +371,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	}
 	segments := split(files)
 	// プールが見えない間に取りやめると、やり直しを使い切って破棄され、見えるようになっても分かれたまま残るので、待つ。
+	// 空のプールは、外れたディスクのマウントポイントと区別できないので、ファイルを Kotatsu の外で消していても待つ。録画を消せば終わる。
 	checker := w.store.NewChecker()
 	defer checker.Close()
 	for _, segment := range segments {
@@ -348,6 +388,14 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	}
 
 	first := segments[0]
+	unlock, locked, err := lock(ctx, conn, joiningKey(first.PoolID, first.Path))
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return river.JobSnooze(lockedSnooze)
+	}
+	defer unlock()
 	room, err := w.hasRoom(ctx, first.PoolID, segments)
 	if err != nil {
 		return err
@@ -363,7 +411,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the joined file: %w", err))
 	}
-	size, shifts, err := w.join(segments, outPath)
+	result, err := w.join(segments, outPath)
 	if errors.Is(err, ts.ErrNoOverlap) {
 		// 重なりのパケットが違えば、つなぐと録画が壊れるので、分けたまま残す (設計書 5.4)。
 		logger.WarnContext(ctx, "kept the recording split; the segments do not overlap packet by packet", slog.Any("error", err))
@@ -377,29 +425,29 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 		return err
 	}
 
-	if err := w.commit(ctx, logger, recording.ID, segments, size, shifts, outPath); err != nil {
+	if err := w.commit(ctx, logger, recording.ID, segments, result, outPath); err != nil {
 		return err
 	}
-	logger.InfoContext(ctx, "joined the recording segments", slog.Int("segments", len(segments)), slog.Int64("size", size))
+	logger.InfoContext(ctx, "joined the recording segments", slog.Int("segments", len(segments)), slog.Int64("size", result.size))
 
 	return nil
 }
 
 // commit は、DB のファイルの記録を、つないだ後の内容に置き換え、同じトランザクションで置き換えのジョブを投入する。
 func (w *JoinWorker) commit(
-	ctx context.Context, logger *slog.Logger, recordingID uuid.UUID, segments []*sqlc.RecordingFile, size int64, shifts []int64, outPath string,
+	ctx context.Context, logger *slog.Logger, recordingID uuid.UUID, segments []*sqlc.RecordingFile, result *joinResult, outPath string,
 ) error {
 	first := segments[0]
 	removed := make([]File, 0, len(segments)-1)
 	ids := make([]uuid.UUID, 0, len(segments)-1)
-	for _, segment := range segments[1:] {
-		removed = append(removed, File{ID: segment.ID, PoolID: segment.PoolID, Path: segment.Path})
+	for i, segment := range segments[1:] {
+		removed = append(removed, File{ID: segment.ID, PoolID: segment.PoolID, Path: segment.Path, Stamp: result.stamps[i+1]})
 		ids = append(ids, segment.ID)
 	}
 	last := segments[len(segments)-1]
 	err := database.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		n, err := q.SetJoinedRecordingFile(ctx, sqlc.SetJoinedRecordingFileParams{Size: size, EndedAt: last.EndedAt, ID: first.ID})
+		n, err := q.SetJoinedRecordingFile(ctx, sqlc.SetJoinedRecordingFileParams{Size: result.size, EndedAt: last.EndedAt, ID: first.ID})
 		if err != nil {
 			return fmt.Errorf("failed to update the joined segment: %w", err)
 		}
@@ -413,12 +461,12 @@ func (w *JoinWorker) commit(
 		// つなぐ前に開いた録画を流している間に、元のセグメントが消えても、つないだファイルの同じ位置から流し続けられるよう、
 		// セグメントごとの位置の差を残す (#2398)。
 		for i, segment := range segments {
-			err := q.InsertRecordingJoinShift(ctx, sqlc.InsertRecordingJoinShiftParams{FileID: segment.ID, JoinedFileID: first.ID, Shift: shifts[i]})
+			err := q.InsertRecordingJoinShift(ctx, sqlc.InsertRecordingJoinShiftParams{FileID: segment.ID, JoinedFileID: first.ID, Shift: result.shifts[i]})
 			if err != nil {
 				return fmt.Errorf("failed to save the shift of the joined segment: %w", err)
 			}
 		}
-		args := FinalizeArgs{RecordingID: recordingID, FileID: first.ID, PoolID: first.PoolID, Path: first.Path, Removed: removed}
+		args := FinalizeArgs{RecordingID: recordingID, FileID: first.ID, PoolID: first.PoolID, Path: first.Path, Joining: result.joining, Removed: removed}
 		if _, err := w.inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: args, InsertOpts: nil}}); err != nil {
 			return fmt.Errorf("failed to enqueue the finalization: %w", err)
 		}
@@ -436,7 +484,7 @@ func (w *JoinWorker) commit(
 		return river.JobCancel(errRecordingNotFound)
 	}
 	if err != nil {
-		return w.recoverCommit(ctx, logger, err, recordingID, first.ID, size, outPath)
+		return w.recoverCommit(ctx, logger, err, recordingID, first.ID, result.size, outPath)
 	}
 
 	return nil
@@ -507,48 +555,74 @@ func (w *JoinWorker) hasRoom(ctx context.Context, poolID string, segments []*sql
 	return free >= total && free-total >= uint64(max(threshold, 0)), nil
 }
 
-// join は、segments を順につないで outPath に書き、書いた大きさと、セグメントごとの位置の差 (#2398) を返す。
+// joinResult は、つないだ結果。
+type joinResult struct {
+	size int64
+	// shifts は、セグメントごとの位置の差 (#2398)。
+	shifts []int64
+	// stamps は、つないだ元のセグメントのもの。joining は、書いた一時ファイルのもの。
+	stamps  []*Stamp
+	joining *Stamp
+}
+
+// join は、segments を順につないで outPath に書く。
 // 前のセグメントと時間が重なるセグメントは、重なりを除いてつなぎ、重ならないものはそのまま後ろにつなぐ。
-func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (int64, []int64, error) {
+func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (*joinResult, error) {
 	out, err := os.OpenFile(outPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to create the joined file: %w", err)
+		return nil, fmt.Errorf("failed to create the joined file: %w", err)
 	}
 	defer func() {
 		_ = out.Close()
 	}()
 
 	joiner := ts.NewJoiner(out, w.window)
-	shifts := make([]int64, 0, len(segments))
+	result := &joinResult{size: 0, shifts: make([]int64, 0, len(segments)), stamps: make([]*Stamp, 0, len(segments)), joining: nil}
 	for i, segment := range segments {
-		shift, err := w.appendSegment(joiner, segments, i)
+		shift, stamp, err := w.appendSegment(joiner, segments, i)
 		if err != nil {
-			return 0, nil, fmt.Errorf("failed to join segment %s: %w", segment.Path, err)
+			return nil, fmt.Errorf("failed to join segment %s: %w", segment.Path, err)
 		}
-		shifts = append(shifts, shift)
+		result.shifts = append(result.shifts, shift)
+		result.stamps = append(result.stamps, stamp)
 	}
 	if err := out.Sync(); err != nil {
-		return 0, nil, fmt.Errorf("failed to sync the joined file: %w", err)
+		return nil, fmt.Errorf("failed to sync the joined file: %w", err)
 	}
+	// 閉じるときに更新日時が変わるファイルシステムもあるので、閉じてから確認する。
+	if err := out.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close the joined file: %w", err)
+	}
+	info, err := os.Stat(outPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to inspect the joined file: %w", err)
+	}
+	result.size, result.joining = joiner.Written(), newStamp(info)
 
-	return joiner.Written(), shifts, nil
+	return result, nil
 }
 
-// appendSegment は、segments[i] を joiner の後ろにつなぎ、位置の差を返す。
-func (w *JoinWorker) appendSegment(joiner *ts.Joiner, segments []*sqlc.RecordingFile, i int) (int64, error) {
+// appendSegment は、segments[i] を joiner の後ろにつなぎ、位置の差と、つないだファイルの Stamp を返す。
+func (w *JoinWorker) appendSegment(joiner *ts.Joiner, segments []*sqlc.RecordingFile, i int) (int64, *Stamp, error) {
 	segment := segments[i]
 	in, err := w.store.Open(segment.PoolID, segment.Path)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer func() {
 		_ = in.Close()
 	}()
-	if i > 0 && overlaps(segments[i-1], segment) {
-		return joiner.AppendOverlapping(in)
+	info, err := in.Stat()
+	if err != nil {
+		return 0, nil, err
 	}
+	appendFile := joiner.Append
+	if i > 0 && overlaps(segments[i-1], segment) {
+		appendFile = joiner.AppendOverlapping
+	}
+	shift, err := appendFile(in)
 
-	return joiner.Append(in)
+	return shift, newStamp(info), err
 }
 
 // overlaps は、next が、前のセグメント prev の終わりより前に始まっているかを返す。
@@ -661,29 +735,22 @@ func (w *FinalizeWorker) NextRetry(job *river.Job[FinalizeArgs]) time.Time {
 // Work は、録画ごとの advisory lock を取ってから、つないだファイルに置き換える。
 // 録画ファイルを読むジョブ (変換、CM の見分け、解析) が読んでいる間に、ファイルを置き換えたりインデックスを消したりしないよう、
 // ロックが取れなければ、後でやり直す (#1719)。
-//
-// つないだファイルか、消すセグメントのプールのディレクトリが見えなければ、マウントされるのを待つ。ファイルがないことを
-// 置き換え済みとみなすので、見えないまま進めると、置き換えずに終わって録画の後半を失う。
 func (w *FinalizeWorker) Work(ctx context.Context, job *river.Job[FinalizeArgs]) error {
 	conn, err := w.conns.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to acquire a connection: %w", err)
 	}
 	defer conn.Release()
-	key := job.Args.RecordingID.String()
-	locked, err := sqlc.New(conn).TryLockRecordingJoin(ctx, key)
-	if err != nil {
-		return fmt.Errorf("failed to lock the recording: %w", err)
-	}
-	if !locked {
-		return river.JobSnooze(finalizeLockedSnooze)
-	}
-	defer func() {
-		if _, err := sqlc.New(conn).UnlockRecordingJoin(context.WithoutCancel(ctx), key); err != nil {
-			// 接続を閉じれば、ロックも外れる。
-			_ = conn.Conn().Close(context.WithoutCancel(ctx))
+	for _, key := range []string{job.Args.RecordingID.String(), joiningKey(job.Args.PoolID, job.Args.Path)} {
+		unlock, locked, err := lock(ctx, conn, key)
+		if err != nil {
+			return err
 		}
-	}()
+		if !locked {
+			return river.JobSnooze(finalizeLockedSnooze)
+		}
+		defer unlock()
+	}
 
 	return w.work(ctx, job)
 }
@@ -698,20 +765,17 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 		// つないだファイルと元のセグメントを消す。置き換えると、消した録画のファイルを作り直してしまう (#514)。
 		return w.removeAll(ctx, &job.Args)
 	}
-	target, err := w.store.Path(job.Args.PoolID, job.Args.Path)
-	if errors.Is(err, kago.ErrPoolNotMounted) {
-		// DB はつないだ後の内容で確定しているので、取りやめずに、マウントされるのを待つ (#514)。
-		return river.JobSnooze(unmountedSnooze)
+	// DB はつないだ後の内容で確定しているので、取りやめずに、マウントされるのを待つ (#514)。
+	if err := w.awaitPools(ctx, &job.Args); err != nil {
+		return err
 	}
+	target, err := w.store.Path(job.Args.PoolID, job.Args.Path)
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the joined file: %w", err))
 	}
 	joining, err := w.store.Path(job.Args.PoolID, JoiningPath(job.Args.Path))
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the file being joined: %w", err))
-	}
-	if err := w.awaitPools(ctx, &job.Args, joining); err != nil {
-		return err
 	}
 	// 最初のセグメントのインデックスは、置き換えると合わなくなるので、先に消す。解析のジョブが作り直す。
 	index := kago.IndexLocation(job.Args.FileID)
@@ -728,10 +792,8 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	if err := w.checkReplaced(ctx, &job.Args); err != nil {
 		return err
 	}
-	for _, file := range job.Args.Removed {
-		if err := w.store.Remove(file.PoolID, file.Path, file.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("failed to remove the joined segment %s: %w", file.Path, err)
-		}
+	if err := w.removeSegments(ctx, &job.Args); err != nil {
+		return err
 	}
 
 	// つないだファイルの名前を確定させる (#2449)。やり直したときは、もう確定させてある。
@@ -756,46 +818,31 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	})
 }
 
-// awaitPools は、つないだファイルと消すセグメントのプールが見えなければ、マウントされるまで待たせるエラーを返す。
-// ディスクが外れて、空のマウントポイントだけが残っているか、ディレクトリがないと、一時ファイル joining が見つからず、もう置き換えたものと取り違える。
-// 済ませたとみなすと、つなぎ直しても置き換わらず、録画の後半を失うので、プールの中を確認できるまで待つ (#3225)。
-// ほかのプールのセグメントも、見えない間に消したとみなすと残り続けるので、同じく待つ。置き換えた後のやり直しでは、ディレクトリがあるかだけを確認する。
-// 最後のファイルを消して空になったプールを、外れているとみなして、待ち続けるためである。
-func (w *FinalizeWorker) awaitPools(ctx context.Context, args *FinalizeArgs, joining string) error {
-	if err := w.checkMounted(args); errors.Is(err, kago.ErrPoolNotMounted) {
-		return river.JobSnooze(unmountedSnooze)
-	} else if err != nil {
-		return err
-	}
-	pools := []string{args.PoolID}
-	if _, err := os.Lstat(joining); err == nil {
-		for _, file := range args.Removed {
-			pools = append(pools, file.PoolID)
-		}
-	}
+// awaitPools は、つないだファイルと消すセグメントのプールの中を確認できなければ、確認できるまで一定の間隔で待たせるエラーを返す。
+// 待たずに進めても、checkReplaced が失敗にするので録画は失わないが、やり直す間隔が延び、ディスクをつなぎ直してから置き換わるまでに
+// 最長で 1 日かかる (#3225)。
+// 消すセグメントのプールは、見えない間に消したとみなすとファイルが残り続けるので、同じく待つ。置き換えた後のやり直しでは、
+// ディレクトリがあるかだけを確認する。最後のファイルを消して空になったプールを、外れているとみなして待ち続けないためである。
+func (w *FinalizeWorker) awaitPools(ctx context.Context, args *FinalizeArgs) error {
 	checker := w.store.NewChecker()
 	defer checker.Close()
-	for _, poolID := range pools {
-		if err := checker.Available(poolID); err != nil {
-			w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
-				slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", poolID), slog.Any("error", err))
-
-			return river.JobSnooze(unmountedSnooze)
+	poolID, err := args.PoolID, checker.Available(args.PoolID)
+	if err == nil {
+		check := checker.Available
+		if exists, err := checker.Exists(args.PoolID, JoiningPath(args.Path)); err == nil && !exists {
+			check = w.store.CheckMounted
+		}
+		for _, file := range args.Removed {
+			if poolID, err = file.PoolID, check(file.PoolID); err != nil {
+				break
+			}
 		}
 	}
+	if err != nil {
+		w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
+			slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", poolID), slog.Any("error", err))
 
-	return nil
-}
-
-// checkMounted は、つないだファイルと、消すセグメントのプールを操作できるかを確認する。
-func (w *FinalizeWorker) checkMounted(args *FinalizeArgs) error {
-	if err := w.store.CheckMounted(args.PoolID); err != nil {
-		return err
-	}
-	for _, file := range args.Removed {
-		if err := w.store.CheckMounted(file.PoolID); err != nil {
-			return err
-		}
+		return river.JobSnooze(unmountedSnooze)
 	}
 
 	return nil
@@ -860,24 +907,141 @@ func JoiningPath(rel string) string {
 	return dir + domain.FitFileName(name, tempSuffix)
 }
 
+// removeSegments は、つないだファイルに置き換えた後に、つないだ元のセグメントを消す。
+// 消せないファイルがあれば、残りを消してからエラーを返し、やり直させる。
+func (w *FinalizeWorker) removeSegments(ctx context.Context, args *FinalizeArgs) error {
+	checker := w.store.NewChecker()
+	defer checker.Close()
+	errs := []error{}
+	for i := range args.Removed {
+		file := &args.Removed[i]
+		err := w.removeFile(ctx, args.RecordingID, file, processed(checker, file))
+		if err == nil {
+			err = w.removeDerived(file)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to remove the joined segment %s: %w", file.Path, err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
 // removeAll は、消された録画の、つないだファイルと、つないだ元のセグメントを消す。
-// 録画がないので、プールが見えなくても待たず、消せるファイルだけを消して、残したファイルをログに残す。
+// 録画がないので、プールが見えないか、ファイルを消せなくても待たず、消せるものだけを消して、残したファイルをログに残す。
 // 残したファイルは、プールが戻ると DB にないファイルとして見つかり、管理者が保存先の画面から消せる (設計書 5.6)。
 func (w *FinalizeWorker) removeAll(ctx context.Context, args *FinalizeArgs) error {
 	checker := w.store.NewChecker()
 	defer checker.Close()
-	joined := File{ID: uuid.Nil(), PoolID: args.PoolID, Path: JoiningPath(args.Path)}
-	for _, file := range append([]File{joined}, args.Removed...) {
-		// 消した後は、プールが空になって、外れているように見えることがあるので、先に確認する。
-		unavailable := checker.Available(file.PoolID)
-		if err := w.store.Remove(file.PoolID, file.Path, file.ID); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, kago.ErrPoolNotMounted) {
-			return fmt.Errorf("failed to remove a file of a deleted recording %s: %w", file.Path, err)
+	joined := File{ID: uuid.Nil(), PoolID: args.PoolID, Path: JoiningPath(args.Path), Stamp: args.Joining}
+	// つないだファイルは最初に消すので、セグメントを 1 つでも処理していれば、処理してある。
+	joinedProcessed := slices.ContainsFunc(args.Removed, func(file File) bool { return processed(checker, &file) })
+	if err := w.removeOrLeave(ctx, args.RecordingID, &joined, joinedProcessed); err != nil {
+		return err
+	}
+	for i := range args.Removed {
+		file := &args.Removed[i]
+		if err := w.removeOrLeave(ctx, args.RecordingID, file, processed(checker, file)); err != nil {
+			return err
 		}
-		if unavailable != nil {
-			w.logger.WarnContext(ctx, "left a file of a deleted recording; the storage pool may not be mounted",
-				slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", file.PoolID), slog.String("path", file.Path), slog.Any("error", unavailable))
+		if err := w.removeDerived(file); err != nil {
+			w.logger.WarnContext(ctx, "failed to remove the derived files of a joined segment",
+				slog.String("recording_id", args.RecordingID.String()), slog.String("file_id", file.ID.String()), slog.Any("error", err))
 		}
 	}
 
 	return nil
+}
+
+// removeOrLeave は、removeFile と同じくファイルを消し、消せなければ、残したことをログに残す。DB を確認できないときだけ、エラーを返す。
+func (w *FinalizeWorker) removeOrLeave(ctx context.Context, recordingID uuid.UUID, file *File, processed bool) error {
+	err := w.removeFile(ctx, recordingID, file, processed)
+	if err == nil || errors.Is(err, errOwnerUnknown) {
+		return err
+	}
+	w.logger.WarnContext(ctx, "left a file of a deleted recording; it could not be removed", fileAttrs(recordingID, file, err)...)
+
+	return nil
+}
+
+// removeFile は、後片付けで消すファイル file を消す。DB を確認できなければ errOwnerUnknown を、消せなければその理由を返す。
+// 録画を消した後や、ジョブをやり直すまでの間に、別の録画が同じ名前を使い直すことがある。つないだときのファイルと大きさと更新日時が違うか、
+// DB に記録のあるファイルは、別の録画のものかもしれないので、消さずに終える (設計書 0.7)。
+// 録画のファイルは、同じ名前があれば作らないので、確認したファイルが残っている間に、別の録画のファイルに替わることはない。
+// 一時ファイルは上書きするので、呼ぶ側が joiningKey のロックを取る。
+//
+// processed は、前に試したときに処理してあるかどうか。処理していないのに見つからなければ、外れたディスクに残っているかもしれないので、ログに残す。
+func (w *FinalizeWorker) removeFile(ctx context.Context, recordingID uuid.UUID, file *File, processed bool) error {
+	info, err := w.store.Stat(file.PoolID, file.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		if !processed {
+			w.logger.WarnContext(ctx, "did not find a file to remove; it is left if the storage pool is not mounted", fileAttrs(recordingID, file, err)...)
+		}
+
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	owned, err := w.owned(ctx, file, info)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		w.logger.WarnContext(ctx, "kept a file that may belong to another recording",
+			append(fileAttrs(recordingID, file, errNotOwned), domain.InvariantOwnFilesOnly.Attr())...)
+
+		return nil
+	}
+
+	return w.store.Remove(file.PoolID, file.Path, uuid.Nil())
+}
+
+// owned は、info のファイルが、つないだときの file のままで、どの録画の記録も使っていないかを返す。
+func (w *FinalizeWorker) owned(ctx context.Context, file *File, info os.FileInfo) (bool, error) {
+	if !file.Stamp.matches(info) {
+		return false, nil
+	}
+	recorded := false
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		_, err := sqlc.New(tx).GetRecordingFileOwner(ctx, sqlc.GetRecordingFileOwnerParams{PoolID: file.PoolID, Path: file.Path})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		recorded = err == nil
+
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errOwnerUnknown, err)
+	}
+
+	return !recorded, nil
+}
+
+// removeDerived は、セグメント file の生成ファイルのディレクトリを消す。セグメントのファイルを処理した後に消し、処理したことの目印にする。
+func (w *FinalizeWorker) removeDerived(file *File) error {
+	if !w.store.HasDataDir() {
+		return nil
+	}
+
+	return w.store.RemoveSegmentDir(file.ID)
+}
+
+// processed は、セグメント file を、前に試したときに処理してあるかを、生成ファイルのディレクトリの有無から返す。
+// データディレクトリの中を確認できなければ false を返す。
+func processed(checker *kago.Checker, file *File) bool {
+	if err := checker.Available(kago.DataPoolID); err != nil {
+		return false
+	}
+	exists, err := checker.Exists(kago.DataPoolID, kago.SegmentDir(file.ID).Path)
+
+	return err == nil && !exists
+}
+
+// fileAttrs は、後片付けで消さなかったファイルのログの属性を返す。
+func fileAttrs(recordingID uuid.UUID, file *File, reason error) []any {
+	return []any{
+		slog.String("recording_id", recordingID.String()), slog.String("pool_id", file.PoolID), slog.String("path", file.Path), slog.Any("error", reason),
+	}
 }

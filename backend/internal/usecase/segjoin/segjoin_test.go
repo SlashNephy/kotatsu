@@ -729,7 +729,7 @@ func TestFinalizeWithUnconfiguredPool(t *testing.T) {
 func TestFinalizeWaitsForDetachedPool(t *testing.T) {
 	t.Parallel()
 
-	for name, mountPoint := range map[string]bool{"空のマウントポイントが残る": true, "ディレクトリがない": false} {
+	for name, mountPoint := range map[string]bool{emptyMountPoint: true, missingDirectory: false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -1135,8 +1135,8 @@ func TestJoinWaitsForUnavailablePool(t *testing.T) {
 		hide func(t *testing.T, dir string) func()
 	}{
 		{name: "設定にない", hide: nil},
-		{name: "ディレクトリがない", hide: hidePool},
-		{name: "空のマウントポイントが残る", hide: func(t *testing.T, dir string) func() {
+		{name: missingDirectory, hide: hidePool},
+		{name: emptyMountPoint, hide: func(t *testing.T, dir string) func() {
 			t.Helper()
 			restore := hidePool(t, dir)
 			require.NoError(t, os.Mkdir(dir, 0o755))
