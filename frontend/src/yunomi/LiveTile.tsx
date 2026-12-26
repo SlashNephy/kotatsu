@@ -12,6 +12,7 @@ import type { LiveTileQuery } from './__generated__/LiveTileQuery.graphql';
 import type { LiveTileRecordingsQuery } from './__generated__/LiveTileRecordingsQuery.graphql';
 import classes from './LiveTile.module.css';
 import { LivePlayer } from './LivePlayer';
+import { PlayerFallback } from './PlayerFallback';
 import { PlayerTileContext } from './playerTile';
 import { useReleaseFullscreen } from './windowFill';
 
@@ -209,7 +210,13 @@ function TileContent({ serviceId }: { serviceId: string }) {
   const [range, setRange] = useState(() => rangeAt(Date.now()));
 
   return (
-    <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
+    <ErrorBoundary
+      fallback={(error, retry) => (
+        <PlayerFallback>
+          <LoadErrorAlert error={error} retry={retry} />
+        </PlayerFallback>
+      )}
+    >
       <Suspense fallback={<PageLoader />}>
         <Tile serviceId={serviceId} range={range} onRange={setRange} />
       </Suspense>

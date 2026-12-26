@@ -119,6 +119,31 @@ describe('並べた画面 (#2925)', () => {
     expect(tuned.getByRole('button', { name: '全画面にする' })).toBeTruthy();
   });
 
+  test.each([
+    { mode: '全画面の API', enabled: true },
+    { mode: 'ウィンドウいっぱいの表示', enabled: false },
+  ])(
+    '全画面のまま替えた局を読めなければ、エラーと、全画面を終えるボタンを出す ($mode)',
+    async ({ enabled }) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: enabled });
+      broken.add('Service:3');
+      await openTiles('Service:1', 'Service:2');
+      await click('Service:1', '全画面にする');
+      await click('Service:1', '局を替える');
+
+      // 全画面の間は、data-fullscreen を付けた要素の中だけが見える。
+      const error = await screen.findByText('読み込めませんでした。時間をおいてやり直してください');
+      const shown = error.closest<HTMLElement>('[data-fullscreen]');
+      expect(shown).not.toBeNull();
+      expect(within(shown!).getByRole('button', { name: '再試行' })).toBeTruthy();
+
+      await act(async () => within(shown!).getByRole('button', { name: '全画面を終える' }).click());
+      expect(error.closest('[data-fullscreen]')).toBeNull();
+      expect(screen.queryByRole('button', { name: '全画面を終える' })).toBeNull();
+    },
+  );
+
   test('ウィンドウいっぱいに広げたまま替えた局を読めず、その枚を外したら、広げた状態を残さない', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });

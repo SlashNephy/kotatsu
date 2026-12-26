@@ -55,6 +55,7 @@ import {
   SettingsButton,
   VolumeControl,
 } from './PlayerControls';
+import { PlayerFallback } from './PlayerFallback';
 import {
   QualitySelect,
   qualityHintMessage,
@@ -855,7 +856,11 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   );
 
   if (service === null) {
-    return <Alert color="amber">{t('live.notFound')}</Alert>;
+    return (
+      <PlayerFallback>
+        <Alert color="amber">{t('live.notFound')}</Alert>
+      </PlayerFallback>
+    );
   }
   // resumeBehind は、バッファの配信が切れたら、通知を出さずに今の位置から読み直す (#1083)。続けて切れるなら、ライブに戻る。
   // 映像の要素が復号に失敗して止まったなら、壊れた所を飛び越えて読み直す。

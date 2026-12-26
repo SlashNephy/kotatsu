@@ -11,6 +11,7 @@ import { streamFrom } from '../../../offline/streamFrom';
 import type { PlayerMedia } from '../../../yunomi/playerMedia';
 import { broadcastTime, recordingPosition } from '../../../yunomi/position';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
+import { PlayerFallback } from '../../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 
@@ -79,7 +80,9 @@ function OfflinePlayWatch({ recordingId }: { recordingId: string }) {
       {files === undefined ? (
         <PageLoader />
       ) : files === null ? (
-        <Alert color="amber">{t('offline.notFound')}</Alert>
+        <PlayerFallback>
+          <Alert color="amber">{t('offline.notFound')}</Alert>
+        </PlayerFallback>
       ) : (
         <OfflinePlayer key={recordingId} files={files} />
       )}

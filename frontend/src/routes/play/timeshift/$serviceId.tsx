@@ -16,6 +16,7 @@ import {
   timeshiftStartPosition,
 } from '../../../yunomi/shareUrl';
 import type { ServiceIdPlayTimeshiftQuery } from './__generated__/ServiceIdPlayTimeshiftQuery.graphql';
+import { PlayerFallback } from '../../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
@@ -91,26 +92,30 @@ function PlayWatch({
       {/* 同じルートのまま別のサービスや番組へ移ったときは、前の番組のエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${serviceId}:${program}`}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                // 共有された URL をログインしていない端末で開いても、ログインの後に同じ位置から再生する。
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('timeshift.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+        fallback={(error) => (
+          <PlayerFallback>
+            {isUnauthenticated(error) ? (
+              <Alert color="amber">
+                <Anchor
+                  component={Link}
+                  to="/login"
+                  // 共有された URL をログインしていない端末で開いても、ログインの後に同じ位置から再生する。
+                  onClick={() =>
+                    rememberReturnTo(window.location.pathname + window.location.search)
+                  }
+                >
+                  {t('guide.signedOut')}
+                </Anchor>
+              </Alert>
+            ) : (
+              <Alert color="amber">
+                {graphQLErrorDetails(error).code === 'NOT_FOUND'
+                  ? t('timeshift.notFound')
+                  : t('viewer.error')}
+              </Alert>
+            )}
+          </PlayerFallback>
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player
