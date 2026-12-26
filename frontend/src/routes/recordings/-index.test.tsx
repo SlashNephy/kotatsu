@@ -5,7 +5,15 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createDemoEnvironment, renderRoute } from '../../test/route';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
+import { RecordingCard } from '../../recordings/RecordingCard';
 import { Route } from './index';
+
+// RecordingCard は動きを変えずに、描いた回数だけを数えられるようにする。
+vi.mock(import('../../recordings/RecordingCard'), async (importOriginal) => {
+  const original = await importOriginal();
+
+  return { ...original, RecordingCard: vi.fn(original.RecordingCard) };
+});
 
 afterEach(() => {
   cleanup();
@@ -148,6 +156,25 @@ describe('RecordingsPage', () => {
     await act(async () => release());
     await waitFor(() => expect(count()).toBeGreaterThan(secondPage));
     expect(last().getAttribute('aria-label')).toBe(switched);
+  });
+
+  test('録画を選んだり外したりしても、一覧のカードを描き直さない', async () => {
+    await renderRoute(Route, '/recordings/', '/recordings', createDemoEnvironment());
+    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    const boxes = await screen.findAllByRole('checkbox');
+    expect(boxes.length).toBeGreaterThan(1);
+    const box = boxes.find((element) => element.getAttribute('aria-disabled') === 'false')!;
+    vi.mocked(RecordingCard).mockClear();
+    const drawn = () => vi.mocked(RecordingCard).mock.calls.map(([{ recording }]) => recording.id);
+
+    fireEvent.click(box);
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: '選んだ1件を削除' })).toBeTruthy();
+    expect(drawn()).toEqual([]);
+
+    fireEvent.click(box);
+    expect(box.getAttribute('aria-checked')).toBe('false');
+    expect(drawn()).toEqual([]);
   });
 
   test('まとめての削除に失敗したら、読み込みではなく、削除の失敗として伝える', async () => {
