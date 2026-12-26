@@ -11,9 +11,11 @@ const fake = vi.hoisted(() => {
   class FakeHls {
     static Events = {
       FRAG_PARSING_METADATA: 'meta',
+      MANIFEST_LOADED: 'loaded',
       MANIFEST_PARSED: 'parsed',
       ERROR: 'error',
       LEVEL_LOADED: 'levelLoaded',
+      LEVEL_UPDATED: 'levelUpdated',
       FRAG_LOADING: 'fragLoading',
       FRAG_LOADED: 'fragLoaded',
     };
@@ -173,6 +175,28 @@ describe('HlsPlayer', () => {
     });
     act(() => second?.emit('parsed'));
     expect(second?.stopLoad).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { name: 'バッファや録画は、残った先頭から読む', live: false, want: [[40]] },
+    { name: 'ライブは、端から読むので何もしない', live: true, want: [] },
+  ])('読み始める位置のセグメントが消えていたとき、$name', async ({ live, want }) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    render(
+      <HlsPlayer
+        url="/playlist.m3u8"
+        mediaRef={mediaRef}
+        live={live}
+        captions={false}
+        startPosition={15}
+      />,
+    );
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const hls = fake.FakeHls.instances[0];
+
+    act(() => hls?.emit('loaded', { levels: [{ details: { startSN: 20, fragments: [] } }] }));
+
+    expect(hls?.startLoad.mock.calls).toEqual(want);
   });
 
   test('録画は、一時停止しても読み込みを止めない', async () => {
