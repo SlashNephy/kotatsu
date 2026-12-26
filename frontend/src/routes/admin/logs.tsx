@@ -252,7 +252,12 @@ function LogsView({ refresh }: { refresh: () => void }) {
           >
             {t('admin.logs.refresh')}
           </Button>
-          <Button leftSection={<Bug size={12} aria-hidden />} size="compact-sm" onClick={openIssue}>
+          <Button
+            leftSection={<Bug size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={openIssue}
+          >
             {t('admin.logs.reportIssue')}
           </Button>
         </Group>
