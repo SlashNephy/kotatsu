@@ -108,7 +108,7 @@ describe('usePlayerShortcuts', () => {
 // 画面の部品にフォーカスがあるときの、スペースの扱い。jsdom は :focus-visible を入力の方法で決めないので、Chromium で計測したとおりに返す。
 // Chromium は、マウスで押した部品では当てないが、その後で何かのキーを押すと、フォーカスを移さなくても当てる。
 describe('部品にフォーカスがあるときのスペース', () => {
-  // place は、文書 doc に部品 tag を置く。focus は、focusVisible が当たるかどうかを決めてからフォーカスを移す。
+  // place は、文書 doc に部品 tag を置く。
   function place(tag: string, doc = document) {
     const element = doc.createElement(tag);
     element.tabIndex = 0;
@@ -120,8 +120,24 @@ describe('部品にフォーカスがあるときのスペース', () => {
 
     return {
       element,
+      // focus は、マウスで押すか、キーボードの Tab で、部品にフォーカスを移す。
       focus: (by: 'mouse' | 'keyboard') => {
         focusVisible = by === 'keyboard';
+        const from = doc.activeElement ?? doc.body;
+        if (by === 'mouse') {
+          element.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        } else {
+          from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        }
+        element.focus();
+        if (by === 'keyboard') {
+          element.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', bubbles: true }));
+        }
+      },
+      // refocus は、ダイアログを閉じたときや、ほかのウィンドウから戻ったときのように、利用者が部品を選ばずに、フォーカスを移す。
+      // 直前にキーを使っていれば、Chromium は、マウスで押した部品にも :focus-visible を当てる。
+      refocus: () => {
+        focusVisible = true;
         element.focus();
       },
       // click は、フォーカスのある部品を、マウスで押す。
@@ -133,6 +149,7 @@ describe('部品にフォーカスがあるときのスペース', () => {
         focusVisible = true;
         const event = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true });
         element.dispatchEvent(event);
+        element.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
 
         return event;
       },
@@ -266,7 +283,7 @@ describe('部品にフォーカスがあるときのスペース', () => {
     const remove = vi.spyOn(window, 'removeEventListener');
     const host = render(createElement(WatchHostProvider, null, null));
     const player = renderHook(() => usePlayerShortcuts({ togglePlay: vi.fn() }));
-    const types = ['focusin', 'focusout', 'pointerdown', 'keydown'];
+    const types = ['focusin', 'pointerdown', 'keydown', 'keyup'];
     for (const [type, listener] of add.mock.calls) {
       if (types.includes(type)) {
         listening.set(listener, type);
@@ -303,20 +320,24 @@ describe('部品にフォーカスがあるときのスペース', () => {
     expect(togglePlay).toHaveBeenCalledOnce();
   });
 
-  // ほかのウィンドウから戻ると、ブラウザは同じ部品にフォーカスを移し直す。直前にキーを使っていると、マウスで押した部品にも当てる。
-  test('マウスで押した後に、ほかのウィンドウへ移って戻っても、再生と一時停止に使う', () => {
-    const togglePlay = vi.fn();
-    renderHook(() => usePlayerShortcuts({ togglePlay }));
-    const button = place('button');
-    button.focus('mouse');
-    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    button.element.blur();
-    hasFocus.mockReturnValue(true);
-    button.focus('keyboard');
+  // ほかのウィンドウから戻ると、ブラウザは同じ部品にフォーカスを移し直す。
+  test.each([{ key: 'x' }, { key: 'ArrowUp' }])(
+    'マウスで押して $key を押した後に、ほかのウィンドウへ移って戻っても、再生と一時停止に使う',
+    ({ key }) => {
+      const togglePlay = vi.fn();
+      renderHook(() => usePlayerShortcuts({ togglePlay }));
+      const button = place('button');
+      button.focus('mouse');
+      button.press(key);
+      const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      button.element.blur();
+      hasFocus.mockReturnValue(true);
+      button.refocus();
 
-    expect(button.press(' ').defaultPrevented).toBe(true);
-    expect(togglePlay).toHaveBeenCalledOnce();
-  });
+      expect(button.press(' ').defaultPrevented).toBe(true);
+      expect(togglePlay).toHaveBeenCalledOnce();
+    },
+  );
 
   test('マウスで押したボタンから離れ、キーボードで戻ったら、ボタンに譲る', () => {
     const togglePlay = vi.fn();
@@ -328,6 +349,44 @@ describe('部品にフォーカスがあるときのスペース', () => {
     button.focus('keyboard');
 
     expect(button.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+  });
+
+  // ダイアログやメニューを閉じると、フォーカスは、開く前にフォーカスのあったボタンに戻る。
+  describe.each([
+    { closedBy: 'Esc', close: (button: ReturnType<typeof place>) => void button.press('Escape') },
+    { closedBy: 'マウス', close: (button: ReturnType<typeof place>) => button.click() },
+  ])('ダイアログを $closedBy で閉じて、フォーカスが戻ったボタン', ({ close }) => {
+    test.each([
+      { by: 'mouse' as const, name: 'マウスで押していたら、再生と一時停止に使う', played: true },
+      { by: 'keyboard' as const, name: 'キーボードで移していたら、譲る', played: false },
+    ])('$name', ({ by, played }) => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      const togglePlay = vi.fn();
+      renderHook(() => usePlayerShortcuts({ togglePlay }));
+      const opener = place('button');
+      const closer = place('button');
+      opener.focus(by);
+      opener.press('?');
+      closer.refocus();
+      close(closer);
+      opener.refocus();
+
+      expect(opener.press(' ').defaultPrevented).toBe(played);
+      expect(togglePlay).toHaveBeenCalledTimes(played ? 1 : 0);
+    });
+  });
+
+  test('キーで開いたダイアログのボタンには譲る', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const opener = place('button');
+    const closer = place('button');
+    opener.focus('mouse');
+    opener.press('?');
+    closer.refocus();
+
+    expect(closer.press(' ').defaultPrevented).toBe(false);
     expect(togglePlay).not.toHaveBeenCalled();
   });
 });
