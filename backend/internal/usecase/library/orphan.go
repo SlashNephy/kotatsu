@@ -28,6 +28,8 @@ const (
 	orphanGrace = time.Hour
 	// orphanAuditTarget は、DB にないファイルを消したときの監査ログの対象の種類。
 	orphanAuditTarget = "storage_file"
+	// maxLoggedDirs は、読めずに飛ばしたディレクトリのうち、ログに場所を残す数の上限。
+	maxLoggedDirs = 10
 )
 
 // errUnchecked は、DB にあるかを確認できないことを表す。消さずに、理由をログに残す。
@@ -44,6 +46,7 @@ type OrphanFile struct {
 
 // FindOrphans は、このインスタンスにマウントしたプールと、データディレクトリを走査し、DB にないファイルを、プールとパスの順に返す。
 // 録画中のファイル、つないでいる途中のファイルとつなぐ元のファイル、書いたばかりのファイルと、DB にあるかを確認できないファイルは返さない。
+// 読む権限のないディレクトリは、飛ばしてログに残す。
 func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile, error) {
 	used, err := l.usedFiles(ctx, db)
 	if err != nil {
@@ -54,12 +57,14 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 	now := l.clock.Now()
 	result := []*OrphanFile{}
 	unchecked := &uncheckedFiles{count: 0, err: nil}
+	unreadable := &unreadableDirs{count: 0, examples: []string{}, err: nil}
 	for _, poolID := range l.store.ScanPoolIDs() {
-		entries, err := l.store.ScanOwn(poolID)
+		scanned, err := l.store.ScanOwn(poolID)
 		if err != nil {
 			return nil, err
 		}
-		for _, entry := range entries {
+		unreadable.add(poolID, scanned.Unreadable)
+		for _, entry := range scanned.Entries {
 			orphan, err := used.orphan(checker, poolID, entry, now)
 			if err != nil {
 				unchecked.add(err)
@@ -70,8 +75,36 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 		}
 	}
 	unchecked.log(ctx, l.logger)
+	unreadable.log(ctx, l.logger)
 
 	return result, nil
+}
+
+// unreadableDirs は、読む権限がなく、走査せずに飛ばしたディレクトリの数と、初めのいくつかの場所と理由。
+type unreadableDirs struct {
+	count    int
+	examples []string
+	err      error
+}
+
+func (u *unreadableDirs) add(poolID string, dirs []*kago.UnreadableDir) {
+	u.count += len(dirs)
+	for _, dir := range dirs {
+		if len(u.examples) == maxLoggedDirs {
+			return
+		}
+		u.examples = append(u.examples, poolID+":"+dir.Path)
+		if u.err == nil {
+			u.err = dir.Err
+		}
+	}
+}
+
+func (u *unreadableDirs) log(ctx context.Context, logger *slog.Logger) {
+	if u.count > 0 {
+		logger.WarnContext(ctx, "skipped directories that cannot be read; the files in them are not checked",
+			slog.Int("directories", u.count), slog.Any("examples", u.examples), slog.Any("error", u.err))
+	}
 }
 
 // uncheckedFiles は、DB にあるかを確認できず、出さなかったか消さなかったファイルの数と、最後の理由。

@@ -83,10 +83,10 @@ func TestScanWhileRemoving(t *testing.T) {
 	scanBoth := func(t *testing.T, store *kago.Store, pool string, paths []string) {
 		t.Helper()
 		for range 300 {
-			for _, scan := range []func(string) ([]*kago.Entry, error){store.Scan, store.ScanOwn} {
-				entries, err := scan(pool)
+			for _, scan := range []func(string) (*kago.ScanResult, error){store.Scan, store.ScanOwn} {
+				scanned, err := scan(pool)
 				require.NoError(t, err)
-				assert.Subset(t, entryPaths(entries), paths)
+				assert.Subset(t, entryPaths(scanned.Entries), paths)
 			}
 		}
 	}
