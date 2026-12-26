@@ -20,6 +20,7 @@ export { clearActionNotice, notifyActionDone, notifyActionFailed, showNotice } f
 export { DateText } from './DateText';
 export { MoreMenu } from './MoreMenu';
 export { InfoPopover } from './InfoPopover';
+export { InfoField, InfoSwitch } from './InfoField';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
 export { CredentialTextInput } from './CredentialTextInput';

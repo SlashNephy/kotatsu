@@ -1,6 +1,6 @@
-import { Group } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 
+import { InfoField } from '../futon';
 import { AutoSaveTextInput } from '../settings/AutoSaveFields';
 import { useDeviceSave } from '../settings/useAutoSave';
 import { normalizeZipcode, useDataBroadcastZipcode } from './dataBroadcastZipcode';
@@ -13,27 +13,31 @@ export function DataBroadcastZipcodeInput() {
   const deviceSave = useDeviceSave();
 
   return (
-    <AutoSaveTextInput
-      label={
-        <Group gap={6} component="span">
-          {t('settings.account.dataBroadcastZipcode')}
-        </Group>
-      }
-      description={t('settings.account.dataBroadcastZipcodeHelp')}
-      placeholder="1000001"
-      inputMode="numeric"
-      autoComplete="postal-code"
-      value={zipcode}
-      validate={(value) =>
-        normalizeZipcode(value) === null ? t('settings.account.dataBroadcastZipcodeInvalid') : null
-      }
-      normalize={(value) => normalizeZipcode(value) ?? value}
-      onSave={(value) => {
-        deviceSave(setZipcode)(value);
+    <InfoField
+      name={t('settings.account.dataBroadcastZipcode')}
+      info={t('settings.account.dataBroadcastZipcodeHelp')}
+    >
+      {(id) => (
+        <AutoSaveTextInput
+          id={id}
+          placeholder="1000001"
+          inputMode="numeric"
+          autoComplete="postal-code"
+          value={zipcode}
+          validate={(value) =>
+            normalizeZipcode(value) === null
+              ? t('settings.account.dataBroadcastZipcodeInvalid')
+              : null
+          }
+          normalize={(value) => normalizeZipcode(value) ?? value}
+          onSave={(value) => {
+            deviceSave(setZipcode)(value);
 
-        return Promise.resolve(true);
-      }}
-      styles={{ input: { maxWidth: 280 } }}
-    />
+            return Promise.resolve(true);
+          }}
+          styles={{ input: { maxWidth: 280 } }}
+        />
+      )}
+    </InfoField>
   );
 }

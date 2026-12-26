@@ -2,7 +2,7 @@ import { Button, Group, Input, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useConfirm } from '../futon';
+import { InfoPopover, useConfirm } from '../futon';
 import { clearDataBroadcastStorage } from './dataBroadcastStorage';
 import { browserStorage } from './volume';
 
@@ -13,18 +13,16 @@ export function DataBroadcastStorageReset() {
   const [cleared, setCleared] = useState<number | null>(null);
 
   return (
-    <Input.Wrapper
-      // 入力欄を持たないので、label 要素にしない。
-      labelElement="div"
-      label={
-        <Group gap={6} component="span">
-          {t('settings.account.dataBroadcastStorage')}
-        </Group>
-      }
-      description={t('settings.account.dataBroadcastStorageHelp')}
-    >
+    <div>
+      <Group gap={4} wrap="nowrap">
+        {/* 入力欄を持たないので、label 要素にしない。 */}
+        <Input.Label labelElement="div">{t('settings.account.dataBroadcastStorage')}</Input.Label>
+        <InfoPopover name={t('settings.account.dataBroadcastStorage')}>
+          {t('settings.account.dataBroadcastStorageHelp')}
+        </InfoPopover>
+      </Group>
       {modal}
-      <Group gap="sm" mt={6}>
+      <Group gap="sm">
         <Button
           variant="default"
           size="xs"
@@ -45,6 +43,6 @@ export function DataBroadcastStorageReset() {
           </Text>
         )}
       </Group>
-    </Input.Wrapper>
+    </div>
   );
 }

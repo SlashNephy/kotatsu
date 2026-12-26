@@ -13,7 +13,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { X, MessageSquareText } from 'lucide-react';
-import { CardTitle, SubTitle } from '../futon';
+import { CardTitle, InfoPopover, InfoSwitch, SubTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -172,16 +172,16 @@ export function CommentSettingsCard() {
         {slider('speed', 0.5, 2, (v) => `×${v.toFixed(2)}`)}
         {slider('scale', 0.5, 1.5, (v) => `×${v.toFixed(2)}`)}
         <CommentOffsetSetting onSaved={notice.saved} />
-        <Switch
-          label={t('settings.comments.showAll')}
-          description={t('settings.comments.showAllHelp')}
+        <InfoSwitch
+          name={t('settings.comments.showAll')}
+          info={t('settings.comments.showAllHelp')}
           checked={comments.showAll}
           onChange={(event) => save({ showAll: event.currentTarget.checked })}
         />
 
-        <Switch
-          label={t('settings.comments.mixOtherBroadcasts')}
-          description={t('settings.comments.mixOtherBroadcastsHelp')}
+        <InfoSwitch
+          name={t('settings.comments.mixOtherBroadcasts')}
+          info={t('settings.comments.mixOtherBroadcastsHelp')}
           checked={comments.mixOtherBroadcasts}
           onChange={(event) => save({ mixOtherBroadcasts: event.currentTarget.checked })}
         />
@@ -254,10 +254,12 @@ export function CommentSettingsCard() {
         </Stack>
 
         <Stack gap={4}>
-          <SubTitle>{t('settings.comments.mutedCommands')}</SubTitle>
-          <Text size="xs" c="dimmed">
-            {t('settings.comments.mutedCommandsHelp')}
-          </Text>
+          <Group gap={4} wrap="nowrap">
+            <SubTitle>{t('settings.comments.mutedCommands')}</SubTitle>
+            <InfoPopover name={t('settings.comments.mutedCommands')}>
+              {t('settings.comments.mutedCommandsHelp')}
+            </InfoPopover>
+          </Group>
           <Switch
             label={t('settings.comments.muteFixed')}
             checked={fixedCommands.every((command) => comments.mutedCommands.includes(command))}
@@ -284,10 +286,12 @@ export function CommentSettingsCard() {
         </Stack>
 
         <Stack gap={4}>
-          <SubTitle>{t('settings.comments.mutedUsers')}</SubTitle>
-          <Text size="xs" c="dimmed">
-            {t('settings.comments.mutedUsersHelp')}
-          </Text>
+          <Group gap={4} wrap="nowrap">
+            <SubTitle>{t('settings.comments.mutedUsers')}</SubTitle>
+            <InfoPopover name={t('settings.comments.mutedUsers')}>
+              {t('settings.comments.mutedUsersHelp')}
+            </InfoPopover>
+          </Group>
           <Group gap="xs" wrap="nowrap">
             <TextInput
               aria-label={t('settings.comments.userId')}
