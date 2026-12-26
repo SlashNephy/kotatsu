@@ -67,8 +67,9 @@ func ptsDistance(a, b int64) int64 {
 	return max(d, -d)
 }
 
+// ticksToDuration は、ティックの数を時間に変換する。28 時間を超えると、掛けてから割る計算ではあふれるので、秒と端数に分ける。
 func ticksToDuration(ticks int64) time.Duration {
-	return time.Duration(ticks) * time.Second / PTSClock
+	return time.Duration(ticks/PTSClock)*time.Second + time.Duration(ticks%PTSClock)*time.Second/PTSClock
 }
 
 func newVideoRun(packet, pts int64) *videoRun {

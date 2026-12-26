@@ -137,6 +137,18 @@ func TestTimelineElapsed(t *testing.T) {
 			pts:   (changed + 10) * sec,
 		},
 		{
+			name: "30 時間途切れない",
+			before: func(s *tstest.Stream) {
+				for i := range uint64(30 * 60 * 60) {
+					s.Keyframe(((first + i) * sec) % (1 << 33))
+					if i%3600 == 1800 {
+						s.TOT(startedAt.Add(time.Duration(i) * time.Second))
+					}
+				}
+			},
+			pts: ((first + 30*60*60) * sec) % (1 << 33), want: 30 * time.Hour, wantOK: true,
+		},
+		{
 			name: "最後の時刻だけが外れていれば求めない",
 			before: func(s *tstest.Stream) {
 				play(s, first, 0, 15)
