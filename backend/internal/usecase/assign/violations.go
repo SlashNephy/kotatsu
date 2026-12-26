@@ -21,11 +21,12 @@ type Violation struct {
 // Violations は、割り当ての結果のうち、「1チューナー1チャンネル」と「録画中の予約の優先」に反するものを返す。なければ空を返す。
 // assignments は、Assign の戻り値と同じく、reservations と同じ順に並べる。
 func Violations(reservations []*Reservation, tuners []*Tuner, assignments []*Assignment) []*Violation {
-	return append(overlaps(reservations, assignments), disturbances(reservations, tuners, assignments)...)
+	return append(overlaps(reservations, tuners, assignments), disturbances(reservations, tuners, assignments)...)
 }
 
-// overlaps は、1 本のチューナーで、別のチャンネルを同じ時間に録る予約の組を返す。
-func overlaps(reservations []*Reservation, assignments []*Assignment) []*Violation {
+// overlaps は、1 本のチューナーで、別のチャンネルを同じ時間に録る予約の組を返す。繰り下がった番組を待つ録画は、待つ時間帯も
+// チューナーを使っているものとする (#3306)。EDCB の予約がふさぐチューナーで待つ録画は、別のチューナーにつなぎ直すので、待つ時間帯を見ない。
+func overlaps(reservations []*Reservation, tuners []*Tuner, assignments []*Assignment) []*Violation {
 	type use struct {
 		channel    channelKey
 		assignment *Assignment
@@ -34,6 +35,11 @@ func overlaps(reservations []*Reservation, assignments []*Assignment) []*Violati
 	for i, a := range assignments {
 		if a.Tuner != NoTuner {
 			uses = append(uses, use{channel: reservations[i].channel(), assignment: a})
+		}
+		if r := reservations[i]; r.waiting() && !blocked(tuners, r.Tuner) {
+			uses = append(uses, use{channel: r.channel(), assignment: &Assignment{
+				ReservationID: r.ID, State: a.State, Tuner: r.Tuner, PlannedStart: r.HeldSince, PlannedEnd: r.fullStart(),
+			}})
 		}
 	}
 	slices.SortFunc(uses, func(a, b use) int {
@@ -65,12 +71,17 @@ func overlaps(reservations []*Reservation, assignments []*Assignment) []*Violati
 	return violations
 }
 
+// blocked は、チューナー index を、EDCB の予約がふさぐ時間帯があるかどうかを返す。
+func blocked(tuners []*Tuner, index int) bool {
+	return slices.ContainsFunc(tuners, func(t *Tuner) bool { return t.Index == index && len(t.Blocks) > 0 })
+}
+
 // disturbances は、録画が始まった予約のうち、チューナーを動かしたか、録る予定だった本編を削ったものを返す。
 // EDCB の予約がふさぐチューナーで録っている予約は、EDCB の予約に譲るので見ない。
 func disturbances(reservations []*Reservation, tuners []*Tuner, assignments []*Assignment) []*Violation {
 	violations := []*Violation{}
 	for i, r := range reservations {
-		if !r.Recording || slices.ContainsFunc(tuners, func(t *Tuner) bool { return t.Index == r.Tuner && len(t.Blocks) > 0 }) {
+		if !r.Recording || blocked(tuners, r.Tuner) {
 			continue
 		}
 		// 一部のみで録り始めた予約は、前の予定の終わりまでを守る。
