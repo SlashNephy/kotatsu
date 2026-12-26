@@ -1599,12 +1599,12 @@ const emptyWebhook: WebhookInput = {
   enabled: true,
 };
 
-// WebhookForm は、Webhook を作るか変えるフォーム。
 // isWebhookURL は、Webhook の URL として保存できる形 (http か https) かどうか。
 function isWebhookURL(value: string): boolean {
   return URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
 }
 
+// WebhookForm は、Webhook を作るか変えるフォーム。
 function WebhookForm({
   initial = emptyWebhook,
   submitLabel,

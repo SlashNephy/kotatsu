@@ -12,6 +12,7 @@ import {
   ProgramTitle,
   formatBytes,
   PageBreadcrumbs,
+  clearActionNotice,
   notifyActionFailed,
 } from '../../futon';
 import { graphQLErrorDetails } from '../../relay/environment';
@@ -484,7 +485,8 @@ function Player({
           onGenerate:
             viewer.role === 'VIEWER'
               ? null
-              : () =>
+              : () => {
+                  clearActionNotice();
                   generateCaptions({
                     variables: { id: file.id },
                     onCompleted: (_response, errors) => {
@@ -493,7 +495,8 @@ function Player({
                       }
                     },
                     onError: () => notifyActionFailed(t('recordings.actionError')),
-                  }),
+                  });
+                },
           requesting: generatingCaptions,
         };
 

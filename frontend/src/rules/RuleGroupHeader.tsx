@@ -24,7 +24,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
-import { MoreMenu, NameDialog } from '../futon';
+import { MoreMenu, NameDialog, clearActionNotice } from '../futon';
 import { graphQLErrorDetails } from '../relay/environment';
 import type { RuleGroupHeaderCreateMutation } from './__generated__/RuleGroupHeaderCreateMutation.graphql';
 import type { RuleGroupHeaderDeleteMutation } from './__generated__/RuleGroupHeaderDeleteMutation.graphql';
@@ -96,6 +96,7 @@ export function RuleGroupHeader({
       return;
     }
     [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+    clearActionNotice();
     reorder({
       variables: { ids },
       // 並べ直したグループを、一覧の並び (ルートの ruleGroups) に反映する。
@@ -117,6 +118,7 @@ export function RuleGroupHeader({
     if (group === null) {
       return;
     }
+    clearActionNotice();
     remove({
       variables: { id: group.id },
       // 消したグループを一覧から外し、中のルールを「その他」に戻す。

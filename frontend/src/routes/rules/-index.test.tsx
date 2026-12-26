@@ -7,7 +7,7 @@ import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
 
-import { renderRoute } from '../../test/route';
+import { createDemoEnvironment, renderRoute } from '../../test/route';
 import { Route } from './index';
 
 afterEach(() => {
@@ -173,5 +173,32 @@ describe('ルールの一覧', () => {
         終わったアニメ: false,
       }),
     );
+  });
+
+  test('有効と無効の切り替えに失敗した通知は、やり直して成功したら閉じる', async () => {
+    let failing = true;
+    await renderRoute(
+      Route,
+      '/rules/',
+      '/rules',
+      createDemoEnvironment((root) => ({
+        setRuleEnabled: (...args: unknown[]) => {
+          if (failing) {
+            throw new Error('failed');
+          }
+
+          return (root['setRuleEnabled'] as (...args: unknown[]) => unknown)(...args);
+        },
+      })),
+    );
+    const toggle = () => screen.getAllByRole('switch', { name: '有効' })[0]!;
+    await screen.findAllByRole('switch', { name: '有効' });
+
+    await act(async () => fireEvent.click(toggle()));
+    expect(await screen.findByRole('alert')).toBeDefined();
+
+    failing = false;
+    await act(async () => fireEvent.click(toggle()));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });

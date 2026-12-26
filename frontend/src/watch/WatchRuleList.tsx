@@ -6,7 +6,7 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, notifyActionFailed } from '../futon';
+import { EmptyState, clearActionNotice, notifyActionFailed } from '../futon';
 import type { WatchRuleListEnableMutation } from './__generated__/WatchRuleListEnableMutation.graphql';
 import type { WatchRuleListQuery } from './__generated__/WatchRuleListQuery.graphql';
 
@@ -123,7 +123,8 @@ export function WatchRuleList() {
             <Switch
               aria-label={t('rules.enabled')}
               checked={rule.enabled}
-              onChange={(e) =>
+              onChange={(e) => {
+                clearActionNotice();
                 commit({
                   variables: { id: rule.id, enabled: e.currentTarget.checked },
                   onCompleted: (_response, errors) => {
@@ -132,8 +133,8 @@ export function WatchRuleList() {
                     }
                   },
                   onError: () => notifyActionFailed(t('watchRules.toggleError')),
-                })
-              }
+                });
+              }}
             />
           </Group>
         </Card>

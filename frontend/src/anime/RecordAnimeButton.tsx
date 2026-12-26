@@ -82,6 +82,8 @@ export function RecordAnimeButton({
             : result.some((d) => d.queued > 0)
               ? 'gray'
               : 'teal',
+          // 失敗の理由は、読めるよう、閉じるまで残す。
+          autoClose: result.some((d) => d.failed > 0) ? false : undefined,
           role: result.some((d) => d.failed > 0) ? 'alert' : 'status',
         });
       },

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { ConfirmModal } from './ConfirmModal';
 
@@ -18,8 +18,20 @@ export function useConfirm(): { confirm: (confirmation: Confirmation) => void; m
   // 閉じる動きの間も文を残すため、閉じても消さない。
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
+  // settled は、開いている確認にもう答えたかどうか。閉じる動きの間はボタンが残るので、続けて押されても 1 回だけ行う。
+  const settled = useRef(false);
+  const settle = (action: (() => void) | undefined) => {
+    if (settled.current) {
+      return;
+    }
+    settled.current = true;
+    setOpened(false);
+    action?.();
+  };
+
   return {
     confirm: (next) => {
+      settled.current = false;
       setConfirmation(next);
       setOpened(true);
     },
@@ -29,14 +41,8 @@ export function useConfirm(): { confirm: (confirmation: Confirmation) => void; m
         title={confirmation.title}
         message={confirmation.message}
         confirmLabel={confirmation.confirmLabel}
-        onConfirm={() => {
-          setOpened(false);
-          confirmation.onConfirm();
-        }}
-        onClose={() => {
-          setOpened(false);
-          confirmation.onCancel?.();
-        }}
+        onConfirm={() => settle(confirmation.onConfirm)}
+        onClose={() => settle(confirmation.onCancel)}
       />
     ),
   };

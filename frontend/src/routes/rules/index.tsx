@@ -41,6 +41,7 @@ import {
   PageLoader,
   useDocumentTitle,
   notifyActionDone,
+  clearActionNotice,
   notifyActionFailed,
 } from '../../futon';
 import { useCollapsedGroups } from '../../rules/collapsedGroups';
@@ -441,7 +442,8 @@ function Rules() {
           <Switch
             aria-label={t('rules.enabled')}
             checked={rule.enabled}
-            onChange={(e) =>
+            onChange={(e) => {
+              clearActionNotice();
               commit({
                 variables: { id: rule.id, enabled: e.currentTarget.checked },
                 onCompleted: (_response, errors) => {
@@ -450,8 +452,8 @@ function Rules() {
                   }
                 },
                 onError: () => notifyActionFailed(t('reservations.toggleError')),
-              })
-            }
+              });
+            }}
           />
         )}
       </Group>

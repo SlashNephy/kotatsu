@@ -8,7 +8,7 @@ import { ServiceLabel } from '../guide/ServiceLabel';
 import { RecordingPreviewThumbnail } from './RecordingPreviewThumbnail';
 import type { FramePosition } from './previewFrame';
 import { cardRows } from './cardRows';
-import { watchProgress } from './watchProgress';
+import { recordedRatio, watchProgress } from './watchProgress';
 import type { RecordingListSearch } from './listSearch';
 import { RecordingStateBadge } from './RecordingStateBadge';
 import { ScrambleBadge } from './ScrambleBadge';
@@ -124,10 +124,14 @@ export function RecordingCard({
     recording.gaps ?? [],
     recording.recordedUntil == null ? now : Date.parse(recording.recordedUntil),
   );
-  const progress = watchProgress(
-    recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
-    duration,
-  );
+  // 録画中は、どこまで見たかの代わりに、録った割合を赤いバーで示す。
+  const progress =
+    recording.state === 'RECORDING'
+      ? recordedRatio(recording.startAt, recording.endAt, now)
+      : watchProgress(
+          recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
+          duration,
+        );
 
   return (
     <Card

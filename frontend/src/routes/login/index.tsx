@@ -134,7 +134,9 @@ function Login() {
           <Button
             type="submit"
             loading={submitting === 'password'}
-            disabled={username === '' || password === '' || submitting !== null}
+            // 空でも押せるままにし、空の検査は入力欄の required に任せる。Chrome は、自動入力した値を、ページを操作するまで画面に渡さないので、
+            // 空かどうかで押せなくすると、保存したパスワードが入っているのに押せない。
+            disabled={submitting !== null}
           >
             {t('auth.login.submit')}
           </Button>

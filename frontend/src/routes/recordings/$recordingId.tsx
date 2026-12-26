@@ -73,11 +73,12 @@ import {
   useNow,
   PageBreadcrumbs,
   MoreMenu,
+  clearActionNotice,
   notifyActionFailed,
 } from '../../futon';
 import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
 import { useSetWatched } from '../../recordings/WatchedToggle';
-import { watchProgress } from '../../recordings/watchProgress';
+import { recordedRatio, watchProgress } from '../../recordings/watchProgress';
 import { StreamQualityButton } from '../../recordings/StreamQualityButton';
 import { StreamStructureButton } from '../../recordings/StreamStructureButton';
 import { recordingPosition } from '../../yunomi/position';
@@ -625,6 +626,7 @@ function Recording({ recordingId }: { recordingId: string }) {
           return;
         }
         setRegenerated(null);
+        setFailure(null);
         // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
         refreshCm();
       },
@@ -647,6 +649,7 @@ function Recording({ recordingId }: { recordingId: string }) {
           return;
         }
         setRegenerated(null);
+        setFailure(null);
         // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
         refreshCaptions();
       },
@@ -1361,7 +1364,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                 color="red"
                 leftSection={<EyeOff size={16} aria-hidden />}
                 loading={settingWatched}
-                onClick={() =>
+                onClick={() => {
+                  clearActionNotice();
                   setWatched({
                     variables: { id: recording.id, watched: false },
                     onCompleted: (_response, errors) => {
@@ -1374,8 +1378,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                       notifyActionFailed(t('recordings.actionError'));
                       setUnwatching(false);
                     },
-                  })
-                }
+                  });
+                }}
               >
                 {t('recordings.unwatch')}
               </Button>
@@ -1407,7 +1411,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                 color="red"
                 leftSection={<Trash2 size={16} aria-hidden />}
                 loading={removing}
-                onClick={() =>
+                onClick={() => {
+                  clearActionNotice();
                   remove({
                     variables: { id: recording.id },
                     onCompleted: (_response, errors) => {
@@ -1423,8 +1428,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                       setDeleting(false);
                       notifyActionFailed(t('recordings.deleteError'));
                     },
-                  })
-                }
+                  });
+                }}
               >
                 {t('recordings.delete')}
               </Button>
@@ -1460,17 +1465,6 @@ function RecordingStreamQualityButton({
 
 // liveStatsPollInterval は、録画中に詳細を読み直す間隔 (ミリ秒)。mikan が直近のビットレートを書き直す間隔に合わせる。
 const liveStatsPollInterval = 10_000;
-
-// recordedRatio は、録画中の録画の、予定の長さ (startAt から endAt) のうち、now までに過ぎた割合 (0〜1)。
-function recordedRatio(startAt: string, endAt: string, now: number): number {
-  const start = Date.parse(startAt);
-  const length = Date.parse(endAt) - start;
-  if (!(length > 0)) {
-    return 0;
-  }
-
-  return Math.min(Math.max((now - start) / length, 0), 1);
-}
 
 // recordingRemainingLabel は、録画中の録画が終わる予定までの時間 (ミリ秒) を、画面に出す文にする。分は切り上げる。
 function recordingRemainingLabel(t: TFunction, ms: number): string {

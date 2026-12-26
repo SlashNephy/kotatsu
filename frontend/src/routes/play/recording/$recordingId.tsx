@@ -12,6 +12,7 @@ import {
   ProgramTitle,
   useNow,
   PageBreadcrumbs,
+  clearActionNotice,
   notifyActionFailed,
 } from '../../../futon';
 import { graphQLErrorDetails } from '../../../relay/environment';
@@ -339,7 +340,8 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
           onGenerate:
             data.viewer.role === 'VIEWER'
               ? null
-              : () =>
+              : () => {
+                  clearActionNotice();
                   generateCaptions({
                     variables: { id: recordingId },
                     onCompleted: (_response, errors) => {
@@ -350,7 +352,8 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
                       }
                     },
                     onError: () => notifyActionFailed(t('recordings.actionError')),
-                  }),
+                  });
+                },
           requesting: requestingCaptions,
         };
   // channelId は、実況のチャンネルの ID。実況を切っているユーザーにもボタンを出すため、外部へ問い合わせずに返る値を使う (設計書 7.4)。
