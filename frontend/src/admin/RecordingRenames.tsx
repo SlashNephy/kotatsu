@@ -66,9 +66,13 @@ export function RecordingRenames() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // busy は、付け直しているか、探しているか。どちらも終わると選択を決め直すので、その間は選ばせず、付け直させない。
+  const busy = progress !== null || searching;
+
   // search は、付け直すと名前が変わる録画を探す。付け直した後に探し直すときは、結果の表示を残す (keepMessage)。
   const search = async (keepMessage = false) => {
     setSearching(true);
+    setConfirming(false);
     if (!keepMessage) {
       setMessage(null);
     }
@@ -81,7 +85,11 @@ export function RecordingRenames() {
       ).toPromise();
       const list = data?.recordingRenames ?? [];
       setFound(list);
-      setSelected(new Set(list.map((r) => r.recording.id)));
+      // 前の一覧で利用者が外した録画は、選び直さない。
+      const unselected = new Set(
+        (found ?? []).map((r) => r.recording.id).filter((id) => !selected.has(id)),
+      );
+      setSelected(new Set(list.map((r) => r.recording.id).filter((id) => !unselected.has(id))));
     } catch {
       setMessage({ ok: false, text: t('admin.rename.searchError') });
     } finally {
@@ -186,7 +194,7 @@ export function RecordingRenames() {
                           name: toHalfWidth(r.recording.name),
                         })}
                         checked={selected.has(r.recording.id)}
-                        disabled={progress !== null}
+                        disabled={busy}
                         onChange={(event) => toggle(r.recording.id, event.currentTarget.checked)}
                       />
                     </Table.Td>
@@ -207,10 +215,7 @@ export function RecordingRenames() {
               </Table.Tbody>
             </DataTable>
             <Group justify="flex-end">
-              <Button
-                disabled={selected.size === 0 || progress !== null}
-                onClick={() => setConfirming(true)}
-              >
+              <Button disabled={selected.size === 0 || busy} onClick={() => setConfirming(true)}>
                 {t('admin.rename.run', { count: selected.size })}
               </Button>
             </Group>
