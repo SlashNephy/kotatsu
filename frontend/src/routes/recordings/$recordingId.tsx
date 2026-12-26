@@ -611,11 +611,9 @@ function Recording({ recordingId }: { recordingId: string }) {
     saveSource !== null &&
     data.systemSettings.recordingDownloadsEnabled &&
     recording.cmSections.length > 0;
-  // 前に CM の区間を解析したことがあれば、カードの三点のメニューからやり直しを頼む。
-  // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
+  // CM の区間の解析とやり直しは、カードの三点のメニューから頼む。視聴者ロールのユーザーと、初めての解析の途中には出さない。
   const cmDetected = recording.cmDetection.detectedAt != null;
-  const canRedetectCm = canEdit && cmDetected;
-  const canDetectCm = canEdit && !cmDetected && !cmDetectionActive(recording.cmDetection.state);
+  const canRequestCm = canEdit && (cmDetected || !cmDetectionActive(recording.cmDetection.state));
   // 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。
   const requestCmDetection = () =>
     detectCm({
@@ -633,12 +631,11 @@ function Recording({ recordingId }: { recordingId: string }) {
       onError: () => actionFailed('cm'),
     });
 
-  // 前に字幕を生成したことがあれば、字幕のカードの三点のメニューから生成し直しを頼む。
-  // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
+  // 字幕の生成とやり直しも、CM の区間と同じ形で頼む。
+  // モデルが置かれていなかった後も出す。この状態は前に失敗したジョブから決まり、モデルを置いても 24 時間は変わらないため。
   const captionsGenerated = recording.autoCaptionsStatus.generatedAt != null;
-  const canRegenerateCaptions = canEdit && captionsGenerated;
-  const canGenerateCaptions =
-    canEdit && !captionsGenerated && !autoCaptionsActive(recording.autoCaptionsStatus.state);
+  const canRequestCaptions =
+    canEdit && (captionsGenerated || !autoCaptionsActive(recording.autoCaptionsStatus.state));
   // 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。
   const requestCaptions = () =>
     generateCaptions({
@@ -1165,14 +1162,14 @@ function Recording({ recordingId }: { recordingId: string }) {
                   <CardHeading icon={Scissors}>{t('recordings.cm.title')}</CardHeading>
                   {/* たまにしか使わない CM の区間の操作は、カードの三点のメニューにまとめる。
                       項目がなければ、メニューごと出さない。 */}
-                  {(tvtplayChapterAvailable || canRedetectCm) && (
+                  {(tvtplayChapterAvailable || canRequestCm) && (
                     <Menu position="bottom-end" withinPortal>
                       <Menu.Target>
                         <ActionIcon
                           variant="subtle"
                           color="gray"
                           size="sm"
-                          loading={canRedetectCm && detectingCm}
+                          loading={detectingCm}
                           aria-label={t('recordings.cm.moreActions')}
                         >
                           <EllipsisVertical size={16} aria-hidden />
@@ -1190,13 +1187,12 @@ function Recording({ recordingId }: { recordingId: string }) {
                             {t('recordings.downloadTvtplayChapter')}
                           </Menu.Item>
                         )}
-                        {/* 解析したことがあれば、やり直しをここから頼む。まだなら、カードの本文にボタンで出す。 */}
-                        {canRedetectCm && (
+                        {canRequestCm && (
                           <Menu.Item
                             leftSection={<ScissorsLineDashed size={16} aria-hidden />}
                             onClick={requestCmDetection}
                           >
-                            {t('recordings.redetectCm')}
+                            {t(cmDetected ? 'recordings.redetectCm' : 'recordings.detectCm')}
                           </Menu.Item>
                         )}
                       </Menu.Dropdown>
@@ -1208,19 +1204,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                   detection={recording.cmDetection}
                   sections={recording.cmSections.length}
                 />
-                {/* まだ解析していない録画では、解析を頼むボタンを状態のすぐ下に出す。待っている間と解析している間は出さない。 */}
-                {canDetectCm && (
-                  <Button
-                    variant="default"
-                    size="xs"
-                    mt={4}
-                    style={{ alignSelf: 'flex-start' }}
-                    loading={detectingCm}
-                    onClick={requestCmDetection}
-                  >
-                    {t('recordings.detectCm')}
-                  </Button>
-                )}
               </Stack>
             </Card>
           )}
@@ -1230,8 +1213,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               <Stack gap={4}>
                 <Group gap="xs" wrap="nowrap" justify="space-between">
                   <CardHeading icon={Captions}>{t('recordings.autoCaptions.title')}</CardHeading>
-                  {/* 生成したことがあれば、生成し直しをカードの三点のメニューから頼む。 */}
-                  {canRegenerateCaptions && (
+                  {canRequestCaptions && (
                     <Menu position="bottom-end" withinPortal>
                       <Menu.Target>
                         <ActionIcon
@@ -1249,7 +1231,11 @@ function Recording({ recordingId }: { recordingId: string }) {
                           leftSection={<Captions size={16} aria-hidden />}
                           onClick={requestCaptions}
                         >
-                          {t('recordings.autoCaptions.regenerate')}
+                          {t(
+                            captionsGenerated
+                              ? 'recordings.autoCaptions.regenerate'
+                              : 'recordings.autoCaptions.generate',
+                          )}
                         </Menu.Item>
                       </Menu.Dropdown>
                     </Menu>
@@ -1260,20 +1246,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                   status={recording.autoCaptionsStatus}
                   settingsLink={data.viewer.role === 'ADMIN' && <CaptionModelsLink />}
                 />
-                {/* まだ生成していない録画では、生成を頼むボタンを状態のすぐ下に出す。待っている間と生成している間は出さない。
-                    モデルが置かれていなかった後も出す。この状態は前に失敗したジョブから決まり、モデルを置いても 24 時間は変わらないため。 */}
-                {canGenerateCaptions && (
-                  <Button
-                    variant="default"
-                    size="xs"
-                    mt={4}
-                    style={{ alignSelf: 'flex-start' }}
-                    loading={generatingCaptions}
-                    onClick={requestCaptions}
-                  >
-                    {t('recordings.autoCaptions.generate')}
-                  </Button>
-                )}
               </Stack>
             </Card>
           )}
