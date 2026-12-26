@@ -1113,7 +1113,7 @@ func TestFinishRecordingCountsFailures(t *testing.T) {
 // onceStream は、TS を 1 回だけ流し、その後は閉じるまで何も流さないストリーム。繰り返しのつなぎ目のドロップを避ける。
 type onceStream struct{ data []byte }
 
-// drainedStream は、onceStream と同じく data を流してから閉じられるまで待つ。開くたびに、録画が data を読み終えたら drained に送る。
+// drainedStream は、onceStream と同じく data を流してから閉じられるまで待つ。開くたびに、録画が data を書き込んで解析し終えたら drained に送る。
 // 書き始める前に止めたり終えたりすると、何も書けていないセグメントになるので、その前にこれを待つ。
 type drainedStream struct {
 	data    []byte

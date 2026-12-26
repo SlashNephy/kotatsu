@@ -87,6 +87,7 @@ function ServiceList({
             name
             startAt
             endAt
+            endUndecided
             sharedFrom {
               id
             }
@@ -180,7 +181,9 @@ function ServiceList({
                       {' · '}
                       {t('range', {
                         from: timeFormat.format(Date.parse(program.startAt)),
-                        to: timeFormat.format(Date.parse(program.endAt)),
+                        to: program.endUndecided
+                          ? t('live.overlay.endUndecided')
+                          : timeFormat.format(Date.parse(program.endAt)),
                       })}
                     </>
                   )}

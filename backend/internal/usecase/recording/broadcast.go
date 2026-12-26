@@ -116,10 +116,17 @@ func (b *broadcastTracker) leftAir() bool {
 	return b != nil && b.endedAt != nil
 }
 
+// seenAfter は、at より後に読んだ EIT[p/f] で、予約した番組が放送中か次の番組だったかどうか。放送中になった後に終わった番組も含む。
+// b が nil (EIT[p/f] で追わない録画) なら false。
+func (b *broadcastTracker) seenAfter(at time.Time) bool {
+	return b != nil && (b.startedAt != nil || b.following) && b.readAt.After(at)
+}
+
 // stalledBy は、予約した番組が放送中のまま、EIT[p/f] が at より後に一度も届いていないかどうか。
 // b が nil (EIT[p/f] で追わない録画) なら false。割り込まれて次の番組で待っている間は、番組が終わっていないので false。
+// 前の mikan が放送中になったのを見ただけで、この mikan が EIT[p/f] を一度も読んでいなければ、延長に備えて待っていないので false。
 func (b *broadcastTracker) stalledBy(at time.Time) bool {
-	return b != nil && b.startedAt != nil && b.endedAt == nil && !b.following && !b.readAt.After(at)
+	return b != nil && b.observed && b.startedAt != nil && b.endedAt == nil && !b.following && !b.readAt.After(at)
 }
 
 // end は、EPG から決めた録画の終わり planned を、放送の状態で決め直す。notBroadcast は、予約した番組が放送されなかったかどうか。
@@ -131,11 +138,12 @@ func (b *broadcastTracker) stalledBy(at time.Time) bool {
 //   - 次の番組のまま limit に来たら、放送されなかったとして、limit で止める (#640)
 //   - 予定の終わりまでに、放送中にも次の番組にも出てこなければ、放送されなかったとして、予定の終わりで止める
 func (b *broadcastTracker) end(planned, now time.Time, margin, step time.Duration, limit time.Time) (time.Time, bool) {
-	if !b.observed {
-		return planned, false
-	}
+	// 放送の終わりは、前の mikan が検知したものかもしれないので、この mikan が EIT[p/f] を読む前でも使う。
 	if b.endedAt != nil {
 		return maxTime(b.endedAt.Add(margin), planned), false
+	}
+	if !b.observed {
+		return planned, false
 	}
 	onAir := b.startedAt != nil
 	if (onAir || b.following) && !now.Before(planned) {

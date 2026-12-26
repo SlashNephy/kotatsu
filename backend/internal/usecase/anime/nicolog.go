@@ -178,6 +178,11 @@ func NewNicologWorker(matcher *NicologMatcher) *NicologWorker {
 	return &NicologWorker{WorkerDefaults: river.WorkerDefaults[NicologArgs]{}, matcher: matcher}
 }
 
+// Timeout は、NICOLOG のファイルを探すジョブの時間の上限を返す。
+func (w *NicologWorker) Timeout(*river.Job[NicologArgs]) time.Duration {
+	return lookupTimeout
+}
+
 func (w *NicologWorker) Work(ctx context.Context, _ *river.Job[NicologArgs]) error {
 	result, err := w.matcher.Match(ctx)
 	if err != nil {

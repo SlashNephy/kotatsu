@@ -1,0 +1,26 @@
+/* 本文のフォント (M PLUS Rounded 1c) が届くまで代わりに描く、端末のフォント。 */
+/* 本文のフォントは文字の範囲ごとのファイルに分かれていて、読み込みが終わるまでは端末のフォントで描く。 */
+/* 端末のフォントのままだと行の高さが違い、本文のフォントに替わったときに下の内容が動く。そこで、上下の寸法を本文のフォントの値 (hhea) に合わせる。 */
+/* 折り返しの位置も変わらないよう、かなと句読点が全角の幅のフォントだけを並べる。幅を詰めたフォント (BIZ UDPGothic、Yu Gothic UI など) は入れない。 */
+/* どのフォントもない端末では、これまでどおり system-ui で描く。 */
+@font-face {
+  font-family: 'Kotatsu Fallback';
+  font-weight: 400;
+  src:
+    local('HiraginoSans-W3'), local('NotoSansCJKjp-Regular'), local('NotoSansJP-Regular'),
+    local('YuGothic-Regular'), local('Meiryo'), local('BIZUDGothic-Regular');
+  ascent-override: 107.5%;
+  descent-override: 32%;
+  line-gap-override: 9%;
+}
+
+@font-face {
+  font-family: 'Kotatsu Fallback';
+  font-weight: 700;
+  src:
+    local('HiraginoSans-W6'), local('NotoSansCJKjp-Bold'), local('NotoSansJP-Bold'),
+    local('YuGothic-Bold'), local('Meiryo-Bold'), local('BIZUDGothic-Bold');
+  ascent-override: 107.5%;
+  descent-override: 32%;
+  line-gap-override: 9%;
+}

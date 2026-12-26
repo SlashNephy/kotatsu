@@ -1,4 +1,5 @@
 import { ActionIcon, Tooltip } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -28,6 +29,9 @@ export function PinButton({ serviceId, serviceName, pinned, size = 'sm' }: Props
       }
     }
   `);
+  const fail = () => {
+    notifications.show({ message: t('recordings.actionError'), color: 'red', role: 'alert' });
+  };
   const label = t(pinned ? 'pin.unpin' : 'pin.pin', { name: toHalfWidth(serviceName) });
 
   return (
@@ -42,6 +46,12 @@ export function PinButton({ serviceId, serviceName, pinned, size = 'sm' }: Props
         onClick={() =>
           commit({
             variables: { id: serviceId, pinned: !pinned },
+            onCompleted: (_, errors) => {
+              if (errors != null && errors.length > 0) {
+                fail();
+              }
+            },
+            onError: fail,
             updater: (store) => {
               const services = store.getPluralRootField('setServicePinned');
               if (services !== null) {

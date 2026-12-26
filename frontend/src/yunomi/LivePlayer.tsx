@@ -23,7 +23,7 @@ import {
   Share2,
   Tv,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProgramTitle, splitProgramMarks, toHalfWidth, useWakeAt } from '../futon';
@@ -499,20 +499,37 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
   usePictureInPictureReturn(pip.container !== null, reloadHere, media);
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
-  // 詰め替えの経路では、裏で読み込まずに、すぐ読み直す (設計書 7.2)。
+  // 詰め替えとデコードの経路では、裏で読み込まずに、すぐ読み直す (設計書 7.2)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
+  const reloadOnDrain = useEffectEvent(() => {
+    if (!browserRates) {
+      return;
+    }
+    if (timeshift.behind) {
+      timeshift.restart(timeshift.currentPosition());
+
+      return;
+    }
+    // つなぎ直すのを待っている間は、ライブを読んでいない。
+    if (disconnection !== null) {
+      return;
+    }
+    // デコードの経路のライブは、一時停止している間は配信を受け取らず、再開するときに読み直す。ここで読み直すと、
+    // 止めた映像が動き出す (#3071)。
+    if (route.kind === 'decode' && mediaRef.current?.paused === true) {
+      return;
+    }
+    reload();
+  });
   const seenDrains = useRef(drains);
   useEffect(() => {
     if (drains === seenDrains.current) {
       return;
     }
     seenDrains.current = drains;
-    if ((route.kind === 'convert' || route.kind === 'remux') && disconnection === null) {
-      // oxlint-disable-next-line react/set-state-in-effect -- tenban が止まる通知に応えて、新しい接続を張るため (#2626)
-      setSession((n) => n + 1);
-    }
-  }, [drains, route.kind, disconnection]);
+    reloadOnDrain();
+  }, [drains]);
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を保持する (#828)。
   // タイムシフトのバッファは測れないので、バッファへ移ったときと、放送中の位置へ戻ったときに、それまでの分を破棄する。
   // 局を替えても、前の局の様子を出し続けないよう、局も含める。
@@ -975,14 +992,15 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     />
   );
 
-  // overlays は、全画面と別のウィンドウで、映像に重ねる切断の通知とデータ放送のリモコン (#435)。
-  // 切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
-  const overlays = overlaid && (
+  // overlays は、映像の外の通知が見えないときに、映像に重ねるもの。全画面と別のウィンドウでは、切断の通知と
+  // データ放送のリモコンを重ね (#435)、切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
+  // 並べた画面 (#2925) の枚は、映像の外に通知を出さないので、いつも切断の通知を重ねる。
+  const overlays = (
     <>
-      {disconnection === null && relay.notice !== null && (
+      {overlaid && disconnection === null && relay.notice !== null && (
         <EventRelayOverlay relay={relay} notice={relay.notice} />
       )}
-      {disconnection !== null && (
+      {(overlaid || tile !== null) && disconnection !== null && (
         <PlayerAlert
           title={t('live.disconnected')}
           action={{ label: t('live.reconnectNow'), onClick: reconnectNow }}
@@ -990,7 +1008,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           <DisconnectionReason disconnection={disconnection} />
         </PlayerAlert>
       )}
-      {dataBroadcastEnabled && (
+      {overlaid && dataBroadcastEnabled && (
         <DataBroadcastRemoteOverlay
           state={dataBroadcast.state}
           receiving={dataBroadcast.receiving}
@@ -1065,6 +1083,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           // 詰め替える経路では、再生しながら裏でもう 1 本 4K の映像をデコードできない端末があると見込んで、裏で読み込まない。
           handover={route.kind === 'convert' && !timeshift.behind}
           handoverScope={timeshift.behind ? 'buffer' : 'live'}
+          // バッファの再生は録画と同じく、一時停止していれば、読み直しても止めたままにする (#2565)。
+          keepPaused={timeshift.behind}
           mediaRef={mediaRef}
           onMedia={setMedia}
           controls={controlBar}
@@ -1199,7 +1219,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       </Stack>
     </Modal>
   );
-  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー) だけを描く。
+  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー、切断の通知) だけを描く。
   // 番組の情報、番組表、局の一覧は出さない。枚を並べる場所を、映像に使うためである。
   if (tile !== null) {
     return (
@@ -1296,13 +1316,18 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             />
             {relay.notice !== null && <EventRelayAlert relay={relay} notice={relay.notice} />}
             {disconnection !== null && (
-              <Alert color="amber" role="alert" title={t('live.disconnected')}>
-                <Stack gap="xs" align="flex-start">
-                  <DisconnectionReason disconnection={disconnection} />
-                  <Button size="compact-sm" variant="light" color="amber" onClick={reconnectNow}>
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
+                  <Stack gap={4} miw={0}>
+                    <Text size="sm" fw={700}>
+                      {t('live.disconnected')}
+                    </Text>
+                    <DisconnectionReason disconnection={disconnection} />
+                  </Stack>
+                  <Button size="xs" variant="default" flex="none" onClick={reconnectNow}>
                     {t('live.reconnectNow')}
                   </Button>
-                </Stack>
+                </Group>
               </Alert>
             )}
             {program !== null && (

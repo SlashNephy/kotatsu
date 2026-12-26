@@ -100,6 +100,9 @@ func setListComplexity(c *generated.ComplexityRoot) {
 	) int {
 		return listComplexity(1, childComplexity, first)
 	}
+	c.Query.RuleConnection = func(childComplexity int, first int, _ *string) int {
+		return listComplexity(1, childComplexity, first)
+	}
 	c.Query.ContinueWatching = func(childComplexity int, first int) int {
 		return listComplexity(1, childComplexity, first)
 	}

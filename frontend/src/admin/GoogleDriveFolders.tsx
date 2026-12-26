@@ -1,16 +1,17 @@
+import { EmptyState, MoreMenu, NameDialog, useConfirm, SubTitle } from '../futon';
 import {
   Anchor,
   Breadcrumbs,
   Button,
-  Card,
   Group,
   Loader,
   Stack,
   Text,
   TextInput,
+  Menu,
 } from '@mantine/core';
-import { Folder } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Folder, Pencil, FolderMinus, FolderPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
@@ -50,37 +51,17 @@ export function GoogleDriveFolders({
   onRemove: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [choosing, setChoosing] = useState(false);
   const label = (folder: Choice) => (folder.id === myDriveId ? t('library.myDrive') : folder.name);
 
   return (
     <Stack gap="xs">
-      <Text size="sm" fw={700}>
-        {t('admin.googleDrive.folders.title')}
-      </Text>
+      {modal}
+      <SubTitle>{t('admin.googleDrive.folders.title')}</SubTitle>
       <Text size="xs" c="dimmed">
         {t('admin.googleDrive.folders.help')}
       </Text>
-      {folders.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          {t('admin.googleDrive.folders.empty')}
-        </Text>
-      ) : (
-        <Stack gap={6}>
-          {folders.map((folder) => (
-            <FolderRow
-              key={`${folder.id}/${folder.libraryName}`}
-              folder={folder}
-              busy={busy}
-              taken={folders
-                .filter((other) => other.id !== folder.id)
-                .map((other) => other.libraryName)}
-              onRename={(name, onDone) => onRename(folder.id, name, onDone)}
-              onRemove={() => onRemove(folder.id)}
-            />
-          ))}
-        </Stack>
-      )}
       {choosing ? (
         <FolderPicker
           busy={busy}
@@ -91,10 +72,43 @@ export function GoogleDriveFolders({
         />
       ) : (
         <Group>
-          <Button size="xs" variant="default" disabled={busy} onClick={() => setChoosing(true)}>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<FolderPlus size={14} aria-hidden />}
+            disabled={busy}
+            onClick={() => setChoosing(true)}
+          >
             {t('admin.googleDrive.folders.add')}
           </Button>
         </Group>
+      )}
+      {folders.length === 0 ? (
+        <EmptyState icon={Folder} title={t('admin.googleDrive.folders.empty')} />
+      ) : (
+        <Stack gap={6}>
+          {folders.map((folder) => (
+            <FolderRow
+              key={folder.id}
+              folder={folder}
+              busy={busy}
+              taken={folders
+                .filter((other) => other.id !== folder.id)
+                .map((other) => other.libraryName)}
+              onRename={(name, onDone) => onRename(folder.id, name, onDone)}
+              onRemove={() =>
+                confirm({
+                  title: t('admin.googleDrive.folders.removeTitle'),
+                  message: t('admin.googleDrive.folders.removeConfirm', {
+                    name: folder.libraryName,
+                  }),
+                  confirmLabel: t('admin.googleDrive.folders.remove'),
+                  onConfirm: () => onRemove(folder.id),
+                })
+              }
+            />
+          ))}
+        </Stack>
       )}
     </Stack>
   );
@@ -115,78 +129,49 @@ function FolderRow({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(folder.libraryName);
-  const problem = libraryNameProblem(name.trim(), taken);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    onRename(name.trim(), () => setEditing(false));
-  };
+  const [renaming, setRenaming] = useState(false);
 
   return (
     <Group justify="space-between" wrap="nowrap" align="flex-start">
       <Group gap={6} wrap="nowrap" align="flex-start">
         <Folder size={16} aria-hidden style={{ marginTop: 4 }} />
-        {editing ? (
-          <form onSubmit={submit}>
-            <Group gap="xs" wrap="nowrap">
-              <TextInput
-                size="xs"
-                aria-label={t('admin.googleDrive.folders.libraryName')}
-                value={name}
-                maxLength={63}
-                error={
-                  problem === null ? undefined : t(`admin.googleDrive.folders.problem.${problem}`)
-                }
-                onChange={(event) => setName(event.currentTarget.value)}
-              />
-              <Button type="submit" size="compact-xs" disabled={busy || problem !== null}>
-                {t('admin.googleDrive.folders.save')}
-              </Button>
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                onClick={() => {
-                  setName(folder.libraryName);
-                  setEditing(false);
-                }}
-              >
-                {t('admin.googleDrive.folders.cancel')}
-              </Button>
-            </Group>
-          </form>
-        ) : (
-          <Stack gap={0}>
-            <Text size="sm" fw={500}>
-              {folder.libraryName}
-            </Text>
-            <Text size="xs" c="dimmed" style={{ wordBreak: 'break-all' }}>
-              {t('admin.googleDrive.folders.from', { name: folder.name })}
-            </Text>
-          </Stack>
-        )}
+        <Stack gap={0}>
+          <Text size="sm" fw={500}>
+            {folder.libraryName}
+          </Text>
+          <Text size="xs" c="dimmed" style={{ wordBreak: 'break-all' }}>
+            {t('admin.googleDrive.folders.from', { name: folder.name })}
+          </Text>
+        </Stack>
       </Group>
-      {!editing && (
-        <Group gap="xs" wrap="nowrap">
-          <Button
-            size="compact-xs"
-            variant="default"
-            disabled={busy}
-            onClick={() => setEditing(true)}
-          >
-            {t('admin.googleDrive.folders.rename')}
-          </Button>
-          <Button
-            size="compact-xs"
-            variant="default"
-            color="red"
-            disabled={busy}
-            onClick={onRemove}
-          >
-            {t('admin.googleDrive.folders.remove')}
-          </Button>
-        </Group>
-      )}
+      <MoreMenu name={folder.libraryName} disabled={busy}>
+        <Menu.Item leftSection={<Pencil size={16} aria-hidden />} onClick={() => setRenaming(true)}>
+          {t('admin.googleDrive.folders.rename')}
+        </Menu.Item>
+        <Menu.Item
+          color="red"
+          leftSection={<FolderMinus size={16} aria-hidden />}
+          onClick={onRemove}
+        >
+          {t('admin.googleDrive.folders.remove')}
+        </Menu.Item>
+      </MoreMenu>
+      <NameDialog
+        opened={renaming}
+        title={t('admin.googleDrive.folders.renameTitle')}
+        label={t('admin.googleDrive.folders.libraryName')}
+        submitLabel={t('admin.googleDrive.folders.rename')}
+        initialName={folder.libraryName}
+        maxLength={63}
+        saving={busy}
+        validate={(name) => {
+          const problem = libraryNameProblem(name, taken);
+
+          return problem === null ? null : t(`admin.googleDrive.folders.problem.${problem}`);
+        }}
+        onClose={() => setRenaming(false)}
+        onSubmit={(name) => onRename(name, () => setRenaming(false))}
+      />
     </Group>
   );
 }
@@ -248,75 +233,73 @@ function FolderPicker({
   }, [environment, current?.id]);
 
   return (
-    <Card withBorder padding="sm">
-      <Stack gap="xs">
-        <Breadcrumbs separatorMargin={4}>
-          <Anchor component="button" type="button" size="sm" onClick={() => setTrail([])}>
-            {t('admin.googleDrive.folders.top')}
+    <Stack gap="xs">
+      <Breadcrumbs separatorMargin={4}>
+        <Anchor component="button" type="button" size="sm" onClick={() => setTrail([])}>
+          {t('admin.googleDrive.folders.top')}
+        </Anchor>
+        {trail.map((folder, i) => (
+          <Anchor
+            key={folder.id}
+            component="button"
+            type="button"
+            size="sm"
+            onClick={() => setTrail(trail.slice(0, i + 1))}
+          >
+            {label(folder)}
           </Anchor>
-          {trail.map((folder, i) => (
+        ))}
+      </Breadcrumbs>
+      {failed ? (
+        <Text size="sm" c="red">
+          {t('admin.googleDrive.folders.error')}
+        </Text>
+      ) : choices === null ? (
+        <Loader size="sm" />
+      ) : choices.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          {t('admin.googleDrive.folders.noSubfolders')}
+        </Text>
+      ) : (
+        <Stack gap={2}>
+          {choices.map((choice) => (
             <Anchor
-              key={folder.id}
+              key={choice.id}
               component="button"
               type="button"
               size="sm"
-              onClick={() => setTrail(trail.slice(0, i + 1))}
+              ta="left"
+              onClick={() => setTrail([...trail, choice])}
             >
-              {label(folder)}
+              <Group gap={6} wrap="nowrap">
+                <Folder size={16} aria-hidden />
+                <span style={{ wordBreak: 'break-all' }}>{label(choice)}</span>
+              </Group>
             </Anchor>
           ))}
-        </Breadcrumbs>
-        {failed ? (
-          <Text size="sm" c="red">
-            {t('admin.googleDrive.folders.error')}
+        </Stack>
+      )}
+      {current === undefined ? (
+        <Group justify="flex-end" gap="xs">
+          <Text size="xs" c="dimmed">
+            {t('admin.googleDrive.folders.chooseHint')}
           </Text>
-        ) : choices === null ? (
-          <Loader size="sm" />
-        ) : choices.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.googleDrive.folders.noSubfolders')}
-          </Text>
-        ) : (
-          <Stack gap={2}>
-            {choices.map((choice) => (
-              <Anchor
-                key={choice.id}
-                component="button"
-                type="button"
-                size="sm"
-                ta="left"
-                onClick={() => setTrail([...trail, choice])}
-              >
-                <Group gap={6} wrap="nowrap">
-                  <Folder size={16} aria-hidden />
-                  <span style={{ wordBreak: 'break-all' }}>{label(choice)}</span>
-                </Group>
-              </Anchor>
-            ))}
-          </Stack>
-        )}
-        {current === undefined ? (
-          <Group justify="flex-end" gap="xs">
-            <Text size="xs" c="dimmed">
-              {t('admin.googleDrive.folders.chooseHint')}
-            </Text>
-            <Button size="xs" variant="default" onClick={onCancel}>
-              {t('admin.googleDrive.folders.cancel')}
-            </Button>
-          </Group>
-        ) : (
-          <ChooseForm
-            key={current.id}
-            folder={current}
-            label={label(current)}
-            taken={taken}
-            busy={busy}
-            onCancel={onCancel}
-            onChoose={(name) => onChoose(current.id, name)}
-          />
-        )}
-      </Stack>
-    </Card>
+          <Button size="xs" variant="default" onClick={onCancel}>
+            {t('admin.googleDrive.folders.cancel')}
+          </Button>
+        </Group>
+      ) : (
+        <ChooseForm
+          key={current.id}
+          folder={current}
+          label={label(current)}
+          taken={taken}
+          busy={busy}
+          onCancel={onCancel}
+          onChoose={(name) => onChoose(current.id, name)}
+        />
+      )}
+    </Stack>
   );
 }
 

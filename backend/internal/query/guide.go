@@ -29,8 +29,20 @@ type GetGuideProgramParams struct {
 	EventID   int64
 }
 
+// clockSkew は、画面の時計がサーバーより進んでいるとみなす長さ。画面は、自分の時計の今の時刻からの時間帯で、放送中の番組を読む。
+const clockSkew = 5 * time.Minute
+
 // ListProgramsInRangeParams は、ListProgramsInRange の条件。
 type ListProgramsInRangeParams struct {
+	ServiceIDs []int64
+	FromAt     time.Time
+	ToAt       time.Time
+	// Now は、終わりが未定の番組が放送中かどうかを決める時刻。
+	Now time.Time
+}
+
+// ListArchivedProgramsInRangeParams は、ListArchivedProgramsInRange の条件。
+type ListArchivedProgramsInRangeParams struct {
 	ServiceIDs []int64
 	FromAt     time.Time
 	ToAt       time.Time
@@ -166,9 +178,9 @@ func (q *Queries) GetGuideProgram(ctx context.Context, arg GetGuideProgramParams
 	return domain.Program(result), nil
 }
 
-// ListProgramsInRange は、サービスの、期間に重なる番組を返す。
+// ListProgramsInRange は、サービスの、期間に重なる番組を返す。終わりが未定の番組は、次の番組が始まるまでを放送中とする。
 func (q *Queries) ListProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
-	result, err := sqlc.New(q.pool).ListProgramsInRange(ctx, sqlc.ListProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
+	result, err := sqlc.New(q.pool).ListProgramsInRange(ctx, sqlc.ListProgramsInRangeParams{ServiceIds: arg.ServiceIDs, ToAt: arg.ToAt, FromAt: arg.FromAt, UndecidedUntil: arg.Now.Add(clockSkew)})
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +208,7 @@ func (q *Queries) ListCurrentAndUpcomingPrograms(ctx context.Context, arg ListCu
 }
 
 // ListArchivedProgramsInRange は、サービスの、期間に重なる、放送が終わった番組を返す (過去の番組表、#1121)。
-func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
+func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListArchivedProgramsInRangeParams) ([]domain.Program, error) {
 	result, err := sqlc.New(q.pool).ListArchivedProgramsInRange(ctx, sqlc.ListArchivedProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
 	if err != nil {
 		return nil, err

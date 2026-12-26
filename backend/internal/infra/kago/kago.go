@@ -62,7 +62,7 @@ type Location struct {
 }
 
 var (
-	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。
+	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。CheckMounted は、設定したディレクトリがないときにも返す。
 	ErrPoolNotMounted = errors.New("pool is not mounted on this instance")
 	// ErrNoPoolFits は、推定サイズを収められるプールがないことを表す。
 	ErrNoPoolFits = errors.New("no pool has enough free space")
@@ -449,6 +449,23 @@ func (s *Store) CheckRemovable(poolID, rel string) error {
 	}
 
 	return checkRemovable(filepath.Join(s.mounts[poolID], dir))
+}
+
+// CheckMounted は、プール poolID のファイルを操作できるかを確認する。マウント先が設定されていないときのほか、設定したディレクトリが
+// ないときも ErrPoolNotMounted を返す。マウントポイントの中のディレクトリをプールにしていると、マウントが外れている間は
+// ディレクトリごとなくなる (設計書 5.6)。ファイルがないことを「もう済んだ」とみなす処理は、先にこれで確認する。
+func (s *Store) CheckMounted(poolID string) error {
+	mount, mounted := s.mounts[poolID]
+	if !mounted {
+		return fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
+	}
+	if _, err := os.Stat(mount); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: the directory of pool %s does not exist", ErrPoolNotMounted, poolID)
+	} else if err != nil {
+		return fmt.Errorf("failed to inspect the directory of pool %s: %w", poolID, err)
+	}
+
+	return nil
 }
 
 // Exists は、プールにファイル rel があるかを返す。プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。

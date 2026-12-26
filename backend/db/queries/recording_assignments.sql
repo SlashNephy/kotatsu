@@ -112,8 +112,14 @@ WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('
 
 -- name: GetReservationForRecording :one
 -- 録画に使う予約の情報。予定の時刻は、録画中も neko が計算し直すので、録画しながら読み直す。
+-- yields_tuner は、同じチューナーの後ろの予約に、本編の終わりを削られているかどうか (設計書 4.5)。
 SELECT r.id, r.kind, r.service_id, r.event_id, r.name, r.description, r.start_at, r.end_at, r.enabled,
-  r.planned_start_at, r.planned_end_at, r.settings, s.name AS service_name, s.channel_type, s.channel
+  r.planned_start_at, r.planned_end_at, r.settings, s.name AS service_name, s.channel_type, s.channel,
+  (r.assignment_state = 'partial' AND EXISTS (
+    SELECT 1 FROM reservations p
+    WHERE p.id = ANY (r.assignment_peers) AND p.enabled AND p.assigned_tuner = r.assigned_tuner
+      AND p.planned_start_at >= r.planned_end_at AND p.planned_start_at < r.end_at
+  ))::boolean AS yields_tuner
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 WHERE r.id = @id;
