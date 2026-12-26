@@ -896,7 +896,7 @@ function RecordingGrid({
               disabled={targets.length === 0}
               onClick={() => remove(targets)}
             >
-              {t('recordings.deleteSelected', { count: targets.length })}
+              {t('recordings.delete')}
             </Button>
           </Group>
         </Stack>

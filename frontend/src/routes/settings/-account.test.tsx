@@ -97,7 +97,7 @@ describe('記録の設定を、変えたらすぐ保存する (#1740)', () => {
     await act(async () => fireEvent.blur(threshold));
 
     expect(sent).toEqual([]);
-    expect(screen.getByText('1〜100 の整数で入れてください')).toBeTruthy();
+    expect(screen.getByText('値が小さすぎます。1〜100 の整数を入力してください')).toBeTruthy();
   });
 
   test('保存に失敗したら、チェックを戻し、割合はもう一度欄を離れれば保存し直す', async () => {

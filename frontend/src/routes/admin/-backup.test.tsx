@@ -103,7 +103,9 @@ describe('バックアップの設定 (#1926)', () => {
 
     const input = screen.getByRole('textbox', { name: '公開鍵を追加' });
     fireEvent.change(input, { target: { value: 'AGE-SECRET-KEY-1ABC' } });
-    expect(screen.getByText('age1で始まる公開鍵を入れてください')).toBeDefined();
+    expect(
+      screen.getByText('公開鍵の形式が正しくありません。age1で始まる公開鍵を入力してください'),
+    ).toBeDefined();
     fireEvent.change(input, { target: { value: keyB } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -129,7 +131,9 @@ describe('バックアップの設定 (#1926)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '公開鍵を追加' }), {
       target: { value: `${pqKey.slice(0, 1000)}\n  ${pqKey.slice(1000)}\n` },
     });
-    expect(screen.queryByText('age1で始まる公開鍵を入れてください')).toBeNull();
+    expect(
+      screen.queryByText('公開鍵の形式が正しくありません。age1で始まる公開鍵を入力してください'),
+    ).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.variables).toEqual({ recipient: pqKey });

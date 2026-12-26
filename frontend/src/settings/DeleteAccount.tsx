@@ -72,7 +72,7 @@ export function DeleteAccount({
       {/* 閉じたときに開いたボタンへフォーカスを戻すよう、Modal は残して opened を切り替える (#2562)。 */}
       <Modal opened={confirming} onClose={close} title={t('settings.account.deleteAccountTitle')}>
         <Stack>
-          <Text size="sm">{t('settings.account.deleteAccountHelp')}</Text>
+          <Text size="sm">{t('settings.account.deleteAccountQuestion')}</Text>
           <TextInput
             label={t('settings.account.deleteAccountConfirm', { username })}
             autoComplete="off"
@@ -84,7 +84,7 @@ export function DeleteAccount({
               {t('reservations.cancel')}
             </Button>
             <Button color="red" disabled={typed !== username} onClick={confirm}>
-              {t('settings.account.deleteAccountAction')}
+              {t('settings.account.delete')}
             </Button>
           </Group>
         </Stack>

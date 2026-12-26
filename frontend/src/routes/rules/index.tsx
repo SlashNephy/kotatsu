@@ -653,7 +653,7 @@ function Rules() {
               {t('rules.cancel')}
             </Button>
             <Button color="red" loading={deletingMany} onClick={removeMany}>
-              {t('rules.deleteSelected', { count: targets.length })}
+              {t('rules.delete')}
             </Button>
           </Group>
         </Stack>

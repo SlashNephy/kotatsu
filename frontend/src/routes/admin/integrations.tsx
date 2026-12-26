@@ -1194,7 +1194,7 @@ function DramaTokenForm({
                 leftSection={<Trash2 size={16} aria-hidden />}
                 onClick={() =>
                   confirm({
-                    title: t('admin.settings.dramaTokenDelete'),
+                    title: t('admin.integrations.deleteTokenTitle'),
                     message: t('admin.integrations.deleteTokenConfirm', {
                       name: t('admin.settings.dramaToken'),
                     }),
@@ -1261,7 +1261,7 @@ function AnimeImportTokenForm({
                 leftSection={<Trash2 size={16} aria-hidden />}
                 onClick={() =>
                   confirm({
-                    title: t('admin.settings.animeTokenDelete'),
+                    title: t('admin.integrations.deleteTokenTitle'),
                     message: t('admin.integrations.deleteTokenConfirm', {
                       name: t('admin.settings.animeToken'),
                     }),

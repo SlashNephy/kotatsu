@@ -199,9 +199,9 @@ describe('ルールの一覧のグループ (#1493)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '深夜アニメの操作' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'グループを削除' }));
-    const deleteDialog = await screen.findByRole('dialog', { name: 'グループを削除' });
+    const deleteDialog = await screen.findByRole('dialog', { name: 'グループの削除' });
     await act(async () =>
-      fireEvent.click(within(deleteDialog).getByRole('button', { name: 'グループを削除' })),
+      fireEvent.click(within(deleteDialog).getByRole('button', { name: '削除' })),
     );
 
     await waitFor(() =>
@@ -294,7 +294,9 @@ describe('ルールの一覧のグループ (#1493)', () => {
     );
 
     expect(
-      await within(dialog).findByText('空の名前と、ほかのグループと同じ名前にはできません'),
+      await within(dialog).findByText(
+        '名前が空か、ほかのグループと同じです。別の名前を入力してください',
+      ),
     ).toBeDefined();
   });
 

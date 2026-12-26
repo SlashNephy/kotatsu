@@ -464,7 +464,7 @@ function UserRow({
       <ConfirmModal
         opened={deleting}
         title={t('admin.users.deleteTitle')}
-        message={t('admin.users.deleteHelp', { username: user.username })}
+        message={t('admin.users.deleteQuestion', { username: user.username })}
         confirmLabel={t('admin.users.delete')}
         disabled={confirmation !== user.username}
         onConfirm={() => {

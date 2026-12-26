@@ -47,7 +47,9 @@ describe('LibraryArtifacts (#1896)', () => {
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
     );
-    expect(await screen.findByText(/1234 個のファイル \(2\.5 GB\) を消します/)).toBeDefined();
+    expect(
+      await screen.findByText(/1234 個の生成ファイル \(2\.5 GB\) を削除しますか？/),
+    ).toBeDefined();
     expect(sent()).toBe(0);
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '削除' })));
@@ -63,7 +65,9 @@ describe('LibraryArtifacts (#1896)', () => {
       fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
     );
 
-    expect(await screen.findByText(/4 個のファイル \(12\.3 KB\) を消します/)).toBeDefined();
+    expect(
+      await screen.findByText(/4 個の生成ファイル \(12\.3 KB\) を削除しますか？/),
+    ).toBeDefined();
   });
 
   test('キャンセルすれば消さない', async () => {
@@ -71,7 +75,7 @@ describe('LibraryArtifacts (#1896)', () => {
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
     );
-    await screen.findByText(/1234 個のファイル/);
+    await screen.findByText(/1234 個の生成ファイル/);
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })));
     expect(sent()).toBe(0);
@@ -113,7 +117,7 @@ describe('LibraryArtifacts (#1896)', () => {
     {
       name: 'ほかの失敗なら、消せなかったことを伝える',
       code: 'INTERNAL',
-      want: '消せませんでした。時間をおいてやり直してください',
+      want: '消せませんでした。時間をおいてやり直してください。',
     },
   ])('$name', async ({ code, want }) => {
     await renderArtifacts(measured, {
@@ -123,7 +127,7 @@ describe('LibraryArtifacts (#1896)', () => {
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
     );
-    await screen.findByText(/1234 個のファイル/);
+    await screen.findByText(/1234 個の生成ファイル/);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '削除' })));
 
     expect((await screen.findByRole('alert')).textContent).toBe(want);
@@ -139,7 +143,7 @@ describe('LibraryArtifacts (#1896)', () => {
     );
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      '生成ファイルの量を数えられませんでした。時間をおいてやり直してください',
+      '生成ファイルの量を数えられませんでした。時間をおいてやり直してください。',
     );
   });
 });

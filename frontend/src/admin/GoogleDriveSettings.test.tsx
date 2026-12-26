@@ -90,7 +90,7 @@ describe('GoogleDriveSettings (#1902)', () => {
     fireEvent.click(screen.getByRole('button', { name: '登録' }));
     expect(handlers.onSaveApp).not.toHaveBeenCalled();
 
-    const dialog = within(screen.getByRole('dialog', { name: 'クライアントの登録を削除' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'クライアントの登録の削除' }));
     fireEvent.click(dialog.getByRole('button', { name: '削除' }));
     expect(handlers.onSaveApp).toHaveBeenCalledExactlyOnceWith(
       { clientId: '' },

@@ -16,7 +16,7 @@ describe('NetworkActivityPage', () => {
     await renderRoute(Route, '/network-activity', '/network-activity', environment);
 
     const alert = within(await screen.findByRole('alert'));
-    expect(alert.getByText('読み込めませんでした。時間をおいてやり直してください')).toBeTruthy();
+    expect(alert.getByText('読み込めませんでした。時間をおいてやり直してください。')).toBeTruthy();
     expect(alert.getByRole('button', { name: '再試行' })).toBeTruthy();
   });
 

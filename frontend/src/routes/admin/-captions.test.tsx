@@ -129,7 +129,9 @@ describe('字幕の外字の設定 (#1740)', () => {
     fireEvent.change(text, { target: { value: 'あいうえお' } });
     await act(async () => fireEvent.blur(text));
 
-    expect(screen.getByText('1〜4 文字で入れてください')).toBeDefined();
+    expect(
+      screen.getByText('空か、4 文字より長くなっています。1〜4 文字で入力してください'),
+    ).toBeDefined();
     expect(sent).toEqual([]);
   });
 
@@ -249,6 +251,8 @@ describe('集めた未登録の外字 (#2926)', () => {
       screen.getByRole<HTMLButtonElement>('button', { name: '書いた 1 個をまとめて登録する' })
         .disabled,
     ).toBe(true);
-    expect(screen.getByText('1〜4 文字で入れてください')).toBeTruthy();
+    expect(
+      screen.getByText('空か、4 文字より長くなっています。1〜4 文字で入力してください'),
+    ).toBeTruthy();
   });
 });

@@ -26,7 +26,9 @@ describe('GuidePage', () => {
         weekday: 'short',
       }).format(Date.now() - 4 * 60 * 60_000);
       expect(await screen.findByText(today)).toBeTruthy();
-      expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください')).toBeNull();
+      expect(
+        screen.queryByText('読み込めませんでした。時間をおいてやり直してください。'),
+      ).toBeNull();
     },
   );
 

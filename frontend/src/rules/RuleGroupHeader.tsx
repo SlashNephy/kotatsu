@@ -246,7 +246,7 @@ export function RuleGroupHeader({
                   {t('rules.cancel')}
                 </Button>
                 <Button color="red" loading={removing} onClick={deleteGroup}>
-                  {t('rules.groups.delete')}
+                  {t('rules.delete')}
                 </Button>
               </Group>
             </Stack>

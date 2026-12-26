@@ -129,7 +129,7 @@
     "empty": "No watch rules yet",
     "emptyHint": "Create one from \"Create watch rule\" to set watch reminders on matching programs automatically.",
     "limit": "You can create up to {{count}} watch rules",
-    "toggleError": "Could not change the watch rule",
+    "toggleError": "Could not change the watch rule. Please try again later.",
     "createTitle": "Create watch rule",
     "editTitle": "Edit watch rule",
     "notFound": "Watch rule not found",
@@ -137,7 +137,7 @@
     "outdated": "This watch rule was changed after you started editing. Saving will overwrite those changes",
     "saved": "Saved. Matching programs will get a watch reminder in the next matching run",
     "deleteTitle": "Delete watch rule",
-    "deleteDescription": "This watch rule will be deleted. The watch reminders it set for programs that have not started are removed too. Reminders for programs already on air, and the ones you set yourself, are kept."
+    "deleteDescription": "Are you sure you want to delete this watch rule? The watch reminders it set for programs that have not started are removed too. Reminders for programs already on air, and the ones you set yourself, are kept."
   },
   "viewer": {
     "loading": "Loading",
@@ -158,10 +158,10 @@
       "tooWeak": "This password is too weak to use"
     },
     "rejected": {
-      "too_short": "Password must be at least 8 characters",
-      "too_long": "Password must be 256 characters or fewer",
-      "blocklisted": "This password is too common to use",
-      "breached": "This password has appeared in a data breach and cannot be used",
+      "too_short": "The password is too short. Use at least 8 characters",
+      "too_long": "The password is too long. Use 256 characters or fewer",
+      "blocklisted": "This password is too common to use. Use a different password",
+      "breached": "This password has appeared in a data breach and cannot be used. Use a different password",
       "too_weak": "This password is easy to guess and cannot be used. Make it longer or combine several words."
     }
   },
@@ -170,9 +170,9 @@
     "displayName": "Display name",
     "password": "Password",
     "nameError": {
-      "surroundingSpace": "Remove the leading and trailing spaces",
-      "tooLong": "Use up to {{max}} characters",
-      "control": "Control characters such as line breaks and tabs are not allowed"
+      "surroundingSpace": "There are leading or trailing spaces. Remove them",
+      "tooLong": "Too long. Use up to {{max}} characters",
+      "control": "There are control characters such as line breaks or tabs. Remove them"
     },
     "submit": "Next",
     "logout": "Log out",
@@ -181,11 +181,11 @@
     "logoutKeepOffline": "Keep and log out",
     "logoutRemoveOffline": "Delete and log out",
     "errors": {
-      "INVALID_CREDENTIALS": "Incorrect username or password",
+      "INVALID_CREDENTIALS": "Incorrect username or password. Check them and enter them again",
       "TOO_MANY_ATTEMPTS": "Too many attempts. Wait about {{seconds}} seconds and try again.",
-      "INVALID_SECOND_FACTOR": "Incorrect code",
+      "INVALID_SECOND_FACTOR": "Incorrect code. Check it and enter it again",
       "LOGIN_REQUIRED": "Too much time has passed. Enter your password again.",
-      "INVALID_SETUP_TOKEN": "Incorrect setup token",
+      "INVALID_SETUP_TOKEN": "Incorrect setup token. Check it and enter it again",
       "SETUP_DONE": "Setup is already complete. Please log in.",
       "SECOND_FACTOR_ENROLLED": "Two-factor authentication is already set up",
       "INVALID_PASSKEY": "Could not verify the passkey. Please try again with a registered passkey.",
@@ -287,7 +287,7 @@
         "EXACT": "Exact match",
         "REGEX": "Regular expression"
       },
-      "invalidRegex": "Not a valid regular expression",
+      "invalidRegex": "Not a valid regular expression. Check the syntax",
       "add": "Add",
       "remove": "Remove {{name}}",
       "mutedUsers": "Muted users",
@@ -486,21 +486,24 @@
       },
       "dataBroadcastZipcode": "Postal code for data broadcasting",
       "dataBroadcastZipcodeHelp": "Passed to data broadcasting that selects a region by postal code, such as weather and news. Enter 7 digits. Leave empty to not pass it.",
-      "dataBroadcastZipcodeInvalid": "Enter the postal code as 7 digits",
+      "dataBroadcastZipcodeInvalid": "The postal code is not valid. Enter 7 digits",
       "watchPositions": "Recording watch positions",
       "watchPositionsHelp": "Deletes all of your watch positions. Continue Watching becomes empty and every recording starts from the beginning. This cannot be undone.",
       "watchPositionsClear": "Delete all watch positions",
-      "watchPositionsClearTitle": "Delete all watch positions?",
+      "watchPositionsClearTitle": "Delete watch positions",
+      "watchPositionsClearConfirm": "Are you sure you want to delete all of your watch positions? Continue Watching becomes empty and every recording starts from the beginning. This cannot be undone.",
       "watchPositionsCleared": "Deleted {{count}} watch positions",
-      "watchPositionsClearFailed": "Could not delete the watch positions",
+      "watchPositionsClearFailed": "Could not delete the watch positions. Please try again later.",
       "deleteAccount": "Delete account",
       "deleteAccountHelp": "Deletes your account and personal data such as watch positions, captures, notifications, and linked accounts, along with recordings saved on this device. Recordings, reservations, and rules are shared with the household and are kept. Audit logs are kept until their retention period ends. This cannot be undone. The last administrator cannot be deleted.",
       "deleteAccountAction": "Delete account",
-      "deleteAccountTitle": "Delete your account?",
+      "deleteAccountTitle": "Delete account",
+      "deleteAccountQuestion": "Are you sure you want to delete your account? Personal data such as watch positions, captures, notifications, and linked accounts, and the recordings saved on this device, are also deleted. Recordings, reservations, and rules are shared with the household and are kept. Audit logs are kept until their retention period ends. This cannot be undone.",
       "deleteAccountConfirm": "To confirm, enter your username ({{username}})",
       "dataBroadcastStorage": "Data broadcasting saved data",
       "dataBroadcastStorageHelp": "Deletes data that data broadcasting programs have saved on this device. Try this if the display stays broken. The postal code is kept.",
       "dataBroadcastStorageClear": "Delete saved data",
+      "dataBroadcastStorageClearTitle": "Delete data broadcasting saved data",
       "dataBroadcastStorageCleared": "Deleted {{count}} items",
       "dataBroadcastPreloadHelp": "Speeds up data broadcasting display during live viewing. Requires an additional TS stream, which uses about 2 Mbps of bandwidth.",
       "autoPictureInPicture": "Automatically show in a separate window when switching tabs",
@@ -515,6 +518,7 @@
       "enrollTotp": "Register an authenticator app",
       "confirmTotp": "Register",
       "deleteTotp": "Remove authenticator app registration",
+      "deleteTotpTitle": "Remove authenticator app registration",
       "regenerate": "Regenerate recovery codes",
       "recoveryCodes": "Recovery codes",
       "recoveryCodesNote": "These codes are shown only now. Save them somewhere safe in case you cannot use your authenticator app.",
@@ -585,8 +589,8 @@
       "muteOtherTabs": "Mute players in other tabs",
       "muteOtherTabsHelp": "When players are open in several tabs or windows of this browser, only the player that started playing or was unmuted last plays sound, and the others are muted. Unmute a muted player or start playing it again to make it play sound",
       "deletePasskeyTitle": "Delete passkey",
-      "deletePasskeyConfirm": "{{name}} will be deleted. You will no longer be able to log in with this passkey.",
-      "deleteTotpConfirm": "Codes from the authenticator app and your recovery codes will stop working.",
+      "deletePasskeyConfirm": "Are you sure you want to delete {{name}}? You will no longer be able to log in with this passkey.",
+      "deleteTotpConfirm": "Are you sure you want to remove the authenticator app registration? Codes from the authenticator app and your recovery codes will stop working.",
       "revokeApiTokenTitle": "Revoke token",
       "revokeApiTokenConfirm": "{{name}} will be revoked. Apps that use this token can no longer use Kotatsu.",
       "revokeOAuthGrantTitle": "Revoke connection",
@@ -594,7 +598,7 @@
       "revokeFeedTitle": "Revoke URL",
       "revokeFeedConfirm": "The URL for {{name}} will be revoked. Apps that use this URL can no longer load it.",
       "revokeOthersTitle": "Log out other devices",
-      "dataBroadcastStorageConfirm": "Data that data broadcasting programs have saved on this device will be deleted. This cannot be undone.",
+      "dataBroadcastStorageConfirm": "Are you sure you want to delete the data that data broadcasting programs have saved on this device? This cannot be undone.",
       "renamePasskeyTitle": "Rename passkey"
     },
     "password": {
@@ -624,7 +628,7 @@
     "autosave": {
       "saved": "Saved",
       "failed": "Couldn't save",
-      "required": "Enter a value",
+      "required": "This cannot be empty. Enter a value",
       "integer": "Enter a whole number",
       "integerRange": "Enter a whole number from {{min}} to {{max}}",
       "integerMin": "Enter a whole number of {{min}} or more",
@@ -640,7 +644,12 @@
       "conflictEmpty": "(empty)",
       "conflictMineButton": "Save your input",
       "conflictTheirsButton": "Use the other value",
-      "conflictContinue": "Keep editing"
+      "conflictContinue": "Keep editing",
+      "invalid": "{{problem}}. {{fix}}",
+      "notNumber": "This is not a number",
+      "notInteger": "Decimals cannot be used",
+      "tooSmall": "The value is too small",
+      "tooLarge": "The value is too large"
     }
   },
   "connection": {
@@ -718,8 +727,8 @@
       "cancelDescription": "Cancels the reservation for this program. It will not be recorded.",
       "cancelRuleDescription": "This reservation was made by a rule, so only this program will not be recorded. The rule stays.",
       "cancelConfirm": "Cancel reservation",
-      "cancelError": "Couldn't cancel. Please try again later",
-      "reserveError": "Couldn't reserve. Please try again later",
+      "cancelError": "Couldn't cancel. Please try again later.",
+      "reserveError": "Couldn't reserve. Please try again later.",
       "openRecording": "Open recording",
       "playTimeshift": "Play from time shift",
       "searchFilmarks": "Search on Filmarks",
@@ -748,14 +757,14 @@
       "save": "Save",
       "delete": "Delete",
       "deleteTitle": "Delete guide view",
-      "deleteConfirm": "\"{{name}}\" will be deleted. Its channel order and conditions can't be restored",
+      "deleteConfirm": "Are you sure you want to delete \"{{name}}\"? Its channel order and conditions cannot be restored.",
       "deleteCancel": "Cancel",
       "discardTitle": "You have unsaved changes",
       "discardDescription": "If you close now, your changes will be lost",
       "discardStay": "Keep editing",
       "discard": "Discard and close",
-      "saveError": "Couldn't save. Check the title and try again",
-      "deleteError": "Couldn't delete. Please try again later",
+      "saveError": "Couldn't save. Check the title and try again.",
+      "deleteError": "Couldn't delete. Please try again later.",
       "subGenre": "{{genre}} (subgenre {{lv2}})",
       "notFound": "The guide view you tried to open was not found.",
       "showAll": "Show all programs"
@@ -932,8 +941,8 @@
     "archiveDaysPrefix": "Last",
     "archiveDaysSuffix": "days",
     "createRule": "Create rule from these conditions",
-    "error": "Couldn't search. Check the conditions and try again",
-    "loadError": "Couldn't search. Please try again later",
+    "error": "Couldn't search. Check the conditions and try again.",
+    "loadError": "Couldn't search. Please try again later.",
     "staleResults": "These are the results for the previous conditions. The search with the current conditions failed",
     "empty": "No programs match the conditions",
     "emptyHint": "Try changing the search conditions to narrow down again. You can also search programs that have already aired.",
@@ -1019,9 +1028,9 @@
       "preferred": "Channel to record",
       "preferredHelp": "The channel that airs it first. The rule records the broadcasts on this channel",
       "error": {
-        "rule": "Could not create the rule. Please try again later",
-        "reserve": "Could not reserve. Please try again later",
-        "refresh": "Could not import again. Please try again later"
+        "rule": "Could not create the rule. Please try again later.",
+        "reserve": "Could not reserve. Please try again later.",
+        "refresh": "Could not import again. Please try again later."
       }
     },
     "following": {
@@ -1047,7 +1056,7 @@
       "reasonOtherBroadcastUnknown": "Matched {{rules}}. The same episode will be recorded from another broadcast",
       "reasonEarlierEpisode": "Matched {{rules}}. An earlier episode, because episodes up to #{{episode}} are recorded or reserved",
       "unknownService": "a removed channel",
-      "reserveError": "Could not reserve. Please try again later"
+      "reserveError": "Could not reserve. Please try again later."
     },
     "tab": "Reservations",
     "select": "Select",
@@ -1057,7 +1066,7 @@
     "disableSelected": "Disable {{count}} selected reservations",
     "deleteSelected": "Delete {{count}} selected reservations",
     "deleteSelectedTitle": "Delete reservations",
-    "deleteSelectedConfirm": "The {{count}} selected reservations will be deleted. Rule reservations are disabled instead of deleted.",
+    "deleteSelectedConfirm": "Are you sure you want to delete the {{count}} selected reservations? Rule reservations are disabled instead of deleted.",
     "bulk": {
       "enabled": "Enabled {{count}} reservations",
       "disabled": "Disabled {{count}} reservations",
@@ -1089,7 +1098,7 @@
       "save": "Save",
       "cancel": "Cancel",
       "loadError": "Could not load the reservation",
-      "saveError": "Could not save. Please try again later"
+      "saveError": "Could not save. Please try again later."
     },
     "title": "Reservations",
     "time": {
@@ -1105,12 +1114,12 @@
       "create": "Create",
       "save": "Save",
       "cancel": "Cancel",
-      "loadError": "Could not load channels",
-      "saveError": "Could not save the time reservation",
+      "loadError": "Could not load channels. Please try again later.",
+      "saveError": "Could not save the time reservation. Please try again later.",
       "error": {
-        "missing": "Enter the start and end",
-        "order": "The end must be after the start",
-        "tooLong": "The length can be up to 24 hours"
+        "missing": "The start or the end is empty. Enter both",
+        "order": "The end is not after the start. Enter a time after the start",
+        "tooLong": "The length is over 24 hours. Make it 24 hours or less"
       }
     },
     "filter": {
@@ -1160,11 +1169,11 @@
     "onAir": "On air",
     "delete": "Delete",
     "deleteTitle": "Delete reservation",
-    "deleteDescription": "This reservation will be deleted. It will not be recorded.",
-    "deleteError": "The operation failed. Please try again later",
+    "deleteDescription": "Are you sure you want to delete this reservation? The program will not be recorded.",
+    "deleteError": "The operation failed. Please try again later.",
     "cancel": "Cancel",
-    "moreError": "Could not load more. Please try again later",
-    "toggleError": "Could not switch. Please try again later",
+    "moreError": "Could not load more. Please try again later.",
+    "toggleError": "Could not switch. Please try again later.",
     "enableSelected_one": "Enable {{count}} selected reservation",
     "enableSelected_other": "Enable {{count}} selected reservations",
     "disableSelected_one": "Disable {{count}} selected reservation",
@@ -1188,7 +1197,7 @@
       "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
       "trialHint": "This is a preview. Reservations do not change until you save. The result may differ if the guide or recordings change before you save.",
       "saved": "Saved",
-      "saveError": "Could not save. Please try again",
+      "saveError": "Could not save. Please try again later.",
       "save": "Save",
       "viewerHint": "Viewers cannot change reservations",
       "prefer": "Prefer this program",
@@ -1222,7 +1231,7 @@
     "validFrom": "Valid from",
     "validUntil": "Valid until",
     "validityDescription": "Only programs whose start time falls between the start date and the end date (inclusive) are reserved. Enter dates in {{zone}}. If empty, there is no limit.",
-    "validityOrder": "The end date must be the same as or after the start date",
+    "validityOrder": "The end date is before the start date. Use the same date or a later one",
     "outOfValidity": "Out of period",
     "select": "Select",
     "selectDone": "Stop selecting",
@@ -1266,8 +1275,8 @@
       "create": "Create group",
       "createButton": "Create group",
       "createTitle": "Create a group",
-      "nameInvalid": "The name must not be empty or the same as another group",
-      "error": "Could not change the group",
+      "nameInvalid": "The name is empty or the same as another group. Enter a different name",
+      "error": "Could not change the group. Please try again later.",
       "menu": "Actions for {{name}}",
       "rename": "Rename",
       "renameTitle": "Rename the group",
@@ -1275,7 +1284,7 @@
       "moveDown": "Move down",
       "delete": "Delete group",
       "deleteTitle": "Delete the group",
-      "deleteConfirm": "Delete \"{{name}}\". The rules in it are kept and moved to Others.",
+      "deleteConfirm": "Are you sure you want to delete \"{{name}}\"? The rules in it are kept and moved to Others.",
       "moveSelected": "Move {{count}} selected to a group",
       "moveTitle": "Move rules to a group",
       "moveTo": "Move to"
@@ -1285,7 +1294,7 @@
     "disableSelected": "Disable {{count}} selected rules",
     "deleteSelected": "Delete {{count}} selected rules",
     "deleteSelectedTitle": "Delete rules",
-    "deleteSelectedConfirm": "The {{count}} selected rules will be deleted. Reservations that matched only these rules will also be deleted. Reservations that are recording will continue to the end.",
+    "deleteSelectedConfirm": "Are you sure you want to delete the {{count}} selected rules? Reservations that matched only these rules will also be deleted. Reservations that are recording will continue to the end.",
     "bulk": {
       "enabled": "Enabled {{count}} rules",
       "disabled": "Disabled {{count}} rules",
@@ -1415,14 +1424,14 @@
     "leaveStay": "Keep editing",
     "leaveDiscard": "Discard and leave",
     "reload": "Load the latest version",
-    "saveError": "Could not save. Check your input and try again",
+    "saveError": "Could not save. Check your input and try again.",
     "delete": "Delete",
     "deleteTitle": "Delete rule",
-    "deleteDescription": "This rule will be deleted. Reservations that matched only this rule will be removed in the next matching run.",
+    "deleteDescription": "Are you sure you want to delete this rule? Reservations that matched only this rule will be removed in the next matching run.",
     "preview": {
       "title": "Matching upcoming programs",
       "noConditions": "Enter conditions to show matching programs here",
-      "error": "Could not load the preview",
+      "error": "Could not load the preview. Please try again later.",
       "staleResults": "These programs match the previous conditions. The preview for the current conditions failed",
       "empty": "No matching programs",
       "emptyHint": "Review the keyword, channel, and genre conditions.",
@@ -1452,7 +1461,7 @@
     "deleteSelectedConfirm_other": "The {{count}} selected rules will be deleted. Reservations that matched only these rules will also be deleted. Reservations that are recording will continue to the end.",
     "upcomingReservations_one": "{{count}} upcoming reservation",
     "upcomingReservations_other": "{{count}} upcoming reservations",
-    "durationOrder": "The maximum length must not be shorter than the minimum"
+    "durationOrder": "The maximum length is shorter than the minimum. Make it the minimum or longer"
   },
   "recordings": {
     "detail": "Recording details",
@@ -1536,9 +1545,9 @@
     "filter": "Filter",
     "filters": "Filters",
     "filtersActive": "Filters ({{count}} conditions)",
-    "error": "Could not load recordings. Please try again later",
+    "error": "Could not load recordings. Please try again later.",
     "moreDiscarded": "Recordings have changed, so the previously loaded results are not shown. Use \"Load more\" to load them again",
-    "badFilter": "The search conditions were not accepted. Check the conditions, such as regular expressions, and filter again",
+    "badFilter": "The search conditions were not accepted. Check the conditions, such as regular expressions, and filter again.",
     "empty": "No programs have been recorded yet",
     "emptyHint": "You can record programs by reserving them from the guide or by adding a rule.",
     "emptyHintViewer": "Programs are recorded by reservations and rules that admins and members create. To get notified about programs, use watch reminders and watch rules.",
@@ -1547,7 +1556,7 @@
     "damagedWith": "Has problems (drops {{drops}} / errors {{errors}} / scrambled {{scrambled}})",
     "watched": "Watched",
     "unwatchTitle": "Delete the watched record",
-    "unwatchDescription": "Deletes the watched record of this recording. The playback position stays the same. Watching it to near the end again marks it as watched.",
+    "unwatchDescription": "Are you sure you want to delete the watched record? The playback position stays the same. Watching it to near the end again marks it as watched.",
     "unwatch": "Delete",
     "markWatchedOf": "Mark \"{{name}}\" as watched",
     "unmarkWatchedOf": "Mark \"{{name}}\" as unwatched",
@@ -1565,7 +1574,7 @@
       "description": "Recording stops now. What has been recorded so far is kept.",
       "ruleDescription": "Recording stops now. What has been recorded so far is kept, and so is the rule.",
       "confirm": "Stop",
-      "error": "Could not stop the recording. Please try again later",
+      "error": "Could not stop the recording. Please try again later.",
       "stopped": "This recording was stopped partway"
     },
     "failure": {
@@ -1622,7 +1631,7 @@
     "selectRecording": "Recordings in progress cannot be selected",
     "deleteSelected": "Delete {{count}} selected recordings",
     "deleteSelectedTitle": "Delete recordings",
-    "deleteSelectedConfirm": "The {{count}} selected recordings will be deleted along with their recording files. This cannot be undone.",
+    "deleteSelectedConfirm": "Are you sure you want to delete the recording files of the {{count}} selected recordings? This cannot be undone.",
     "bulkDeleted": "Deleted {{count}} recordings",
     "bulkDeletedSkipped": "Deleted {{count}} recordings. Skipped because protected or recording: {{skipped}}",
     "genres": "Genres",
@@ -1633,7 +1642,7 @@
       "title": "Next episodes",
       "createRule": "Create a rule for this series",
       "createSeriesRule": "Create a rule for the series of {{name}}",
-      "reserveError": "Could not reserve the program"
+      "reserveError": "Could not reserve the program. Please try again later."
     },
     "recordedByRule": "Recorded by rule \"{{name}}\"",
     "failureDetail": "Error details (shown only to administrators)",
@@ -2168,7 +2177,7 @@
       "select": "Select {{name}}",
       "cleanUp": "Remove {{count}} selected recordings from the DB",
       "confirmTitle": "Remove recordings with missing files",
-      "confirm": "This re-checks the files of the {{count}} selected recordings and removes the records of missing ones from the DB. This is recorded in the audit log.",
+      "confirm": "Are you sure you want to remove the {{count}} selected recordings? Their files are checked again, and only the records of missing ones are removed from the DB. This is recorded in the audit log.",
       "confirmButton": "Remove",
       "cancel": "Cancel",
       "cleaned": "Removed recordings: {{deleted}}, removed segment records: {{pruned}} (recordings kept: {{skipped}})",
@@ -2186,7 +2195,7 @@
       "noDataDir": "The data directory is not configured, so there is nothing to clear.",
       "nothing": "There are no generated files to clear.",
       "confirmTitle": "Delete library generated files",
-      "confirm": "This deletes {{count}} files ({{size}}) under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
+      "confirm": "Are you sure you want to delete {{count}} generated files ({{size}})? These are the files under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
       "confirm_one": "This deletes {{count}} file ({{size}}) under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
       "confirm_other": "This deletes {{count}} files ({{size}}) under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
       "confirmPlaying": "Indexes, images, and CM sections are regenerated when a file is opened again. Auto-generated captions are not regenerated until requested. Files being played may not be seekable until their index is rebuilt.",
@@ -2213,7 +2222,7 @@
       "segmentDir": "(Generated-file directory)",
       "delete": "Delete {{count}} selected items",
       "confirmTitle": "Delete files not in the DB",
-      "confirm": "This re-checks the {{count}} selected items and deletes the ones not in the DB. This cannot be undone. This is recorded in the audit log.",
+      "confirm": "Are you sure you want to delete the {{count}} selected files? They are checked again, and only the ones not in the DB are deleted. This cannot be undone. This is recorded in the audit log.",
       "confirmButton": "Delete",
       "cancel": "Cancel",
       "deleted": "Deleted: {{deleted}} (kept after re-checking: {{skipped}})",
@@ -2257,7 +2266,7 @@
         "confirmTitle": "Reset the failure total",
         "confirm": "Reset the failure total for \"{{reason}}\" to 0 and clear the last failure time. Monitoring alerts treat this as a counter reset.",
         "cancel": "Cancel",
-        "resetError": "Could not reset the failure total"
+        "resetError": "Could not reset the failure total. Please try again later."
       },
       "newRelease": "A new version {{version}} is available",
       "newReleaseBody": "The running version is {{current}}. It was published on {{published}}.",
@@ -2345,7 +2354,7 @@
       "jikkyoChannelsDescription": "Sets the Niconico Jikkyo channel whose comments are shown for each channel. Use it for channels missing from the bundled table or to use another Jikkyo channel. Leave it empty to go back to the bundled table. Other Kotatsu instances pick up a change within about 10 seconds.",
       "jikkyoChannel": "Jikkyo channel (such as jk1)",
       "jikkyoChannelBundled": "From the bundled table",
-      "jikkyoChannelInvalid": "Enter jk followed by a number, such as jk1.",
+      "jikkyoChannelInvalid": "The channel is not valid. Enter jk followed by a number, such as jk1",
       "syobocalChannel": "Syobocal channel ID",
       "annictChannel": "Annict channel",
       "lineup": {
@@ -2395,11 +2404,11 @@
       "newPassword": "New password",
       "passwordReset": "Reset the password for {{username}}",
       "delete": "Delete",
-      "deleteHelp": "Deletes the account and personal data of {{username}}. Recordings, reservations, rules, and audit logs are kept. This cannot be undone.",
       "deleteConfirm": "To confirm, enter the username ({{username}})",
       "deleted": "Deleted {{username}}",
       "close": "Close",
-      "deleteTitle": "Delete user"
+      "deleteTitle": "Delete user",
+      "deleteQuestion": "Are you sure you want to delete {{username}}? The account and personal data are deleted. Recordings, reservations, rules, and audit logs are kept. This cannot be undone."
     },
     "webhooks": {
       "title": "Webhooks",
@@ -2424,7 +2433,7 @@
       "edit": "Edit",
       "delete": "Delete",
       "deleted": "Deleted {{name}}",
-      "confirmDelete": "{{name}} will be deleted. Deliveries waiting to be retried will also be canceled.",
+      "confirmDelete": "Are you sure you want to delete {{name}}? Deliveries waiting to be retried will also be canceled.",
       "close": "Close",
       "deleteTitle": "Delete webhook"
     },
@@ -2569,8 +2578,8 @@
       "delete": "Delete",
       "deleteTitle": "Delete the model",
       "deleteConfirm": {
-        "WHISPER": "Deletes the transcription model. Captions cannot be generated until a model is placed again.",
-        "VAD": "Deletes the voice activity model. Captions can still be generated, but their timings are not aligned to voices."
+        "WHISPER": "Are you sure you want to delete the transcription model? Captions cannot be generated until a model is placed again.",
+        "VAD": "Are you sure you want to delete the voice activity model? Captions can still be generated, but their timings are not aligned to voices."
       }
     },
     "logs": {
@@ -2719,7 +2728,7 @@
       "webPush": "Web Push sender",
       "webPushSubject": "Sender contact",
       "webPushSubjectHelp": "The contact shown to push services (such as Google and Apple), as a mailto: or https:// URI. The services use it when something is wrong with the notifications. If empty, the URL of the Kotatsu repository is shown.",
-      "webPushSubjectInvalid": "Enter a URI that starts with mailto: or https:// and has no spaces.",
+      "webPushSubjectInvalid": "The contact is not valid. Enter a URI that starts with mailto: or https:// and has no spaces",
       "postProcessing": "Post-processing",
       "thumbnailPreviews": "Make preview images for the seek bar",
       "thumbnailPreviewsHelp": "Makes small images for the seek bar after a recording ends. On a slow machine, turn this off to make only the thumbnail. Images already made are kept.",
@@ -2731,7 +2740,7 @@
         "enable": "Start {{kind}} only within a window",
         "start": "Start of the {{kind}} window",
         "end": "End of the {{kind}} window",
-        "same": "The start and the end must differ",
+        "same": "The start and the end are the same. Use different times",
         "kind": {
           "TRANSCODE": "recording conversion",
           "CM_DETECT": "CM detection",
@@ -2787,7 +2796,7 @@
       "servicePlaceholder": "Select a channel",
       "add": "Add",
       "remove": "Remove",
-      "confirmRemove": "{{name}} will be removed from time shift. The recorded buffer will be deleted.",
+      "confirmRemove": "Are you sure you want to remove {{name}} from time shift? Its recorded buffer will be deleted.",
       "whileWatching": "Channels being watched",
       "whileWatchingLabel": "Record only while watching live",
       "whileWatchingHelp": "Lets viewers seek back through what was received since they started watching, even on channels not selected above. Recording stops when viewing ends, and the buffer is deleted 5 minutes later. While recording, this uses the time shift directory (about 7.5 GB per hour for terrestrial).",
@@ -2810,7 +2819,7 @@
       "text": "Replacement text",
       "add": "Add",
       "remove": "Remove",
-      "textInvalid": "Enter 1 to {{max}} characters",
+      "textInvalid": "The text is empty or longer than {{max}} characters. Enter 1 to {{max}} characters",
       "collected": "Collected unregistered DRCS glyphs",
       "collectedHelp": "DRCS glyphs that could not be replaced, collected from the extracted captions of recordings and from the captions and superimposed text on the family's screens, most frequent first. Write the replacement text and register them at once. Registered glyphs disappear from this list.",
       "collectedEmpty": "No unregistered DRCS glyphs have been collected",
@@ -2833,7 +2842,7 @@
       "backfillQueued_one": "Queued the job for {{count}} recording",
       "backfillQueued_other": "Queued the jobs for {{count}} recordings",
       "removeTitle": "Delete the character replacement",
-      "removeConfirm": "The replacement with \"{{text}}\" will be deleted. Characters in the bundled table go back to that replacement."
+      "removeConfirm": "Are you sure you want to delete the replacement with \"{{text}}\"? Characters in the bundled table go back to that replacement."
     },
     "retention": {
       "title": "Retention",
@@ -2856,7 +2865,7 @@
       "recipientsHelp": "Backups are encrypted to age public keys (starting with age1). Any one of the private keys can restore them. Create a key with age-keygen and keep the private key outside this server. Without a public key, no scheduled backup is written",
       "noRecipients": "No public key is registered yet",
       "recipientLabel": "Add a public key",
-      "recipientInvalid": "Enter a public key that starts with age1",
+      "recipientInvalid": "The public key is not valid. Enter one that starts with age1",
       "add": "Add",
       "remove": "Remove",
       "schedule": "Interval and generations",
@@ -2864,8 +2873,8 @@
       "intervalHours": "Interval (hours)",
       "generations": "Generations to keep",
       "removeTitle": "Remove public key",
-      "removeConfirm": "{{key}} will be removed. Backups will no longer be encrypted to this key.",
-      "removeLastConfirm": "{{key}} will be removed. With no public key left, scheduled backups will stop."
+      "removeConfirm": "Are you sure you want to remove {{key}}? Backups will no longer be encrypted to this key.",
+      "removeLastConfirm": "Are you sure you want to remove {{key}}? With no public key left, scheduled backups will stop."
     },
     "integrations": {
       "title": "Integrations",
@@ -2874,9 +2883,10 @@
       "issueLink": "Issue on {{name}}",
       "deleteAppTitle": "Delete the registered client",
       "deleteApp": "Delete",
-      "deleteAppConfirm": "The registered client for {{name}} will be deleted. To use it again, register the client ID and secret again.",
+      "deleteAppConfirm": "Are you sure you want to delete the registered client for {{name}}? To use it again, register the client ID and secret again.",
       "deleteToken": "Delete",
-      "deleteTokenConfirm": "{{name}} will be deleted. To use it again, register it again."
+      "deleteTokenConfirm": "Are you sure you want to delete {{name}}? To use it again, register it again.",
+      "deleteTokenTitle": "Delete token"
     },
     "issuedStreamUrls": {
       "title": "Issued external player URLs",
@@ -2918,11 +2928,11 @@
       "disconnected": "Disconnected Google Drive",
       "callbackErrors": {
         "google_expired": "The connection expired. Connect again",
-        "google_mismatch": "The connection was not started on this device, so it was rejected. Connect again",
+        "google_mismatch": "The connection was not started on this device, so it was rejected. Connect again.",
         "google_denied": "The connection was declined on Google, or read access to Google Drive was not allowed",
-        "google_no_refresh_token": "Google did not return a refresh token. Connect again",
+        "google_no_refresh_token": "Google did not return a refresh token. Connect again.",
         "google_unavailable": "The client registration was removed, so the connection failed",
-        "google_failed": "Could not connect. Check the client ID and secret and try again"
+        "google_failed": "Could not connect. Check the client ID and secret and try again."
       },
       "folders": {
         "title": "Folders shown as the library",
@@ -2932,7 +2942,7 @@
         "remove": "Remove",
         "top": "Drives",
         "noSubfolders": "No folders in here",
-        "error": "Could not read the folders",
+        "error": "Could not read the folders. Please try again later.",
         "cancel": "Cancel",
         "chooseHint": "Open a folder to choose it",
         "choose": "Make \"{{name}}\" a library",
@@ -2944,15 +2954,15 @@
         "rename": "Rename",
         "renamed": "Renamed the library",
         "problem": {
-          "format": "Use up to 63 lowercase letters, digits, - and _, starting with a letter or a digit",
-          "taken": "Another library has this name"
+          "format": "The name is not valid. Use up to 63 lowercase letters, digits, - and _, starting with a letter or a digit",
+          "taken": "Another library has this name. Use a different name"
         },
         "removeTitle": "Remove folder",
         "removeConfirm": "{{name}} will be removed from the library. The files in Google Drive will not be deleted.",
         "renameTitle": "Rename library"
       },
       "disconnectConfirm": "Google Drive will be disconnected. The selected folders will also be removed and will no longer be available in the library.",
-      "deleteAppConfirm": "The registered client will be deleted. Google Drive will also be disconnected and the selected folders removed."
+      "deleteAppConfirm": "Are you sure you want to delete the registered client? Google Drive will also be disconnected and the selected folders removed."
     },
     "dramaRecords": {
       "title": "Simkl records",
@@ -2972,7 +2982,7 @@
     "description": "Open it in VLC, mpv, or similar. You can open it any number of times until {{until}}.",
     "copy": "Copy",
     "copied": "Copied",
-    "error": "Couldn't issue the URL"
+    "error": "Couldn't issue the URL. Please try again later."
   },
   "timeZone": {
     "tokyo": "Japan time",
@@ -2980,7 +2990,7 @@
   },
   "remote": {
     "title": "Remote",
-    "error": "Couldn't load the active players",
+    "error": "Couldn't load the active players. Please try again later.",
     "empty": "No players are playing on other devices",
     "emptyHint": "Open live or recording playback on another device signed in to the same account to control it from here",
     "unknownDevice": "Unknown device",
@@ -3003,7 +3013,7 @@
       "recording": "Recording",
       "servicePlaceholder": "Choose a channel",
       "recordingPlaceholder": "Search recordings by program name",
-      "searchError": "Could not search recordings",
+      "searchError": "Could not search recordings. Please try again later.",
       "noRecordings": "No matching recordings",
       "search": "Search recordings"
     }
@@ -3014,10 +3024,10 @@
     "empty": "No captures yet",
     "emptyHint": "Captures you take with the camera button on the player or the s key appear here, and only you can see them, from any device.",
     "noMatch": "No matching captures",
-    "loadError": "Couldn't load the captures",
+    "loadError": "Couldn't load the captures. Please try again later.",
     "unavailable": "This server can't keep captures because no data directory is configured",
-    "actionError": "Couldn't load the image",
-    "deleteError": "Couldn't delete the capture",
+    "actionError": "Couldn't load the image. Please try again later.",
+    "deleteError": "Couldn't delete the capture. Please try again later.",
     "save": "Save",
     "copy": "Copy",
     "delete": "Delete",
@@ -3025,7 +3035,7 @@
     "playFrom": "Play from captured scene",
     "noMatchHint": "Try a different search term.",
     "deleteTitle": "Delete capture",
-    "deleteConfirm": "The capture of {{name}} will be deleted. This cannot be undone."
+    "deleteConfirm": "Are you sure you want to delete the capture of {{name}}? This cannot be undone."
   },
   "oauth": {
     "title": "App authorization",
@@ -3068,7 +3078,7 @@
     "notFound": "This recording is not saved on this device.",
     "offlineLink": "Open recordings saved on this device",
     "removeAction": "Remove",
-    "removeConfirm": "The recording saved on this device will be deleted. The recording on the server will not be deleted."
+    "removeConfirm": "Are you sure you want to delete the recording saved on this device? The recording on the server is kept."
   },
   "anime": {
     "episode": "Episode {{number}}",
@@ -3101,7 +3111,7 @@
       "WATCHING": "Watching",
       "WANNA_WATCH": "Want to watch"
     },
-    "loadError": "Could not load the works",
+    "loadError": "Could not load the works. Please try again later.",
     "disabled": "The administrator has not enabled anime linking",
     "notConnected": "You have not connected Annict or AniList",
     "connect": "Open account connections",
@@ -3162,7 +3172,7 @@
       "already": "Already recorded",
       "notConnected": "You have not connected Annict or AniList",
       "unavailable": "An administrator has disabled the connection to the record services",
-      "failed": "Could not record",
+      "failed": "Could not record. Please try again later.",
       "recorded": "Recorded on {{destination}}",
       "rejected": "Could not record on {{destination}} ({{reason}})",
       "queued": "Not sent to {{destination}} yet. It will be sent again, and you will be notified of the result"
@@ -3210,10 +3220,10 @@
     "statusHelp": "A work already marked \"Watched\" is not set back to \"Watching\", except after a first episode (such as a split-cour sequel)",
     "callbackErrors": {
       "expired": "The connection request expired. Connect again",
-      "mismatch": "This connection was not started on this device, so it was rejected. Connect again",
+      "mismatch": "This connection was not started on this device, so it was rejected. Connect again.",
       "denied": "You declined on the service, so nothing was connected",
       "unavailable": "The administrator disabled the integration, so you cannot connect",
-      "failed": "Could not connect. Try again later"
+      "failed": "Could not connect. Try again later."
     },
     "notifyTitle": "Wishlist broadcast reminders",
     "notifyWishlist": "Remind me of broadcasts of works on my wishlist",
@@ -3232,7 +3242,7 @@
       "button": "Fix series",
       "help": "Links every program with the same title to this series. It takes effect at the next matching run.",
       "series": "TMDB series ID or URL",
-      "invalid": "Enter a TMDB series ID or URL (a number after /tv/)",
+      "invalid": "Not a valid TMDB series ID or URL. Enter an ID or a URL with a number after /tv/",
       "save": "Link",
       "exclude": "Do not link",
       "reset": "Back to search",
@@ -3244,7 +3254,7 @@
         "WATCHING": "Watching",
         "WANNA_WATCH": "Want to watch"
       },
-      "loadError": "Could not load the series",
+      "loadError": "Could not load the series. Please try again later.",
       "disabled": "An administrator has not enabled TMDB linking",
       "empty": "No series",
       "emptyHint": "Series you add with \"Track\" on a program or recording detail appear here with the next episode, the next broadcast, and recordings you have not watched.",
@@ -3439,7 +3449,7 @@
     "generatedLicense": "This package does not include a license file, so the text is built from the license (MIT) and author declared in its package.json",
     "inRepository": "The license and copyright notice are kept in the linked file",
     "inImage": "License texts and source locations are in /usr/share/doc/kotatsu/third-party/ and, for Debian packages, /usr/share/doc/ in the image",
-    "loadFailed": "Could not load",
+    "loadFailed": "Could not load. Please try again later.",
     "dataSources": "External data",
     "tmdb": "Drama series and episode data is fetched from TMDB only when an administrator enables the integration."
   },
@@ -3458,7 +3468,7 @@
     "emptyDirectoryHint": "Only folders and files with the .ts, .m2ts, or .mts extension are shown.",
     "notFound": "The library or folder was not found",
     "badRequest": "The location or search words are not valid",
-    "error": "Failed to read the library",
+    "error": "Failed to read the library. Please try again later.",
     "kind": {
       "pool": "Storage",
       "folder": "Folder",

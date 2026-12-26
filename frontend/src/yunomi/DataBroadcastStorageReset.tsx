@@ -28,7 +28,7 @@ export function DataBroadcastStorageReset() {
           size="xs"
           onClick={() =>
             confirm({
-              title: t('settings.account.dataBroadcastStorageClear'),
+              title: t('settings.account.dataBroadcastStorageClearTitle'),
               message: t('settings.account.dataBroadcastStorageConfirm'),
               confirmLabel: t('settings.account.delete'),
               onConfirm: () => setCleared(clearDataBroadcastStorage(browserStorage())),

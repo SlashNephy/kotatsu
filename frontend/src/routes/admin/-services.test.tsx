@@ -289,7 +289,7 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
     });
 
     expect(row.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
-    expect(screen.getByText('入れてください')).toBeTruthy();
+    expect(screen.getByText('空のままでは保存できません。値を入力してください')).toBeTruthy();
   });
 });
 

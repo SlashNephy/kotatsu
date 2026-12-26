@@ -410,7 +410,7 @@ function TwoFactor({
                 color="red"
                 onClick={() =>
                   ask({
-                    title: t('settings.account.deleteTotp'),
+                    title: t('settings.account.deleteTotpTitle'),
                     message: t('settings.account.deleteTotpConfirm'),
                     confirmLabel: t('settings.account.delete'),
                     onConfirm: remove,

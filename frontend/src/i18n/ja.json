@@ -63,7 +63,7 @@
     "settingsTitle": "通知の設定",
     "bellLabel": "通知（未読 {{count}}件）",
     "new": "新着",
-    "markError": "既読にできませんでした。時間をおいてやり直してください",
+    "markError": "既読にできませんでした。時間をおいてやり直してください。",
     "restUnread": "この一覧に出ていない未読の通知が{{count}}件あります",
     "olderUnread": "新しい{{first}}件より古い未読の通知が{{count}}件あります",
     "markRest": "すべて既読にする",
@@ -80,10 +80,10 @@
     "kindColumn": "通知の種類",
     "thisDevice": "この端末でWeb Pushの通知を受け取る",
     "pushUnsupported": "この端末のブラウザは、Web Pushに対応していません",
-    "subscribeError": "Web Pushを購読できませんでした。時間をおいてやり直してください",
+    "subscribeError": "Web Pushを購読できませんでした。時間をおいてやり直してください。",
     "permissionDenied": "このブラウザで、このサイトの通知が拒否されています。ブラウザのサイトの設定で通知を許可すると、購読できます",
-    "permissionDismissed": "通知が許可されなかったので、Web Pushを購読しませんでした。購読するときは、許可を求められたら許可してください",
-    "unsubscribeError": "Web Pushの購読をやめられませんでした。時間をおいてやり直してください",
+    "permissionDismissed": "通知が許可されなかったので、Web Pushを購読しませんでした。購読するときは、許可を求められたら許可してください。",
+    "unsubscribeError": "Web Pushの購読をやめられませんでした。時間をおいてやり直してください。",
     "preferenceNote": "Web Pushは、購読した端末にだけ届きます。受け取りたい端末ごとに購読してください",
     "ruleReservations": "ルール予約",
     "recipientsNote": "録画と競合の通知は、手動予約なら予約した人に、ルール予約ならルールを作った人に届きます。「ルール予約」を切ると、ルール予約の分を受け取りません",
@@ -127,20 +127,20 @@
     "empty": "視聴ルールはまだありません",
     "emptyHint": "「視聴ルールを作成」から作ると、条件に一致する番組に、自動で視聴予約を付けます。",
     "limit": "視聴ルールは{{count}}個まで作れます",
-    "toggleError": "視聴ルールを変えられませんでした",
+    "toggleError": "視聴ルールを変えられませんでした。時間をおいてやり直してください。",
     "createTitle": "視聴ルールを作成",
     "editTitle": "視聴ルールを編集",
     "notFound": "視聴ルールが見つかりませんでした",
     "editorDescription": "一致したこれからの番組に視聴予約を付けます。手で外した視聴予約は付け直しません。条件を変えたり無効にしたりすると、このルールが付けた視聴予約のうち、一致しなくなったものを外します。",
     "outdated": "この視聴ルールは、編集を始めた後に変更されました。保存すると、その変更を上書きします",
     "saved": "保存しました。一致する番組には、次の照合で視聴予約を付けます",
-    "deleteTitle": "視聴ルールを削除",
-    "deleteDescription": "この視聴ルールを削除します。このルールが付けた視聴予約のうち、放送の前のものも消します。放送が始まった番組の視聴予約と、手で付けた視聴予約は残ります。"
+    "deleteTitle": "視聴ルールの削除",
+    "deleteDescription": "本当に視聴ルールを削除しますか？このルールが付けた視聴予約のうち、放送の前のものも削除されます。放送が始まった番組の視聴予約と、手で付けた視聴予約は残ります。"
   },
   "viewer": {
     "loading": "読み込んでいます",
     "signedOut": "ログインしていません",
-    "error": "読み込めませんでした。時間をおいてやり直してください",
+    "error": "読み込めませんでした。時間をおいてやり直してください。",
     "retry": "再試行",
     "offline": "オフラインです。サーバーにつながると表示できます",
     "changePassword": "パスワードの変更"
@@ -156,10 +156,10 @@
       "tooWeak": "このパスワードは弱すぎるので使えません"
     },
     "rejected": {
-      "too_short": "パスワードは8文字以上にしてください",
-      "too_long": "パスワードは256文字以内にしてください",
-      "blocklisted": "よく使われているパスワードなので使えません",
-      "breached": "漏洩したことのあるパスワードなので使えません",
+      "too_short": "パスワードが短すぎます。8文字以上にしてください",
+      "too_long": "パスワードが長すぎます。256文字以内にしてください",
+      "blocklisted": "よく使われているパスワードなので使えません。別のパスワードにしてください",
+      "breached": "漏洩したことのあるパスワードなので使えません。別のパスワードにしてください",
       "too_weak": "推測されやすいパスワードなので使えません。長くするか、単語を組み合わせてください"
     }
   },
@@ -168,31 +168,31 @@
     "displayName": "表示名",
     "password": "パスワード",
     "nameError": {
-      "surroundingSpace": "前後に空白を入れられません",
-      "tooLong": "{{max}}文字までにしてください",
-      "control": "改行やタブなどの制御文字は使えません"
+      "surroundingSpace": "前後に空白が入っています。空白を削除してください",
+      "tooLong": "長すぎます。{{max}}文字までにしてください",
+      "control": "改行やタブなどの制御文字が入っています。制御文字を削除してください"
     },
     "submit": "次へ",
     "logout": "ログアウト",
-    "logoutOfflineTitle": "端末に保存した録画も消しますか？",
+    "logoutOfflineTitle": "端末に保存した録画も削除しますか？",
     "logoutOfflineDescription": "この端末に{{count}}件の録画が保存されています。残すと、ログアウトした後も、この端末を使う人が見られます",
     "logoutKeepOffline": "残してログアウト",
     "logoutRemoveOffline": "消してログアウト",
     "errors": {
-      "INVALID_CREDENTIALS": "ユーザー名かパスワードが違います",
+      "INVALID_CREDENTIALS": "ユーザー名かパスワードが違います。確認して、もう一度入力してください",
       "TOO_MANY_ATTEMPTS": "試行が多すぎます。{{seconds}}秒ほど待ってからやり直してください",
-      "INVALID_SECOND_FACTOR": "コードが違います",
+      "INVALID_SECOND_FACTOR": "コードが違います。確認して、もう一度入力してください",
       "LOGIN_REQUIRED": "時間が経ったので、もう一度パスワードを入力してください",
-      "INVALID_SETUP_TOKEN": "セットアップトークンが違います",
+      "INVALID_SETUP_TOKEN": "セットアップトークンが違います。確認して、もう一度入力してください",
       "SETUP_DONE": "セットアップは済んでいます。ログインしてください",
       "SECOND_FACTOR_ENROLLED": "2段階認証は設定済みです",
-      "INVALID_PASSKEY": "パスキーを確認できませんでした。登録したパスキーで、もう一度お試しください",
+      "INVALID_PASSKEY": "パスキーを確認できませんでした。登録したパスキーで、もう一度お試しください。",
       "PASSKEY_CEREMONY_EXPIRED": "時間が経ったので、もう一度パスキーで確認してください",
       "PASSKEY_UNAVAILABLE": "パスキーは、HTTPSかlocalhostで、IPアドレスではなくドメイン名で接続したときだけ使えます",
       "NO_PASSKEY": "この接続先で使えるパスキーが登録されていません",
       "PASSKEY_CANCELLED": "パスキーの確認が取り消されたか、使えるパスキーが見つかりませんでした",
-      "unknown": "うまくいきませんでした。時間をおいてやり直してください",
-      "OIDC_UNAVAILABLE": "IdPに接続できませんでした。時間をおいてやり直してください",
+      "unknown": "うまくいきませんでした。時間をおいてやり直してください。",
+      "OIDC_UNAVAILABLE": "IdPに接続できませんでした。時間をおいてやり直してください。",
       "OIDC_NOT_LINKED": "このユーザーはIdPと紐付いていないので、IdPでは確認できません",
       "OIDC_DISABLED": "IdPでのログインは設定されていません",
       "OIDC_ALREADY_LINKED": "このユーザーは、既にIdPのアカウントと紐付いています",
@@ -201,10 +201,10 @@
     },
     "oidcErrors": {
       "oidc_expired": "時間が経ったので、もう一度ログインしてください",
-      "oidc_invalid": "ログインを確認できませんでした。もう一度ログインしてください",
+      "oidc_invalid": "ログインを確認できませんでした。もう一度ログインしてください。",
       "oidc_denied": "このアカウントではKotatsuにログインできません。管理者にお問い合わせください",
-      "oidc_username_taken": "同じユーザー名のユーザーがいるので、アカウントを作れませんでした。管理者にお問い合わせください",
-      "oidc_unavailable": "IdPに接続できませんでした。時間をおいてやり直してください",
+      "oidc_username_taken": "同じユーザー名のユーザーがいるので、アカウントを作れませんでした。管理者にお問い合わせください。",
+      "oidc_unavailable": "IdPに接続できませんでした。時間をおいてやり直してください。",
       "oidc_reauth_mismatch": "ログイン中のユーザーとは違うアカウントで認証されました。同じアカウントで、やり直してください",
       "oidc_link_taken": "このIdPのアカウントは、ほかのユーザーと紐付いています。別のアカウントでやり直すか、管理者にお問い合わせください",
       "oidc_link_already": "このユーザーは、既にIdPのアカウントと紐付いています",
@@ -285,7 +285,7 @@
         "EXACT": "一致",
         "REGEX": "正規表現"
       },
-      "invalidRegex": "正規表現として読めません",
+      "invalidRegex": "正規表現として読めません。書き方を確認してください",
       "add": "追加",
       "remove": "{{name}} を削除",
       "mutedUsers": "ミュートするユーザー",
@@ -484,21 +484,24 @@
       },
       "dataBroadcastZipcode": "データ放送の郵便番号",
       "dataBroadcastZipcodeHelp": "天気やニュースなど、郵便番号で地域を選ぶデータ放送に渡します。7桁の数字で入れてください。空にすると渡しません",
-      "dataBroadcastZipcodeInvalid": "郵便番号は7桁の数字で入れてください",
+      "dataBroadcastZipcodeInvalid": "郵便番号の形式が正しくありません。7桁の数字を入力してください",
       "watchPositions": "録画の再生位置",
       "watchPositionsHelp": "自分の再生位置をすべて消します。「続きから見る」の一覧が空になり、どの録画も始まりから再生します。消した再生位置は元に戻せません",
       "watchPositionsClear": "再生位置をすべて削除",
-      "watchPositionsClearTitle": "再生位置をすべて消しますか？",
+      "watchPositionsClearTitle": "再生位置の削除",
+      "watchPositionsClearConfirm": "本当に再生位置をすべて削除しますか？「続きから見る」の一覧が空になり、どの録画も始まりから再生します。この操作は元に戻すことができません。",
       "watchPositionsCleared": "{{count}}件の再生位置を消しました",
-      "watchPositionsClearFailed": "再生位置を消せませんでした",
+      "watchPositionsClearFailed": "再生位置を消せませんでした。時間をおいてやり直してください。",
       "deleteAccount": "アカウントの削除",
       "deleteAccountHelp": "アカウントと、再生位置、キャプチャ、通知、連携などの個人のデータを消し、この端末に保存した録画も消します。録画、予約、ルールは家族で共有しているので残ります。監査ログは保持期間が過ぎるまで残ります。消したアカウントは元に戻せません。最後の管理者は消せません",
       "deleteAccountAction": "アカウントを削除",
-      "deleteAccountTitle": "アカウントを削除しますか？",
+      "deleteAccountTitle": "アカウントの削除",
+      "deleteAccountQuestion": "本当にアカウントを削除しますか？再生位置、キャプチャ、通知、連携などの個人のデータと、この端末に保存した録画も削除されます。録画、予約、ルールは家族で共有しているので残ります。監査ログは保持期間が過ぎるまで残ります。この操作は元に戻すことができません。",
       "deleteAccountConfirm": "確認のため、ユーザー名（{{username}}）を入力してください",
       "dataBroadcastStorage": "データ放送の保存データ",
       "dataBroadcastStorageHelp": "データ放送の番組がこの端末に保存したデータを消します。表示がおかしいままになったときに試してください。郵便番号は残ります",
       "dataBroadcastStorageClear": "保存データを削除",
+      "dataBroadcastStorageClearTitle": "データ放送の保存データの削除",
       "dataBroadcastStorageCleared": "{{count}}件を消しました",
       "dataBroadcastPreloadHelp": "ライブ視聴中にデータ放送の表示を高速化します。追加のTSストリームが必要であるため、2 Mbps程度の通信が発生します。",
       "autoPictureInPicture": "タブを切り替えたら、自動で別のウィンドウに出す",
@@ -513,6 +516,7 @@
       "enrollTotp": "認証アプリを登録する",
       "confirmTotp": "登録する",
       "deleteTotp": "認証アプリの登録を削除",
+      "deleteTotpTitle": "認証アプリの登録の削除",
       "regenerate": "リカバリーコードを再発行",
       "recoveryCodes": "リカバリーコード",
       "recoveryCodesNote": "このコードは、今だけ表示します。認証アプリを使えないときのために、安全な場所に控えてください",
@@ -574,9 +578,9 @@
       "miniPlayerHelp": "再生中に視聴の画面から別の画面へ移ったら、画面の右下の小さなプレイヤーで再生を続けます。止めていたら閉じます",
       "muteOtherTabs": "ほかのタブのプレイヤーを消音する",
       "muteOtherTabsHelp": "このブラウザで複数のタブやウィンドウにプレイヤーを開いているとき、再生を始めたかミュートを外したプレイヤーの音だけを鳴らし、ほかのプレイヤーを消音します。消音したプレイヤーでミュートを外すか再生を始め直すと、そのプレイヤーが音を出します",
-      "deletePasskeyTitle": "パスキーを削除",
-      "deletePasskeyConfirm": "{{name}}を削除します。このパスキーではログインできなくなります",
-      "deleteTotpConfirm": "認証アプリの確認コードと、リカバリーコードが使えなくなります",
+      "deletePasskeyTitle": "パスキーの削除",
+      "deletePasskeyConfirm": "本当に{{name}}を削除しますか？このパスキーではログインできなくなります。",
+      "deleteTotpConfirm": "本当に認証アプリの登録を削除しますか？認証アプリの確認コードと、リカバリーコードが使えなくなります。",
       "revokeApiTokenTitle": "トークンを取り消す",
       "revokeApiTokenConfirm": "{{name}}を取り消します。このトークンを使っているアプリは、Kotatsuを使えなくなります",
       "revokeOAuthGrantTitle": "連携を取り消す",
@@ -584,7 +588,7 @@
       "revokeFeedTitle": "URLを取り消す",
       "revokeFeedConfirm": "{{name}}のURLを取り消します。このURLを登録したアプリでは読み込めなくなります",
       "revokeOthersTitle": "ほかの端末をログアウトさせる",
-      "dataBroadcastStorageConfirm": "データ放送の番組がこの端末に保存したデータを削除します。元に戻せません",
+      "dataBroadcastStorageConfirm": "本当にデータ放送の番組がこの端末に保存したデータを削除しますか？この操作は元に戻すことができません。",
       "renamePasskeyTitle": "パスキーの名前を変更"
     },
     "password": {
@@ -597,8 +601,8 @@
     },
     "adminSection": "管理",
     "errors": {
-      "BAD_USER_INPUT": "入力した内容を受け付けられませんでした。値を確認してください",
-      "NOT_FOUND": "対象が見つかりませんでした。画面を読み直してください",
+      "BAD_USER_INPUT": "入力した内容を受け付けられませんでした。値を確認してください。",
+      "NOT_FOUND": "対象が見つかりませんでした。画面を読み直してください。",
       "FORBIDDEN": "この操作は管理者だけができます",
       "CONFLICT": "ほかの変更と重なりました。画面を読み直してからやり直してください"
     },
@@ -614,15 +618,15 @@
     "autosave": {
       "saved": "保存しました",
       "failed": "保存できませんでした",
-      "required": "入れてください",
-      "integer": "整数で入れてください",
-      "integerRange": "{{min}}〜{{max}} の整数で入れてください",
-      "integerMin": "{{min}} 以上の整数で入れてください",
-      "integerMax": "{{max}} 以下の整数で入れてください",
-      "number": "数で入れてください",
-      "numberRange": "{{min}}〜{{max}} の数で入れてください",
-      "numberMin": "{{min}} 以上の数で入れてください",
-      "numberMax": "{{max}} 以下の数で入れてください",
+      "required": "空のままでは保存できません。値を入力してください",
+      "integer": "整数を入力してください",
+      "integerRange": "{{min}}〜{{max}} の整数を入力してください",
+      "integerMin": "{{min}} 以上の整数を入力してください",
+      "integerMax": "{{max}} 以下の整数を入力してください",
+      "number": "数を入力してください",
+      "numberRange": "{{min}}〜{{max}} の数を入力してください",
+      "numberMin": "{{min}} 以上の数を入力してください",
+      "numberMax": "{{max}} 以下の数を入力してください",
       "conflictTitle": "ほかで値が変わりました",
       "conflictMessage": "入力している間に、この項目の値がほかの端末か管理者によって変わりました。どちらの値にするかを選んでください。",
       "conflictTheirs": "ほかで変わった値",
@@ -630,7 +634,12 @@
       "conflictEmpty": "（空）",
       "conflictMineButton": "入力した値で保存",
       "conflictTheirsButton": "ほかの値にする",
-      "conflictContinue": "編集を続ける"
+      "conflictContinue": "編集を続ける",
+      "invalid": "{{problem}}。{{fix}}",
+      "notNumber": "数として読めません",
+      "notInteger": "小数は使えません",
+      "tooSmall": "値が小さすぎます",
+      "tooLarge": "値が大きすぎます"
     }
   },
   "connection": {
@@ -708,8 +717,8 @@
       "cancelDescription": "この番組の録画予約を取り消します。録画は行いません。",
       "cancelRuleDescription": "ルールで入った録画予約なので、この番組の録画だけをやめます。ルールは残ります。",
       "cancelConfirm": "取り消す",
-      "cancelError": "取り消せませんでした。時間をおいてやり直してください",
-      "reserveError": "予約できませんでした。時間をおいてやり直してください",
+      "cancelError": "取り消せませんでした。時間をおいてやり直してください。",
+      "reserveError": "予約できませんでした。時間をおいてやり直してください。",
       "openRecording": "録画を見る",
       "playTimeshift": "追っかけ再生",
       "searchFilmarks": "Filmarksで検索",
@@ -737,15 +746,15 @@
       "freeOnly": "無料放送の番組だけを出す",
       "save": "保存",
       "delete": "削除",
-      "deleteTitle": "番組表ビューを削除",
-      "deleteConfirm": "「{{name}}」を削除します。放送局の順番と条件は元に戻せません",
+      "deleteTitle": "番組表ビューの削除",
+      "deleteConfirm": "本当に「{{name}}」を削除しますか？放送局の順番と条件は元に戻すことができません。",
       "deleteCancel": "キャンセル",
       "discardTitle": "保存していない変更があります",
       "discardDescription": "このまま閉じると、入力した内容は消えます",
       "discardStay": "編集を続ける",
       "discard": "破棄して閉じる",
-      "saveError": "保存できませんでした。タイトルを確認してから、やり直してください",
-      "deleteError": "削除できませんでした。時間をおいてやり直してください",
+      "saveError": "保存できませんでした。タイトルを確認してから、やり直してください。",
+      "deleteError": "削除できませんでした。時間をおいてやり直してください。",
       "subGenre": "{{genre}}（中分類{{lv2}}）",
       "notFound": "開こうとした番組表ビューは見つかりませんでした。",
       "showAll": "すべての番組を表示する"
@@ -922,8 +931,8 @@
     "archiveDaysPrefix": "直近",
     "archiveDaysSuffix": "日",
     "createRule": "この条件でルールを作成",
-    "error": "検索できませんでした。条件を確認してから、やり直してください",
-    "loadError": "検索できませんでした。時間をおいてやり直してください",
+    "error": "検索できませんでした。条件を確認してから、やり直してください。",
+    "loadError": "検索できませんでした。時間をおいてやり直してください。",
     "staleResults": "前の条件の結果です。今の条件では検索できませんでした",
     "empty": "条件に一致する番組はありません",
     "emptyHint": "検索条件を変えて、もう一度絞り込んでみてください。すでに放送が終わっている番組から探すこともできます。",
@@ -1009,9 +1018,9 @@
       "preferred": "録る放送局",
       "preferredHelp": "最初に放送する放送局です。ルールは、この放送局の放送を録ります",
       "error": {
-        "rule": "ルールを作れませんでした。時間をおいてやり直してください",
-        "reserve": "予約できませんでした。時間をおいてやり直してください",
-        "refresh": "取り込み直せませんでした。時間をおいてやり直してください"
+        "rule": "ルールを作れませんでした。時間をおいてやり直してください。",
+        "reserve": "予約できませんでした。時間をおいてやり直してください。",
+        "refresh": "取り込み直せませんでした。時間をおいてやり直してください。"
       }
     },
     "following": {
@@ -1037,7 +1046,7 @@
       "reasonOtherBroadcastUnknown": "{{rules}} に一致。同じエピソードを別の放送で録ります",
       "reasonEarlierEpisode": "{{rules}} に一致。第{{episode}}話まで録画済みか予約済みなので、前のエピソードです",
       "unknownService": "消えた放送局",
-      "reserveError": "予約できませんでした。時間をおいてやり直してください"
+      "reserveError": "予約できませんでした。時間をおいてやり直してください。"
     },
     "tab": "録画予約",
     "select": "選択",
@@ -1046,8 +1055,8 @@
     "enableSelected": "選択した{{count}}件を有効にする",
     "disableSelected": "選択した{{count}}件を無効にする",
     "deleteSelected": "選択した{{count}}件を削除",
-    "deleteSelectedTitle": "予約をまとめて削除",
-    "deleteSelectedConfirm": "選んだ{{count}}件の予約を削除します。ルール予約は、消さずに無効にします",
+    "deleteSelectedTitle": "予約の削除",
+    "deleteSelectedConfirm": "本当に選択した{{count}}件の予約を削除しますか？ルール予約は削除せずに無効にします。",
     "bulk": {
       "enabled": "{{count}}件の予約を有効にしました",
       "disabled": "{{count}}件の予約を無効にしました",
@@ -1071,7 +1080,7 @@
       "save": "保存",
       "cancel": "キャンセル",
       "loadError": "予約を読み込めませんでした",
-      "saveError": "保存できませんでした。時間をおいてやり直してください"
+      "saveError": "保存できませんでした。時間をおいてやり直してください。"
     },
     "title": "予約",
     "time": {
@@ -1087,12 +1096,12 @@
       "create": "作成",
       "save": "保存",
       "cancel": "キャンセル",
-      "loadError": "放送局を読み込めませんでした",
-      "saveError": "時刻予約を保存できませんでした",
+      "loadError": "放送局を読み込めませんでした。時間をおいてやり直してください。",
+      "saveError": "時刻予約を保存できませんでした。時間をおいてやり直してください。",
       "error": {
-        "missing": "開始と終了を入れてください",
-        "order": "終了は開始より後にしてください",
-        "tooLong": "長さは 24 時間までです"
+        "missing": "開始か終了が空です。両方を入力してください",
+        "order": "終了が開始以前の時刻です。開始より後の時刻にしてください",
+        "tooLong": "長さが 24 時間を超えています。24 時間までにしてください"
       }
     },
     "filter": {
@@ -1141,12 +1150,12 @@
     "actions": "予約の操作",
     "onAir": "放送中",
     "delete": "削除",
-    "deleteTitle": "予約を削除",
-    "deleteDescription": "この予約を削除します。録画は行いません。",
-    "deleteError": "操作できませんでした。時間をおいてやり直してください",
+    "deleteTitle": "予約の削除",
+    "deleteDescription": "本当に予約を削除しますか？録画は行いません。",
+    "deleteError": "操作できませんでした。時間をおいてやり直してください。",
     "cancel": "キャンセル",
-    "moreError": "続きを読み込めませんでした。時間をおいてやり直してください",
-    "toggleError": "切り替えられませんでした。時間をおいてやり直してください",
+    "moreError": "続きを読み込めませんでした。時間をおいてやり直してください。",
+    "toggleError": "切り替えられませんでした。時間をおいてやり直してください。",
     "conflict": {
       "title": "競合の比較",
       "open": "競合を比較する",
@@ -1160,7 +1169,7 @@
       "worsenedItem": "{{name}}（{{service}}・{{date}}）：{{from}} → {{to}}",
       "trialHint": "試算の結果です。保存するまで予約は変わりません。保存するまでに番組表や録画の状態が変わると、結果が変わることがあります。",
       "saved": "保存しました",
-      "saveError": "保存できませんでした。もう一度試してください",
+      "saveError": "保存できませんでした。時間をおいてやり直してください。",
       "save": "保存",
       "viewerHint": "視聴者ロールのユーザーは、予約を変えられません",
       "prefer": "この番組を優先する",
@@ -1194,7 +1203,7 @@
     "validFrom": "有効期間の開始",
     "validUntil": "有効期間の終了",
     "validityDescription": "開始時刻が、開始日から終了日まで (終了日を含む) に入る番組だけを予約します。日付は{{zone}}で入れます。空なら区切りません",
-    "validityOrder": "終了日は開始日と同じか、後にしてください",
+    "validityOrder": "終了日が開始日より前です。開始日と同じか、後の日にしてください",
     "outOfValidity": "期間外",
     "select": "選択",
     "selectDone": "選択を終了",
@@ -1238,16 +1247,16 @@
       "create": "グループを作成",
       "createButton": "グループを作成",
       "createTitle": "グループを作成",
-      "nameInvalid": "空の名前と、ほかのグループと同じ名前にはできません",
-      "error": "グループを変えられませんでした",
+      "nameInvalid": "名前が空か、ほかのグループと同じです。別の名前を入力してください",
+      "error": "グループを変えられませんでした。時間をおいてやり直してください。",
       "menu": "{{name}}の操作",
       "rename": "名前を変更",
       "renameTitle": "グループの名前を変更",
       "moveUp": "上へ移動",
       "moveDown": "下へ移動",
       "delete": "グループを削除",
-      "deleteTitle": "グループを削除",
-      "deleteConfirm": "「{{name}}」を削除します。中のルールは消さず、「その他」に移します",
+      "deleteTitle": "グループの削除",
+      "deleteConfirm": "本当に「{{name}}」を削除しますか？中のルールは削除せず、「その他」に移します。",
       "moveSelected": "選択した{{count}}件をグループへ移動",
       "moveTitle": "ルールをグループへ移動",
       "moveTo": "移動先"
@@ -1256,8 +1265,8 @@
     "enableSelected": "選択した{{count}}件を有効にする",
     "disableSelected": "選択した{{count}}件を無効にする",
     "deleteSelected": "選択した{{count}}件を削除",
-    "deleteSelectedTitle": "ルールをまとめて削除",
-    "deleteSelectedConfirm": "選んだ{{count}}件のルールを削除します。そのルールだけに一致していた予約も消えます。録画中の予約は、最後まで録画します",
+    "deleteSelectedTitle": "ルールの削除",
+    "deleteSelectedConfirm": "本当に選択した{{count}}件のルールを削除しますか？そのルールだけに一致していた予約も削除されます。録画中の予約は最後まで録画します。",
     "bulk": {
       "enabled": "{{count}}件のルールを有効にしました",
       "disabled": "{{count}}件のルールを無効にしました",
@@ -1377,14 +1386,14 @@
     "leaveStay": "編集を続ける",
     "leaveDiscard": "破棄して移る",
     "reload": "最新の内容を読み込む",
-    "saveError": "保存できませんでした。入力を確認してから、やり直してください",
+    "saveError": "保存できませんでした。入力を確認してから、やり直してください。",
     "delete": "削除",
-    "deleteTitle": "ルールを削除",
-    "deleteDescription": "このルールを削除します。このルールだけに一致していた予約は、次の照合で消えます。",
+    "deleteTitle": "ルールの削除",
+    "deleteDescription": "本当にルールを削除しますか？このルールだけに一致していた予約は、次の照合で削除されます。",
     "preview": {
       "title": "一致するこれからの番組",
       "noConditions": "条件を入れると、一致する番組をここに表示します",
-      "error": "プレビューを取れませんでした",
+      "error": "プレビューを取れませんでした。時間をおいてやり直してください。",
       "staleResults": "前の条件に一致した番組です。今の条件では求められませんでした",
       "empty": "一致する番組はありません",
       "emptyHint": "キーワードや放送局、ジャンルの条件を見直してください。",
@@ -1404,7 +1413,7 @@
       "schedule": "スケジュール",
       "recording": "予約のしかた"
     },
-    "durationOrder": "最大の長さは、最低の長さ以上にしてください"
+    "durationOrder": "最大の長さが最低の長さより短くなっています。最低の長さ以上にしてください"
   },
   "recordings": {
     "detail": "録画の詳細",
@@ -1488,9 +1497,9 @@
     "filter": "絞り込む",
     "filters": "絞り込み",
     "filtersActive": "絞り込み（{{count}} 件の条件）",
-    "error": "録画を読み込めませんでした。時間をおいてやり直してください",
+    "error": "録画を読み込めませんでした。時間をおいてやり直してください。",
     "moreDiscarded": "録画が変わったので、前に読み込んだ続きは出していません。「さらに読み込む」で読み直せます",
-    "badFilter": "検索の条件を受け付けられませんでした。正規表現などの条件を確認して、絞り込み直してください",
+    "badFilter": "検索の条件を受け付けられませんでした。正規表現などの条件を確認して、絞り込み直してください。",
     "empty": "録画された番組はまだありません",
     "emptyHint": "番組表から予約するか、ルールを追加することで、番組を録画することができます。",
     "emptyHintViewer": "録画は、管理者かメンバーが作った予約とルールで録ります。自分に通知してほしい番組は、視聴予約と視聴ルールで決められます。",
@@ -1498,8 +1507,8 @@
     "noMatchHint": "検索条件を変えて、もう一度絞り込んでみてください。",
     "damagedWith": "問題あり（ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}）",
     "watched": "視聴済み",
-    "unwatchTitle": "視聴済みの記録を削除",
-    "unwatchDescription": "この録画の視聴済みの記録を削除します。再生位置は変わりません。もう一度終わりの近くまで見ると、視聴済みに戻ります。",
+    "unwatchTitle": "視聴済みの記録の削除",
+    "unwatchDescription": "本当に視聴済みの記録を削除しますか？再生位置は変わりません。もう一度終わりの近くまで見ると、視聴済みに戻ります。",
     "unwatch": "削除",
     "markWatchedOf": "「{{name}}」を視聴済みにする",
     "unmarkWatchedOf": "「{{name}}」の視聴済みを取り消す",
@@ -1516,7 +1525,7 @@
       "description": "録画をここで止めます。ここまでに録れた分は残ります。",
       "ruleDescription": "録画をここで止めます。ここまでに録れた分は残ります。ルールも残ります。",
       "confirm": "中止する",
-      "error": "中止できませんでした。時間をおいてやり直してください",
+      "error": "中止できませんでした。時間をおいてやり直してください。",
       "stopped": "途中で中止した録画です"
     },
     "notFound": "録画が見つかりませんでした",
@@ -1573,8 +1582,8 @@
     "selectProtected": "保護した録画は選べません",
     "selectRecording": "録画中の録画は選べません",
     "deleteSelected": "選択した{{count}}件を削除",
-    "deleteSelectedTitle": "録画をまとめて削除",
-    "deleteSelectedConfirm": "選択した{{count}}件の録画を、録画ファイルごと削除します。元に戻せません",
+    "deleteSelectedTitle": "録画の削除",
+    "deleteSelectedConfirm": "本当に選択した{{count}}件の録画ファイルを削除しますか？この操作は元に戻すことができません。",
     "bulkDeleted": "{{count}}件の録画を削除しました",
     "bulkDeletedSkipped": "{{count}}件の録画を削除しました。{{skipped}}件は、保護したか録画中のため削除しませんでした",
     "genres": "ジャンル",
@@ -1585,7 +1594,7 @@
       "title": "続きの放送",
       "createRule": "このシリーズのルールを作成",
       "createSeriesRule": "{{name}}のシリーズのルールを作成",
-      "reserveError": "予約できませんでした"
+      "reserveError": "予約できませんでした。時間をおいてやり直してください。"
     },
     "recordedByRule": "ルール「{{name}}」で録画",
     "failureDetail": "エラーの内容（管理者にだけ表示）",
@@ -1850,7 +1859,7 @@
     "ruleRecordings": "「{{rule}}」の録画",
     "sidePanel": "右側に出す一覧",
     "loading": "映像を読み込んでいます",
-    "error": "再生できませんでした。時間をおいてやり直してください",
+    "error": "再生できませんでした。時間をおいてやり直してください。",
     "retry": "再試行",
     "play": "再生",
     "pause": "一時停止",
@@ -1994,7 +2003,7 @@
     "comment": "実況のコメント",
     "placeholder": "{{channel}}の実況にコメントする",
     "post": "投稿",
-    "postError": "コメントを投稿できませんでした。時間をおいてやり直してください",
+    "postError": "コメントを投稿できませんでした。時間をおいてやり直してください。",
     "kakologLoading": "過去ログを読み込んでいます",
     "kakologLoaded": "過去ログ {{count}}件",
     "kakologEmpty": "過去ログなし",
@@ -2070,7 +2079,7 @@
     "list": "タイムシフトの番組",
     "promote": "録画に残す",
     "reserved": "予約しました",
-    "promoteError": "録画に残せませんでした。時間をおいてやり直してください",
+    "promoteError": "録画に残せませんでした。時間をおいてやり直してください。",
     "promoteDescription": "タイムシフトに残っている分を、録画として保存します。",
     "promoteOnAirDescription": "予約を作成し、放送の終わりまで録画します。"
   },
@@ -2082,7 +2091,7 @@
       "title": "ファイルの見つからない録画",
       "description": "録画ファイルをKotatsuを通さずに消すと、録画の一覧に残り続けます。このインスタンスにマウントしたプールを確認し、ファイルの見つからない録画を探して、DBから消します。ファイルは触りません",
       "search": "録画を検索",
-      "searchError": "探せませんでした。時間をおいてやり直してください",
+      "searchError": "探せませんでした。時間をおいてやり直してください。",
       "none": "ファイルの見つからない録画はありません",
       "name": "番組名",
       "recordedFrom": "録画を始めた日時",
@@ -2092,34 +2101,34 @@
       "protected": "(保護しているので消しません)",
       "select": "{{name}} を選択",
       "cleanUp": "選択した {{count}} 件をDBから削除",
-      "confirmTitle": "ファイルの見つからない録画を削除",
-      "confirm": "選んだ {{count}} 件の録画について、録画ファイルを確認し直し、見つからないものの記録をDBから消します。監査ログに残ります",
+      "confirmTitle": "ファイルの見つからない録画の削除",
+      "confirm": "本当に選択した {{count}} 件の録画を削除しますか？録画ファイルを確認し直し、見つからないものの記録だけをDBから削除します。監査ログに残ります。",
       "confirmButton": "削除",
       "cancel": "キャンセル",
       "cleaned": "録画を {{deleted}} 件消し、セグメントの記録を {{pruned}} 件消しました (消さなかった録画: {{skipped}} 件)",
-      "cleanUpError": "消せませんでした。時間をおいてやり直してください"
+      "cleanUpError": "消せませんでした。時間をおいてやり直してください。"
     },
     "libraryArtifacts": {
       "title": "ライブラリの生成ファイル",
       "description": "ライブラリのファイルのインデックス、画像、CMの区間、自動生成した字幕は、データディレクトリのlibraries/に置きます。元のファイルを消したり、移したり、書き換えたりすると、前の生成ファイルは使われずに残ります。ここで、libraries/の下を丸ごと片付けます。消した後にファイルを開けば、インデックスと画像は作り直します。再生位置は消しません",
       "clear": "生成ファイルを削除",
-      "measureError": "生成ファイルの量を数えられませんでした。時間をおいてやり直してください",
+      "measureError": "生成ファイルの量を数えられませんでした。時間をおいてやり直してください。",
       "noDataDir": "データディレクトリを設定していないので、削除できません",
       "nothing": "削除する生成ファイルはありません",
-      "confirmTitle": "ライブラリの生成ファイルを削除",
-      "confirm": "データディレクトリのlibraries/の下にある {{count}} 個のファイル ({{size}}) を消します。元に戻せません。監査ログに残ります",
-      "confirmPlaying": "消した後にファイルを開けば、インデックス、画像、CMの区間は作り直します。自動生成した字幕は、頼み直すまで作りません。再生中のファイルは、インデックスを作り直すまで、シークできないことがあります",
+      "confirmTitle": "ライブラリの生成ファイルの削除",
+      "confirm": "本当に {{count}} 個の生成ファイル ({{size}}) を削除しますか？データディレクトリのlibraries/の下にあるファイルが対象です。この操作は元に戻すことができません。監査ログに残ります。",
+      "confirmPlaying": "削除した後にファイルを開けば、インデックス、画像、CMの区間は作り直します。自動生成した字幕は頼み直すまで作りません。再生中のファイルはインデックスを作り直すまで、シークできないことがあります。",
       "confirmButton": "削除",
       "cancel": "キャンセル",
       "cleared": "{{count}} 個のファイル ({{size}}) を消しました",
       "busy": "ほかの削除が終わっていません。時間をおいてやり直してください",
-      "clearError": "消せませんでした。時間をおいてやり直してください"
+      "clearError": "消せませんでした。時間をおいてやり直してください。"
     },
     "orphan": {
       "title": "DBにないファイル",
       "description": "録画を消すのに失敗したときや、インポートをやり直したときに、DBに記録のないファイルや、持ち主の録画がない生成ファイルのディレクトリが残ります。このインスタンスにマウントしたプールとデータディレクトリを確認し、残ったファイルとディレクトリを探して、選んだものを消します。録画中のファイル、つないでいる途中のファイル、書くか名前を変えて1時間以内のファイルは出しません",
       "search": "ファイルを検索",
-      "searchError": "探せませんでした。時間をおいてやり直してください",
+      "searchError": "探せませんでした。時間をおいてやり直してください。",
       "none": "DBにないファイルはありません",
       "selectAll": "すべて選択",
       "select": "{{name}} を選択",
@@ -2129,18 +2138,18 @@
       "dataDir": "データディレクトリ",
       "segmentDir": "(生成ファイルのディレクトリ)",
       "delete": "選択した {{count}} 件を削除",
-      "confirmTitle": "DBにないファイルを削除",
-      "confirm": "選んだ {{count}} 件を確認し直し、DBにないものを消します。元に戻せません。監査ログに残ります",
+      "confirmTitle": "DBにないファイルの削除",
+      "confirm": "本当に選択した {{count}} 件のファイルを削除しますか？確認し直し、DBにないものだけを削除します。この操作は元に戻すことができません。監査ログに残ります。",
       "confirmButton": "削除",
       "cancel": "キャンセル",
       "deleted": "{{deleted}} 件消しました (確認し直して消さなかったもの: {{skipped}} 件)",
-      "deleteError": "消せませんでした。時間をおいてやり直してください"
+      "deleteError": "消せませんでした。時間をおいてやり直してください。"
     },
     "rename": {
       "title": "録画ファイルの名前を変更",
       "description": "ファイル名のテンプレートを変えても、既存の録画ファイルは元の名前のままです。今のテンプレートで付け直すと名前が変わる録画を探し、元の名前と新しい名前を確認してから付け直します。インデックスや画像は、録画の名前によらない場所にあるので、移しません",
       "search": "変更する録画を検索",
-      "searchError": "探せませんでした。時間をおいてやり直してください",
+      "searchError": "探せませんでした。時間をおいてやり直してください。",
       "none": "付け直すと名前が変わる録画はありません",
       "name": "番組名",
       "files": "ファイル (今の名前 → 新しい名前)",
@@ -2152,7 +2161,7 @@
       "cancel": "キャンセル",
       "progress": "{{done}} / {{total}} 件",
       "done": "{{renamed}} 件を付け直しました (付け直さなかった録画: {{skipped}} 件、失敗: {{failed}} 件)",
-      "error": "付け直せませんでした。時間をおいてやり直してください"
+      "error": "付け直せませんでした。時間をおいてやり直してください。"
     },
     "system": {
       "failures": {
@@ -2166,7 +2175,7 @@
         "confirmTitle": "失敗の累計を 0 に戻す",
         "confirm": "「{{reason}}」の失敗の累計を 0 に戻し、最後に失敗した日時を消します。監視のアラートは、カウンターのリセットとして扱います。",
         "cancel": "キャンセル",
-        "resetError": "失敗の累計を 0 に戻せませんでした"
+        "resetError": "失敗の累計を 0 に戻せませんでした。時間をおいてやり直してください。"
       },
       "newRelease": "新しいバージョン {{version}} があります",
       "newReleaseBody": "動いているバージョンは {{current}} です。{{published}} に公開されました。",
@@ -2254,7 +2263,7 @@
       "jikkyoChannelsDescription": "放送局ごとに、コメントを流すニコニコ実況のチャンネルを決めます。同梱の対応表にない放送局や、対応表と違うチャンネルにしたい放送局に使います。空にすると、同梱の対応表に戻します。ほかのKotatsuのインスタンスには、10秒ほどで効きます",
       "jikkyoChannel": "実況のチャンネル（jk1など）",
       "jikkyoChannelBundled": "同梱の対応表のまま",
-      "jikkyoChannelInvalid": "jk1のように、jkと数字で書いてください",
+      "jikkyoChannelInvalid": "チャンネルの形式が正しくありません。jk1のように、jkと数字を入力してください",
       "syobocalChannel": "しょぼいカレンダーのChID",
       "annictChannel": "Annictのチャンネル",
       "lineup": {
@@ -2303,11 +2312,11 @@
       "newPassword": "新しいパスワード",
       "passwordReset": "{{username}}のパスワードを設定し直しました",
       "delete": "削除",
-      "deleteHelp": "{{username}}のアカウントと個人のデータを消します。録画、予約、ルールと監査ログは残ります。元に戻せません",
       "deleteConfirm": "確認のため、ユーザー名（{{username}}）を入力",
       "deleted": "{{username}}を削除しました",
       "close": "閉じる",
-      "deleteTitle": "ユーザーを削除"
+      "deleteTitle": "ユーザーの削除",
+      "deleteQuestion": "本当に{{username}}を削除しますか？アカウントと個人のデータが削除されます。録画、予約、ルールと監査ログは残ります。この操作は元に戻すことができません。"
     },
     "webhooks": {
       "title": "Webhook",
@@ -2332,9 +2341,9 @@
       "edit": "編集",
       "delete": "削除",
       "deleted": "{{name}}を削除しました",
-      "confirmDelete": "{{name}}を削除します。送り直しを待っている配信も取りやめます",
+      "confirmDelete": "本当に{{name}}を削除しますか？送り直しを待っている配信も取りやめます。",
       "close": "閉じる",
-      "deleteTitle": "Webhookを削除"
+      "deleteTitle": "Webhookの削除"
     },
     "audit": {
       "title": "監査ログ",
@@ -2355,7 +2364,7 @@
       "details": "詳細",
       "userAgent": "User-Agent: {{userAgent}}",
       "clientInfoAbsent": "IP アドレスと User-Agent の記録はありません。保持期間を過ぎると消えます。",
-      "moreError": "続きを読み込めませんでした。時間をおいてやり直してください"
+      "moreError": "続きを読み込めませんでした。時間をおいてやり直してください。"
     },
     "jobs": {
       "title": "ジョブ",
@@ -2475,10 +2484,10 @@
       "replace": "ダウンロードして置き換える",
       "cancel": "ダウンロードを中止",
       "delete": "削除",
-      "deleteTitle": "モデルを削除",
+      "deleteTitle": "モデルの削除",
       "deleteConfirm": {
-        "WHISPER": "書き起こしのモデルを消します。消すと、置き直すまで字幕を生成できません",
-        "VAD": "声のある区間のモデルを消します。消しても字幕は生成できますが、時刻を声に合わせません"
+        "WHISPER": "本当に書き起こしのモデルを削除しますか？置き直すまで字幕を生成できません。",
+        "VAD": "本当に声のある区間のモデルを削除しますか？削除しても字幕は生成できますが、時刻を声に合わせません。"
       }
     },
     "logs": {
@@ -2627,7 +2636,7 @@
       "webPush": "Web Pushの送り手",
       "webPushSubject": "送り手の連絡先",
       "webPushSubjectHelp": "プッシュ通知のサービス（GoogleやAppleなど）に示す連絡先です。mailto:かhttps://で書きます。送り方に問題があるときに、サービスがここに連絡します。空にすると、KotatsuのリポジトリのURLを示します",
-      "webPushSubjectInvalid": "空白を含まない、mailto:かhttps://で始まる形で書いてください",
+      "webPushSubjectInvalid": "連絡先の形式が正しくありません。mailto:かhttps://で始まる連絡先を、空白を入れずに入力してください",
       "postProcessing": "後処理",
       "thumbnailPreviews": "シークバーのプレビュー画像を作る",
       "thumbnailPreviewsHelp": "録画が終わったら、シークバーに出す小さな画像を作ります。性能の低いマシンでは、切ると代表画像だけを作り、負荷を減らせます。切っても、作った画像は消しません",
@@ -2639,7 +2648,7 @@
         "enable": "{{kind}}を決めた時間帯にだけ始める",
         "start": "{{kind}}を始める時間帯の始まり",
         "end": "{{kind}}を始める時間帯の終わり",
-        "same": "始まりと終わりを同じにはできません",
+        "same": "始まりと終わりが同じです。違う時刻にしてください",
         "kind": {
           "TRANSCODE": "録画の変換",
           "CM_DETECT": "CMの区間の見分け",
@@ -2695,11 +2704,11 @@
       "servicePlaceholder": "放送局を選択",
       "add": "追加",
       "remove": "削除",
-      "confirmRemove": "{{name}}をタイムシフトから外します。録ったバッファは消えます",
+      "confirmRemove": "本当に{{name}}をタイムシフトから削除しますか？録ったバッファも削除されます。",
       "whileWatching": "視聴中の放送局",
       "whileWatchingLabel": "ライブ視聴している間だけ録る",
       "whileWatchingHelp": "上で選んでいない放送局でも、ライブ視聴を始めてから受信した分を遡れるようにします。視聴が終わると録るのをやめ、5分後にバッファを消します。録っている間は、タイムシフト用のディレクトリを使います（地上波は1時間で約7.5GB）",
-      "removeTitle": "タイムシフトから削除"
+      "removeTitle": "タイムシフトからの削除"
     },
     "storage": {
       "title": "保存先",
@@ -2718,7 +2727,7 @@
       "text": "置き換える文字",
       "add": "追加",
       "remove": "削除",
-      "textInvalid": "1〜{{max}} 文字で入れてください",
+      "textInvalid": "空か、{{max}} 文字より長くなっています。1〜{{max}} 文字で入力してください",
       "collected": "集めた未登録の外字",
       "collectedHelp": "字幕の文を取り出した録画と、家族が見ている画面の字幕と文字スーパーに出た、置き換えられなかった外字を、出た回数の多い順に出します。置き換える文字を書いて、まとめて登録できます。登録した外字は、この一覧から消えます",
       "collectedEmpty": "未登録の外字は集まっていません",
@@ -2735,8 +2744,8 @@
       "backfillWaiting_other": "（うち {{count}} 本はジョブを待っています）",
       "backfillRun": "取り出すジョブを入れる",
       "backfillQueued_other": "{{count}} 本の録画のジョブを入れました",
-      "removeTitle": "外字の登録を削除",
-      "removeConfirm": "「{{text}}」への置き換えを削除します。同梱のテーブルにある外字はその文字に戻ります"
+      "removeTitle": "外字の登録の削除",
+      "removeConfirm": "本当に「{{text}}」への置き換えを削除しますか？同梱のテーブルにある外字はその文字に戻ります。"
     },
     "retention": {
       "title": "保持期間",
@@ -2759,27 +2768,28 @@
       "recipientsHelp": "ageの公開鍵（age1で始まる文字列）で暗号化します。どれか1つの秘密鍵があれば戻せます。公開鍵と秘密鍵はage-keygenで作り、秘密鍵はこのサーバーの外に置いてください。公開鍵を登録していなければ、定期のバックアップはしません",
       "noRecipients": "まだ登録していません",
       "recipientLabel": "公開鍵を追加",
-      "recipientInvalid": "age1で始まる公開鍵を入れてください",
+      "recipientInvalid": "公開鍵の形式が正しくありません。age1で始まる公開鍵を入力してください",
       "add": "追加",
       "remove": "削除",
       "schedule": "間隔と世代",
       "scheduleHelp": "バックアップ先のディレクトリは、nekonoteの設定ファイルのbackup.dir（KOTATSU_BACKUP_DIR）で決めます。バックアップしたら、残す世代の数より古いファイルを消します",
       "intervalHours": "バックアップの間隔（時間）",
       "generations": "残す世代の数",
-      "removeTitle": "公開鍵を削除",
-      "removeConfirm": "{{key}}を削除します。次のバックアップから暗号化に使いません",
-      "removeLastConfirm": "{{key}}を削除します。公開鍵がなくなるので、定期のバックアップは止まります"
+      "removeTitle": "公開鍵の削除",
+      "removeConfirm": "本当に{{key}}を削除しますか？次のバックアップから暗号化に使いません。",
+      "removeLastConfirm": "本当に{{key}}を削除しますか？公開鍵がなくなるので、定期のバックアップは止まります。"
     },
     "integrations": {
       "title": "連携",
       "summary": "MCPのクライアントとの連携と、DiscordやSlackなどに通知を送るWebhookを設定します",
       "register": "登録",
       "issueLink": "{{name}}で発行する",
-      "deleteAppTitle": "クライアントの登録を削除",
+      "deleteAppTitle": "クライアントの登録の削除",
       "deleteApp": "削除",
-      "deleteAppConfirm": "{{name}}のクライアントの登録を削除します。もう一度使うには、クライアントIDとシークレットを登録し直してください",
+      "deleteAppConfirm": "本当に{{name}}のクライアントの登録を削除しますか？もう一度使うには、クライアントIDとシークレットを登録し直してください。",
       "deleteToken": "削除",
-      "deleteTokenConfirm": "{{name}}を削除します。もう一度使うには、登録し直してください"
+      "deleteTokenConfirm": "本当に{{name}}を削除しますか？もう一度使うには、登録し直してください。",
+      "deleteTokenTitle": "トークンの削除"
     },
     "issuedStreamUrls": {
       "title": "発行された外部プレイヤーのURL",
@@ -2821,11 +2831,11 @@
       "disconnected": "Google Driveの接続を解除しました",
       "callbackErrors": {
         "google_expired": "接続の期限が切れました。もう一度接続してください",
-        "google_mismatch": "この端末で始めた接続ではないので、受け付けませんでした。もう一度接続してください",
+        "google_mismatch": "この端末で始めた接続ではないので、受け付けませんでした。もう一度接続してください。",
         "google_denied": "Googleで接続を拒否したか、Google Driveの読み取りを許さなかったので、接続しませんでした",
-        "google_no_refresh_token": "Googleがリフレッシュトークンを返さなかったので、接続しませんでした。もう一度接続してください",
+        "google_no_refresh_token": "Googleがリフレッシュトークンを返さなかったので、接続しませんでした。もう一度接続してください。",
         "google_unavailable": "クライアントの登録が消えたので、接続できませんでした",
-        "google_failed": "接続できませんでした。クライアントIDとシークレットを確認して、やり直してください"
+        "google_failed": "接続できませんでした。クライアントIDとシークレットを確認して、やり直してください。"
       },
       "folders": {
         "title": "ライブラリとして見せるフォルダ",
@@ -2835,7 +2845,7 @@
         "remove": "登録を解除",
         "top": "ドライブ",
         "noSubfolders": "この中にフォルダはありません",
-        "error": "フォルダを読めませんでした",
+        "error": "フォルダを読めませんでした。時間をおいてやり直してください。",
         "cancel": "キャンセル",
         "chooseHint": "フォルダを開くと、選べます",
         "choose": "「{{name}}」をライブラリにする",
@@ -2847,15 +2857,15 @@
         "rename": "名前を変更",
         "renamed": "ライブラリの名前を変えました",
         "problem": {
-          "format": "英小文字、数字、-、_ だけの、英小文字か数字で始まる63文字までの名前にしてください",
-          "taken": "ほかのライブラリと同じ名前です"
+          "format": "名前の形式が正しくありません。英小文字、数字、-、_ だけの、英小文字か数字で始まる63文字までの名前にしてください",
+          "taken": "ほかのライブラリと同じ名前です。別の名前にしてください"
         },
         "removeTitle": "フォルダの登録を解除",
         "removeConfirm": "{{name}}をライブラリから外します。Google Driveのファイルは消えません",
         "renameTitle": "ライブラリの名前を変更"
       },
       "disconnectConfirm": "Google Driveとの接続を解除します。選んだフォルダの登録も解除され、ライブラリから見られなくなります",
-      "deleteAppConfirm": "クライアントの登録を削除します。Google Driveとの接続と、選んだフォルダの登録も解除されます"
+      "deleteAppConfirm": "本当にクライアントの登録を削除しますか？Google Driveとの接続と、選んだフォルダの登録も解除されます。"
     },
     "dramaRecords": {
       "title": "Simklへの記録",
@@ -2875,7 +2885,7 @@
     "description": "以下のURLをVLCやmpvなどのプレイヤーで開くことで再生できます。URLの有効期限は {{until}} までです。",
     "copy": "コピー",
     "copied": "コピーしました",
-    "error": "URLを発行できませんでした"
+    "error": "URLを発行できませんでした。時間をおいてやり直してください。"
   },
   "timeZone": {
     "tokyo": "日本時間",
@@ -2883,7 +2893,7 @@
   },
   "remote": {
     "title": "リモコン",
-    "error": "再生中のプレイヤーを読み込めませんでした",
+    "error": "再生中のプレイヤーを読み込めませんでした。時間をおいてやり直してください。",
     "empty": "ほかの端末で再生しているプレイヤーはありません",
     "emptyHint": "同じアカウントでログインしたほかの端末で、ライブ視聴か録画の再生を開くと、ここから操作できます",
     "unknownDevice": "不明な端末",
@@ -2906,7 +2916,7 @@
       "recording": "録画",
       "servicePlaceholder": "放送局を選択",
       "recordingPlaceholder": "番組名で録画を検索",
-      "searchError": "録画を探せませんでした",
+      "searchError": "録画を探せませんでした。時間をおいてやり直してください。",
       "noRecordings": "一致する録画はありません",
       "search": "録画を検索"
     }
@@ -2917,18 +2927,18 @@
     "empty": "キャプチャはまだありません",
     "emptyHint": "視聴画面のカメラのボタンか s キーで撮ると、ここに残り、撮ったユーザーだけがどの端末からも見られます。",
     "noMatch": "合うキャプチャはありません",
-    "loadError": "キャプチャを読めませんでした",
+    "loadError": "キャプチャを読めませんでした。時間をおいてやり直してください。",
     "unavailable": "このサーバーは、データディレクトリを設定していないので、キャプチャを残せません",
-    "actionError": "画像を読めませんでした",
-    "deleteError": "キャプチャを消せませんでした",
+    "actionError": "画像を読めませんでした。時間をおいてやり直してください。",
+    "deleteError": "キャプチャを消せませんでした。時間をおいてやり直してください。",
     "save": "保存",
     "copy": "コピー",
     "delete": "削除",
     "openRecording": "録画を開く",
     "playFrom": "撮った場面から再生",
     "noMatchHint": "別の語で検索してください",
-    "deleteTitle": "キャプチャを削除",
-    "deleteConfirm": "{{name}}のキャプチャを削除します。元に戻せません"
+    "deleteTitle": "キャプチャの削除",
+    "deleteConfirm": "本当に{{name}}のキャプチャを削除しますか？この操作は元に戻すことができません。"
   },
   "oauth": {
     "title": "アプリの連携",
@@ -2964,14 +2974,14 @@
     "errorQuota": "端末の空きが足りないため、保存できませんでした",
     "errorBusy": "ほかのタブでこの録画を保存しています",
     "errorInterrupted": "保存が止まりました。次に Kotatsu を開いたときに、続きから保存します",
-    "errorFailed": "保存できませんでした。時間をおいてやり直してください",
+    "errorFailed": "保存できませんでした。時間をおいてやり直してください。",
     "playSaved": "オフライン再生",
     "remove": "端末から削除",
     "savedSize": "端末に保存しました（{{size}}）",
     "notFound": "この録画は、端末に保存されていません",
     "offlineLink": "端末に保存した録画を見る",
     "removeAction": "削除",
-    "removeConfirm": "この端末に保存した録画を削除します。サーバーの録画は消えません"
+    "removeConfirm": "本当にこの端末に保存した録画を削除しますか？サーバーの録画は残ります。"
   },
   "anime": {
     "episode": "第{{number}}話",
@@ -3004,7 +3014,7 @@
       "WATCHING": "見てる",
       "WANNA_WATCH": "見たい"
     },
-    "loadError": "作品を読み込めませんでした",
+    "loadError": "作品を読み込めませんでした。時間をおいてやり直してください。",
     "disabled": "管理者がアニメの連携を有効にしていません",
     "notConnected": "AnnictかAniListと連携していません",
     "connect": "アカウントの連携を開く",
@@ -3065,7 +3075,7 @@
       "already": "記録済みです",
       "notConnected": "AnnictかAniListと連携していません",
       "unavailable": "管理者が記録先との連携を無効にしています",
-      "failed": "記録できませんでした",
+      "failed": "記録できませんでした。時間をおいてやり直してください。",
       "recorded": "{{destination}}に記録しました",
       "rejected": "{{destination}}に記録できませんでした（{{reason}}）",
       "queued": "{{destination}}にまだ送れていません。後で送り直し、結果は通知します"
@@ -3113,10 +3123,10 @@
     "statusHelp": "すでに「見た」の作品は「見てる」に戻しません。ただし、第1話なら戻します（分割2クールなど）",
     "callbackErrors": {
       "expired": "連携の期限が切れました。もう一度連携してください",
-      "mismatch": "この端末で始めた連携ではないので、受け付けませんでした。もう一度連携してください",
+      "mismatch": "この端末で始めた連携ではないので、受け付けませんでした。もう一度連携してください。",
       "denied": "記録先で連携を拒否したので、連携しませんでした",
       "unavailable": "管理者が連携を無効にしたので、連携できませんでした",
-      "failed": "連携できませんでした。時間をおいてやり直してください"
+      "failed": "連携できませんでした。時間をおいてやり直してください。"
     },
     "notifyTitle": "見たいリストの放送の通知",
     "notifyWishlist": "見たいリストの作品の放送を通知する",
@@ -3135,7 +3145,7 @@
       "button": "作品を変更",
       "help": "番組名から読んだ作品名の番組を、すべてこの作品に結びつけます。反映は次の照合を待ちます。",
       "series": "TMDBの作品のIDかURL",
-      "invalid": "TMDBの作品のIDかURL（/tv/の後に数字）を入れてください",
+      "invalid": "TMDBの作品のIDかURLとして読めません。IDか、/tv/の後に数字のあるURLを入力してください",
       "save": "結びつける",
       "exclude": "結びつけない",
       "reset": "検索に戻す",
@@ -3147,7 +3157,7 @@
         "WATCHING": "見ている",
         "WANNA_WATCH": "見たい"
       },
-      "loadError": "作品を読み込めませんでした",
+      "loadError": "作品を読み込めませんでした。時間をおいてやり直してください。",
       "disabled": "管理者がTMDBとの連携を有効にしていません",
       "empty": "作品はありません",
       "emptyHint": "番組の詳細か録画の詳細の「視聴管理に追加」で追加した作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
@@ -3342,7 +3352,7 @@
     "generatedLicense": "このパッケージはライセンスの文書を含まないので、package.jsonが宣言するライセンス（MIT）と著作者から文書を示しています",
     "inRepository": "ライセンスと著作権表示は、リンク先のファイルに残しています",
     "inImage": "ライセンスの文書とソースの入手先は、イメージの /usr/share/doc/kotatsu/third-party/ と、Debianのパッケージの /usr/share/doc/ に置いています",
-    "loadFailed": "読み込めませんでした",
+    "loadFailed": "読み込めませんでした。時間をおいてやり直してください。",
     "dataSources": "外部のデータ",
     "tmdb": "ドラマの作品とエピソードの情報は、管理者が連携を有効にしたときだけ、TMDBから取得します。"
   },
@@ -3361,7 +3371,7 @@
     "emptyDirectoryHint": "拡張子が .ts、.m2ts、.mts のファイルと、フォルダだけを出します",
     "notFound": "ライブラリかフォルダが見つかりません",
     "badRequest": "開く場所か検索の語が正しくありません",
-    "error": "ライブラリを読めませんでした",
+    "error": "ライブラリを読めませんでした。時間をおいてやり直してください。",
     "kind": {
       "pool": "保存先",
       "folder": "フォルダ",

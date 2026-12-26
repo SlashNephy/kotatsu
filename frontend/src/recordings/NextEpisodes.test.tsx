@@ -84,7 +84,10 @@ describe('続きの放送 (#1564)', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: '霧笛の港 #4を録画予約' })[0]!);
 
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '予約できませんでした');
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '予約できませんでした。時間をおいてやり直してください。',
+    );
     expect(screen.queryByText('録画予約済み')).toBeNull();
     expect(screen.getAllByRole('button', { name: '霧笛の港 #4を録画予約' })).toHaveLength(2);
   });

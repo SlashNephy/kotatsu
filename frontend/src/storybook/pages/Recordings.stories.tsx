@@ -185,7 +185,7 @@ export const Deleted: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: '選択した1件を削除' }));
     // 確認のダイアログは、Story の外 (ポータル) に出る。
     const dialog = await within(document.body).findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: '選択した1件を削除' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: '削除' }));
     await expect(await canvas.findByRole('status')).toBeVisible();
   },
 };

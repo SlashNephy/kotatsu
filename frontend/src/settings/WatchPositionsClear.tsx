@@ -63,13 +63,13 @@ export function WatchPositionsClear() {
         title={t('settings.account.watchPositionsClearTitle')}
       >
         <Stack>
-          <Text size="sm">{t('settings.account.watchPositionsHelp')}</Text>
+          <Text size="sm">{t('settings.account.watchPositionsClearConfirm')}</Text>
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setConfirming(false)}>
               {t('reservations.cancel')}
             </Button>
             <Button color="red" loading={inFlight} onClick={clear}>
-              {t('settings.account.watchPositionsClear')}
+              {t('settings.account.delete')}
             </Button>
           </Group>
         </Stack>

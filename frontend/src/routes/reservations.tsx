@@ -760,7 +760,7 @@ function Reservations({
               disabled={targets.length === 0}
               onClick={removeMany}
             >
-              {t('reservations.deleteSelected', { count: targets.length })}
+              {t('reservations.delete')}
             </Button>
           </Group>
         </Stack>
