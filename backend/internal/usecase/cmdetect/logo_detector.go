@@ -33,7 +33,7 @@ const (
 	// バージョン 6 で、番組のウィンドウの端を、近くの無音の境目に寄せるようにした (#1506)。
 	// バージョン 7 で、セグメントが分かれた録画にも、録画全体で番組のウィンドウを置くようにした (#1506)。
 	// バージョン 8 で、ロゴを出したままの番宣、CM のあいだの提供、録画の先頭の CM と番組の始まりの規則を足した (#2168)。
-	// バージョン 9 で、ファイルの途中の 10 秒を超える時刻の空きを、詰めずに区間の時刻に含めるようにした。
+	// バージョン 9 で、録画の途切れた区間 (Input.Gaps) に当たる時刻の飛びを、詰めずに区間の時刻に含めるようにした。
 	LogoDetectorName    = "logo"
 	logoDetectorVersion = 9
 	// ffprobeCommand は、PATH から探す ffprobe のコマンドの名前。FFmpeg に付いてくる。
@@ -49,17 +49,6 @@ const (
 	// missingGap は、映像の欠けとみなすフレームの時刻の空き (#1508)。放送では静止した場面でもフレームは途切れないので、
 	// これだけ空いた所は、元の TS で映像をデコードできなかった所である。
 	missingGap = time.Second
-	// maxTimeGap は、時刻が先へ飛んだとみなす空きの上限 (秒)。PTS の一周 (33 ビット) の半分で、ts.PTSDiff が先へ進んだとみなす差と同じ。
-	// 時刻が戻ると、FFmpeg は一周したとみなして一周の分を足すことがあり、そのときの空きはこれより長く見える。
-	maxTimeGap = float64(1<<32) / ts.PTSClock
-	// maxTimeDisorder は、時刻が戻ったとみなさない差の上限 (秒)。FFmpeg 9.1 が時刻の戻りを詰め始める差に合わせる。
-	maxTimeDisorder = 0.1
-	// maxTimeDetour は、一時だけ飛んだ時刻が元に戻るのを探す長さの上限。時刻が何度も飛ぶ壊れたファイルでも、探すのに時間を掛けすぎないようにする。
-	maxTimeDetour = 10 * time.Minute
-	// lostPerDetour と maxTimeLost は、一時だけ飛んだ時刻が元に戻るまでに、フレームが欠けたとみなす時間の上限を決める。上限は、飛んだ幅の
-	// lostPerDetour 倍で、missingGap から maxTimeLost までに収める。広げすぎると、録画が途切れた後で時刻が戻った所を、一時だけの乱れと取り違える。
-	lostPerDetour = 0.1
-	maxTimeLost   = 10 * time.Second
 )
 
 // errLogoUnusable は、その録画ではロゴを使えないことを表す。今の見分け方 (FFmpegDetector) で見分け直す。
@@ -276,10 +265,11 @@ func (d *LogoDetector) decide(material *Material, program *Program, report *Repo
 	report.Missing = totalLength(result.missing) + result.edgeMissing
 	ratio := cmRatio(clipSections(result.sections, result.scope), clipSections(result.missing, result.scope), result.scope.End-result.scope.Start)
 	if ratio < maxCMRatio {
-		return shiftSections(result.sections, material.playbackShift()), result.duration, nil
+		return shiftSections(material.recordedSections(result.sections), material.playbackShift()), result.duration, nil
 	}
 
-	return nil, result.duration, fmt.Errorf("%w: %.0f%% of the recording was detected as CM (%s)", errLogoUnusable, ratio*100, result.detail(d.params))
+	// 見分け直した結果の割合は、映像のある長さで割る。途切れた時間を含めると、割合が小さく出る。
+	return nil, result.duration - material.gapLength(), fmt.Errorf("%w: %.0f%% of the recording was detected as CM (%s)", errLogoUnusable, ratio*100, result.detail(d.params))
 }
 
 // playbackShift は、最初のフレームからの時間に足すと、再生の時間 (録画のインデックスの最初の I フレームを 0 にした時間) になる量 (秒) を返す (#1811)。
@@ -484,57 +474,6 @@ func missingSections(times []float64, fps float64) []Section {
 	return out
 }
 
-// alignTimes は、ファイルの時刻のままのフレームの時刻 raw (秒) から、区間を出すのに使う時刻を返す。fps は、raw のフレームレート。
-// 先への空きは、録画が途切れた時間なので、そのまま残す (CM の区間は、途切れた時間も含めて数える。設計書 6.1)。
-// 時刻が戻った所は、前のフレームの続きとみなして詰める。時刻が一時だけ飛んで元に戻る所は、その間のフレームだけを続きとみなす。
-// 壊れた時刻が少しあるだけで、その後の時刻がすべてずれるのを防ぐためである。
-func alignTimes(raw []float64, fps float64) []float64 {
-	out := make([]float64, 0, len(raw))
-	// shift は、ファイルの時刻に足して、区間を出すのに使う時刻にする量。previous は、前のフレームのファイルの時刻 (壊れていれば、前のフレームの続きとみなした時刻)。
-	shift, previous := 0.0, 0.0
-	// broken は、時刻が壊れているとみなすフレームの終わり。
-	broken := 0
-	for i, t := range raw {
-		if i > 0 && i >= broken {
-			gap := t - previous
-			if gap < -maxTimeDisorder || gap > 1/fps+maxTimeDisorder {
-				broken = brokenUntil(raw, i, previous, fps)
-			}
-			if i >= broken && (gap < -maxTimeDisorder || gap > maxTimeGap) {
-				shift = out[i-1] + 1/fps - t
-			}
-		}
-		if i < broken {
-			t = previous + 1/fps
-		}
-		out = append(out, t+shift)
-		previous = t
-	}
-
-	return out
-}
-
-// brokenUntil は、i 番目のフレームで previous から飛んだ時刻が、maxTimeDetour のうちに previous の続きへ戻るなら、戻ったフレームの番号を返す。
-// 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比較する。間のフレームが欠けることもあるので、
-// 上限 lost より短い遅れは、フレームが欠けた時間とみなす。
-func brokenUntil(raw []float64, i int, previous, fps float64) int {
-	limit := min(len(raw), i+int(maxTimeDetour.Seconds()*fps))
-	lost := min(max(math.Abs(raw[i]-previous)*lostPerDetour, missingGap.Seconds()), maxTimeLost.Seconds())
-	for j := i + 1; j < limit; j++ {
-		elapsed := float64(j-i+1) / fps
-		since := raw[j] - previous
-		step := raw[j] - raw[j-1]
-		// 先へ飛んだときは、時刻が前のフレームより戻った所だけを、戻ったとみなす。前へ戻ったときは、時刻がもう一度飛んだ所だけを、
-		// 戻ったとみなす。フレームの間が一定でない映像では、戻ったままの時刻が、見込む時刻に少しずつ追いつくことがある。
-		returned := step < -maxTimeDisorder || (raw[i] < previous && step > 1/fps+maxTimeDisorder)
-		if returned && since >= elapsed-maxTimeDisorder && since < elapsed+lost {
-			return j
-		}
-	}
-
-	return i
-}
-
 // Material は、1 つのファイルをロゴで見分けた材料 (#1507)。数値だけなので、DB に残して、読み直さずに判定し直せる。
 type Material struct {
 	// Fps は、フレームレート。Duration は、ffprobe で読んだファイルの長さ (分からなければ 0)。
@@ -551,6 +490,10 @@ type Material struct {
 	bounds         []boundary
 	boundsDuration float64
 	offset         float64
+	// Gaps は、読んだときに渡された、録画の途切れた区間 (Input.Gaps)。今の録画の途切れた区間と違えば、材料を使わずに読み直す。
+	Gaps []Section
+	// jumps は、Gaps に対応する時刻の飛び。対応付けられなければ空で、Times は、FFmpeg が 10 秒を超える飛びと戻りを詰めた時刻になる。
+	jumps []gapJump
 }
 
 // measure は、ロゴを学習し、全フレームを計測して、材料を返す。ロゴを学習できなければ、errLogoUnusable を包んで返す。
@@ -594,17 +537,7 @@ func (d *LogoDetector) measure(ctx context.Context, input *Input, video *videoIn
 			sig, sigErr = d.signalsOf(signalsCtx, &quiet)
 		})
 	}
-	// 全フレームのロゴの枠を切り出して計測する。切り出しは exact=1 にする。付けないと、yuv420p で奇数の位置が丸められ、細い縁の一致が崩れる。
-	pre, filter := cropFilter(template.Crop, scale)
-	c := template.Crop
-	measures := []logo.Measure{}
-	// FFmpeg は、既定では 10 秒を超える時刻の空きを詰める。無音の境目は -copyts で読むので、詰めるとロゴの時刻と食い違う。
-	// ファイルの時刻のまま読み (-copyts)、始まりだけを 0 に寄せて (-start_at_zero)、詰めるかどうかは alignTimes で決める。
-	// 学習 (learnBands) には付けない。学習は時刻を使わず、空きを残すと、fps フィルターが空きを直前のフレームの複製で埋めて、学習が偏る。
-	pre = append(pre, "-copyts", "-start_at_zero")
-	raw, err := d.frames(ctx, input, pre, filter, c.W*c.H, input.Progress, func(buf []byte) {
-		measures = append(measures, template.Measure(&logo.Gray{Width: c.W, Height: c.H, Pix: buf}))
-	})
+	frames, err := d.measureFrames(ctx, input, video, template, scale)
 	if err != nil {
 		cancelSignals()
 		wg.Wait()
@@ -612,24 +545,10 @@ func (d *LogoDetector) measure(ctx context.Context, input *Input, video *videoIn
 		return nil, err
 	}
 	wg.Wait()
-	// フレームと時刻は順番で照合するので、数が合わなければ、対応がずれている (#1505 の H)。
-	if len(raw) != len(measures) {
-		return nil, fmt.Errorf("%w: %d frames but %d timestamps", errLogoUnusable, len(measures), len(raw))
-	}
-	if len(raw) == 0 {
-		return nil, ErrNoVideo
-	}
-	// 縮める映像では、参照されないフレームをデコードしないので、計測したフレームレートは映像のフレームレートと違う。区間を出すときのウィンドウやならしは、
-	// フレームの数で数えるので、計測したフレームレートを使う。
-	fps := video.fps
-	if scale > 1 {
-		fps = measuredRate(raw, video.fps)
-	}
-	times := alignTimes(raw, fps)
 
 	material := &Material{
-		Fps: fps, Duration: video.duration, Corner: learned.Corner, Box: learned.Box, Times: times, Measures: measures,
-		bounds: nil, boundsDuration: 0, offset: 0,
+		Fps: frames.fps, Duration: video.duration, Corner: learned.Corner, Box: learned.Box, Times: frames.times, Measures: frames.measures,
+		bounds: nil, boundsDuration: 0, offset: 0, Gaps: input.Gaps, jumps: frames.jumps,
 	}
 	// 止められたときだけは、止める。
 	if ctx.Err() != nil {
@@ -638,10 +557,70 @@ func (d *LogoDetector) measure(ctx context.Context, input *Input, video *videoIn
 	if sig != nil && sigErr == nil {
 		material.bounds, material.boundsDuration = boundaries(sig), sig.duration
 		// 今の見分け方の基準 (sig.origin) と、最初のフレームの PTS の差でそろえる。
-		material.offset = signalOffset(video.firstFrame, sig.origin, times[0])
+		material.offset = signalOffset(video.firstFrame, sig.origin, frames.times[0])
 	}
 
 	return material, nil
+}
+
+// measuredFrames は、全フレームを計測した結果。jumps は、録画の途切れた区間に対応する時刻の飛び。
+type measuredFrames struct {
+	times    []float64
+	measures []logo.Measure
+	fps      float64
+	jumps    []gapJump
+}
+
+// measureFrames は、全フレームのロゴの枠を切り出して計測する。
+//
+// FFmpeg は、既定では 10 秒を超える先への時刻の飛びと、時刻の戻りを詰める。録画の途切れまで詰めると、途切れの後の区間が途切れの分だけ早くなり、
+// ファイルの時刻のまま (-copyts) 読む無音の境目とも食い違う。そこで、途切れた区間 (input.Gaps) のある録画は、ファイルの時刻のまま読み、
+// 時刻の飛びがすべて途切れた区間に対応するときだけ、その時刻を使う。対応しない飛びか戻りがあれば、途切れのない録画と同じく、FFmpeg に詰めさせて読み直す。
+func (d *LogoDetector) measureFrames(ctx context.Context, input *Input, video *videoInfo, template *logo.Template, scale int) (*measuredFrames, error) {
+	if len(input.Gaps) > 0 {
+		frames, err := d.readFrames(ctx, input, video, template, scale, "-copyts", "-start_at_zero")
+		if err != nil {
+			return nil, err
+		}
+		if jumps, ok := matchGaps(frames.times, input.Gaps); ok {
+			frames.jumps = jumps
+
+			return frames, nil
+		}
+	}
+
+	return d.readFrames(ctx, input, video, template, scale)
+}
+
+// readFrames は、全フレームのロゴの枠を切り出して計測する。options は、FFmpeg の入力の前に足す引数。
+func (d *LogoDetector) readFrames(
+	ctx context.Context, input *Input, video *videoInfo, template *logo.Template, scale int, options ...string,
+) (*measuredFrames, error) {
+	// 切り出しは exact=1 にする。付けないと、yuv420p で奇数の位置が丸められ、細い縁の一致が崩れる。
+	pre, filter := cropFilter(template.Crop, scale)
+	c := template.Crop
+	measures := []logo.Measure{}
+	times, err := d.frames(ctx, input, append(pre, options...), filter, c.W*c.H, input.Progress, func(buf []byte) {
+		measures = append(measures, template.Measure(&logo.Gray{Width: c.W, Height: c.H, Pix: buf}))
+	})
+	if err != nil {
+		return nil, err
+	}
+	// フレームと時刻は順番で照合するので、数が合わなければ、対応がずれている (#1505 の H)。
+	if len(times) != len(measures) {
+		return nil, fmt.Errorf("%w: %d frames but %d timestamps", errLogoUnusable, len(measures), len(times))
+	}
+	if len(times) == 0 {
+		return nil, ErrNoVideo
+	}
+	// 縮める映像では、参照されないフレームをデコードしないので、計測したフレームレートは映像のフレームレートと違う。区間を出すときのウィンドウやならしは、
+	// フレームの数で数えるので、計測したフレームレートを使う。
+	fps := video.fps
+	if scale > 1 {
+		fps = measuredRate(times, video.fps)
+	}
+
+	return &measuredFrames{times: times, measures: measures, fps: fps, jumps: []gapJump{}}, nil
 }
 
 // learnBands は、学習のキーフレームの上下の帯を読み、縁の向きを積算して返す。scale が 1 より大きければ、フレームを scale 分の 1 に縮めてから帯を切り出す。
@@ -902,7 +881,7 @@ func (m *Material) combine(intervals []logo.Interval, head float64) []Section {
 	sections := []Section{}
 	// NaN に足しても NaN のままなので、分からないことは変わらない。
 	head += m.offset
-	for _, s := range combineSections(m.bounds, m.boundsDuration, shown, head) {
+	for _, s := range combineSections(m.bounds, m.boundsDuration, shown, m.gapSpans(m.offset), head) {
 		start, end := max(s.start-origin, 0), min(s.end-origin, last)
 		if end > start {
 			sections = append(sections, Section{Start: seconds(start), End: seconds(end)})

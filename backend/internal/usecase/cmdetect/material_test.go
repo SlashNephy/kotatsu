@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
-	"slices"
 	"testing"
 	"time"
 
@@ -97,84 +96,52 @@ func TestDecodeMaterialsRejects(t *testing.T) {
 	}
 }
 
-// TestMaterialsKeepLongGaps は、int32 のマイクロ秒 (約 2147 秒) に収まらない時刻の空きも、書いて読み戻すと元のままになることを確認する。
-func TestMaterialsKeepLongGaps(t *testing.T) {
+// TestMaterialsKeepGaps は、録画の途切れた区間と、int32 のマイクロ秒 (約 2147 秒) に収まらない時刻の飛びも、書いて読み戻すと元のままになり、
+// 区間の時刻も同じになることを確認する。
+func TestMaterialsKeepGaps(t *testing.T) {
 	t.Parallel()
 
 	const longest = 2147.483647
 	tests := []struct {
 		name  string
 		times []float64
+		gaps  []cmdetect.Section
 	}{
-		{name: "int32 に収まる最も長い空き", times: []float64{0, 1, 1 + longest, 2 + longest}},
-		{name: "int32 を 1 マイクロ秒超える空き", times: []float64{0, 1, 1 + longest + 1e-6, 2 + longest}},
-		{name: "半日の空きが 2 回", times: []float64{0.5, 43200.5, 43201.5, 86401.5}},
+		{name: "int32 に収まる最も長い飛び", times: []float64{0, 1, 1 + longest, 2 + longest}, gaps: gapsOf([2]float64{2, longest})},
+		{name: "int32 を 1 マイクロ秒超える飛び", times: []float64{0, 1, 1 + longest + 1e-6, 2 + longest}, gaps: gapsOf([2]float64{2, longest})},
+		{name: "半日の飛びが 2 回", times: []float64{0.5, 43200.5, 43201.5, 86401.5}, gaps: gapsOf([2]float64{2, 43199}, [2]float64{43203, 86400})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			end := tt.times[len(tt.times)-1] + 1
-			data, err := cmdetect.EncodeMaterials([]cmdetect.SegmentMaterial{{Path: "main/a.m2ts#1", Material: &cmdetect.Material{
-				Fps: 1, Duration: time.Duration(end * float64(time.Second)), Corner: logo.TopRight, Box: logo.Box{X: 0, Y: 0, W: 1, H: 1},
+			m := cmdetect.WithGaps(&cmdetect.Material{
+				Fps: 1, Duration: time.Second, Corner: logo.TopRight, Box: logo.Box{X: 0, Y: 0, W: 1, H: 1},
 				Times: tt.times, Measures: make([]logo.Measure, len(tt.times)),
-			}}})
+			}, tt.gaps)
+			data, err := cmdetect.EncodeMaterials([]cmdetect.SegmentMaterial{{Path: "main/a.m2ts#1", Material: m}})
 			require.NoError(t, err)
-			got, err := cmdetect.DecodeMaterials(data)
+			decoded, err := cmdetect.DecodeMaterials(data)
 			require.NoError(t, err)
-			assert.InDeltaSlice(t, tt.times, got[0].Material.Times, 1e-6)
+			got := decoded[0].Material
+			assert.InDeltaSlice(t, tt.times, got.Times, 1e-6)
+			assert.Equal(t, tt.gaps, got.Gaps)
+			sections := [][2]float64{{0, tt.times[len(tt.times)-1]}}
+			want := cmdetect.RecordedSections(m, sections)
+			assert.InDelta(t, want[0][1], cmdetect.RecordedSections(got, sections)[0][1], 1e-5)
 		})
 	}
 }
 
-// TestDecodeMaterialsClosedGap は、空きを詰めていたころの材料のうち、フレームの時刻の終わりがファイルの長さより 10 秒以上短いものだけを、
-// 読み直しに回すことを確認する。
-func TestDecodeMaterialsClosedGap(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// segment は、材料の JSON のうち、セグメントの長さの項目。フレームは 1 枚で、時刻は、書かなければ 0 秒から 1 秒まで。
-		segment string
-		want    bool
-	}{
-		{name: "空きのない録画", segment: `"durationUs":1000000`, want: true},
-		{name: "終わりの 10 秒より短い欠け", segment: `"durationUs":10900000`, want: true},
-		{name: "ファイルの長さが 10 秒長い", segment: `"durationUs":11000000`, want: false},
-		{name: "無音を読んだときの長さが 10 秒長い", segment: `"durationUs":0,"boundsDuration":11`, want: false},
-		// フレームの時刻は 2 秒から 3 秒まで。無音の時刻は、フレームの時刻より 2 秒小さい。
-		{name: "無音の時刻との差を除くと 10 秒長い", segment: `"durationUs":0,"firstUs":2000000,"offset":-2,"boundsDuration":11`, want: false},
-		{name: "無音の時刻との差を除くと 10 秒より短い", segment: `"durationUs":0,"firstUs":2000000,"offset":2,"boundsDuration":14.5`, want: true},
-		{name: "ファイルの長さが分からない", segment: `"durationUs":0`, want: true},
-		{name: "空きを残すようにした後の材料", segment: `"durationUs":11000000,"longGaps":[]`, want: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			// 1 フレームの材料の数の並びは、点数、明るさ、肌理の 6 バイト。
-			data := rawMaterial(t, `{"version":5,"segments":[{"path":"a","fps":1,"frames":1,`+tt.segment+`}]}`, make([]byte, 6)...)
-			got, err := cmdetect.DecodeMaterials(data)
-			if !tt.want {
-				require.ErrorContains(t, err, "closed gaps")
-
-				return
-			}
-			require.NoError(t, err)
-			assert.Len(t, got, 1)
-		})
-	}
-}
-
-// rawMaterial は、header の JSON と数の並び body を持つ材料を、EncodeMaterials と同じ包み方で作る。
-func rawMaterial(t *testing.T, header string, body ...byte) []byte {
+// rawMaterial は、header の JSON だけを持つ材料を、EncodeMaterials と同じ包み方で作る。
+func rawMaterial(t *testing.T, header string) []byte {
 	t.Helper()
 
 	var out bytes.Buffer
 	zw := gzip.NewWriter(&out)
 	size, err := binary.Append(nil, binary.LittleEndian, int32(float64(len(header))))
 	require.NoError(t, err)
-	_, err = zw.Write(slices.Concat(size, []byte(header), body))
+	_, err = zw.Write(append(size, header...))
 	require.NoError(t, err)
 	require.NoError(t, zw.Close())
 

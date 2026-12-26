@@ -316,29 +316,37 @@ func encodeLogoTS(t *testing.T, hideFrom, hideTo, zoom, quality int) string {
 	return path
 }
 
-// TestLogoDetectorTimeGap は、途中で時刻が 30 秒飛ぶ録画 (再起動で間が空いたセグメントをつないだファイル) でも、CM の区間を、
-// 飛んだ時間を含めた時刻で返し、途中で切らないことを確認する (設計書 5.4、6.1)。
+// TestLogoDetectorGaps は、途中で時刻が 40 秒飛ぶファイルで、録画の途切れた区間に対応する飛びなら、録画の記録の途切れの長さ (30 秒) を含めた時刻で
+// CM の区間を返し、対応しない飛びなら、途切れのない録画と同じく、詰めた時刻で返すことを確認する (設計書 5.4、6.1)。
 // FFmpeg か ffprobe がなければ飛ばす。
-func TestLogoDetectorTimeGap(t *testing.T) {
+func TestLogoDetectorGaps(t *testing.T) {
 	t.Parallel()
 
 	if _, err := cmdetect.NewLogoDetectorWith(nil); errors.Is(err, cmdetect.ErrFFmpegNotFound) {
 		t.Skip("FFmpeg is not installed")
 	}
 	// ロゴは 8 秒から 23 秒まで消える。録画の端から 15.5 秒以内の CM は端まで延びるので (設計書 6.1)、CM の後の本編は、それより長くする。
-	const hideFrom, hideTo, gap = 8, 23, 30
-	// 4 秒から 5.5 秒までを除き、その後の時刻を 30 秒遅らせる。除いた所の前後は背景の明るさが大きく違い、シーンの切り替わりになる。
+	const hideFrom, hideTo = 8, 23
+	// 4 秒から 5.5 秒までを除き、その後の時刻を 38.5 秒遅らせる。除いた所の前後は背景の明るさが大きく違い、シーンの切り替わりになる。
 	// 切り替わりが 1 つもない映像では、無音とシーンの切り替わりを読む FFmpeg が、書くフレームがなく失敗する。
-	const lostFrom, lostTo = 4.0, 5.5
+	const lostFrom, lostTo, delay = 4.0, 5.5, 38.5
+	// ストリームが届かなくなってから切れたとみなすまでの 10 秒は、録画の記録の途切れに入らない。
+	recorded := gapsOf([2]float64{lostFrom + 10, lostTo + delay})
+	// 途切れの後の区間が、除いた所を詰めた時刻より遅れる長さ。
+	const shift = lostFrom + 30 - lostTo
 	// つないだファイルも書くので、画質を下げて、1 本を 100 MB ほどにする。
 	video := encodeLogoTS(t, hideFrom, hideTo, 1, 8)
 	tests := []struct {
 		name string
 		// audio は、CM の両端に無音のある音声を付けるかどうか。付けると、無音の境目とロゴを組み合わせて CM を選ぶ。
 		audio bool
+		gaps  []cmdetect.Section
+		want  float64
 	}{
-		{name: "音声がなく、ロゴだけで決める", audio: false},
-		{name: "無音の境目とロゴを組み合わせる", audio: true},
+		{name: "音声がなく、ロゴだけで決める", audio: false, gaps: recorded, want: shift},
+		{name: "無音の境目とロゴを組み合わせる", audio: true, gaps: recorded, want: shift},
+		{name: "途切れの記録がない飛び", audio: false, gaps: gapsOf(), want: lostFrom - lostTo},
+		{name: "離れた所に途切れの記録がある飛び", audio: false, gaps: gapsOf([2]float64{60, 90}), want: lostFrom - lostTo},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -354,19 +362,20 @@ func TestLogoDetectorTimeGap(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "gap.ts")
 			writeTSParts(t, path, [][]string{
 				slices.Concat(inputs, []string{"-t", fmt.Sprint(lostFrom), "-c", "copy"}),
-				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", "copy", "-output_ts_offset", fmt.Sprint(lostTo + gap)}),
+				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", "copy", "-output_ts_offset", fmt.Sprint(lostTo + delay)}),
 			})
 
-			got, report, material, err := detector.DetectWithMaterial(t.Context(), &cmdetect.Input{Path: path, ServiceID: 0, Progress: nil, Program: nil, Open: nil, Duration: 0})
+			got, report, material, err := detector.DetectWithMaterial(t.Context(), &cmdetect.Input{
+				Path: path, ServiceID: 0, Progress: nil, Program: nil, Open: nil, Duration: 0, Gaps: tt.gaps,
+			})
 			require.NoError(t, err)
 			require.Empty(t, report.Note)
 			// 無音の境目を読めたときだけ、組み合わせている。
 			bounds, _, _ := cmdetect.MaterialBounds(material)
 			require.Equal(t, tt.audio, bounds != nil)
-			assert.InDelta(t, lostTo+gap-lostFrom, report.Missing.Seconds(), 1)
 			require.Len(t, got, 1, "%v", got)
-			assert.InDelta(t, hideFrom+gap, got[0].Start.Seconds(), 1, "%v", got)
-			assert.InDelta(t, hideTo+gap, got[0].End.Seconds(), 1, "%v", got)
+			assert.InDelta(t, hideFrom+tt.want, got[0].Start.Seconds(), 1, "%v", got)
+			assert.InDelta(t, hideTo+tt.want, got[0].End.Seconds(), 1, "%v", got)
 
 			// 残した材料から判定し直しても、同じ区間になる。
 			data, err := cmdetect.EncodeMaterials([]cmdetect.SegmentMaterial{{Path: "gap.ts", Material: material}})
@@ -375,7 +384,9 @@ func TestLogoDetectorTimeGap(t *testing.T) {
 			require.NoError(t, err)
 			again, _, ok := detector.Redetect(decoded[0].Material, nil)
 			require.True(t, ok)
-			assert.Equal(t, got, again)
+			require.Len(t, again, 1)
+			assert.InDelta(t, got[0].Start.Seconds(), again[0].Start.Seconds(), 1e-4)
+			assert.InDelta(t, got[0].End.Seconds(), again[0].End.Seconds(), 1e-4)
 		})
 	}
 }
@@ -858,156 +869,6 @@ func TestMissingSections(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.InDelta(t, 5.0, got[0].Start.Seconds(), 1e-6)
 	assert.InDelta(t, 8.0, got[0].End.Seconds(), 1e-6)
-}
-
-// TestAlignTimes は、先への空きを録画が途切れた時間として残し、時刻が戻った所と、飛んだ先から戻る所を、前のフレームの続きに詰めることを確認する。
-func TestAlignTimes(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// raw と want は、1 秒ごとのフレームの時刻 (秒)。
-		raw, want []float64
-	}{
-		{name: "フレームがない", raw: []float64{}, want: []float64{}},
-		{name: "途切れない", raw: []float64{0.5, 1.5, 2.5}, want: []float64{0.5, 1.5, 2.5}},
-		{name: "FFmpeg が既定で詰めない空き", raw: []float64{0, 1, 10, 11}, want: []float64{0, 1, 10, 11}},
-		{name: "FFmpeg が既定で詰める空き", raw: []float64{0, 1, 32, 33}, want: []float64{0, 1, 32, 33}},
-		{name: "2 回の空き", raw: []float64{0, 1, 32, 33, 3000, 3001}, want: []float64{0, 1, 32, 33, 3000, 3001}},
-		{name: "時刻が戻る", raw: []float64{500, 501, 100, 101}, want: []float64{500, 501, 502, 503}},
-		{name: "時刻が戻った後の空き", raw: []float64{500, 501, 100, 101, 131}, want: []float64{500, 501, 502, 503, 533}},
-		// FFmpeg は、始まりより前の時刻に、PTS の一周の分 (約 95443.7 秒) を足す。
-		{name: "戻った時刻に一周の分が足される", raw: []float64{0, 1, 94943.7, 94944.7}, want: []float64{0, 1, 2, 3}},
-		{name: "1 フレームだけ壊れた時刻", raw: []float64{0, 1, 500, 3, 4}, want: []float64{0, 1, 2, 3, 4}},
-		{name: "空きの後の壊れた時刻", raw: []float64{0, 1, 32, 900, 34, 35}, want: []float64{0, 1, 32, 33, 34, 35}},
-		{name: "1 フレームだけ始まりへ戻る", raw: []float64{100, 101, 0, 103, 104}, want: []float64{100, 101, 102, 103, 104}},
-		{name: "1 フレームだけ少し戻る", raw: []float64{100, 101, 100.5, 103, 104}, want: []float64{100, 101, 102, 103, 104}},
-		{name: "数フレームの間だけ飛んで戻る", raw: []float64{0, 1, 500, 501, 502, 5, 6}, want: []float64{0, 1, 2, 3, 4, 5, 6}},
-		{name: "数フレームの間だけ戻る", raw: []float64{500, 501, 100, 101, 102, 505, 506}, want: []float64{500, 501, 502, 503, 504, 505, 506}},
-		{name: "空きの後で時刻が戻る", raw: []float64{500, 501, 531, 532, 100, 101}, want: []float64{500, 501, 531, 532, 533, 534}},
-		{name: "空きの後の、終わりのフレームの時刻が壊れている", raw: []float64{500, 501, 531, 532, 0}, want: []float64{500, 501, 531, 532, 533}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.InDeltaSlice(t, tt.want, cmdetect.AlignTimes(tt.raw, 1), 1e-6)
-		})
-	}
-}
-
-// TestAlignTimesBroadcastRate は、放送のフレームレートで、時刻が乱れた所だけを変え、前後の空きを残すことを確認する。
-func TestAlignTimesBroadcastRate(t *testing.T) {
-	t.Parallel()
-
-	const fps = 30000.0 / 1001
-	// clean は、100 秒の映像。30 秒の所で 40 秒途切れる。
-	clean := make([]float64, 0, 3000)
-	for i := range 3000 {
-		at := float64(i) / fps
-		if at >= 30 {
-			at += 40
-		}
-		clean = append(clean, at)
-	}
-	tests := []struct {
-		name string
-		// broken は、clean の from 番目から to 番目の手前までのフレームの時刻に、by 秒を足す。
-		from, to int
-		by       float64
-		want     []float64
-	}{
-		{name: "乱れない", want: clean},
-		{name: "空きの前で 1 フレームだけ 0.5 秒戻る", from: 300, to: 301, by: -0.5, want: clean},
-		{name: "空きの前で 5 秒の間だけ 1 時間先へ飛ぶ", from: 300, to: 450, by: 3600, want: clean},
-		{name: "空きの後で 5 秒の間だけ 60 秒戻る", from: 2000, to: 2150, by: -60, want: clean},
-		{name: "空きの後で終わりまで 60 秒戻る", from: 2000, to: 3000, by: -60, want: clean},
-		{name: "空きの後で終わりまで 0.5 秒戻る", from: 2000, to: 3000, by: -0.5, want: clean},
-		{name: "空きの前で 10 秒の間だけ 5 秒先へ飛ぶ", from: 300, to: 600, by: 5, want: clean},
-		{name: "1 フレームだけ 0.5 秒先へ飛ぶ", from: 300, to: 301, by: 0.5, want: clean},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			raw := slices.Clone(clean)
-			for i := tt.from; i < tt.to; i++ {
-				raw[i] += tt.by
-			}
-			assert.InDeltaSlice(t, tt.want, cmdetect.AlignTimes(raw, fps), 1e-6)
-		})
-	}
-}
-
-// TestAlignTimesLostFrames は、時刻が一時だけ乱れた直後にフレームが欠けていても、乱れた所だけを変え、欠けた時間を残すことを確認する。
-// 途切れた後で時刻が戻ったままの録画を、一時だけの乱れと取り違えないことも確認する。
-func TestAlignTimesLostFrames(t *testing.T) {
-	t.Parallel()
-
-	const fps = 30000.0 / 1001
-	tests := []struct {
-		name string
-		// gap は、300 番目のフレームの前で録画が途切れた時間 (秒)。
-		gap float64
-		// from 番目から to 番目の手前までのフレームの時刻に by 秒を足し、to 番目から lost 個のフレームを欠けさせる。
-		from, to, lost int
-		by             float64
-	}{
-		{name: "1 フレームだけ先へ飛び、1.5 秒欠ける", from: 600, to: 601, lost: 45, by: 3600},
-		{name: "1 フレームだけ戻り、1.5 秒欠ける", from: 600, to: 601, lost: 45, by: -3600},
-		{name: "5 秒の間だけ先へ飛び、1.5 秒欠ける", from: 600, to: 750, lost: 45, by: 3600},
-		{name: "5 秒の間だけ戻り、1.5 秒欠ける", from: 600, to: 750, lost: 45, by: -3600},
-		{name: "1 分先へ飛び、3 秒欠ける", from: 600, to: 750, lost: 90, by: 60},
-		{name: "1 分戻り、3 秒欠ける", from: 600, to: 750, lost: 90, by: -60},
-		{name: "1 時間先へ飛び、9 秒欠ける", from: 600, to: 750, lost: 270, by: 3600},
-		{name: "5 秒途切れた後で、終わりまで 0.5 秒戻る", gap: 5, from: 600, to: 3000, by: -0.5},
-		{name: "40 秒途切れた後で、終わりまで 30 秒戻る", gap: 40, from: 600, to: 3000, by: -30},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			raw, want := []float64{}, []float64{}
-			for i := range 3000 {
-				if i >= tt.to && i < tt.to+tt.lost {
-					continue
-				}
-				at := float64(i) / fps
-				if i >= 300 {
-					at += tt.gap
-				}
-				want = append(want, at)
-				if i >= tt.from && i < tt.to {
-					at += tt.by
-				}
-				raw = append(raw, at)
-			}
-			assert.InDeltaSlice(t, want, cmdetect.AlignTimes(raw, fps), 1e-6)
-		})
-	}
-}
-
-// TestAlignTimesUnevenFrames は、参照されないフレームを破棄して、残るフレームの割合が途中で変わる映像でも、戻ったままの時刻を、
-// 元に戻ったとみなさずに、終わりまで詰めることを確認する。戻った時刻は、フレームが減った所で、見込む時刻に少しずつ追いつく。
-func TestAlignTimesUnevenFrames(t *testing.T) {
-	t.Parallel()
-
-	const fps = 60000.0 / 1001
-	raw, want := []float64{}, []float64{}
-	for i := range 40000 {
-		// 前半は 4 フレームのうち 2 つを、後半は 1 つを残す。
-		if i%4 != 0 && (i%4 != 3 || i > 20000) {
-			continue
-		}
-		at := float64(i) / fps
-		want = append(want, at)
-		if i >= 10000 {
-			at -= 5
-		}
-		raw = append(raw, at)
-	}
-	// 戻った所の 1 フレームの間は、計測したフレームレートから求めるので、元の間とは少し違う。
-	assert.InDeltaSlice(t, want, cmdetect.AlignTimes(raw, float64(len(raw)-1)/(want[len(want)-1]-want[0])), 0.1)
 }
 
 // TestLogoScale は、縦が 1080 ラインより大きい映像を、1080 ライン以下になる整数の倍率で縮めることを確認する (#1505)。

@@ -51,9 +51,37 @@ func MissingSections(times []float64, fps float64) []Section {
 	return missingSections(times, fps)
 }
 
-// AlignTimes は alignTimes。
-func AlignTimes(raw []float64, fps float64) []float64 {
-	return alignTimes(raw, fps)
+// MatchGaps は、matchGaps で対応付けた、飛んだ後の最初のフレームの番号と、録画の記録での途切れの長さ (秒) の組を返す。
+func MatchGaps(times []float64, gaps []Section) ([][2]float64, bool) {
+	jumps, ok := matchGaps(times, gaps)
+	out := make([][2]float64, 0, len(jumps))
+	for _, j := range jumps {
+		out = append(out, [2]float64{float64(j.frame), j.recorded})
+	}
+
+	return out, ok
+}
+
+// WithGaps は、録画の途切れた区間 gaps を、フレームの時刻の飛びに対応付けた m を返す。
+func WithGaps(m *Material, gaps []Section) *Material {
+	m.Gaps = gaps
+	m.jumps, _ = matchGaps(m.Times, gaps)
+
+	return m
+}
+
+// RecordedSections は、recordedSections に、秒の組の区間を渡し、秒の組で返す。
+func RecordedSections(m *Material, sections [][2]float64) [][2]float64 {
+	in := make([]Section, 0, len(sections))
+	for _, s := range sections {
+		in = append(in, Section{Start: seconds(s[0]), End: seconds(s[1])})
+	}
+	out := make([][2]float64, 0, len(sections))
+	for _, s := range m.recordedSections(in) {
+		out = append(out, [2]float64{s.Start.Seconds(), s.End.Seconds()})
+	}
+
+	return out
 }
 
 // LogoScale は logoScale。
@@ -187,23 +215,23 @@ func CombineSections(bounds []float64, duration float64, shown [][2]float64) [][
 	return CombineSectionsWithHead(bounds, duration, shown, math.NaN())
 }
 
+// CombineSectionsWithGaps は、CombineSections に、録画の途切れた区間 gaps (秒の組) を渡す。
+func CombineSectionsWithGaps(bounds []float64, duration float64, shown, gaps [][2]float64) [][2]float64 {
+	return combineSectionPairs(bounds, duration, shown, gaps, math.NaN())
+}
+
 // CombineSectionsWithHead は、CombineSections に番組の始まりの時刻 head (秒) を渡す (#2168)。
 func CombineSectionsWithHead(bounds []float64, duration float64, shown [][2]float64, head float64) [][2]float64 {
+	return combineSectionPairs(bounds, duration, shown, [][2]float64{}, head)
+}
+
+func combineSectionPairs(bounds []float64, duration float64, shown, gaps [][2]float64, head float64) [][2]float64 {
 	bs := make([]boundary, 0, len(bounds))
 	for _, at := range bounds {
 		bs = append(bs, boundary{at: at, cut: true})
 	}
-	logoSpans := make([]span, 0, len(shown))
-	for _, s := range shown {
-		logoSpans = append(logoSpans, span{start: s[0], end: s[1]})
-	}
-	sections := combineSections(bs, duration, logoSpans, head)
-	out := make([][2]float64, 0, len(sections))
-	for _, s := range sections {
-		out = append(out, [2]float64{s.start, s.end})
-	}
 
-	return out
+	return pairsOf(combineSections(bs, duration, spansOf(shown), spansOf(gaps), head))
 }
 
 // SetMaterialBounds は、材料に、今の見分け方の境目の候補 (切り替わりのあるもの) と、その基準での長さと、時刻の差を入れる。
