@@ -189,7 +189,7 @@ export type VodSource = {
   recordingId: string | null;
   // libraryFile は、キャプチャに添えるライブラリのファイルの ID (#2931)。ライブラリのファイルでなければ省くか null。
   libraryFile?: string | null;
-  // stop は、スリープタイマーと「再生をやめる」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
+  // stop は、スリープタイマーと「再生を停止」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
   // side は、右の欄の下に足す、再生元ごとの部品。
   side?: ReactNode;
@@ -351,7 +351,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     error,
   } = timeline;
   // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、今の位置から読み直す (#2611)。
-  // エラーで止まっている間は、「やり直す」に任せる。
+  // エラーで止まっている間は、「再試行」に任せる。
   usePictureInPictureReturn(shell.pip.container !== null, () => {
     if (error === null) {
       restartAt(positionRef.current);
@@ -998,18 +998,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             />
             {/* エラーは、説明が長くても気づけるよう、説明のカードの上に出す (#2835)。 */}
             {error !== null && (
-              <Alert color="red" role="alert">
-                <Group justify="space-between" gap="xs">
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
                   <Text size="sm">{error}</Text>
-                  <Button size="compact-sm" variant="light" color="red" onClick={retry}>
+                  <Button size="xs" variant="default" flex="none" onClick={retry}>
                     {t('player.retry')}
                   </Button>
                 </Group>
-              </Alert>
-            )}
-            {autoCaptionsControl?.failed === true && (
-              <Alert color="red" role="alert">
-                {t('recordings.actionError')}
               </Alert>
             )}
             <WatchDescription

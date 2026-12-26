@@ -12,7 +12,7 @@ type Change = { reservation: string; priority?: number; enabled?: boolean };
 
 // setup は、デモの地上波のチューナー 2 本に、同じ時間帯の時刻予約を 3 件作る。優先度は「一」「二」「三」の順に高く、「三」が競合する。
 // デモのほかの予約に左右されないよう、優先度はデモの既定 (0) より高くする。
-function setup() {
+function setup(names: readonly string[] = ['一', '二', '三']) {
   const conflictCalls: Change[][] = [];
   const updates: { id: string; input: { settings: Record<string, unknown> } }[] = [];
   const disabled: string[][] = [];
@@ -25,10 +25,10 @@ function setup() {
     const start = new Date(Date.now() + 2 * 86_400_000);
     start.setUTCHours(18, 0, 0, 0);
     const end = new Date(start.getTime() + 3_600_000);
-    for (const [i, name] of ['一', '二', '三'].entries()) {
+    for (const [i, name] of names.entries()) {
       ids[name] = create({
         input: {
-          service: services[i]!.id,
+          service: services[i % services.length]!.id,
           startAt: start.toISOString(),
           endAt: end.toISOString(),
           name,
@@ -62,101 +62,106 @@ function setup() {
   return { environment, ids, conflictCalls, updates, disabled };
 }
 
-// rowOf は、テーブルの、番組名 name の行を返す。
-const rowOf = async (name: string) =>
-  (await screen.findAllByRole('row')).find(
-    (row) => within(row).queryByRole('link', { name }) !== null,
-  )!;
+const open = (environment: ReturnType<typeof setup>['environment'], id: string | undefined) =>
+  renderRoute(
+    Route,
+    '/reservations_/conflicts/$reservationId',
+    `/reservations/conflicts/${id}`,
+    environment,
+  );
+
+// rowIn は、見出しが title のカードの中の、番組名 name の行を返す。
+const rowIn = async (title: string, name: string) => {
+  const section = await screen.findByRole('region', { name: title });
+
+  return (await within(section).findByRole('link', { name })).closest('li')!;
+};
 
 describe('競合の比較 (#2568)', () => {
-  test('優先度を変えると試算を出し、保存すると今の上書きに優先度を重ねて送る', async () => {
+  test('録画できない番組を優先すると試算を出し、保存すると今の上書きに優先度を重ねて送る', async () => {
     const { environment, ids, conflictCalls, updates } = setup();
-    await renderRoute(
-      Route,
-      '/reservations_/conflicts/$reservationId',
-      `/reservations/conflicts/${ids['三']}`,
-      environment,
+    await open(environment, ids['三']);
+
+    const third = await rowIn('録画できない番組', '三');
+    expect(screen.getByRole('alert').textContent).toContain(
+      '3番組が重なり、使えるチューナーは2本です',
     );
+    fireEvent.click(within(third).getByRole('button', { name: 'この番組を優先する' }));
 
-    const third = await rowOf('三');
-    expect(within(third).getByText('競合')).toBeTruthy();
-
-    fireEvent.change(within(third).getByRole('textbox', { name: '優先度' }), {
-      target: { value: '10' },
-    });
-
-    // 試算では「三」が録れ、優先度の低い「二」が競合する。保存するまで予約は変えない。
-    await waitFor(async () =>
-      expect(within(await rowOf('三')).getByText('録画できる')).toBeTruthy(),
+    // 試算では「三」が録れ、優先度の低い「二」が競合する。上限の「一」は、順を保ったまま下げる。保存するまで予約は変えない。
+    await rowIn('録画する番組', '三');
+    await rowIn('録画できない番組', '二');
+    expect(conflictCalls.at(-1)).toHaveLength(3);
+    expect(conflictCalls.at(-1)).toEqual(
+      expect.arrayContaining([
+        { reservation: ids['一'], priority: 9 },
+        { reservation: ids['二'], priority: 8 },
+        { reservation: ids['三'], priority: 10 },
+      ]),
     );
-    expect(within(await rowOf('二')).getAllByText('競合')).toHaveLength(1);
-    expect(conflictCalls.at(-1)).toEqual([{ reservation: ids['三'], priority: 10 }]);
     expect(updates).toEqual([]);
+    // 押したボタンはなくなるので、移った先の番組名にフォーカスを移す。
+    expect(document.activeElement?.textContent).toBe('三');
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await screen.findByText('保存しました。保存した後の割り当てを表示しています');
-    expect(updates).toHaveLength(1);
-    expect(updates[0]!.id).toBe(ids['三']);
-    expect(updates[0]!.input.settings).toMatchObject({ priority: 10 });
+    await screen.findByText('保存しました');
+    expect(
+      Object.fromEntries(updates.map(({ id, input }) => [id, input.settings['priority']])),
+    ).toEqual({ [ids['一']!]: 9, [ids['二']!]: 8, [ids['三']!]: 10 });
     // 保存した後は、下書きのない試算 (今の割り当て) を読み直す。
     expect(conflictCalls.at(-1)).toEqual([]);
   });
 
-  test('録画をやめた予約は、試算から外し、保存で無効にする', async () => {
+  test('無効にした予約は、試算から外し、保存する前なら有効に戻せる', async () => {
     const { environment, ids, disabled } = setup();
-    await renderRoute(
-      Route,
-      '/reservations_/conflicts/$reservationId',
-      `/reservations/conflicts/${ids['三']}`,
-      environment,
+    await open(environment, ids['三']);
+
+    fireEvent.click(
+      within(await rowIn('録画する番組', '一')).getByRole('button', { name: '無効にする' }),
     );
+    await rowIn('録画する番組', '三');
+    expect(screen.getByRole('alert').textContent).toBe('競合が解ける見込みです');
 
-    fireEvent.click(within(await rowOf('一')).getByRole('switch', { name: '録画する' }));
-
-    await waitFor(async () =>
-      expect(within(await rowOf('三')).getByText('録画できる')).toBeTruthy(),
+    fireEvent.click(
+      within(await rowIn('無効にした予約', '一')).getByRole('button', { name: '有効にする' }),
     );
-    expect(within(await rowOf('一')).getByText('無効')).toBeTruthy();
+    await rowIn('録画できない番組', '三');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '保存' }).disabled).toBe(true);
 
+    fireEvent.click(
+      within(await rowIn('録画する番組', '一')).getByRole('button', { name: '無効にする' }),
+    );
+    await rowIn('無効にした予約', '一');
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(disabled).toEqual([[ids['一']]]));
   });
 
-  test('開いた予約の録画をやめて保存すると、見つからないではなく、保存したことを示す', async () => {
+  test('開いた予約を無効にして保存すると、見つからないではなく、保存したことを示す', async () => {
     const { environment, ids, disabled } = setup();
-    await renderRoute(
-      Route,
-      '/reservations_/conflicts/$reservationId',
-      `/reservations/conflicts/${ids['三']}`,
-      environment,
-    );
+    await open(environment, ids['三']);
 
-    fireEvent.click(within(await rowOf('三')).getByRole('switch', { name: '録画する' }));
-    await waitFor(async () => expect(within(await rowOf('三')).getByText('無効')).toBeTruthy());
+    fireEvent.click(
+      within(await rowIn('録画できない番組', '三')).getByRole('button', { name: /三/ }),
+    );
+    fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
+    await rowIn('無効にした予約', '三');
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await screen.findByText('保存しました。この予約は録画しないので、比較から外れました');
+    await screen.findByText('この予約は録画しないので、比較から外れました');
     expect(disabled).toEqual([[ids['三']]]);
     expect(screen.queryByText('この予約は見つからないか、録画の対象ではありません')).toBeNull();
   });
 
-  test('変更を取り消すと、今の割り当てに戻る', async () => {
-    const { environment, ids, conflictCalls } = setup();
-    await renderRoute(
-      Route,
-      '/reservations_/conflicts/$reservationId',
-      `/reservations/conflicts/${ids['三']}`,
-      environment,
-    );
+  test('録画できない番組が多いときは、番組名の代わりに件数を出す', async () => {
+    const { environment, ids } = setup(['一', '二', '三', '四', '五', '六']);
+    await open(environment, ids['六']);
 
-    fireEvent.click(within(await rowOf('一')).getByRole('switch', { name: '録画する' }));
-    await waitFor(async () => expect(within(await rowOf('一')).getByText('無効')).toBeTruthy());
-
-    fireEvent.click(screen.getByRole('button', { name: '変更を取り消す' }));
-
-    await waitFor(async () => expect(within(await rowOf('三')).getByText('競合')).toBeTruthy());
-    expect(conflictCalls.at(-1)).toEqual([]);
+    await rowIn('録画できない番組', '六');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('チューナーが足りず、4番組が録画できない見込みです');
+    expect(alert.textContent).toContain('6番組が重なり、使えるチューナーは2本です');
+    expect(alert.textContent).not.toContain('「六」');
   });
 });

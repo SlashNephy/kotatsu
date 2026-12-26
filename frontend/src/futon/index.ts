@@ -2,6 +2,12 @@ export { cssVariablesResolver, theme } from './theme';
 export { Authorship } from './Authorship';
 export { ColorSchemeToggle } from './ColorSchemeToggle';
 export { cspNonce } from './nonce';
+export { CardTitle } from './CardTitle';
+export { StartLoading } from './StartLoading';
+export { SubTitle } from './SubTitle';
+export { ConfirmModal } from './ConfirmModal';
+export { NameDialog } from './NameDialog';
+export { useConfirm } from './useConfirm';
 export { EmptyState } from './EmptyState';
 export {
   ErrorBoundary,
@@ -9,6 +15,12 @@ export {
   ErrorRecoveryContext,
   type ErrorRecovery,
 } from './ErrorBoundary';
+export { LoadMore } from './LoadMore';
+export { clearActionNotice, notifyActionDone, notifyActionFailed, showNotice } from './notice';
+export { DateText } from './DateText';
+export { MoreMenu } from './MoreMenu';
+export { InfoPopover } from './InfoPopover';
+export { InfoField, InfoSwitch } from './InfoField';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
 export { CredentialTextInput } from './CredentialTextInput';
