@@ -110,7 +110,7 @@ func cloneCandidates(broadcasts []*Broadcast, recorded []*Recorded) *candidates 
 	}
 	for _, r := range recorded {
 		ep := *r.Episode
-		c.recorded = append(c.recorded, &Recorded{Episode: &ep})
+		c.recorded = append(c.recorded, &Recorded{Episode: &ep, StartAt: r.StartAt, EndAt: r.EndAt})
 	}
 
 	return c
@@ -214,7 +214,8 @@ func randomCandidates(r *numbers) ([]*Broadcast, []*Recorded) {
 	m := r.IntN(3)
 	recorded := make([]*Recorded, 0, m)
 	for range m {
-		recorded = append(recorded, &Recorded{Episode: randomEpisode()})
+		start := base.Add(time.Duration(r.IntN(90)) * time.Minute)
+		recorded = append(recorded, &Recorded{Episode: randomEpisode(), StartAt: start, EndAt: start.Add(time.Duration(r.IntN(75)-15) * time.Minute)})
 	}
 
 	return broadcasts, recorded
@@ -321,7 +322,7 @@ func bundleKnownAllPairs(broadcasts []*Broadcast, cov *allPairsCoverage) ([]*bun
 func anySameAllPairs(broadcasts []*Broadcast, a, b []int) bool {
 	for _, i := range a {
 		for _, j := range b {
-			if Same(broadcasts[i].Episode, broadcasts[j].Episode) {
+			if sameBroadcast(broadcasts[i], broadcasts[j]) {
 				return true
 			}
 		}

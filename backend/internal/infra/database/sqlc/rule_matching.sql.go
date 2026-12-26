@@ -309,11 +309,11 @@ func (q *Queries) ListProgramAnimeEpisodesForBundling(ctx context.Context, arg L
 }
 
 const listRecordedEpisodes = `-- name: ListRecordedEpisodes :many
-SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.end_at, h.recording_id
+SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.start_at, h.end_at, h.recording_id
 FROM recording_history h
 WHERE h.imported OR h.start_at >= $1
 UNION ALL
-SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count, rec.end_at, rec.id AS recording_id
+SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count, rec.start_at, rec.end_at, rec.id AS recording_id
 FROM recordings rec
 LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
 LEFT JOIN LATERAL (
@@ -333,6 +333,7 @@ type ListRecordedEpisodesRow struct {
 	SeriesEpisode *int32
 	SyobocalTid   *int32
 	AnimeCount    *float64
+	StartAt       time.Time
 	EndAt         time.Time
 	RecordingID   *uuid.UUID
 }
@@ -358,6 +359,7 @@ func (q *Queries) ListRecordedEpisodes(ctx context.Context, since time.Time) ([]
 			&i.SeriesEpisode,
 			&i.SyobocalTid,
 			&i.AnimeCount,
+			&i.StartAt,
 			&i.EndAt,
 			&i.RecordingID,
 		); err != nil {
