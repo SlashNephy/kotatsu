@@ -117,7 +117,7 @@ func (*fakeDetector) Name() string { return "fake" }
 func (*fakeDetector) Version() int32 { return 3 }
 
 func (d *fakeDetector) Detect(_ context.Context, input *cmdetect.Input) ([]cmdetect.Section, error) {
-	d.inputs = append(d.inputs, cmdetect.Input{Path: filepath.Base(input.Path), ServiceID: input.ServiceID, Progress: nil, Program: input.Program})
+	d.inputs = append(d.inputs, cmdetect.Input{Path: filepath.Base(input.Path), ServiceID: input.ServiceID, Progress: nil, Program: input.Program, Gaps: input.Gaps})
 	sections, ok := d.sections[filepath.Base(input.Path)]
 	if !ok {
 		return nil, cmdetect.ErrNoVideo
@@ -174,7 +174,11 @@ func TestDetectWorker(t *testing.T) {
 		{25 * time.Minute, 26 * time.Minute},
 	}, f.sections(t, recordingID))
 	// TS の中から、録画したサービスのストリームを選ばせる。映像のないセグメントは飛ばす。
-	assert.Equal(t, []cmdetect.Input{{Path: segmentA, ServiceID: sid}, {Path: segmentB, ServiceID: sid}, {Path: "empty.m2ts", ServiceID: sid}}, detector.inputs)
+	assert.Equal(t, []cmdetect.Input{
+		{Path: segmentA, ServiceID: sid, Gaps: []cmdetect.Section{}},
+		{Path: segmentB, ServiceID: sid, Gaps: []cmdetect.Section{}},
+		{Path: "empty.m2ts", ServiceID: sid, Gaps: []cmdetect.Section{}},
+	}, detector.inputs)
 
 	var version int32
 	require.NoError(t, f.pool.QueryRow(t.Context(),
@@ -255,7 +259,7 @@ func (d *materialDetector) DetectWithMaterial(
 	sections, err := d.Detect(ctx, input)
 	material := &cmdetect.Material{
 		Fps: 30, Duration: time.Second, Corner: logo.TopRight, Box: logo.Box{X: 0, Y: 0, W: 1, H: 1},
-		Times: []float64{0}, Measures: []logo.Measure{{Score: 0.5, Brightness: 0, Texture: 0}},
+		Times: []float64{0}, Measures: []logo.Measure{{Score: 0.5, Brightness: 0, Texture: 0}}, Gaps: input.Gaps,
 	}
 
 	return sections, &cmdetect.Report{Note: "", Missing: 0}, material, err
@@ -329,6 +333,52 @@ func TestDetectWorkerMaterials(t *testing.T) {
 	detector.redetectable = false
 	require.NoError(t, f.detect(t, detector, recordingID))
 	assert.Equal(t, 0, materials())
+}
+
+// TestDetectWorkerGaps は、録画の途切れた区間のうち、ファイルの途中に入るものだけを、セグメントを書き始めた日時からの時間で渡すことと、
+// 途切れた区間が材料を残したときと違えば、材料を使わずに読み直すことを確認する (設計書 5.4、6.1)。
+func TestDetectWorkerGaps(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	// セグメントは、録画を始めて 1 分後から 20 分後まで。冒頭と終わりの途切れは、ファイルの中にない。
+	recordingID := f.recording(t, "completed", segmentAt{name: segmentA, start: time.Minute})
+	recordedFrom := f.clock.Now().Add(-time.Hour)
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET ended_at = $1 WHERE recording_id = $2", recordedFrom.Add(20*time.Minute), recordingID)
+	require.NoError(t, err)
+	setGaps := func(gaps ...[2]time.Duration) {
+		t.Helper()
+		type gap struct {
+			From time.Time `json:"from"`
+			To   time.Time `json:"to"`
+		}
+		encoded := make([]gap, 0, len(gaps))
+		for _, g := range gaps {
+			encoded = append(encoded, gap{From: recordedFrom.Add(g[0]), To: recordedFrom.Add(g[1])})
+		}
+		_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET gaps = $1 WHERE id = $2", encoded, recordingID)
+		require.NoError(t, err)
+	}
+	detector := &materialDetector{
+		sections: map[string][]cmdetect.Section{segmentA: {}}, inputs: []cmdetect.Input{},
+		redetected: []cmdetect.Section{}, redetectable: true, redetects: 0,
+	}
+
+	// 途切れた区間を残していなかったころの材料と同じ、途切れのない材料を残す。
+	require.NoError(t, f.detect(t, detector, recordingID))
+	require.Len(t, detector.inputs, 1)
+	assert.Empty(t, detector.inputs[0].Gaps)
+
+	setGaps([2]time.Duration{0, time.Minute}, [2]time.Duration{5 * time.Minute, 6 * time.Minute}, [2]time.Duration{20 * time.Minute, 30 * time.Minute})
+	require.NoError(t, f.detect(t, detector, recordingID))
+	require.Len(t, detector.inputs, 2)
+	assert.Equal(t, []cmdetect.Section{{Start: 4 * time.Minute, End: 5 * time.Minute}}, detector.inputs[1].Gaps)
+	assert.Equal(t, 0, detector.redetects)
+
+	// 途切れた区間が同じなら、材料から判定し直す。
+	require.NoError(t, f.detect(t, detector, recordingID))
+	assert.Len(t, detector.inputs, 2)
+	assert.Equal(t, 1, detector.redetects)
 }
 
 // TestDetectWorkerProgram は、セグメントが 1 つの録画にだけ、番組表の時刻を、セグメントを書き始めた日時からの時間で渡すことを確認する (#1506)。

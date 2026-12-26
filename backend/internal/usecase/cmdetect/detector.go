@@ -38,6 +38,9 @@ type Input struct {
 	Open func() (io.ReadSeekCloser, error)
 	// Duration は、TS の長さ。Open で渡すファイルは、ffprobe が終わりまで読めないので、インデックスから求めて渡す。Open が nil なら使わない。
 	Duration time.Duration
+	// Gaps は、録画の途切れた区間のうち、ファイルの途中に入るもの。時刻はファイルを書き始めた日時からの時間。
+	// 引き継ぎや再起動で分かれたセグメントをつないだファイルでは、途中に入る (設計書 5.4)。なければ空。
+	Gaps []Section
 }
 
 // streams は、FFmpeg に読ませる映像と音声のストリームの指定 (入力の番号を除いたもの)。録画は、録画したサービスだけの TS なので

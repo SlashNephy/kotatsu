@@ -96,6 +96,44 @@ func TestDecodeMaterialsRejects(t *testing.T) {
 	}
 }
 
+// TestMaterialsKeepGaps は、録画の途切れた区間と、int32 のマイクロ秒 (約 2147 秒) に収まらない時刻の飛びも、書いて読み戻すと元のままになり、
+// 区間の時刻も同じになることを確認する。
+func TestMaterialsKeepGaps(t *testing.T) {
+	t.Parallel()
+
+	const longest = 2147.483647
+	tests := []struct {
+		name  string
+		times []float64
+		gaps  []cmdetect.Section
+	}{
+		{name: "int32 に収まる最も長い飛び", times: []float64{0, 1, 1 + longest, 2 + longest}, gaps: gapsOf([2]float64{2, longest})},
+		{name: "int32 を 1 マイクロ秒超える飛び", times: []float64{0, 1, 1 + longest + 1e-6, 2 + longest}, gaps: gapsOf([2]float64{2, longest})},
+		{name: "半日の飛びが 2 回", times: []float64{0.5, 43200.5, 43201.5, 86401.5}, gaps: gapsOf([2]float64{2, 43199}, [2]float64{43203, 86400})},
+		{name: "1 つの飛びに 2 つの途切れ", times: []float64{0, 1, 41, 56}, gaps: gapsOf([2]float64{11, 20}, [2]float64{30, 41})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := cmdetect.WithGaps(&cmdetect.Material{
+				Fps: 1, Duration: time.Second, Corner: logo.TopRight, Box: logo.Box{X: 0, Y: 0, W: 1, H: 1},
+				Times: tt.times, Measures: make([]logo.Measure, len(tt.times)),
+			}, tt.gaps)
+			data, err := cmdetect.EncodeMaterials([]cmdetect.SegmentMaterial{{Path: "main/a.m2ts#1", Material: m}})
+			require.NoError(t, err)
+			decoded, err := cmdetect.DecodeMaterials(data)
+			require.NoError(t, err)
+			got := decoded[0].Material
+			assert.InDeltaSlice(t, tt.times, got.Times, 1e-6)
+			assert.Equal(t, tt.gaps, got.Gaps)
+			sections := [][2]float64{{0, tt.times[len(tt.times)-1]}}
+			want := cmdetect.RecordedSections(m, sections)
+			assert.InDelta(t, want[0][1], cmdetect.RecordedSections(got, sections)[0][1], 1e-5)
+		})
+	}
+}
+
 // rawMaterial は、header の JSON だけを持つ材料を、EncodeMaterials と同じ包み方で作る。
 func rawMaterial(t *testing.T, header string) []byte {
 	t.Helper()
