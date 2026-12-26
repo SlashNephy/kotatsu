@@ -42,6 +42,8 @@ const (
 type Caption struct {
 	// PTS は、字幕文の PES の PTS (90 kHz、33 ビット)。
 	PTS int64
+	// Packet は、字幕文の PES が始まるパケットの番号。TS の先頭から 1 つずつ数える。Timeline.Elapsed に渡す。
+	Packet int64
 	// Text は、字幕文が書いた文。画面を消してから書いた文だけを含む。書かなければ空。
 	Text string
 	// Cleared は、字幕文が画面を消した (CS) かどうか。消すだけの字幕文は、Text が空になる。
@@ -60,6 +62,9 @@ type CaptionScanner struct {
 	pes        []byte
 	assembling bool
 	continuity uint8
+	// packets は、読んだパケットの数。pesPacket は、pes が始まったパケットの番号。
+	packets   int64
+	pesPacket int64
 	// lastCC は、字幕の PID で最後に読んだパケットの continuity_counter。まだなければ -1。lastPayload は、そのペイロードのコピー。
 	// duplicated は、直前のパケットが重複 (同じ continuity_counter の再送) だったかどうか。重複は 1 回だけ許される。
 	lastCC      int
@@ -84,7 +89,7 @@ type CaptionScanner struct {
 func NewCaptionScanner(serviceID uint16, replaceDRCS func(md5 string) (string, bool)) *CaptionScanner {
 	return &CaptionScanner{
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
-		generation: -1, pid: NullPID, pes: []byte{}, assembling: false, continuity: 0,
+		generation: -1, pid: NullPID, pes: []byte{}, assembling: false, continuity: 0, packets: 0, pesPacket: 0,
 		lastCC: -1, lastPUSI: false, lastPayload: []byte{}, duplicated: false,
 		replaceDRCS: replaceDRCS, managementGroup: -1, captions: []Caption{}, unknownDRCS: []DRCSGlyph{}, seenDRCS: map[string]bool{},
 		carry: [PacketSize]byte{}, carryLen: 0,
@@ -138,6 +143,7 @@ func (s *CaptionScanner) UnknownDRCS() []DRCSGlyph {
 }
 
 func (s *CaptionScanner) handle(b []byte) {
+	s.packets++
 	pkt := parsePacket(b)
 	if pkt.malformed || pkt.transportError || pkt.scrambling != 0 || pkt.payload == nil {
 		return
@@ -163,7 +169,7 @@ func (s *CaptionScanner) handle(b []byte) {
 	if pkt.payloadUnitStart {
 		s.flush()
 		s.pes = append(s.pes[:0], pkt.payload...)
-		s.assembling, s.continuity = true, pkt.continuityCounter
+		s.assembling, s.continuity, s.pesPacket = true, pkt.continuityCounter, s.packets
 		s.flushIfComplete()
 
 		return
@@ -231,7 +237,7 @@ func (s *CaptionScanner) readDataGroup(data []byte, pts int64) {
 		// 字幕管理は、同じグループで繰り返し送られる。グループが変わったら、aribb24.js と同じく画面を消す。
 		if group := int(groupID & captionGroupB); group != s.managementGroup {
 			s.managementGroup = group
-			s.captions = append(s.captions, Caption{PTS: pts, Text: "", Cleared: true})
+			s.captions = append(s.captions, Caption{PTS: pts, Packet: s.pesPacket, Text: "", Cleared: true})
 		}
 
 		return
@@ -275,7 +281,7 @@ const maxUnknownDRCS = 100
 // aribb24.js と同じく、文字の指示と外字は字幕文ごとに初めの状態から読み、外字は同じ字幕文で送られたものだけを使う。
 func (s *CaptionScanner) readDataUnits(units []byte, pts int64) {
 	decoder := newCaptionDecoder(s.replaceDRCS, s.addUnknownDRCS)
-	caption := Caption{PTS: pts, Text: "", Cleared: false}
+	caption := Caption{PTS: pts, Packet: s.pesPacket, Text: "", Cleared: false}
 	found := false
 	for offset := 0; offset+5 <= len(units); {
 		if units[offset] != captionUnitSeparator {

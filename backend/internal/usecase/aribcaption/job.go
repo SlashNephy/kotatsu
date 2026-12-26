@@ -55,6 +55,8 @@ const (
 	// readBufferSize は、セグメントを読むときのバッファの大きさ。
 	readBufferSize = 1 << 20
 	// ExtractorVersion は、取り出し方のバージョン。字幕の文の読み方や、区間の決め方を変えたら上げる。
+	// 途切れた間に PTS が変わった録画の時刻を修正したときは、上げていない。結果が変わるのは、そのような録画だけだが、
+	// 該当する録画を DB の記録から選べないので、上げると、変わらない録画の TS もすべて読み直すことになる。
 	ExtractorVersion = 1
 )
 
@@ -360,7 +362,7 @@ func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements m
 		return []Cue{}, captions.UnknownDRCS(), nil
 	}
 
-	return buildCues(found, timingBase(timing.Cues(), found[0].PTS), timing.Cues().LastVideoPTS, offset), captions.UnknownDRCS(), nil
+	return buildCues(found, timingBase(timing.Cues(), found[0].PTS), timing.Cues().LastVideoPTS, offset, timing.Timeline().Elapsed), captions.UnknownDRCS(), nil
 }
 
 // timingBase は、再生の時間の 0 にする PTS を返す。字幕の自動生成と同じく、最初の I フレーム、なければ最初の映像の PES、

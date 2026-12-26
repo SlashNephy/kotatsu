@@ -60,9 +60,13 @@ type CueScanner struct {
 	layoutKnown bool
 	// layoutChanged は、PMT で音声の構成が変わり、次の音声の PTS で変わった時刻を記録するのを待っていること。
 	layoutChanged bool
-	carry         [PacketSize]byte
-	carryLen      int
-	cues          Cues
+	// packets は、読んだパケットの数。videoCC は、最後に読んだ映像のパケットの continuity_counter。
+	packets  int64
+	videoCC  uint8
+	timeline Timeline
+	carry    [PacketSize]byte
+	carryLen int
+	cues     Cues
 }
 
 // NewCueScanner は、サービス serviceID (program_number) の手掛かりを集める CueScanner を返す。
@@ -73,7 +77,7 @@ func NewCueScanner(serviceID uint16) *CueScanner {
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
 		generation: -1, videoPID: NullPID, iframes: nil, audioPID: NullPID, audioCount: 0,
 		channels: adtsChannelUnknown, pendingPTS: noPTS, pendingChannels: adtsChannelUnknown, pendingCount: 0,
-		layoutKnown: false, layoutChanged: false,
+		layoutKnown: false, layoutChanged: false, packets: 0, videoCC: 0, timeline: Timeline{runs: []*videoRun{}},
 		carry: [PacketSize]byte{}, carryLen: 0,
 		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}},
 	}
@@ -117,20 +121,26 @@ func (s *CueScanner) Cues() *Cues {
 	return &s.cues
 }
 
+// Timeline は、ここまでに読んだ TS の Timeline を返す。
+func (s *CueScanner) Timeline() *Timeline {
+	s.timeline.resolve()
+
+	return &s.timeline
+}
+
 func (s *CueScanner) handle(b []byte) {
+	s.packets++
 	pkt := parsePacket(b)
 	if pkt.malformed || pkt.transportError || pkt.scrambling != 0 || pkt.payload == nil {
 		return
 	}
-	if pkt.pid == patPID || s.programs.isPMTPID(pkt.pid) {
+	if pkt.pid == patPID || pkt.pid == totPID || s.programs.isPMTPID(pkt.pid) {
 		s.handlePSI(&pkt)
 
 		return
 	}
-	if pkt.pid == s.videoPID && s.iframes != nil && s.cues.FirstKeyframePTS == nil {
-		if entry, ok := s.iframes.feed(&pkt, 0); ok {
-			s.cues.FirstKeyframePTS = new(entry.PTS)
-		}
+	if pkt.pid == s.videoPID {
+		s.handleVideoPacket(&pkt)
 	}
 	if !pkt.payloadUnitStart {
 		return
@@ -145,9 +155,25 @@ func (s *CueScanner) handle(b []byte) {
 				s.cues.VideoTicks += PTSDiff(*s.cues.LastVideoPTS, pts)
 			}
 			s.cues.LastVideoPTS = new(pts)
+			s.timeline.addVideo(s.packets, pts)
 		}
 	case s.audioPID:
 		s.handleAudio(&pkt)
+	}
+}
+
+// handleVideoPacket は、映像のパケットから、欠けた所と最初の I フレームを探す。
+func (s *CueScanner) handleVideoPacket(pkt *packet) {
+	if pkt.continuityCounter != (s.videoCC+1)&0x0F {
+		s.timeline.interrupt()
+	}
+	s.videoCC = pkt.continuityCounter
+	if s.iframes == nil || s.cues.FirstKeyframePTS != nil {
+		return
+	}
+	if entry, ok := s.iframes.feed(pkt, 0); ok {
+		s.cues.FirstKeyframePTS = new(entry.PTS)
+		s.timeline.begin(s.packets, entry.PTS)
 	}
 }
 
@@ -158,15 +184,25 @@ func (s *CueScanner) handlePSI(pkt *packet) {
 		s.sections[pkt.pid] = assembler
 	}
 	assembler.feed(pkt.payloadUnitStart, pkt.payload, func(section []byte) {
-		if pkt.pid == patPID {
+		switch pkt.pid {
+		case patPID:
 			s.programs.handlePAT(section)
-		} else {
+		case totPID:
+			s.handleTOT(section)
+		default:
 			s.programs.handlePMT(pkt.pid, section)
 		}
 	})
 	if s.generation != s.programs.generation {
 		s.generation = s.programs.generation
 		s.assign()
+	}
+}
+
+// handleTOT は、TDT か TOT の時刻を timeline に渡す。TOT は CRC を確認する。TDT には CRC がない。
+func (s *CueScanner) handleTOT(section []byte) {
+	if at, ok := parseTOT(section); ok && (section[0] == tableIDTDT || crc32MPEG(section) == 0) {
+		s.timeline.addClock(at)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -183,6 +184,239 @@ func TestWorker(t *testing.T) {
 	}, cues)
 	assert.Subset(t, grams, []string{"日本", "本あ"})
 	assert.Greater(t, f.version(t), before)
+}
+
+// part は、録画のうち、途切れずに録れた部分。時刻は、どれも録画を始めてからの秒数。
+type part struct {
+	from, to int64
+	// pts は、from の映像の PTS (秒)。
+	pts int64
+	// captions は、字幕を出す時刻。どれも 2 秒後に消す。
+	captions []int64
+	// lost は、映像だけが欠けた区間。
+	lost span
+	// broken は、映像の PTS が brokenBy 秒ずれて壊れた区間。brokenCaption なら、字幕の PTS も同じだけずれている。
+	broken        span
+	brokenBy      int64
+	brokenCaption bool
+	// noClock は、放送の時刻 (TDT) がないこと。
+	noClock bool
+}
+
+// span は、from から to の手前までの時刻の範囲。
+type span struct{ from, to int64 }
+
+func (s span) contains(at int64) bool {
+	return at >= s.from && at < s.to
+}
+
+// wrapPTS は、pts を 33 ビットで一周させる。
+func wrapPTS(pts int64) uint64 {
+	return uint64(pts & (1<<33 - 1))
+}
+
+// write は、部分 p の TS を、1 秒に 10 個の映像の PES と、5 秒ごとの放送の時刻で書く。録画は、放送の時刻が recordedFrom のときに始まったものとする。
+func (p *part) write(stream *tstest.Stream, recordedFrom time.Time) {
+	stream.Tables()
+	ptsAt := func(at int64, broken bool) int64 {
+		pts := p.pts + at - p.from
+		if broken && p.broken.contains(at) {
+			pts += p.brokenBy
+		}
+
+		return pts * sec
+	}
+	for at := p.from; at < p.to; at++ {
+		if !p.lost.contains(at) {
+			for tenth := range int64(10) {
+				stream.Keyframe(wrapPTS(ptsAt(at, true) + tenth*sec/10))
+				if tenth == 0 && at%5 == 0 && !p.noClock {
+					stream.TDT(recordedFrom.Add(time.Duration(at) * time.Second))
+				}
+			}
+		}
+		if slices.Contains(p.captions, at) {
+			stream.Statement(wrapPTS(ptsAt(at, p.brokenCaption)), []byte(clearScreen+nihon))
+		}
+		if slices.Contains(p.captions, at-2) {
+			stream.Statement(wrapPTS(ptsAt(at, p.brokenCaption)), []byte(clearScreen))
+		}
+	}
+}
+
+// TestWorkerAlignsAfterPTSIsRenumbered は、途切れた録画を 1 本につないだファイルで、途切れた間に放送局の PTS が別の値に変わっても、
+// 字幕を、録画を始めた日時からの時間 (途切れた区間を含む) で書くことを確認する。再生の画面は、この時刻から途切れた区間を除いた位置へ移る
+// (設計書 6.1、7.2)。
+func TestWorkerAlignsAfterPTSIsRenumbered(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// first は、録画の始まりの PTS (秒)。
+		first = 20000
+		hour  = 3600
+		// wrap は、PTS が一周する秒数の、小数点より下を切り捨てたもの。
+		wrap = (1 << 33) / sec
+	)
+	// inThree は、100 秒ずつの 3 つの部分を、1 分ずつ途切れて録った録画を返す。second と third は、2 つ目と 3 つ目の部分の最初の PTS (秒)。
+	inThree := func(second, third int64) []part {
+		return []part{
+			{from: 0, to: 100, pts: first, captions: []int64{50, 96}},
+			{from: 160, to: 260, pts: second, captions: []int64{161, 210, 256}},
+			{from: 320, to: 420, pts: third, captions: []int64{321, 370}},
+		}
+	}
+	tests := []struct {
+		name  string
+		parts []part
+		// unrecorded は、途切れた区間を記録していないこと。
+		unrecorded bool
+	}{
+		{name: "PTS が続いている", parts: inThree(first+160, first+320)},
+		{name: "録った長さより短く戻る", parts: inThree(first+160-65, first+320-65)},
+		{name: "録った長さより長く戻る", parts: inThree(first+160-hour, first+320-hour)},
+		{name: "5 分戻り、次の途切れで元の続きに戻る", parts: inThree(first+160-300, first+320)},
+		{name: "2 分戻り、次の途切れで元の続きに戻る", parts: inThree(first+160-120, first+320)},
+		{name: "1 時間先へ飛び、次の途切れで元の続きに戻る", parts: inThree(first+160+hour, first+320)},
+		{name: "100 秒先へ飛び、次の途切れで元の続きに戻る", parts: inThree(first+160+100, first+320)},
+		{name: "途切れるたびに別の値に変わる", parts: inThree(5*hour, 100)},
+		{name: "途切れた区間の記録がなく、5 分戻った後に元の続きに戻る", parts: inThree(first+160-300, first+320), unrecorded: true},
+		{name: "途切れた区間の記録がなく、1 時間戻る", parts: inThree(first+160-hour, first+320-hour), unrecorded: true},
+		{
+			name: "30 秒途切れて 50 秒戻り、次の途切れで元の続きに戻る",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 130, to: 230, pts: first + 130 - 50, captions: []int64{131, 180}},
+				{from: 260, to: 360, pts: first + 260, captions: []int64{261, 310}},
+			},
+		},
+		{
+			name: "30 秒途切れて 40 秒先へ飛び、次の途切れで元の続きに戻る",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 130, to: 230, pts: first + 130 + 40, captions: []int64{131, 180}},
+				{from: 260, to: 360, pts: first + 260, captions: []int64{261, 310}},
+			},
+		},
+		{
+			name: "20 時間の PTS が 0 から始まる",
+			parts: []part{
+				{from: 0, to: 100, pts: 20 * hour, captions: []int64{50}},
+				{from: 160, to: 260, pts: 0, captions: []int64{161, 210}},
+			},
+		},
+		{
+			name: "PTS が変わった後に一周する",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 160, to: 260, pts: wrap - 30, captions: []int64{161, 210}},
+			},
+		},
+		{
+			name: "14 時間途切れ、PTS は続いている",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 14 * hour, to: 14*hour + 100, pts: first + 14*hour, captions: []int64{14*hour + 50}},
+			},
+		},
+		{
+			name: "つなぎ目の前の 1 分以内に映像が欠け、5 分戻る",
+			parts: []part{
+				{from: 0, to: 100, pts: first, lost: span{from: 60, to: 63}, captions: []int64{50}},
+				{from: 160, to: 260, pts: first + 160 - 300, captions: []int64{161, 210}},
+			},
+		},
+		{
+			name: "2 度目のつなぎ目の前の 1 分以内に映像が欠け、元の続きに戻る",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 160, to: 260, pts: first + 160 - 300, lost: span{from: 220, to: 223}, captions: []int64{161, 210}},
+				{from: 320, to: 420, pts: first + 320, captions: []int64{321, 370}},
+			},
+		},
+		{
+			name: "元の続きに戻った飛びが、別の途切れた区間の終わりに合う",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 160, to: 260, pts: first + 160 - 300, captions: []int64{210}},
+				{from: 320, to: 420, pts: first + 320, captions: []int64{370}},
+				{from: 620, to: 720, pts: first + 620, captions: []int64{670}},
+			},
+		},
+		{
+			name: "壊れた PTS が 2 秒続いた直後に途切れ、PTS は続いている",
+			parts: []part{
+				{from: 0, to: 100, pts: first, broken: span{from: 98, to: 100}, brokenBy: -30, captions: []int64{50}},
+				{from: 160, to: 260, pts: first + 160, captions: []int64{161, 210}},
+			},
+		},
+		{
+			name: "映像と字幕の PTS が長く壊れる",
+			parts: []part{
+				{from: 0, to: 100, pts: first, broken: span{from: 30, to: 70}, brokenBy: 1000, brokenCaption: true, captions: []int64{20, 50, 80}},
+			},
+		},
+		{
+			name: "映像の PTS だけが長く壊れる",
+			parts: []part{
+				{from: 0, to: 100, pts: first, broken: span{from: 30, to: 70}, brokenBy: 1000, captions: []int64{20, 50, 80}},
+			},
+		},
+		{
+			name: "放送の時刻のない部分で、元の続きに戻る",
+			parts: []part{
+				{from: 0, to: 100, pts: first, captions: []int64{50}},
+				{from: 160, to: 260, pts: first + 160 - 300, captions: []int64{210}},
+				{from: 320, to: 420, pts: first + 320, noClock: true, captions: []int64{370}},
+			},
+		},
+		{
+			name: "最初の部分に放送の時刻がなく、元の続きに戻る",
+			parts: []part{
+				{from: 0, to: 100, pts: first, noClock: true, captions: []int64{50}},
+				{from: 160, to: 260, pts: first + 160 - 300},
+				{from: 320, to: 420, pts: first + 320, captions: []int64{370}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordedFrom := f.clock.Now().Add(-time.Hour)
+			at := func(seconds int64) time.Time { return recordedFrom.Add(time.Duration(seconds) * time.Second) }
+			stream := tstest.NewStream(sid).Management(wrapPTS(tt.parts[0].pts * sec))
+			gaps, want := []map[string]time.Time{}, []storedCue{}
+			for i := range tt.parts {
+				p := &tt.parts[i]
+				if i > 0 {
+					stream.Interrupt()
+				}
+				p.write(stream, recordedFrom)
+				if i > 0 {
+					gaps = append(gaps, map[string]time.Time{"from": at(tt.parts[i-1].to), "to": at(p.from)})
+				}
+				for _, start := range p.captions {
+					want = append(want, storedCue{StartMs: start * 1000, EndMs: (start + 2) * 1000, Text: "日本"})
+				}
+			}
+			if tt.unrecorded {
+				gaps = []map[string]time.Time{}
+			}
+			recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0, data: stream.Bytes()})
+			encoded, err := json.Marshal(gaps)
+			require.NoError(t, err)
+			_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET gaps = $2 WHERE id = $1", recordingID, encoded)
+			require.NoError(t, err)
+			_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET ended_at = $2 WHERE recording_id = $1", recordingID, at(tt.parts[len(tt.parts)-1].to))
+			require.NoError(t, err)
+
+			require.NoError(t, work(t, f.worker(), recordingID))
+
+			cues, _ := f.stored(t, recordingID)
+			assert.Equal(t, want, cues)
+		})
+	}
 }
 
 // TestWorkerRecordsEmptyCaptions は、字幕のない録画も、取り出したことが分かるよう、空の字幕で書くことを確認する。
