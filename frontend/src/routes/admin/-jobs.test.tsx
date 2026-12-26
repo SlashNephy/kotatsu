@@ -172,3 +172,68 @@ describe('ジョブの一覧の続き (#2544)', () => {
     expect(screen.queryByRole('button', { name: '最新に戻す' })).toBeNull();
   });
 });
+
+describe('ジョブの操作のメニュー', () => {
+  // openRunning は、実行中のジョブ patch だけがある画面を開く。送った操作の名前と ID を sent に積む。
+  async function openRunning(patch: object) {
+    const sent: { name: string; id: unknown }[] = [];
+    const running = { ...job(7), state: 'RUNNING', finalizedAt: null, ...patch };
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'jobsQuery') {
+        return {
+          data: {
+            jobCounts: [{ state: 'RUNNING', count: 1 }],
+            jobs: { nodes: [running], endCursor: null },
+          },
+        };
+      }
+      sent.push({ name: request.name, id: variables.id });
+
+      return {
+        data: {
+          cancelJob: { __typename: 'Job', id: '7', state: 'CANCELLED' },
+          retryJob: { __typename: 'Job', id: '7', state: 'AVAILABLE' },
+        },
+      };
+    });
+    await renderRoute(Route, '/admin/jobs', '/admin/jobs', environment);
+    const toggle = await screen.findByRole('button', { name: 'ジョブ 7 の詳細' });
+
+    return { sent, toggle };
+  }
+
+  const menu = () => screen.queryByRole('button', { name: /（7）の操作$/ });
+
+  test('取り消しは、確認してから送る。行は開かない', async () => {
+    const { sent, toggle } = await openRunning({ cancellable: true });
+
+    fireEvent.click(menu()!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '取り消す' }));
+    const dialog = await screen.findByRole('dialog', { name: 'ジョブを取り消す' });
+    expect(sent).toEqual([]);
+    expect(screen.queryByRole('menuitem', { name: 'すぐに再試行する' })).toBeNull();
+
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'ジョブを取り消す' })),
+    );
+    expect(sent).toEqual([{ name: 'jobsCancelMutation', id: '7' }]);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('再試行は、確認せずに送る', async () => {
+    const { sent } = await openRunning({ retryable: true });
+
+    fireEvent.click(menu()!);
+    await act(async () =>
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'すぐに再試行する' })),
+    );
+
+    expect(sent).toEqual([{ name: 'jobsRetryMutation', id: '7' }]);
+  });
+
+  test('使える操作がなければ、メニューを出さない', async () => {
+    await openRunning({});
+
+    expect(menu()).toBeNull();
+  });
+});

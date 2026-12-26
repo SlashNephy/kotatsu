@@ -6,6 +6,7 @@ import {
   Card,
   Code,
   Group,
+  Menu,
   Progress,
   ScrollArea,
   Stack,
@@ -38,9 +39,11 @@ import {
   zonedFormat,
   DataTable,
   LoadMore,
+  MoreMenu,
   ProgramTitle,
   clearActionNotice,
   notifyActionFailed,
+  useConfirm,
 } from '../../futon';
 import {
   jobKindLabel,
@@ -264,6 +267,7 @@ function Jobs() {
       );
     }
   };
+  const { confirm, modal } = useConfirm();
   const counts = new Map(data.jobCounts.map((count) => [count.state, count.count]));
   const fail = (caught: unknown) => notifyActionFailed(settingsErrorMessage(t, caught));
   const retry = (id: string) =>
@@ -305,6 +309,7 @@ function Jobs() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Text size="sm" c="dimmed">
         {t('admin.jobs.description')}
       </Text>
@@ -324,8 +329,10 @@ function Jobs() {
             {jobStates.map((name) => {
               const Icon = stateIcons[name];
               return (
+                // 並びきらない幅では、タブを縮めずに横へスクロールする。縮めると、数のバッジの中身が消える。
                 <Tabs.Tab
                   key={name}
+                  style={{ flexShrink: 0 }}
                   value={name}
                   leftSection={<Icon size={16} aria-hidden />}
                   rightSection={
@@ -346,7 +353,7 @@ function Jobs() {
       ) : (
         <Card withBorder p={0}>
           <ScrollArea type="auto">
-            <DataTable highlightOnHover verticalSpacing="xs" miw={860}>
+            <DataTable highlightOnHover verticalSpacing="xs" miw={900}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('admin.jobs.id')}</Table.Th>
@@ -355,6 +362,7 @@ function Jobs() {
                   <Table.Th>{t('admin.jobs.progress')}</Table.Th>
                   <Table.Th>{t('admin.jobs.attempts')}</Table.Th>
                   <Table.Th>{t('admin.jobs.time')}</Table.Th>
+                  <Table.Th w={40} />
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -448,12 +456,54 @@ function Jobs() {
                           )}
                         </Table.Td>
                         <Table.Td>
-                          <Text size="sm">{dateTimeFormat.format(Date.parse(time))}</Text>
+                          <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+                            {dateTimeFormat.format(Date.parse(time))}
+                          </Text>
+                        </Table.Td>
+                        {/* メニューの項目を押しても、行は開かないようにする。 */}
+                        <Table.Td onClick={(event) => event.stopPropagation()}>
+                          {(job.retryable || job.cancellable) && (
+                            <MoreMenu
+                              name={t('admin.jobs.menuName', {
+                                kind: jobKindLabel(t, job.kind),
+                                id: job.id,
+                              })}
+                              disabled={busy}
+                            >
+                              {job.retryable && (
+                                <Menu.Item
+                                  leftSection={<RotateCw size={16} aria-hidden />}
+                                  onClick={() => retry(job.id)}
+                                >
+                                  {t('admin.jobs.retry')}
+                                </Menu.Item>
+                              )}
+                              {job.cancellable && (
+                                <Menu.Item
+                                  color="red"
+                                  leftSection={<Ban size={16} aria-hidden />}
+                                  onClick={() =>
+                                    confirm({
+                                      title: t('admin.jobs.cancelTitle'),
+                                      message: t('admin.jobs.cancelConfirm', {
+                                        kind: jobKindLabel(t, job.kind),
+                                        id: job.id,
+                                      }),
+                                      confirmLabel: t('admin.jobs.cancelTitle'),
+                                      onConfirm: () => cancel(job.id),
+                                    })
+                                  }
+                                >
+                                  {t('admin.jobs.cancel')}
+                                </Menu.Item>
+                              )}
+                            </MoreMenu>
+                          )}
                         </Table.Td>
                       </Table.Tr>
                       {opened === job.id && (
                         <Table.Tr id={`job-detail-${job.id}`}>
-                          <Table.Td colSpan={6}>
+                          <Table.Td colSpan={7}>
                             <Stack gap="xs">
                               <Text size="xs" c="dimmed">
                                 {t('admin.jobs.times', {
@@ -474,30 +524,11 @@ function Jobs() {
                                   </Code>
                                 </Stack>
                               ))}
-                              <Group gap="xs">
-                                <Button
-                                  size="compact-sm"
-                                  variant="default"
-                                  disabled={!job.retryable || busy}
-                                  onClick={() => retry(job.id)}
-                                >
-                                  {t('admin.jobs.retry')}
-                                </Button>
-                                <Button
-                                  size="compact-sm"
-                                  variant="default"
-                                  color="red"
-                                  disabled={!job.cancellable || busy}
-                                  onClick={() => cancel(job.id)}
-                                >
-                                  {t('admin.jobs.cancel')}
-                                </Button>
-                                {!job.cancellable && job.finalizedAt == null && (
-                                  <Text size="xs" c="dimmed">
-                                    {t('admin.jobs.uncancellable')}
-                                  </Text>
-                                )}
-                              </Group>
+                              {!job.cancellable && job.finalizedAt == null && (
+                                <Text size="xs" c="dimmed">
+                                  {t('admin.jobs.uncancellable')}
+                                </Text>
+                              )}
                             </Stack>
                           </Table.Td>
                         </Table.Tr>

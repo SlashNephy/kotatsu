@@ -2528,7 +2528,10 @@
         "library_images_generate": "Library file thumbnails",
         "library_cm_detect": "Library file commercial sections",
         "library_auto_captions": "Library file auto-generated captions"
-      }
+      },
+      "menuName": "{{kind}} ({{id}})",
+      "cancelTitle": "Cancel job",
+      "cancelConfirm": "This cancels the “{{kind}}” job ({{id}}). You can still retry it from the Cancelled tab."
     },
     "captionModels": {
       "title": "Models for auto-generated captions",

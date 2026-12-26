@@ -2436,7 +2436,10 @@
         "library_images_generate": "ライブラリのファイルのサムネイル",
         "library_cm_detect": "ライブラリのファイルのCMの区間",
         "library_auto_captions": "ライブラリのファイルの字幕の自動生成"
-      }
+      },
+      "menuName": "{{kind}}（{{id}}）",
+      "cancelTitle": "ジョブを取り消す",
+      "cancelConfirm": "「{{kind}}」のジョブ（{{id}}）を取り消します。取り消した後も、「取り消し」のタブから再試行できます"
     },
     "captionModels": {
       "title": "字幕の自動生成のモデル",

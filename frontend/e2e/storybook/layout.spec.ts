@@ -64,6 +64,21 @@ test('1 行で省略する番組名は、マークが収まらなくても 1 行
   expect(Math.abs(height - lineHeight)).toBeLessThanOrEqual(1);
 });
 
+test('ジョブの状態のタブの数を、タブが並びきらない幅でも省略しない', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(
+    `/iframe.html?id=${encodeURIComponent('ページ-管理-ジョブ--running')}&viewMode=story`,
+  );
+  const count = page.getByRole('tab', { name: '完了 1520' }).getByText('1520', { exact: true });
+  await expect(count).toBeAttached();
+
+  const { shown, needed } = await count.evaluate((element) => ({
+    shown: element.clientWidth,
+    needed: element.scrollWidth,
+  }));
+  expect(shown).toBe(needed);
+});
+
 // 検査の関数が崩れを見つけ、意図した表示を崩れとしないことを確認する。
 test.describe('はみ出しと重なりの検出', () => {
   const word = 'KOTATSU'.repeat(10);
