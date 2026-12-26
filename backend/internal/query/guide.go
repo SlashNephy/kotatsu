@@ -261,29 +261,9 @@ func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgram
 	if len(arg.RequiredGrams) > 0 {
 		return q.searchProgramCandidatesByGrams(ctx, arg)
 	}
-	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.ProgramCandidate, len(result))
-	for i := range result {
-		out[i] = domain.ProgramCandidate(result[i])
-	}
-
-	return out, nil
-}
-
-// searchProgramCandidatesByGrams は、gram のインデックスで絞って、番組の検索の候補を 1 回分返す (#966)。
-// 引数の値ごとに計画を作らせる (plan_cache_mode = force_custom_plan)。プリペアドステートメントの汎用の計画では、
-// アーカイブの期間の行の数を少なく見積もり、期間のインデックスで読んで gram を 1 件ずつ比較するので、30 日分で 1 秒近くかかる
-// (開発用の環境の約 20 万件のアーカイブで、値ごとの計画の 9 ms に対し 850 ms)。SET LOCAL はトランザクションの中だけに効く。
-func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg SearchProgramCandidatesParams) ([]domain.ProgramCandidate, error) {
 	var out []domain.ProgramCandidate
-	err := pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
-			return fmt.Errorf("failed to set the plan cache mode: %w", err)
-		}
-		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+	err := q.withCustomPlans(ctx, func(sq *sqlc.Queries) error {
+		result, err := sq.SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 		if err != nil {
 			return err
 		}
@@ -299,6 +279,41 @@ func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg Search
 	}
 
 	return out, nil
+}
+
+// searchProgramCandidatesByGrams は、gram のインデックスで絞って、番組の検索の候補を 1 回分返す (#966)。
+func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg SearchProgramCandidatesParams) ([]domain.ProgramCandidate, error) {
+	var out []domain.ProgramCandidate
+	err := q.withCustomPlans(ctx, func(sq *sqlc.Queries) error {
+		result, err := sq.SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+		if err != nil {
+			return err
+		}
+		out = make([]domain.ProgramCandidate, len(result))
+		for i := range result {
+			out[i] = domain.ProgramCandidate(result[i])
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// withCustomPlans は、read の問い合わせの計画を、引数の値ごとに作らせる (plan_cache_mode = force_custom_plan)。
+// プリペアドステートメントの汎用の計画では、番組の検索の候補の数を少なく見積もり、1 回分を返すのに期間の番組をすべて読む (設計書 3.5)。
+// SET LOCAL はトランザクションの中だけに効く。
+func (q *Queries) withCustomPlans(ctx context.Context, read func(sq *sqlc.Queries) error) error {
+	return pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
+			return fmt.Errorf("failed to set the plan cache mode: %w", err)
+		}
+
+		return read(sqlc.New(tx))
+	})
 }
 
 // GetProgramForFileName は、録画ファイルの名前の見本に当てはめる番組を返す。なければ pgx.ErrNoRows を返す。
