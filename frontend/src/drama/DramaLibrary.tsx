@@ -1,17 +1,6 @@
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Button,
-  Card,
-  Group,
-  SimpleGrid,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Badge, Button, Card, Group, SimpleGrid, Stack, Text, Title, Menu } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import { ListChecks, Play } from 'lucide-react';
+import { ListChecks, Play, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -20,7 +9,7 @@ import { Broadcast } from '../anime/AnimeLibrary';
 import type { Period } from '../anime/library';
 import { useBroadcastEnd } from '../anime/useBroadcastEnd';
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, useNow } from '../futon';
+import { EmptyState, useNow, MoreMenu, clearActionNotice } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type {
   DramaLibraryQuery,
@@ -31,6 +20,7 @@ import type { DramaLibraryReserveMutation } from './__generated__/DramaLibraryRe
 import { episodeLabel } from './DramaEpisode';
 import { DramaWatchedButton, DramaWatchStatusMenu, watchStatusOf } from './DramaWatchControls';
 import { dramaPeriodOf, matchesDramaFilters, type DramaFilters } from './library';
+import { useWorkNotice } from '../reservations/workNotice';
 
 // maxRecordedEpisodes は、カードに並べる、録画のあるエピソードの数の上限。残りは数だけを示す。
 const maxRecordedEpisodes = 6;
@@ -40,9 +30,9 @@ type RecordedEpisode = Work['recordedEpisodes'][number];
 
 // periodColors は、放送の時期のバッジの色。「それより後」と「未定」は、バッジを出さない (アニメの画面と同じ)。
 const periodColors: Partial<Record<Period, string>> = {
-  today: 'red',
-  yesterday: 'orange',
-  tomorrow: 'blue',
+  today: 'mikan',
+  yesterday: 'gray',
+  tomorrow: 'teal',
   ended: 'gray',
 };
 
@@ -147,7 +137,7 @@ export function DramaLibrary({ filters }: { filters: DramaFilters }) {
       requestImport({ variables: {}, onError: () => {} });
     }
   }, [enabled, requestImport]);
-  const [failed, setFailed] = useState(false);
+  const notice = useWorkNotice();
   const [busy, setBusy] = useState<string | null>(null);
   const now = useNow(60_000);
   const reload = () => setFetchKey((value) => value + 1);
@@ -163,14 +153,14 @@ export function DramaLibrary({ filters }: { filters: DramaFilters }) {
   }
   const works = library.works.filter((work) => matchesDramaFilters(work, filters, now));
   const onReserve = (programId: string) => {
-    setFailed(false);
+    clearActionNotice();
     setBusy(programId);
     const done = (ok: boolean) => {
       setBusy(null);
       if (ok) {
         reload();
       } else {
-        setFailed(true);
+        notice.failed('reserve');
       }
     };
     reserve({
@@ -182,11 +172,6 @@ export function DramaLibrary({ filters }: { filters: DramaFilters }) {
 
   return (
     <Stack gap="sm">
-      {failed && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(false)}>
-          {t('reservations.wishlist.error.reserve')}
-        </Alert>
-      )}
       {works.length === 0 ? (
         <EmptyState
           icon={ListChecks}
@@ -243,22 +228,36 @@ function WorkCard({
 
   return (
     <Card component="section" withBorder padding="sm" aria-label={title}>
-      <Stack gap="xs">
+      <Stack gap="xs" flex={1}>
         <Stack gap={4}>
-          <Group gap={4} style={{ minWidth: 0 }}>
-            <Title order={3} size="h5">
-              {title}
-            </Title>
-            {periodColor !== undefined && (
-              <Badge size="sm" color={periodColor} variant="light" tt="none">
-                {t(`anime.period.${period}`)}
-              </Badge>
-            )}
-            {broadcast?.rerun === true && (
-              <Badge size="sm" color="gray" variant="light" tt="none">
-                {t('anime.rerun')}
-              </Badge>
-            )}
+          {/* アニメのカードと同じく、作品のページへのリンクは、タイトルの右のメニューに置く。 */}
+          <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
+            <Group gap={4} style={{ minWidth: 0 }}>
+              <Title order={3} size="h5" lineClamp={2}>
+                {title}
+              </Title>
+              {periodColor !== undefined && (
+                <Badge size="sm" color={periodColor} variant="light" tt="none">
+                  {t(`anime.period.${period}`)}
+                </Badge>
+              )}
+              {broadcast?.rerun === true && (
+                <Badge size="sm" color="gray" variant="light" tt="none">
+                  {t('anime.rerun')}
+                </Badge>
+              )}
+            </Group>
+            <MoreMenu name={title}>
+              <Menu.Item
+                component="a"
+                href={work.series.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                leftSection={<ExternalLink size={16} aria-hidden />}
+              >
+                {t('drama.tmdb')}
+              </Menu.Item>
+            </MoreMenu>
           </Group>
           <Group gap={4}>
             <DramaWatchStatusMenu
@@ -266,9 +265,6 @@ function WorkCard({
               status={watchStatusOf(work.status)}
               onChange={onChange}
             />
-            <Anchor size="xs" href={work.series.url} target="_blank" rel="noopener noreferrer">
-              {t('drama.tmdb')}
-            </Anchor>
           </Group>
           <Text size="xs" c="dimmed">
             {last == null
@@ -310,22 +306,6 @@ function WorkCard({
             />
           </Stack>
         )}
-        {next != null && (
-          <Group gap="xs">
-            {/* 次のエピソードが進んだら、ボタンを作り直す。 */}
-            <DramaWatchedButton
-              key={`${next.seasonNumber}:${next.episodeNumber}`}
-              episode={{
-                seriesId: work.series.tmdbId,
-                seasonNumber: next.seasonNumber,
-                episodeNumber: next.episodeNumber,
-              }}
-              watched={false}
-              onChange={onChange}
-              label={t('drama.library.markNext', { episode: episodeLabel(t, next) })}
-            />
-          </Group>
-        )}
         {recorded.length > 0 && (
           <Stack gap={4}>
             <Text size="xs" c="dimmed">
@@ -347,6 +327,23 @@ function WorkCard({
               )}
             </Group>
           </Stack>
+        )}
+        {/* 録画の有無などで位置が変わらないよう、操作はカードの下端にそろえる。 */}
+        {next != null && (
+          <Group gap="xs" mt="auto">
+            {/* 次のエピソードが進んだら、ボタンを作り直す。 */}
+            <DramaWatchedButton
+              key={`${next.seasonNumber}:${next.episodeNumber}`}
+              episode={{
+                seriesId: work.series.tmdbId,
+                seasonNumber: next.seasonNumber,
+                episodeNumber: next.episodeNumber,
+              }}
+              watched={false}
+              onChange={onChange}
+              label={t('drama.library.markNext', { episode: episodeLabel(t, next) })}
+            />
+          </Group>
         )}
       </Stack>
     </Card>

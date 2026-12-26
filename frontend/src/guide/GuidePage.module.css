@@ -1,0 +1,22 @@
+/* 番組表の枠の中だけがスクロールし、ページは動かないよう、ページの高さを画面に合わせ、操作の残りを番組表に使う。 */
+/* 操作の行数は幅で変わるので、番組表の高さを決め打ちしない。 */
+.page {
+  height: calc(
+    100dvh - var(--app-shell-header-height) - 2 * var(--app-shell-padding) -
+      env(safe-area-inset-bottom)
+  );
+  /* 横向きのスマートフォンのように低い画面でも、番組表が潰れないようにする。 */
+  min-height: 32rem;
+}
+
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* 見出しの下の、操作と番組表。 */
+.body {
+  flex: 1;
+  min-height: 0;
+}

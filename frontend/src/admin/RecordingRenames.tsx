@@ -10,13 +10,13 @@ import {
   Stack,
   Table,
   Text,
-  Title,
 } from '@mantine/core';
+import { FilePen } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth, DataTable } from '../futon';
+import { EmptyState, ProgramTitle, toHalfWidth, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   RecordingRenamesQuery,
@@ -133,9 +133,7 @@ export function RecordingRenames() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.rename.title')}
-          </Title>
+          <CardTitle icon={FilePen}>{t('admin.rename.title')}</CardTitle>
           <Button
             size="xs"
             variant="default"
@@ -163,9 +161,7 @@ export function RecordingRenames() {
           </Stack>
         )}
         {found !== null && found.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('admin.rename.none')}
-          </Text>
+          <EmptyState icon={FilePen} title={t('admin.rename.none')} />
         )}
         {found !== null && found.length > 0 && (
           <>

@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { asViewer, call, merge, minutesAgo } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { chooseInMenu, confirmDialog } from '../menu';
 
 // 連携 (/admin/integrations) の画面 (#2056)。開いたときの本人確認、設定の保存 (再認証と失敗)、発行した外部プレイヤーの URL、
 // Web Push の連絡先、アニメとドラマの連携、記録先のアプリ、Google Drive の接続とフォルダの選択、Webhook を並べる。
@@ -235,6 +236,7 @@ export const RevokeFailed: Story = {
     const [revoke] = await canvas.findAllByRole('button', { name: '取り消す' });
     if (revoke !== undefined) {
       await userEvent.click(revoke);
+      await confirmDialog('取り消す');
     }
   },
 };
@@ -322,11 +324,8 @@ export const GoogleFoldersEmpty: Story = { args: { overrides: connected({ folder
 export const GoogleFolderRenameTaken: Story = {
   args: { overrides: connected() },
   play: async ({ canvas }) => {
-    const [rename] = await canvas.findAllByRole('button', { name: '名前を変える' });
-    if (rename !== undefined) {
-      await userEvent.click(rename);
-    }
-    const input = await canvas.findByRole('textbox', { name: 'ライブラリの名前' });
+    await chooseInMenu(canvas, 'animeの操作', '名前を変更');
+    const input = await within(document.body).findByRole('textbox', { name: 'ライブラリの名前' });
     await userEvent.clear(input);
     await userEvent.type(input, 'movies');
   },
@@ -396,10 +395,7 @@ export const WebhookEditing: Story = {
 export const WebhookConfirmDelete: Story = {
   args: { overrides: { webhooks } },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
-    if (remove !== undefined) {
-      await userEvent.click(remove);
-    }
+    await chooseInMenu(canvas, /の操作$/, '削除');
   },
 };
 

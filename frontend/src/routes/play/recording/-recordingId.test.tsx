@@ -48,7 +48,7 @@ describe('recordings PlayPage', () => {
       environment,
     );
     expect(
-      await screen.findByText('読み込めませんでした。時間をおいてやり直してください'),
+      await screen.findByText('読み込めませんでした。時間をおいてやり直してください。'),
     ).toBeTruthy();
 
     await act(() =>
@@ -58,7 +58,7 @@ describe('recordings PlayPage', () => {
       }),
     );
 
-    expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください')).toBeNull();
+    expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください。')).toBeNull();
     expect(requested.some((variables) => variables.includes('Recording:2'))).toBe(true);
   });
 

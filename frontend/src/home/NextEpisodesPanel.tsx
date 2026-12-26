@@ -1,5 +1,6 @@
-import { ActionIcon, Card, Stack, Title, Tooltip } from '@mantine/core';
-import { ListPlus } from 'lucide-react';
+import { ActionIcon, Card, Stack, Tooltip } from '@mantine/core';
+import { ListPlus, CalendarClock } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,7 +20,7 @@ export type SeriesNextEpisode = {
 };
 
 // NextEpisodesPanel は、ホームの「続きの放送」(設計書 4.4、#1564)。ユーザーが見たシリーズごとに、次の放送を 1 件ずつ、
-// 「予約」と「このシリーズのルールを作る」と一緒に出す。出すものがなければ何も出さない。視聴者ロールのユーザーには、ボタンを出さない (設計書 9.7)。
+// 「録画予約」と「このシリーズのルールを作成」と一緒に出す。出すものがなければ何も出さない。視聴者ロールのユーザーには、ボタンを出さない (設計書 9.7)。
 export function NextEpisodesPanel({
   suggestions,
   canEdit,
@@ -61,9 +62,7 @@ export function NextEpisodesPanel({
 
   return (
     <Stack gap="xs" component="section" aria-label={t('recordings.nextEpisodes.title')}>
-      <Title order={3} size="h5">
-        {t('recordings.nextEpisodes.title')}
-      </Title>
+      <CardTitle icon={CalendarClock}>{t('recordings.nextEpisodes.title')}</CardTitle>
       <Card withBorder>
         <Stack gap="xs">
           {rows.map((episode) => (

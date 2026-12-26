@@ -135,9 +135,9 @@ describe('ProgramDetail', () => {
 
     await renderWithRouter(<Harness programId={drama.id} />, environment);
     await act(async () =>
-      fireEvent.click(await screen.findByRole('button', { name: 'ほかのサイトで探す' })),
+      fireEvent.click(await screen.findByRole('button', { name: 'ほかのサイトで検索' })),
     );
-    const item = await screen.findByRole('menuitem', { name: 'Filmarksで探す' });
+    const item = await screen.findByRole('menuitem', { name: 'Filmarksで検索' });
     expect(item.getAttribute('href')).toBe(
       `https://filmarks.com/search/dramas?q=${encodeURIComponent(drama.workTitle)}`,
     );
@@ -146,11 +146,11 @@ describe('ProgramDetail', () => {
     await renderWithRouter(<Harness programId={news.id} />, environment);
     await screen.findByText(news.name);
     // 地上波の局の番組なら、見逃し配信で探すリンクがあるので、メニューは出る。
-    const menu = screen.queryByRole('button', { name: 'ほかのサイトで探す' });
+    const menu = screen.queryByRole('button', { name: 'ほかのサイトで検索' });
     if (menu !== null) {
       await act(async () => fireEvent.click(menu));
     }
-    expect(screen.queryByRole('menuitem', { name: 'Filmarksで探す' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Filmarksで検索' })).toBeNull();
   });
 });
 
@@ -189,14 +189,21 @@ describe('作品に結びつかなかったドラマの番組の「作品を決�
     const sent: unknown[] = [];
     await render(upcomingDrama, { sent });
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '作品を決める' })));
+    const openDialog = async () => {
+      const unlinked = within(screen.getByTestId('drama-unlinked'));
+      fireEvent.click(unlinked.getByRole('button', { name: `${upcomingDrama.name}の操作` }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: '作品を決める' }));
+    };
+    await openDialog();
     fireEvent.change(await screen.findByRole('textbox', { name: 'TMDBの作品のIDかURL' }), {
       target: { value: 'https://www.themoviedb.org/tv/331304' },
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '結びつける' })));
     await screen.findByText('保存しました。次の照合で反映します');
     // どの作品にも結びつけないと決めた番組も、結びついていない番組として出る。ここから検索に戻せる。
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '検索に戻す' })));
+    await openDialog();
+    const reset = await screen.findByRole('button', { name: '検索に戻す' });
+    await act(async () => fireEvent.click(reset));
     await vi.waitFor(() => expect(sent).toHaveLength(2));
 
     expect(sent).toMatchObject([
@@ -223,7 +230,7 @@ describe('作品に結びつかなかったドラマの番組の「作品を決�
   ])('$nameときには出さない', async ({ options, pick }) => {
     await render(pick, options);
 
-    expect(screen.queryByRole('button', { name: '作品を決める' })).toBeNull();
+    expect(screen.queryByTestId('drama-unlinked')).toBeNull();
   });
 });
 
@@ -295,7 +302,7 @@ describe('開いたまま放送の始まりと終わりを過ぎる (#2556)', ()
     await wakeAt(program.end + 60_000);
     expect(screen.queryByRole('link', { name: 'ライブ視聴' })).toBeNull();
     expect(screen.queryByRole('button', { name: '録画予約' })).toBeNull();
-    expect(screen.getByRole('button', { name: '同じ番組名で探す' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同じ番組名で検索' })).toBeTruthy();
   });
 
   test('押していたボタンが消えても、フォーカスを詳細の中に残す', async () => {

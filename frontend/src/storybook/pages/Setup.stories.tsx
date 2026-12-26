@@ -60,7 +60,7 @@ const fill =
     await userEvent.type(await canvas.findByLabelText(/パスワード/), password);
     if (submit) {
       await userEvent.click(await canvas.findByLabelText(/免責事項に同意します/));
-      await userEvent.click(await canvas.findByRole('button', { name: '管理者を作る' }));
+      await userEvent.click(await canvas.findByRole('button', { name: '管理者を作成' }));
     }
   };
 

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Stack, Title } from '@mantine/core';
+import { Stack, Title } from '@mantine/core';
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +8,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { ConditionsForm } from '../../conditions/form';
 import { withSelectedServices } from '../../conditions/goneServices';
 import { emptyRuleForm, fromRule, type RuleForm } from '../../rules/form';
@@ -16,6 +16,7 @@ import { RuleEditor, ruleEditorRuleFragment } from '../../rules/RuleEditor';
 import type { RuleEditor_rule$key } from '../../rules/__generated__/RuleEditor_rule.graphql';
 import type { RuleIdQuery } from './__generated__/RuleIdQuery.graphql';
 import { readableParams } from '../../futon/readableId';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -65,21 +66,17 @@ function RulePage() {
       {/* 同じルートのまま別のルールへ移ったときは、前のルールのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={ruleId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {error instanceof RuleNotFoundError || graphQLErrorDetails(error).code === 'NOT_FOUND'
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              error instanceof RuleNotFoundError || graphQLErrorDetails(error).code === 'NOT_FOUND'
                 ? t('rules.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+                : undefined
+            }
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Rule key={ruleId} ruleId={ruleId} />

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { userEvent } from 'storybook/test';
 
 import { asViewer, merge, minutesAgo } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
 
 // ジョブ (/admin/jobs) の画面 (#2056)。状態のタブと数、ジョブの一覧 (録画、進み具合、エラーの有無)、ジョブを開いたときの
@@ -147,11 +148,11 @@ export const OpenedUncancellable: Story = {
   },
 };
 
-// 再試行を待つジョブのタブ。開いて、すぐに再試行できる。
+// 再試行を待つジョブのタブ。すぐに再試行できる。
 export const Retryable: Story = {
   args: { overrides: jobs },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('tab', { name: /再試行を待つ/ }));
+    await userEvent.click(await canvas.findByRole('tab', { name: /再試行待ち/ }));
     await userEvent.click(await canvas.findByText('201'));
   },
 };
@@ -165,13 +166,20 @@ export const Completed: Story = {
   },
 };
 
+// 取り消す前の確認のダイアログ。
+export const CancelConfirm: Story = {
+  args: { overrides: jobs },
+  play: async ({ canvas }) => {
+    await chooseInMenu(canvas, /（101）の操作$/, '取り消す');
+  },
+};
+
 // 再試行できなかったとき。
 export const RetryFailed: Story = {
   args: { overrides: { ...jobs, retryJob: failing() } },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('tab', { name: /再試行を待つ/ }));
-    await userEvent.click(await canvas.findByText('201'));
-    await userEvent.click(await canvas.findByRole('button', { name: 'すぐに再試行する' }));
+    await userEvent.click(await canvas.findByRole('tab', { name: /再試行待ち/ }));
+    await chooseInMenu(canvas, /（201）の操作$/, 'すぐに再試行する');
   },
 };
 

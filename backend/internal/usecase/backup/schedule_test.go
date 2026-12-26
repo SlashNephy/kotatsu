@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/backup"
 )
 
@@ -254,4 +256,39 @@ func TestPrune(t *testing.T) {
 			assert.ElementsMatch(t, tt.want, listBackups(t, dir))
 		})
 	}
+}
+
+// TestConcurrentSettingsChanges は、設定を同時に変えても、互いの変更を消さないことを確認する。
+func TestConcurrentSettingsChanges(t *testing.T) {
+	t.Parallel()
+
+	pool := newDB(t)
+	clk := clocktest.NewFake(testNow())
+	recorder := audit.NewRecorder(clk)
+	actor := audit.System("test")
+	want := make([]string, 0, 8)
+	for range 8 {
+		identity, err := age.GenerateHybridIdentity()
+		require.NoError(t, err)
+		want = append(want, identity.Recipient().String())
+	}
+	interval := 6
+
+	var wg sync.WaitGroup
+	for _, recipient := range want {
+		wg.Go(func() {
+			assert.NoError(t, backup.AddRecipient(t.Context(), pool, recorder, actor, clk.Now(), recipient))
+		})
+	}
+	wg.Go(func() {
+		assert.NoError(t, backup.UpdateSettings(t.Context(), pool, recorder, actor, clk.Now(), &backup.SettingsUpdate{
+			Recipients: nil, IntervalHours: &interval, Generations: nil,
+		}))
+	})
+	wg.Wait()
+
+	got, err := backup.LoadSettings(t.Context(), pool)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, want, got.Recipients)
+	assert.Equal(t, interval, got.IntervalHours)
 }

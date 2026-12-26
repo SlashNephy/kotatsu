@@ -1,11 +1,11 @@
-import { Alert, Anchor, Group, Stack, Title } from '@mantine/core';
+import { Anchor, Group, Stack, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
 import { NotificationList } from '../notifications/NotificationList';
-import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/notifications')({
   component: NotificationsPage,
@@ -25,19 +25,7 @@ function NotificationsPage() {
           {t('notifications.settings')}
         </Anchor>
       </Group>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <NotificationList first={pageSize} markRestAction pageable />
         </Suspense>

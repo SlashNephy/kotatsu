@@ -11,7 +11,7 @@ afterEach(() => {
 
 // searchInput は、キャプチャを探す欄。
 function searchInput(): HTMLInputElement {
-  return screen.getByRole('textbox', { name: '番組名、放送局名、字幕で探す' });
+  return screen.getByRole('textbox', { name: '番組名、放送局名、字幕で検索' });
 }
 
 describe('CapturesPage', () => {
@@ -62,15 +62,15 @@ describe('CapturesPage', () => {
           },
     );
     await renderRoute(Route, '/captures', '/captures?q=a', environment);
-    await screen.findByText('キャプチャを読めませんでした');
+    await screen.findByText(/^キャプチャを読めませんでした/);
 
     fireEvent.change(searchInput(), { target: { value: 'b' } });
-    await waitFor(() => expect(screen.queryByText('キャプチャを読めませんでした')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^キャプチャを読めませんでした/)).toBeNull());
 
     fireEvent.change(searchInput(), { target: { value: 'a' } });
-    await screen.findByText('キャプチャを読めませんでした');
+    await screen.findByText(/^キャプチャを読めませんでした/);
     failing = false;
     fireEvent.click(screen.getByRole('button', { name: '再試行' }));
-    await waitFor(() => expect(screen.queryByText('キャプチャを読めませんでした')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^キャプチャを読めませんでした/)).toBeNull());
   });
 });

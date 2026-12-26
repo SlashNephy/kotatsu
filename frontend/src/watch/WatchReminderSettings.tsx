@@ -60,7 +60,6 @@ export function WatchReminderSettings({ minutesBefore }: { minutesBefore: number
           allowDecimal={false}
           allowNegative={false}
           suffix={` ${t('notifications.watchReminderUnit')}`}
-          w={240}
         />
       </Stack>
     </Card>

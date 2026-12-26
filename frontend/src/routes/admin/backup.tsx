@@ -1,17 +1,6 @@
-import {
-  ActionIcon,
-  Alert,
-  Button,
-  Card,
-  Code,
-  Group,
-  Stack,
-  Text,
-  Textarea,
-  Title,
-} from '@mantine/core';
+import { ActionIcon, Alert, Button, Card, Code, Group, Stack, Text, Textarea } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
-import { Trash2 } from 'lucide-react';
+import { Trash2, CalendarClock, DatabaseBackup, KeyRound } from 'lucide-react';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
@@ -20,12 +9,14 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { UpdatedAt } from '../../admin/UpdatedAt';
-import { formatBytes, zonedFormat } from '../../futon';
+import { EmptyState, formatBytes, zonedFormat, CardTitle, useConfirm } from '../../futon';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { mutate } from '../../settings/mutate';
 import { useAutoSave } from '../../settings/useAutoSave';
+import type { backupAddRecipientMutation } from './__generated__/backupAddRecipientMutation.graphql';
 import type { backupMutation } from './__generated__/backupMutation.graphql';
 import type { backupQuery } from './__generated__/backupQuery.graphql';
+import type { backupRemoveRecipientMutation } from './__generated__/backupRemoveRecipientMutation.graphql';
 import type { backupRunMutation } from './__generated__/backupRunMutation.graphql';
 
 export const Route = createFileRoute('/admin/backup')({
@@ -98,22 +89,12 @@ function BackupSettings() {
   const { save } = useAutoSave();
   const { settings, latestRun } = data.backup;
   const [key, setKey] = useState('');
-  // savedFrom は、公開鍵の一覧の保存を頼んだときの一覧。読み直した一覧が変わるまで、足すのと消すのを止める。
-  // 一覧を丸ごと送るので、読み直す前に続けて押すと、前の操作を古い一覧で打ち消してしまうため。
-  // 変わった後は、ほかの管理者が変えたときも含めて、読み直した一覧から続けられる。
-  const currentRecipients = settings.recipients.join('\n');
-  const [savedFrom, setSavedFrom] = useState<string | null>(null);
-  // 読み直した一覧が変わったら、保持した一覧を破棄する。後でまた同じ一覧に戻っても、止めないようにする。
-  if (savedFrom !== null && savedFrom !== currentRecipients) {
-    setSavedFrom(null);
-  }
-  const editingKeys = savedFrom !== null && savedFrom === currentRecipients;
   // requestedAfter は、今すぐバックアップするよう頼んだときの、最後の結果の時刻。結果が変わるまで、頼んだことを出す。
   // 頼んでいなければ undefined。まだバックアップしたことがなければ null。
   const [requestedAfter, setRequestedAfter] = useState<string | null | undefined>(undefined);
   const lastFinishedAt = latestRun?.finishedAt ?? null;
   const requested = requestedAfter !== undefined && requestedAfter === lastFinishedAt;
-  const keyValid = agePublicKey.test(key) && !settings.recipients.includes(key) && !editingKeys;
+  const keyValid = agePublicKey.test(key) && !settings.recipients.includes(key);
   const reload = () => startTransition(() => setFetchKey((value) => value + 1));
 
   // saveSettings は、変えた項目だけを保存する (#1740)。省いた項目は、サーバーが変えない。
@@ -135,30 +116,53 @@ function BackupSettings() {
       reload();
     });
 
-  // saveRecipients は、公開鍵の一覧を保存する。保存できなければ、止めていた操作を戻す。
-  const saveRecipients = (recipients: string[]) => {
-    setSavedFrom(currentRecipients);
+  const { confirm, modal } = useConfirm();
 
-    return saveSettings({ recipients }).then((ok) => {
-      if (!ok) {
-        setSavedFrom(null);
-      }
-
-      return ok;
-    });
-  };
-
+  // add と remove は、足す公開鍵か消す公開鍵だけを送る。一覧を送ると、ほかの管理者が同時に足した公開鍵を消してしまう。
   const add = () => {
     if (!keyValid) {
       return;
     }
-    void saveRecipients([...settings.recipients, key]).then((ok) => {
+    void save(async () => {
+      await mutate<backupAddRecipientMutation>(
+        environment,
+        graphql`
+          mutation backupAddRecipientMutation($recipient: String!) {
+            addBackupRecipient(recipient: $recipient) {
+              settings {
+                updatedAt
+              }
+            }
+          }
+        `,
+        { recipient: key },
+      );
+      reload();
+    }).then((ok) => {
       // 足せなかったら、入れた値を残し、やり直せるようにする。
       if (ok) {
         setKey('');
       }
     });
   };
+
+  const remove = (recipient: string) =>
+    void save(async () => {
+      await mutate<backupRemoveRecipientMutation>(
+        environment,
+        graphql`
+          mutation backupRemoveRecipientMutation($recipient: String!) {
+            removeBackupRecipient(recipient: $recipient) {
+              settings {
+                updatedAt
+              }
+            }
+          }
+        `,
+        { recipient },
+      );
+      reload();
+    });
 
   const run = () => {
     const before = lastFinishedAt;
@@ -182,11 +186,10 @@ function BackupSettings() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.backup.latest')}
-          </Title>
+          <CardTitle icon={DatabaseBackup}>{t('admin.backup.latest')}</CardTitle>
           {latestRun == null ? (
             <Text size="sm" c="dimmed">
               {t('admin.backup.never')}
@@ -243,36 +246,10 @@ function BackupSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.backup.recipients')}
-          </Title>
+          <CardTitle icon={KeyRound}>{t('admin.backup.recipients')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('admin.backup.recipientsHelp')}
           </Text>
-          {settings.recipients.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              {t('admin.backup.noRecipients')}
-            </Text>
-          ) : (
-            settings.recipients.map((recipient) => (
-              <Group key={recipient} gap="xs" wrap="nowrap">
-                <Code fz="xs" title={recipient} style={{ overflowWrap: 'anywhere' }}>
-                  {shortKey(recipient)}
-                </Code>
-                <ActionIcon
-                  variant="subtle"
-                  color="red"
-                  aria-label={t('admin.backup.remove')}
-                  disabled={editingKeys}
-                  onClick={() =>
-                    void saveRecipients(settings.recipients.filter((r) => r !== recipient))
-                  }
-                >
-                  <Trash2 size={16} />
-                </ActionIcon>
-              </Group>
-            ))
-          )}
           <Group gap="xs" align="flex-end">
             {/* 耐量子の公開鍵は 2000 字ほどあるので、複数の行で見せる。公開鍵に空白はないので、折り返しをコピーした改行は除く。 */}
             <Textarea
@@ -299,20 +276,48 @@ function BackupSettings() {
               {t('admin.backup.add')}
             </Button>
           </Group>
+          {settings.recipients.length === 0 ? (
+            <EmptyState icon={KeyRound} title={t('admin.backup.noRecipients')} />
+          ) : (
+            settings.recipients.map((recipient) => (
+              <Group key={recipient} gap="xs" wrap="nowrap">
+                <Code fz="xs" title={recipient} style={{ overflowWrap: 'anywhere' }}>
+                  {shortKey(recipient)}
+                </Code>
+                <ActionIcon
+                  variant="subtle"
+                  color="red"
+                  aria-label={t('admin.backup.remove')}
+                  onClick={() =>
+                    confirm({
+                      title: t('admin.backup.removeTitle'),
+                      message: t(
+                        settings.recipients.length === 1
+                          ? 'admin.backup.removeLastConfirm'
+                          : 'admin.backup.removeConfirm',
+                        { key: shortKey(recipient) },
+                      ),
+                      confirmLabel: t('admin.backup.remove'),
+                      onConfirm: () => remove(recipient),
+                    })
+                  }
+                >
+                  <Trash2 size={18} aria-hidden />
+                </ActionIcon>
+              </Group>
+            ))
+          )}
         </Stack>
       </Card>
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.backup.schedule')}
-          </Title>
+          <CardTitle icon={CalendarClock}>{t('admin.backup.schedule')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('admin.backup.scheduleHelp')}
           </Text>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.backup.intervalHours')}
             min={1}
             max={720}
@@ -323,7 +328,6 @@ function BackupSettings() {
           />
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.backup.generations')}
             min={1}
             max={365}

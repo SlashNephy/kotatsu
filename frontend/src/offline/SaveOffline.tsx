@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { detectCapabilities } from '../yunomi/capabilities';
 import { offlineSupport } from './offline';
 import { saveWithNotice } from './saveNotice';
+import { useConfirmRemove } from './useConfirmRemove';
 import { removeOfflineRecording, useOfflineRecordings, type SaveSource } from './store';
 
 // useSaveOffline は、「オフライン保存」をメニューの項目などから始められるよう、保存できるかと、保存を始める関数を返す。
@@ -12,6 +13,7 @@ export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
   const { t } = useTranslation();
   const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
   const { saved, states } = useOfflineRecordings();
+  const { confirmRemove, modal: removeModal } = useConfirmRemove();
   const state = source === null ? undefined : states.get(source.id);
   const stored = source === null ? undefined : saved?.find((meta) => meta.id === source.id);
 
@@ -29,10 +31,12 @@ export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
         void saveWithNotice(t, source);
       }
     },
+    // remove は、確認してから、この端末に保存した録画を消す。確認のダイアログ removeModal は、呼ぶ側が画面に置く。
     remove: () => {
       if (source !== null) {
-        void removeOfflineRecording(source.id);
+        confirmRemove(() => void removeOfflineRecording(source.id));
       }
     },
+    removeModal,
   };
 }

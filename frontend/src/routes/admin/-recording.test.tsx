@@ -160,7 +160,7 @@ describe('数と文字の欄は、欄を離れたときか Enter で保存する
 
     await act(async () => fireEvent.blur(priority));
 
-    expect(screen.getByText('-10〜10 の整数で入れてください')).toBeDefined();
+    expect(screen.getByText('値が大きすぎます。-10〜10 の整数を入力してください')).toBeDefined();
     expect(priority).toHaveProperty('value', '11');
     expect(sent).toEqual([]);
   });
@@ -178,7 +178,7 @@ describe('数と文字の欄は、欄を離れたときか Enter で保存する
 
     await act(async () => fireEvent.blur(template));
 
-    expect(screen.getByText('入れてください')).toBeDefined();
+    expect(screen.getByText('空のままでは保存できません。値を入力してください')).toBeDefined();
     expect(sent).toEqual([]);
   });
 
@@ -420,7 +420,7 @@ describe('後処理を始める時間帯 (#2613)', () => {
 
     fireEvent.change(end, { target: { value: '22:00' } });
     await act(async () => fireEvent.blur(end));
-    expect(screen.getByText('始まりと終わりを同じにはできません')).toBeTruthy();
+    expect(screen.getByText('始まりと終わりが同じです。違う時刻にしてください')).toBeTruthy();
     expect(sent).toEqual([]);
 
     fireEvent.change(end, { target: { value: '05:00' } });

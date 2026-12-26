@@ -81,7 +81,6 @@ function FindInput({ initial, onSubmit }: { initial: string; onSubmit: (query: s
         placeholder={t('search.headerPlaceholder')}
         leftSection={<Search size={16} aria-hidden />}
         maxLength={maxSiteSearchQuery}
-        maw={480}
       />
     </form>
   );

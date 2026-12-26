@@ -1,0 +1,31 @@
+/* 見出しと行で横幅の分け方を同じにし、カードが分かれても放送時間の図の横の位置をそろえる。 */
+.row {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr) 13rem;
+  column-gap: var(--mantine-spacing-md);
+  row-gap: var(--mantine-spacing-xs);
+  align-items: center;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* 狭い画面では、番組、図、ボタンを縦に並べる。 */
+@media (max-width: 48em) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

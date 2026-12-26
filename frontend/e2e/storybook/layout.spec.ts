@@ -64,6 +64,52 @@ test('1 行で省略する番組名は、マークが収まらなくても 1 行
   expect(Math.abs(height - lineHeight)).toBeLessThanOrEqual(1);
 });
 
+test('ジョブの状態のタブの数を、タブが並びきらない幅でも省略しない', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(
+    `/iframe.html?id=${encodeURIComponent('ページ-管理-ジョブ--running')}&viewMode=story`,
+  );
+  const count = page.getByRole('tab', { name: '完了 1520' }).getByText('1520', { exact: true });
+  await expect(count).toBeAttached();
+
+  const { shown, needed } = await count.evaluate((element) => ({
+    shown: element.clientWidth,
+    needed: element.scrollWidth,
+  }));
+  expect(shown).toBe(needed);
+});
+
+// タグの有無や、日時とマークの折り返しが違う録画が並んでも、局名の高さをそろえる。
+for (const { story, width } of [
+  { story: 'ページ-録画--default', width: 1280 },
+  { story: 'ページ-録画--caption-matches', width: 1280 },
+  { story: 'ページ-録画--card-states', width: 390 },
+  { story: 'ページ-ホーム--default', width: 1280 },
+]) {
+  test(`${story} の横に並んだ録画のカードで、局名の高さがそろう`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.clock.setFixedTime(fixedTime);
+    await page.goto(`/iframe.html?id=${encodeURIComponent(story)}&viewMode=story`);
+    const cards = page.locator('[data-recording-id]:visible');
+    await expect(cards.nth(1)).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+
+    // rows は、カードの上端の位置ごとに、並んだカードの局名の位置を集めたもの。
+    const rows = await cards.evaluateAll((elements) => {
+      const found: Record<string, number[]> = {};
+      for (const element of elements) {
+        const top = Math.round(element.getBoundingClientRect().top);
+        const service = element.querySelector('[data-recording-service]');
+        (found[top] ??= []).push(Math.round(service?.getBoundingClientRect().top ?? Number.NaN));
+      }
+
+      return Object.values(found);
+    });
+    expect(rows.some((row) => row.length > 1)).toBe(true);
+    expect(rows.map((row) => new Set(row).size)).toEqual(rows.map(() => 1));
+  });
+}
+
 // 検査の関数が崩れを見つけ、意図した表示を崩れとしないことを確認する。
 test.describe('はみ出しと重なりの検出', () => {
   const word = 'KOTATSU'.repeat(10);

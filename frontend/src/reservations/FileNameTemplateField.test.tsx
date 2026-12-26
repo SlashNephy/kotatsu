@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter, type Respond } from '../test/route';
 import { FileNameTemplateField } from './FileNameTemplateField';
@@ -13,10 +13,14 @@ function Field({
   error,
   fallback,
   disabled,
+  onCommit,
+  onInvalidChange,
 }: {
   error?: string;
   fallback?: string;
   disabled?: boolean;
+  onCommit?: (value: string) => void;
+  onInvalidChange?: (invalid: boolean) => void;
 }) {
   const [value, setValue] = useState('');
 
@@ -28,6 +32,8 @@ function Field({
       error={error}
       fallback={fallback}
       disabled={disabled}
+      onCommit={onCommit}
+      onInvalidChange={onInvalidChange}
     />
   );
 }
@@ -154,5 +160,77 @@ describe('変えられない利用者 (#2552)', () => {
     await wait();
 
     expect(requested).not.toContain('FileNameTemplateFieldPreviewQuery');
+  });
+});
+
+describe('誤ったテンプレートを保存させない', () => {
+  // respond は、{{ だけを誤りとし、{{.Fail}} では通信に失敗する。
+  const respond: Respond = (request, variables) => {
+    if (request.name !== 'FileNameTemplateFieldPreviewQuery') {
+      return undefined;
+    }
+    if (variables.template === '{{.Fail}}') {
+      return new Error('network');
+    }
+
+    return variables.template === '{{'
+      ? invalid(request, variables)
+      : { data: { previewFileName: { fileName: 'x.m2ts', error: null } } };
+  };
+
+  test('誤りと分かったら伝え、直すか空にするか欄がなくなれば取り消す', async () => {
+    const onInvalidChange = vi.fn<(invalid: boolean) => void>();
+    const last = () => onInvalidChange.mock.lastCall?.[0];
+    await renderWithRouter(
+      <Field onInvalidChange={onInvalidChange} />,
+      createTestEnvironment(respond),
+    );
+    const input = screen.getByRole('textbox', { name: 'ファイル名のテンプレート' });
+    const type = async (value: string) => {
+      fireEvent.change(input, { target: { value } });
+      await wait();
+    };
+
+    await type('{{');
+    expect(last()).toBe(true);
+    await type('{{.Name}}');
+    expect(last()).toBe(false);
+    await type('{{');
+    await type('{{.Fail}}');
+    expect(last()).toBe(false);
+    await type('{{');
+    await type('');
+    expect(last()).toBe(false);
+    await type('{{');
+    expect(last()).toBe(true);
+    cleanup();
+    expect(last()).toBe(false);
+  });
+
+  test('空のときに当てはめる既定値の誤りは、伝えない', async () => {
+    const onInvalidChange = vi.fn<(invalid: boolean) => void>();
+    await renderWithRouter(
+      <Field fallback="{{" onInvalidChange={onInvalidChange} />,
+      createTestEnvironment(respond),
+    );
+    await wait();
+
+    expect(onInvalidChange).not.toHaveBeenCalledWith(true);
+  });
+
+  test('誤りと分かった値は確定させず、修正したら確定させる', async () => {
+    const onCommit = vi.fn<(value: string) => void>();
+    await renderWithRouter(<Field onCommit={onCommit} />, createTestEnvironment(respond));
+    const input = screen.getByRole('textbox', { name: 'ファイル名のテンプレート' });
+    fireEvent.change(input, { target: { value: '{{' } });
+    await wait();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '{{.Name}}' } });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith('{{.Name}}');
   });
 });

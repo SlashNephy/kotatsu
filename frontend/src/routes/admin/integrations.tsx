@@ -14,18 +14,46 @@ import {
   Switch,
   Text,
   TextInput,
-  Title,
+  Menu,
 } from '@mantine/core';
-import { Webhook } from 'lucide-react';
+import {
+  Webhook,
+  Bell,
+  Clapperboard,
+  Drama,
+  Trash2,
+  Pencil,
+  Check,
+  Copy,
+  MessageSquareText,
+  type LucideIcon,
+  Bot,
+  ShieldAlert,
+  Globe,
+  ExternalLink,
+  Download,
+  Plug,
+  Tv,
+  Activity,
+} from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  startTransition,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, zonedFormat } from '../../futon';
+import { EmptyState, CardTitle, MoreMenu, useConfirm, SubTitle } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { AdminPage } from '../../admin/AdminPage';
+import { AnimeImports } from '../../admin/AnimeImports';
+import { canSaveClientApp } from '../../admin/clientApp';
 import {
   GoogleDriveSettings,
   googleCallbackErrors,
@@ -51,7 +79,7 @@ import { useAutoSave } from '../../settings/useAutoSave';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
 import { parseTMDBSeriesId } from '../../drama/DramaEpisode';
-import { SudoGate } from '../../settings/SudoGate';
+import { SudoCheck, SudoGate } from '../../settings/SudoGate';
 import type {
   WebhookFormat,
   integrationsWebhookCreateMutation,
@@ -75,7 +103,7 @@ import type {
   DramaTitleOverrideInput,
   integrationsDramaOverrideMutation,
 } from './__generated__/integrationsDramaOverrideMutation.graphql';
-import type { AnimeImportSource, CommentSource } from './__generated__/integrationsQuery.graphql';
+import type { CommentSource } from './__generated__/integrationsQuery.graphql';
 import type { integrationsQuery } from './__generated__/integrationsQuery.graphql';
 import type { integrationsRevokeStreamUrlMutation } from './__generated__/integrationsRevokeStreamUrlMutation.graphql';
 import type {
@@ -124,9 +152,11 @@ function IntegrationsPage() {
   const { t } = useTranslation();
 
   return (
-    <AdminPage title={t('admin.integrations.title')}>
-      <Integrations />
-    </AdminPage>
+    <SudoCheck>
+      <AdminPage title={t('admin.integrations.title')}>
+        <Integrations />
+      </AdminPage>
+    </SudoCheck>
   );
 }
 
@@ -344,22 +374,9 @@ function Integrations() {
     <Stack gap="md">
       {gate.modal}
       <SudoGate methods={methods} returnTo={path}>
-        {secret !== null && (
-          <Alert
-            color="amber"
-            title={`${t('admin.webhooks.secret')} (${secret.name})`}
-            withCloseButton
-            onClose={() => setSecret(null)}
-          >
-            <Text size="sm">{t('admin.webhooks.secretNote')}</Text>
-            <Code block mt="xs">
-              {secret.secret}
-            </Code>
-          </Alert>
-        )}
-
         <SwitchSetting
           key="mcp"
+          icon={Bot}
           title={t('admin.settings.mcp')}
           label={t('admin.settings.mcpEnabled')}
           help={t('admin.settings.mcpHelp')}
@@ -370,6 +387,7 @@ function Integrations() {
         {/* 外部との通信を記録するか (#1369、設計書 11.8)。 */}
         <SwitchSetting
           key="network-activity"
+          icon={Activity}
           title={t('networkActivity.title')}
           label={t('networkActivity.adminLabel')}
           help={t('networkActivity.adminHelp')}
@@ -380,6 +398,7 @@ function Integrations() {
         {/* Have I Been Pwned への照会 (設計書 9.3)。外部へ問い合わせ始めるので、ここで再認証を求める。設定ファイルから移した (#1869)。 */}
         <SwitchSetting
           key="hibp"
+          icon={ShieldAlert}
           title={t('admin.settings.hibp')}
           label={t('admin.settings.hibpEnabled')}
           help={t('admin.settings.hibpHelp')}
@@ -396,6 +415,7 @@ function Integrations() {
         {/* データ放送の文書の双方向の通信を、tenban に中継させるか (#501)。受信機の情報が外部へ届くので、ここで再認証を求める。 */}
         <SwitchSetting
           key="data-broadcast"
+          icon={Globe}
           title={t('admin.settings.dataBroadcastIp')}
           label={t('admin.settings.dataBroadcastIpEnabled')}
           help={t('admin.settings.dataBroadcastIpHelp')}
@@ -406,6 +426,7 @@ function Integrations() {
         {/* 外の道具に渡す URL を発行させるか (#1755)。URL を持つ人が映像を見られるようになるので、ここで再認証を求める。 */}
         <SwitchSetting
           key="external-player-urls"
+          icon={ExternalLink}
           title={t('admin.settings.externalPlayerUrls')}
           label={t('admin.settings.externalPlayerUrlsEnabled')}
           help={t('admin.settings.externalPlayerUrlsHelp')}
@@ -437,6 +458,7 @@ function Integrations() {
         {/* 録画を 1 本のファイルとして保存させるか (#1762)。録画を Kotatsu の外へ持ち出せるので、ここで再認証を求める。 */}
         <SwitchSetting
           key="recording-downloads"
+          icon={Download}
           title={t('admin.settings.recordingDownloads')}
           label={t('admin.settings.recordingDownloadsEnabled')}
           help={t('admin.settings.recordingDownloadsHelp')}
@@ -446,6 +468,7 @@ function Integrations() {
         {/* EPGStation 互換の API を提供するか (#1769)。トークンを持つ人が映像を見られるので、ここで再認証を求める。 */}
         <SwitchSetting
           key="epgstation-api"
+          icon={Plug}
           title={t('admin.settings.epgstationApi')}
           label={t('admin.settings.epgstationApiEnabled')}
           help={t('admin.settings.epgstationApiHelp')}
@@ -454,6 +477,7 @@ function Integrations() {
         />
         <SwitchSetting
           key="iptv-feeds"
+          icon={Tv}
           title={t('admin.settings.iptvFeeds')}
           label={t('admin.settings.iptvFeedsEnabled')}
           help={t('admin.settings.iptvFeedsHelp')}
@@ -468,6 +492,7 @@ function Integrations() {
           return (
             <SwitchSetting
               key={source}
+              icon={MessageSquareText}
               title={t(`admin.settings.commentSource.${source}.title`)}
               label={t(`admin.settings.commentSource.${source}.label`)}
               help={t(`admin.settings.commentSource.${source}.help`)}
@@ -567,7 +592,7 @@ function Integrations() {
         />
 
         {/* 見たアニメを記録させるアプリ (#927)。利用者を記録先へ送り出すアプリを決めるので、ここで再認証を求める。 */}
-        <Section title={t('admin.animeRecords.title')}>
+        <Section icon={Clapperboard} title={t('admin.animeRecords.title')}>
           <Stack gap="md">
             <Text size="sm" c="dimmed">
               {t('admin.animeRecords.help')}
@@ -607,7 +632,7 @@ function Integrations() {
         </Section>
 
         {/* 見たドラマを記録させる Simkl のアプリ (#1649)。アニメの記録先と同じく、ここで再認証を求める。 */}
-        <Section title={t('admin.dramaRecords.title')}>
+        <Section icon={Drama} title={t('admin.dramaRecords.title')}>
           <Stack gap="md">
             <Text size="sm" c="dimmed">
               {t('admin.dramaRecords.help')}
@@ -769,7 +794,7 @@ function Integrations() {
             hint={t('admin.webhooks.emptyHint')}
           />
         ) : (
-          <Section title={t('admin.webhooks.title')}>
+          <Section icon={Webhook} title={t('admin.webhooks.title')}>
             <Stack gap="sm">
               {data.webhooks.map((webhook) => (
                 <WebhookRow
@@ -823,9 +848,7 @@ function Integrations() {
 
         <Card withBorder>
           <Stack gap="xs">
-            <Title order={3} size="h5">
-              {t('admin.webhooks.create')}
-            </Title>
+            <CardTitle icon={Webhook}>{t('admin.webhooks.create')}</CardTitle>
             <WebhookForm
               submitLabel={t('admin.webhooks.create')}
               onSubmit={(input, onDone) =>
@@ -856,6 +879,20 @@ function Integrations() {
                 }, fail)
               }
             />
+            {/* 作成のフォームのすぐ下に出す。作成したときにしか返らないので、閉じるまで残す。 */}
+            {secret !== null && (
+              <Alert
+                color="amber"
+                title={`${t('admin.webhooks.secret')} (${secret.name})`}
+                withCloseButton
+                onClose={() => setSecret(null)}
+              >
+                <Text size="sm">{t('admin.webhooks.secretNote')}</Text>
+                <Code block mt="xs">
+                  {secret.secret}
+                </Code>
+              </Alert>
+            )}
           </Stack>
         </Card>
       </SudoGate>
@@ -869,12 +906,14 @@ function Integrations() {
 const commentSources = ['NX_JIKKYO', 'NICOLOG'] as const;
 
 function SwitchSetting({
+  icon,
   title,
   label,
   help,
   enabled,
   onSave,
 }: {
+  icon: LucideIcon;
   title: string;
   label: string;
   help: string;
@@ -883,7 +922,7 @@ function SwitchSetting({
 }) {
   // 切り替えたらすぐ保存する (#1740)。
   return (
-    <Section title={title}>
+    <Section icon={icon} title={title}>
       <AutoSaveSwitch
         size="sm"
         label={label}
@@ -910,11 +949,10 @@ function WebPushSubjectSetting({
   const { t } = useTranslation();
 
   return (
-    <Section title={t('admin.settings.webPush')}>
+    <Section icon={Bell} title={t('admin.settings.webPush')}>
       <AutoSaveTextInput
         size="xs"
         w="100%"
-        styles={{ wrapper: { maxWidth: 560 } }}
         label={t('admin.settings.webPushSubject')}
         description={t('admin.settings.webPushSubjectHelp')}
         placeholder="mailto:admin@example.com"
@@ -930,31 +968,6 @@ function WebPushSubjectSetting({
   );
 }
 
-const importedAtFormat = zonedFormat({
-  year: 'numeric',
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-// importSourceKeys は、取り込み元の名前の翻訳のキー。
-const importSourceKeys = {
-  SAYA_DEFINITIONS: 'admin.settings.animeSourceSaya',
-  ARM: 'admin.settings.animeSourceArm',
-  SYOBOCAL_TITLES: 'admin.settings.animeSourceSyobocalTitles',
-  ANNICT_WORKS: 'admin.settings.animeSourceAnnictWorks',
-} as const satisfies Partial<Record<AnimeImportSource, string>>;
-
-type AnimeImportItem = {
-  source: AnimeImportSource;
-  checkedAt: string;
-  importedAt: string | null | undefined;
-  itemCount: number;
-  error: string | null | undefined;
-};
-
 // AnimeLinkingSettings は、しょぼいカレンダー、Annict、AniList との連携 (アニメの番組と作品の結びつき) を使うかどうかを変え (設計書 3.8)、
 // 連携先の情報を取り込んだ様子を出す。
 function AnimeLinkingSettings({
@@ -964,14 +977,14 @@ function AnimeLinkingSettings({
   children,
 }: {
   enabled: boolean;
-  imports: readonly AnimeImportItem[];
+  imports: ComponentProps<typeof AnimeImports>['imports'];
   onSave: (enabled: boolean) => Promise<boolean>;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
 
   return (
-    <Section title={t('admin.settings.anime')}>
+    <Section icon={Clapperboard} title={t('admin.settings.anime')}>
       <Stack gap="sm">
         <AutoSaveSwitch
           size="sm"
@@ -981,39 +994,9 @@ function AnimeLinkingSettings({
           onSave={onSave}
         />
         {imports.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.settings.animeNotImported')}
-          </Text>
+          <EmptyState icon={Clapperboard} title={t('admin.settings.animeNotImported')} />
         ) : (
-          <Stack gap={4} data-testid="anime-imports">
-            {imports.map((item) => (
-              <Group key={item.source} gap="xs" wrap="nowrap" align="flex-start">
-                <Text size="sm" fw={700} w={200}>
-                  {item.source in importSourceKeys
-                    ? t(importSourceKeys[item.source as keyof typeof importSourceKeys])
-                    : item.source}
-                </Text>
-                <Stack gap={0}>
-                  <Text size="sm">
-                    {item.importedAt == null
-                      ? t('admin.settings.animeNeverImported')
-                      : t('admin.settings.animeImported', {
-                          at: importedAtFormat.format(Date.parse(item.importedAt)),
-                          items: item.itemCount,
-                        })}
-                  </Text>
-                  {item.error != null && (
-                    <Text size="xs" c="red">
-                      {t('admin.settings.animeImportFailed', {
-                        at: importedAtFormat.format(Date.parse(item.checkedAt)),
-                        error: item.error,
-                      })}
-                    </Text>
-                  )}
-                </Stack>
-              </Group>
-            ))}
-          </Stack>
+          <AnimeImports imports={imports} />
         )}
         {children}
       </Stack>
@@ -1069,7 +1052,7 @@ function DramaLinkingSettings({
   };
 
   return (
-    <Section title={t('admin.settings.drama')}>
+    <Section icon={Drama} title={t('admin.settings.drama')}>
       <Stack gap="sm">
         <AutoSaveSwitch
           size="sm"
@@ -1084,19 +1067,53 @@ function DramaLinkingSettings({
           </Alert>
         )}
         {tokenForm}
-        <Title order={5}>{t('admin.settings.dramaOverrides')}</Title>
-        <Text size="sm" c="dimmed">
+        <SubTitle>{t('admin.settings.dramaOverrides')}</SubTitle>
+        <Text size="xs" c="dimmed">
           {t('admin.settings.dramaOverridesHelp')}
         </Text>
+        <form onSubmit={submit}>
+          <Group align="flex-end" gap="xs" wrap="wrap">
+            <TextInput
+              size="xs"
+              label={t('admin.settings.dramaOverrideProgram')}
+              value={programName}
+              onChange={(event) => setProgramName(event.currentTarget.value)}
+              style={{ flex: '1 1 260px' }}
+            />
+            <TextInput
+              size="xs"
+              label={t('admin.settings.dramaOverrideSeries')}
+              placeholder="https://www.themoviedb.org/tv/123"
+              value={series}
+              onChange={(event) => setSeries(event.currentTarget.value)}
+              error={series !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
+              style={{ flex: '1 1 260px' }}
+            />
+            <Button
+              size="compact-sm"
+              type="submit"
+              disabled={saving || programName.trim() === '' || seriesId === null}
+            >
+              {t('drama.override.save')}
+            </Button>
+            <Button
+              size="compact-sm"
+              variant="light"
+              color="red"
+              disabled={saving || programName.trim() === ''}
+              onClick={() => void run({ programName, exclude: true })}
+            >
+              {t('drama.override.exclude')}
+            </Button>
+          </Group>
+        </form>
         {overrides.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.settings.dramaOverridesEmpty')}
-          </Text>
+          <EmptyState icon={Drama} title={t('admin.settings.dramaOverridesEmpty')} />
         ) : (
           <Stack gap={4} data-testid="drama-overrides">
             {overrides.map((override) => (
               <Group key={override.titleKey} gap="xs" wrap="nowrap">
-                <Text size="sm" fw={700} style={{ wordBreak: 'break-all' }}>
+                <Text size="sm" fw={700} flex={1} miw={0} style={{ wordBreak: 'break-all' }}>
                   {override.titleKey}
                 </Text>
                 <Text size="sm">
@@ -1124,42 +1141,6 @@ function DramaLinkingSettings({
             ))}
           </Stack>
         )}
-        <form onSubmit={submit}>
-          <Group align="flex-end" gap="xs" wrap="wrap">
-            <TextInput
-              size="xs"
-              label={t('admin.settings.dramaOverrideProgram')}
-              value={programName}
-              onChange={(event) => setProgramName(event.currentTarget.value)}
-              w={260}
-            />
-            <TextInput
-              size="xs"
-              label={t('admin.settings.dramaOverrideSeries')}
-              placeholder="https://www.themoviedb.org/tv/123"
-              value={series}
-              onChange={(event) => setSeries(event.currentTarget.value)}
-              error={series !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
-              w={260}
-            />
-            <Button
-              size="compact-sm"
-              type="submit"
-              disabled={saving || programName.trim() === '' || seriesId === null}
-            >
-              {t('drama.override.save')}
-            </Button>
-            <Button
-              size="compact-sm"
-              variant="light"
-              color="red"
-              disabled={saving || programName.trim() === ''}
-              onClick={() => void run({ programName, exclude: true })}
-            >
-              {t('drama.override.exclude')}
-            </Button>
-          </Group>
-        </form>
       </Stack>
     </Section>
   );
@@ -1179,6 +1160,7 @@ function DramaTokenForm({
   onSave: (token: string, onDone: () => void) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [token, setToken] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -1187,24 +1169,9 @@ function DramaTokenForm({
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {t('admin.settings.dramaToken')}
-          </Text>
-          <Badge
-            size="sm"
-            variant="light"
-            color={configured ? 'teal' : 'gray'}
-            data-testid="drama-token"
-          >
-            {!configured
-              ? t('admin.settings.dramaTokenNotConfigured')
-              : hint === null
-                ? t('admin.settings.dramaTokenConfigured')
-                : t('admin.settings.dramaTokenConfiguredHint', { hint })}
-          </Badge>
-        </Group>
+        <SubTitle>{t('admin.settings.dramaToken')}</SubTitle>
         <Text size="xs" c="dimmed">
           {t('admin.settings.dramaTokenHelp')}
         </Text>
@@ -1213,26 +1180,40 @@ function DramaTokenForm({
           <PasswordInput
             size="sm"
             aria-label={t('admin.settings.dramaToken')}
-            placeholder={configured ? t('admin.settings.dramaTokenKept') : undefined}
+            placeholder={
+              !configured
+                ? undefined
+                : hint === null
+                  ? t('admin.settings.dramaTokenKept')
+                  : t('admin.settings.dramaTokenKeptHint', { hint })
+            }
             value={token}
             onChange={(event) => setToken(event.currentTarget.value)}
             autoComplete="new-password"
-            w={320}
+            style={{ flex: '1 1 320px' }}
           />
           <Button type="submit" size="compact-sm" disabled={token.trim() === '' || busy}>
             {t('admin.integrations.register')}
           </Button>
           {configured && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              color="red"
-              disabled={busy}
-              onClick={() => onSave('', () => setToken(''))}
-            >
-              {t('admin.settings.dramaTokenDelete')}
-            </Button>
+            <MoreMenu name={t('admin.settings.dramaToken')} disabled={busy}>
+              <Menu.Item
+                color="red"
+                leftSection={<Trash2 size={16} aria-hidden />}
+                onClick={() =>
+                  confirm({
+                    title: t('admin.integrations.deleteTokenTitle'),
+                    message: t('admin.integrations.deleteTokenConfirm', {
+                      name: t('admin.settings.dramaToken'),
+                    }),
+                    confirmLabel: t('admin.integrations.deleteToken'),
+                    onConfirm: () => onSave('', () => setToken('')),
+                  })
+                }
+              >
+                {t('admin.settings.dramaTokenDelete')}
+              </Menu.Item>
+            </MoreMenu>
           )}
         </Group>
       </Stack>
@@ -1252,6 +1233,7 @@ function AnimeImportTokenForm({
   onSave: (annictToken: string, onDone: () => void) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [token, setToken] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -1260,17 +1242,9 @@ function AnimeImportTokenForm({
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {t('admin.settings.animeToken')}
-          </Text>
-          <Badge size="sm" variant="light" color={configured ? 'teal' : 'gray'}>
-            {configured
-              ? t('admin.settings.animeTokenConfigured')
-              : t('admin.settings.animeTokenNotConfigured')}
-          </Badge>
-        </Group>
+        <SubTitle>{t('admin.settings.animeToken')}</SubTitle>
         <Text size="xs" c="dimmed">
           {t('admin.settings.animeTokenHelp')}
         </Text>
@@ -1283,22 +1257,30 @@ function AnimeImportTokenForm({
             value={token}
             onChange={(event) => setToken(event.currentTarget.value)}
             autoComplete="new-password"
-            w={320}
+            style={{ flex: '1 1 320px' }}
           />
           <Button type="submit" size="compact-sm" disabled={token.trim() === '' || busy}>
             {t('admin.integrations.register')}
           </Button>
           {configured && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              color="red"
-              disabled={busy}
-              onClick={() => onSave('', () => setToken(''))}
-            >
-              {t('admin.settings.animeTokenDelete')}
-            </Button>
+            <MoreMenu name={t('admin.settings.animeToken')} disabled={busy}>
+              <Menu.Item
+                color="red"
+                leftSection={<Trash2 size={16} aria-hidden />}
+                onClick={() =>
+                  confirm({
+                    title: t('admin.integrations.deleteTokenTitle'),
+                    message: t('admin.integrations.deleteTokenConfirm', {
+                      name: t('admin.settings.animeToken'),
+                    }),
+                    confirmLabel: t('admin.integrations.deleteToken'),
+                    onConfirm: () => onSave('', () => setToken('')),
+                  })
+                }
+              >
+                {t('admin.settings.animeTokenDelete')}
+              </Menu.Item>
+            </MoreMenu>
           )}
         </Group>
       </Stack>
@@ -1334,30 +1316,38 @@ function RecordAppForm({
   const { t } = useTranslation();
   const [clientId, setClientId] = useState(app.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const changed = clientId.trim() !== (app.clientId ?? '') || clientSecret !== '';
+  const savable = canSaveClientApp(app, clientId, clientSecret);
+  const { confirm, modal } = useConfirm();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave(
-      clientSecret === ''
-        ? { clientId: clientId.trim() }
-        : { clientId: clientId.trim(), clientSecret },
-      () => setClientSecret(''),
-    );
+    if (!savable || busy) {
+      return;
+    }
+    const save = () =>
+      onSave(
+        clientSecret === ''
+          ? { clientId: clientId.trim() }
+          : { clientId: clientId.trim(), clientSecret },
+        () => setClientSecret(''),
+      );
+    if (clientId.trim() !== '') {
+      save();
+
+      return;
+    }
+    confirm({
+      title: t('admin.integrations.deleteAppTitle'),
+      message: t('admin.integrations.deleteAppConfirm', { name }),
+      confirmLabel: t('admin.integrations.deleteApp'),
+      onConfirm: save,
+    });
   };
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {name}
-          </Text>
-          <Badge size="sm" variant="light" color={app.configured ? 'teal' : 'gray'}>
-            {app.configured
-              ? t('admin.animeRecords.configured')
-              : t('admin.animeRecords.notConfigured')}
-          </Badge>
-        </Group>
+        <SubTitle>{name}</SubTitle>
         <IssueLink name={name} href={issueUrl} />
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
@@ -1367,7 +1357,15 @@ function RecordAppForm({
             <Code style={{ overflowWrap: 'anywhere' }}>{app.redirectUri}</Code>
             <CopyButton value={app.redirectUri}>
               {({ copied, copy }) => (
-                <Button size="compact-xs" variant="default" onClick={copy}>
+                <Button
+                  leftSection={
+                    copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />
+                  }
+                  size="compact-xs"
+                  flex="none"
+                  variant="default"
+                  onClick={copy}
+                >
                   {copied ? t('settings.account.copied') : t('settings.account.copy')}
                 </Button>
               )}
@@ -1381,7 +1379,7 @@ function RecordAppForm({
             value={clientId}
             onChange={(event) => setClientId(event.currentTarget.value)}
             autoComplete="off"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
           <PasswordInput
             size="sm"
@@ -1390,9 +1388,9 @@ function RecordAppForm({
             value={clientSecret}
             onChange={(event) => setClientSecret(event.currentTarget.value)}
             autoComplete="new-password"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
-          <Button type="submit" size="compact-sm" disabled={!changed || busy}>
+          <Button type="submit" size="compact-sm" disabled={!savable || busy}>
             {t('admin.integrations.register')}
           </Button>
         </Group>
@@ -1427,7 +1425,7 @@ function WebhookRow({
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const { confirm, modal } = useConfirm();
   const knownFormat = formats.find((format) => format === webhook.format);
 
   if (editing) {
@@ -1445,6 +1443,7 @@ function WebhookRow({
 
   return (
     <Stack gap={4} data-webhook={webhook.name}>
+      {modal}
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={2} miw={0} flex={1}>
           <Group gap="xs">
@@ -1454,9 +1453,11 @@ function WebhookRow({
                 ? webhook.format
                 : t(`admin.webhooks.formats.${knownFormat}`)}
             </Badge>
-            <Badge size="sm" variant="light" color={webhook.enabled ? 'teal' : 'gray'}>
-              {webhook.enabled ? t('admin.webhooks.enabled') : t('admin.webhooks.paused')}
-            </Badge>
+            {!webhook.enabled && (
+              <Badge size="sm" variant="light" color="gray">
+                {t('admin.webhooks.paused')}
+              </Badge>
+            )}
           </Group>
           <Text size="xs" c="dimmed" truncate>
             {urlHost(webhook.url)}
@@ -1470,41 +1471,32 @@ function WebhookRow({
           </Group>
         </Stack>
         <Group gap="xs" flex="none">
-          <Button size="compact-sm" variant="default" onClick={() => setEditing(true)}>
-            {t('admin.webhooks.edit')}
-          </Button>
           <Button
+            leftSection={<Pencil size={12} aria-hidden />}
             size="compact-sm"
             variant="default"
-            color="red"
-            onClick={() => setConfirming(true)}
+            onClick={() => setEditing(true)}
           >
-            {t('admin.webhooks.delete')}
+            {t('admin.webhooks.edit')}
           </Button>
+          <MoreMenu name={webhook.name}>
+            <Menu.Item
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={() =>
+                confirm({
+                  title: t('admin.webhooks.deleteTitle'),
+                  message: t('admin.webhooks.confirmDelete', { name: webhook.name }),
+                  confirmLabel: t('admin.webhooks.delete'),
+                  onConfirm: onDelete,
+                })
+              }
+            >
+              {t('admin.webhooks.delete')}
+            </Menu.Item>
+          </MoreMenu>
         </Group>
       </Group>
-      {confirming && (
-        <Alert color="red" role="alert">
-          <Stack gap="xs">
-            <Text size="sm">{t('admin.webhooks.confirmDelete', { name: webhook.name })}</Text>
-            <Group gap="xs">
-              <Button
-                size="compact-sm"
-                color="red"
-                onClick={() => {
-                  setConfirming(false);
-                  onDelete();
-                }}
-              >
-                {t('admin.webhooks.delete')}
-              </Button>
-              <Button size="compact-sm" variant="subtle" onClick={() => setConfirming(false)}>
-                {t('admin.webhooks.cancel')}
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      )}
     </Stack>
   );
 }
@@ -1607,6 +1599,11 @@ const emptyWebhook: WebhookInput = {
   enabled: true,
 };
 
+// isWebhookURL は、Webhook の URL として保存できる形 (http か https) かどうか。
+function isWebhookURL(value: string): boolean {
+  return URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
+}
+
 // WebhookForm は、Webhook を作るか変えるフォーム。
 function WebhookForm({
   initial = emptyWebhook,
@@ -1692,13 +1689,13 @@ function WebhookForm({
           <Button
             type="submit"
             size="compact-sm"
-            disabled={name === '' || url === '' || input.kinds.length === 0}
+            disabled={name === '' || !isWebhookURL(url) || input.kinds.length === 0}
           >
             {submitLabel}
           </Button>
           {onCancel !== undefined && (
             <Button size="compact-sm" variant="subtle" onClick={onCancel}>
-              {t('admin.webhooks.cancel')}
+              {t('app.cancel')}
             </Button>
           )}
         </Group>

@@ -68,7 +68,7 @@ export function RecordAnimeButton({
         }
         const result = response.recordAnimeEpisodesNow.destinations;
         setDestinations(result);
-        // 記録したエピソードが進むと、視聴管理のカードは次のエピソードのボタンに作り直すので、結果を画面の通知にも出す。
+        // 記録したエピソードが進むと、視聴管理のカードは次のエピソードのボタンに作り直すので、結果は画面の下の通知に出す。
         notifications.show({
           message: (
             <Stack gap={0}>
@@ -82,6 +82,8 @@ export function RecordAnimeButton({
             : result.some((d) => d.queued > 0)
               ? 'gray'
               : 'teal',
+          // 失敗の理由は、読めるよう、閉じるまで残す。
+          autoClose: result.some((d) => d.failed > 0) ? false : undefined,
           role: result.some((d) => d.failed > 0) ? 'alert' : 'status',
         });
       },
@@ -98,13 +100,6 @@ export function RecordAnimeButton({
         <Button size="compact-xs" variant="default" loading={recording} onClick={onClick}>
           {label}
         </Button>
-      )}
-      {destinations !== null && (
-        <Stack gap={0} role="status">
-          {destinations.map((d) => (
-            <DestinationResult key={d.destination} destination={d} />
-          ))}
-        </Stack>
       )}
       {failure !== null && (
         <Text size="xs" c={failure === 'already' ? 'dimmed' : 'red'} role="alert">

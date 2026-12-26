@@ -2,7 +2,7 @@
 
 import type { Level } from './report';
 
-// pageSize は、画面に一度に描く行数と、「もっと見る」で増やす行数 (1 回に描く行数、設計書 付録 A)。
+// pageSize は、画面に一度に描く行数と、「さらに読み込む」で増やす行数 (1 回に描く行数、設計書 付録 A)。
 export const pageSize = 100;
 
 export type ViewLine = {

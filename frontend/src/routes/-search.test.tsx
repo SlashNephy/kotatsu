@@ -419,7 +419,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
     const { type, counter } = await renderSearch(() => (failing ? new Error('failed') : null));
     type('こたつ');
     const retry = await screen.findByRole('button', { name: '再試行' });
-    expect(screen.getByText('検索できませんでした。時間をおいてやり直してください')).toBeTruthy();
+    expect(screen.getByText('検索できませんでした。時間をおいてやり直してください。')).toBeTruthy();
     const before = counter.searches;
 
     failing = false;
@@ -441,7 +441,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
     type('こたつ');
 
     expect(
-      await screen.findByText('検索できませんでした。条件を確認してから、やり直してください'),
+      await screen.findByText('検索できませんでした。条件を確認してから、やり直してください。'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
   });
@@ -507,7 +507,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
     fireEvent.click(more);
 
     expect(
-      await screen.findByText('検索できませんでした。時間をおいてやり直してください'),
+      await screen.findByText('検索できませんでした。時間をおいてやり直してください。'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
     expect(screen.getByRole('button', { name: 'さらに読み込む' })).toBeTruthy();

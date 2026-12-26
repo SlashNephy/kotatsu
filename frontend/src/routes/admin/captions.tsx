@@ -11,12 +11,11 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
   useComputedColorScheme,
 } from '@mantine/core';
-import { DataTable, zonedFormat } from '../../futon';
+import { Trash2, FileText, ListPlus, Replace } from 'lucide-react';
+import { EmptyState, DataTable, zonedFormat, CardTitle, useConfirm } from '../../futon';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Trash2 } from 'lucide-react';
 import { startTransition, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
@@ -113,9 +112,7 @@ function ARIBCaptionBackfill() {
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('admin.captions.backfill')}
-        </Title>
+        <CardTitle icon={FileText}>{t('admin.captions.backfill')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('admin.captions.backfillHelp')}
         </Text>
@@ -191,6 +188,8 @@ function DRCSReplacements() {
   const textError = (value: string) =>
     validDRCSText(value) ? null : t('admin.captions.textInvalid', { max: maxDRCSText });
 
+  const { confirm, modal } = useConfirm();
+
   // saveChange は、外字 1 つの置き換えを保存する。text が null なら、消す。
   const saveChange = (change: { md5: string; text: string | null }) =>
     save(async () => {
@@ -222,18 +221,34 @@ function DRCSReplacements() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.captions.drcs')}
-          </Title>
+          <CardTitle icon={Replace}>{t('admin.captions.drcs')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('admin.captions.drcsHelp')}
           </Text>
+          <Group gap="xs" align="flex-end">
+            <TextInput
+              size="xs"
+              style={{ flex: '1 1 300px' }}
+              label={t('admin.captions.md5')}
+              value={md5}
+              onChange={(event) => setMD5(event.currentTarget.value.trim())}
+            />
+            <TextInput
+              size="xs"
+              w={100}
+              label={t('admin.captions.text')}
+              value={text}
+              onChange={(event) => setText(event.currentTarget.value)}
+            />
+            <Button size="xs" variant="default" disabled={!newValid || adding} onClick={add}>
+              {t('admin.captions.add')}
+            </Button>
+          </Group>
           {rows.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              {t('admin.captions.empty')}
-            </Text>
+            <EmptyState icon={Replace} title={t('admin.captions.empty')} />
           ) : (
             <DataTable>
               <Table.Thead>
@@ -265,9 +280,16 @@ function DRCSReplacements() {
                         variant="subtle"
                         color="red"
                         aria-label={t('admin.captions.remove')}
-                        onClick={() => void saveChange({ md5: row.md5, text: null })}
+                        onClick={() =>
+                          confirm({
+                            title: t('admin.captions.removeTitle'),
+                            message: t('admin.captions.removeConfirm', { text: row.text }),
+                            confirmLabel: t('admin.captions.remove'),
+                            onConfirm: () => void saveChange({ md5: row.md5, text: null }),
+                          })
+                        }
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={18} aria-hidden />
                       </ActionIcon>
                     </Table.Td>
                   </Table.Tr>
@@ -275,25 +297,6 @@ function DRCSReplacements() {
               </Table.Tbody>
             </DataTable>
           )}
-          <Group gap="xs" align="flex-end">
-            <TextInput
-              size="xs"
-              w={300}
-              label={t('admin.captions.md5')}
-              value={md5}
-              onChange={(event) => setMD5(event.currentTarget.value.trim())}
-            />
-            <TextInput
-              size="xs"
-              w={100}
-              label={t('admin.captions.text')}
-              value={text}
-              onChange={(event) => setText(event.currentTarget.value)}
-            />
-            <Button size="xs" variant="default" disabled={!newValid || adding} onClick={add}>
-              {t('admin.captions.add')}
-            </Button>
-          </Group>
         </Stack>
       </Card>
 
@@ -401,19 +404,15 @@ function CollectedDRCS() {
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('admin.captions.collected')}
-        </Title>
+        <CardTitle icon={ListPlus}>{t('admin.captions.collected')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('admin.captions.collectedHelp')}
         </Text>
         {glyphs.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.captions.collectedEmpty')}
-          </Text>
+          <EmptyState icon={ListPlus} title={t('admin.captions.collectedEmpty')} />
         ) : (
           // 登録しない外字 (ロゴなど) が溜まっても、画面を押し下げすぎないよう、高さを抑える。
-          <Box mah={480} style={{ overflowY: 'auto' }}>
+          <Box mah={480} style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}>
             <DataTable>
               <Table.Thead>
                 <Table.Tr>

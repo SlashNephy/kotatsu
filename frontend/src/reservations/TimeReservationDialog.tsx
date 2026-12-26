@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, Select, Stack, TextInput, Skeleton } from '@mantine/core';
 import { useTimeZoneLabel } from '../futon/timeZone';
 import { Suspense, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +17,7 @@ import {
   type TimeRangeError,
 } from './timeReservation';
 import { renderServiceOption, serviceGroups } from '../guide/serviceOption';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 // EditableTimeReservation は、時刻と名前を変える時刻予約。サービスは変えられない。
 export type EditableTimeReservation = {
@@ -46,9 +47,11 @@ export function TimeReservationDialog({ reservation, onClose, onSaved }: Props) 
       )}
     >
       <ErrorBoundary
-        fallback={() => <Alert color="amber">{t('reservations.time.loadError')}</Alert>}
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('reservations.time.loadError')} />
+        )}
       >
-        <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
+        <Suspense fallback={<Skeleton h={60} />}>
           <Form reservation={reservation} onClose={onClose} onSaved={onSaved} />
         </Suspense>
       </ErrorBoundary>
@@ -144,7 +147,7 @@ function Form({ reservation, onClose, onSaved }: Props) {
       <Stack>
         {reservation === undefined && (
           // 編集ではサービスを変えられないので、サービスの一覧は、作るときだけ読む。
-          <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
+          <Suspense fallback={<Skeleton h={60} />}>
             <ServiceSelect value={service} onChange={setService} />
           </Suspense>
         )}

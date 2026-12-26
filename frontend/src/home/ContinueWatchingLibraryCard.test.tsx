@@ -56,7 +56,9 @@ describe('続きから見るの、ライブラリのファイルのカード (#2
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '「第12話.ts」を続きから見るから外す' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: '「第12話.ts」を「続きから見る」から削除' }),
+      );
     });
 
     expect(sent).toEqual([{ fileId: '0123456789abcdef0123456789abcdef' }]);
@@ -70,7 +72,9 @@ describe('続きから見るの、ライブラリのファイルのカード (#2
       createTestEnvironment(() => new Error('failed')),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '「第12話.ts」を続きから見るから外す' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: '「第12話.ts」を「続きから見る」から削除' }),
+    );
 
     expect((await screen.findByRole('alert')).textContent).toContain('操作できませんでした');
     expect(removed).not.toHaveBeenCalled();

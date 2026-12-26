@@ -134,6 +134,8 @@ nekoとmikanを別のプロセスで立て、録画中の場面を確認しま�
 - 縦のはみ出しは検査しません。番組の枠は放送時間に比例した高さで、入りきらない文字を切るためです。
 - 日本語はどこでも折り返せるので、Storyの文字列（`frontend/src/storybook/longText.ts`）には、切れ目のない英字の並びも入れます。省いてよい項目（ロゴ、サムネイル、タグ、マーク）のない場合のStoryも検査します。
 
+予約の一覧の行は、番組名のリンクの押せる範囲を行の全体に広げているので、競合した予約の行にあるほかのリンクが、その範囲に覆われずに押せることも検査します（`reservations.spec.ts`）。
+
 検査する部品を増やすときは、長い文字列のStoryを作り、`layout.spec.ts`の一覧に足します。
 一覧にないStoryでは崩れを検査しません。
 
@@ -313,7 +315,7 @@ CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}),
 - 同じフォルダの`test_<ファイル名>.py`に、検査のテストを添えます。使い捨てのgitリポジトリは`checklib.testing`の`RepositoryTestCase`が作ります。テストは`mise run check:test`で流します。
 - Pythonの標準ライブラリだけを使います。
 
-次の検査は`AGENTS.md`、PRのテンプレート、この文書の決まりを確認します。
+次の検査は`AGENTS.md`、デザインシステム、PRのテンプレート、この文書の決まりを確認します。
 
 | 検査 | 確認する決まり | 見つけたとき |
 |---|---|---|
@@ -322,6 +324,8 @@ CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}),
 | `shipped-entrypoints` | `backend/cmd/`には、配布するもの（`.goreleaser.yaml`の`main`）だけを置く | 失敗 |
 | `mantine-test-env` | 画面のテストの`MantineProvider`に`env="test"`を付ける | 失敗 |
 | `pr-template` | PRの本文に、テンプレートの見出し、内容、チェックリストの項目がある。チェックの付いていない項目は失敗にしない | 失敗 |
+| `design-colors` | 画面の色に green と blue を使わない（[デザインシステム](design-system/README.md)）。変数を経由して渡した色は見つけられない | 失敗 |
+| `design-labels` | ボタンや状態の名前を「消す」「やめる」のような和語や説明調で書かない（[デザインシステム](design-system/README.md)）。短い文言だけを見て、スイッチの文言とは区別できない | 警告だけ |
 | `privacy-document` | 外部との通信を増やす変更では、`docs/privacy.md`も修正する | 警告だけ |
 
 - `mantine-test-env`は、メニューやダイアログを開くテストがたまに落ちるのを防ぎます。jsdomでは要素の大きさがすべて0になるので、`env="test"`がないと、Mantineは開く元のボタンが画面の外にあるとみなし、開いたメニューを隠します。隠すのは開いた少し後なので、先に項目が見つかればテストは通ります。

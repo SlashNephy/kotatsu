@@ -32,7 +32,7 @@ async function open(filled: (keyof typeof fields)[], accept: boolean, password =
     '/setup',
     createTestEnvironment(() => undefined),
   );
-  const submit = await screen.findByRole('button', { name: '管理者を作る' });
+  const submit = await screen.findByRole('button', { name: '管理者を作成' });
   for (const key of filled) {
     fireEvent.change(screen.getByLabelText(new RegExp(`^${fields[key]}`)), {
       target: { value: key === 'password' ? password : 'value' },
@@ -102,15 +102,27 @@ describe('初回セットアップの画面を開いたとき (設計書 9.2)', 
     );
 
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
-    expect(screen.queryByRole('button', { name: '管理者を作る' }) !== null).toBe(path === '/setup');
+    expect(screen.queryByRole('button', { name: '管理者を作成' }) !== null).toBe(path === '/setup');
   });
 });
 
 describe('ユーザー名と表示名 (サーバーの validName と同じ条件)', () => {
   test.each([
-    { name: '前後に空白がある', value: ' admin', error: '前後に空白を入れられません' },
-    { name: '64文字を超える', value: 'a'.repeat(65), error: '64文字までにしてください' },
-    { name: '制御文字を含む', value: 'ad\tmin', error: '改行やタブなどの制御文字は使えません' },
+    {
+      name: '前後に空白がある',
+      value: ' admin',
+      error: '前後に空白が入っています。空白を削除してください',
+    },
+    {
+      name: '64文字を超える',
+      value: 'a'.repeat(65),
+      error: '長すぎます。64文字までにしてください',
+    },
+    {
+      name: '制御文字を含む',
+      value: 'ad\tmin',
+      error: '改行やタブなどの制御文字が入っています。制御文字を削除してください',
+    },
   ])('$name なら、理由を出して押せなくする', async ({ value, error }) => {
     for (const key of ['username', 'displayName'] as const) {
       const submit = await open(all, true);

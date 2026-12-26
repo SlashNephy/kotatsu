@@ -1,9 +1,10 @@
-import { Alert, Button, Card, Group, Modal, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Card, Group, Modal, Stack, Text } from '@mantine/core';
+import { FileCog } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { formatBytes } from '../futon';
+import { formatBytes, CardTitle } from '../futon';
 import { graphQLErrorDetails } from '../relay/environment';
 import { mutate } from '../settings/mutate';
 import type { LibraryArtifactsClearMutation } from './__generated__/LibraryArtifactsClearMutation.graphql';
@@ -105,9 +106,7 @@ export function LibraryArtifacts() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.libraryArtifacts.title')}
-          </Title>
+          <CardTitle icon={FileCog}>{t('admin.libraryArtifacts.title')}</CardTitle>
           <Button
             size="xs"
             variant="default"

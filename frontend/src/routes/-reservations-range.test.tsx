@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -25,9 +25,7 @@ test('開いた時刻から 8 日間の、出している期間を示す (#2558)
   vi.setSystemTime(now);
   await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment({}, { now }));
 
-  expect(
-    await screen.findByText('11/11(水) 12:00から11/19(木) 12:00までの予約を出しています'),
-  ).toBeTruthy();
+  expect(await screen.findByText('11/11(水) 12:00 〜 11/19(木) 12:00の予約')).toBeTruthy();
 });
 
 test('時刻予約のタブは、8 日より先の時刻予約も出し、ほかの種類の予約は出さない (#2558)', async () => {
@@ -63,10 +61,9 @@ test('時刻予約のタブは、8 日より先の時刻予約も出し、ほか
   });
   await renderRoute(Route, '/reservations', '/reservations?time=true', environment);
 
-  expect(
-    await screen.findByText('これからの時刻予約を、期間を区切らずに出しています'),
-  ).toBeTruthy();
   expect(await screen.findByRole('link', { name: /遠い時刻予約/ })).toBeTruthy();
+  // 期間を区切らないので、期間は示さない。
+  expect(screen.queryByText(/〜.+の予約$/)).toBeNull();
   // 時刻予約のタブには、番組予約とルール予約を出さない。行の先頭の種類のマークで確認する。
   expect(screen.queryAllByRole('img', { name: 'ルール予約' })).toHaveLength(0);
   expect(screen.queryAllByRole('img', { name: '番組予約' })).toHaveLength(0);
@@ -100,12 +97,13 @@ test('録画予約と時刻予約のタブを切り替えたら、選んでい�
   });
   await renderRoute(Route, '/reservations', '/reservations', environment);
   await screen.findByRole('link', { name: /明日の時刻予約/ });
-  fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+  fireEvent.click(screen.getByRole('button', { name: '選択' }));
   fireEvent.click(screen.getByRole('checkbox', { name: '明日の時刻予約' }));
 
   fireEvent.click(screen.getByRole('tab', { name: '時刻予約' }));
 
-  await screen.findByText('これからの時刻予約を、期間を区切らずに出しています');
+  // 期間を示す文は、録画予約のタブだけに出る。
+  await waitFor(() => expect(screen.queryByText(/〜.+の予約$/)).toBeNull());
   expect(await screen.findByRole('link', { name: /明日の時刻予約/ })).toBeTruthy();
   expect(screen.queryByRole('checkbox', { name: '明日の時刻予約' })).toBeNull();
 });

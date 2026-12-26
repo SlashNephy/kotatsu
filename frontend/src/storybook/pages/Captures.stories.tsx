@@ -4,6 +4,7 @@ import { userEvent } from 'storybook/test';
 import { paginate } from '../../demo/data';
 import { GraphQLRequestError } from '../../relay/requestError';
 import { failing, holdAll, PageStory } from '../PageStory';
+import { chooseInMenu, confirmDialog } from '../menu';
 
 // キャプチャの一覧 (/captures) の画面 (#2056)。録画で撮ったもの、ライブで撮ったもの、番組名のないもの、続きの読み込み、
 // 探して当たらないとき、サーバーに残せない設定のとき、操作に失敗したときの表示を並べる。
@@ -94,7 +95,7 @@ export const NoMatch: Story = {
   args: { overrides: { captures: listed([]) } },
   play: async ({ canvas }) => {
     await userEvent.type(
-      await canvas.findByRole('textbox', { name: '番組名、放送局名、字幕で探す' }),
+      await canvas.findByRole('textbox', { name: '番組名、放送局名、字幕で検索' }),
       '該当なし',
     );
   },
@@ -130,9 +131,7 @@ export const MoreFailed: Story = {
 export const DeleteFailed: Story = {
   args: { overrides: { captures: listed(captures), deleteCapture: failing() } },
   play: async ({ canvas }) => {
-    const [first] = await canvas.findAllByRole('button', { name: '削除' });
-    if (first !== undefined) {
-      await userEvent.click(first);
-    }
+    await chooseInMenu(canvas, /の操作$/, '削除');
+    await confirmDialog('削除');
   },
 };

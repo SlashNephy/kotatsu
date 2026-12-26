@@ -14,7 +14,7 @@ import {
   Title,
 } from '@mantine/core';
 import { CalendarDays, CalendarX2, ChevronLeft, ChevronRight, Clock, Sunrise } from 'lucide-react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Suspense, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -36,11 +36,13 @@ import { GuideViewEditor, type EditableGuideView } from '../../guide/GuideViewEd
 import { broadcastDay, dateOf, receivedUntil } from '../../guide/layout';
 import { ProgramDetail } from '../../guide/ProgramDetail';
 import { collapseSharedColumns } from '../../guide/sharedEvent';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { guideQuery } from './__generated__/guideQuery.graphql';
 import type { guideReservationProgramQuery } from './__generated__/guideReservationProgramQuery.graphql';
+import pageClasses from '../../guide/GuidePage.module.css';
 import classes from './index.module.css';
 import { zonedFormat } from '../../futon';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type GuideSearch = {
   // date は、表示する放送日 (YYYY-MM-DD)。省くと、いまの放送日。
@@ -124,19 +126,13 @@ function GuidePage() {
   const { view } = Route.useSearch();
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.page}>
       <Title order={2}>{t('guide.title')}</Title>
       {/* ビューを外したら、エラーの表示を消して読み直す。 */}
       <ErrorBoundary
         key={view ?? ''}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
+        fallback={(error, retry) =>
+          view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
             // 消したビューのリンクを開いたときは、ビューを外して開き直せるようにする。
             <Alert color="amber">
               {t('guide.view.notFound')}{' '}
@@ -149,7 +145,7 @@ function GuidePage() {
               </Anchor>
             </Alert>
           ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
+            <LoadErrorAlert error={error} retry={retry} />
           )
         }
       >
@@ -407,7 +403,7 @@ function Guide() {
   });
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.body}>
       <div className={classes.toolbar}>
         <Group gap="xs">
           <Button
@@ -537,26 +533,29 @@ function Guide() {
           />
         )}
         <Group gap="xs" wrap="nowrap" className={classes.end}>
-          <Select
-            size="xs"
-            w={160}
-            aria-label={t('guide.view.label')}
-            // URL のビューが消えていても、「すべての番組」を選び直して外せるよう、URL の値をそのまま使う。
-            value={search.view ?? ''}
-            onChange={(value) =>
-              void navigate({
-                search: (prev) => ({
-                  ...prev,
-                  view: value === '' ? undefined : (value ?? undefined),
-                }),
-              })
-            }
-            data={[
-              { value: '', label: t('guide.view.all') },
-              ...data.guideViews.map((view) => ({ value: view.id, label: view.name })),
-            ]}
-            allowDeselect={false}
-          />
+          {/* ビューがなければ、選べるものが「すべての番組」しかないので、欄を出さない。 */}
+          {(data.guideViews.length > 0 || search.view !== undefined) && (
+            <Select
+              size="xs"
+              w={160}
+              aria-label={t('guide.view.label')}
+              // URL のビューが消えていても、「すべての番組」を選び直して外せるよう、URL の値をそのまま使う。
+              value={search.view ?? ''}
+              onChange={(value) =>
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    view: value === '' ? undefined : (value ?? undefined),
+                  }),
+                })
+              }
+              data={[
+                { value: '', label: t('guide.view.all') },
+                ...data.guideViews.map((view) => ({ value: view.id, label: view.name })),
+              ]}
+              allowDeselect={false}
+            />
+          )}
           <Button
             variant="default"
             size="xs"
@@ -591,7 +590,7 @@ function Guide() {
         </Group>
       </div>
       {/* 日付やビューを変えたときは、読み終えるまで前の番組表を出し、その上に読み込み中を重ねる。 */}
-      <Box pos="relative">
+      <Box className={pageClasses.grid}>
         <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1 }} />
         {columns.length === 0 ? (
           <EmptyState icon={CalendarX2} title={t('guide.empty')} hint={t('guide.emptyHint')} />

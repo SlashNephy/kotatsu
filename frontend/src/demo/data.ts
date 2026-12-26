@@ -991,6 +991,12 @@ export function createRootValue(
     updateBackupSettings: () => {
       throw new Error('backups are not available in the demo');
     },
+    addBackupRecipient: () => {
+      throw new Error('backups are not available in the demo');
+    },
+    removeBackupRecipient: () => {
+      throw new Error('backups are not available in the demo');
+    },
     runBackup: () => {
       throw new Error('backups are not available in the demo');
     },

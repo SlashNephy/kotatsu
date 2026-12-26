@@ -271,9 +271,8 @@ export function GuideGrid({
       data-snow-ledge
       style={{
         overflow: 'auto',
-        // ヘッダーと、テーブルの上の操作 (116px) を除いた高さにする。ヘッダーは、ステータスバーの下まで描くと高くなる (#425)。
-        height: 'calc(100dvh - var(--app-shell-header-height) - 116px)',
-        minHeight: 320,
+        // 高さは、置く側の枠 (GuidePage.module.css) で決める。
+        height: '100%',
         border: '1px solid var(--mantine-color-default-border)',
         borderRadius: 'var(--mantine-radius-md)',
         overscrollBehavior: 'contain',

@@ -14,7 +14,7 @@ import { ScrollText } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Fragment, useDeferredValue, useState, type FormEvent } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, parseUrlText, useEntryState, DataTable } from '../../futon';
+import { EmptyState, parseUrlText, useEntryState, DataTable, LoadMore } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -321,13 +321,7 @@ function AuditLog() {
           {t('admin.audit.moreError')}
         </Alert>
       )}
-      {hasMore && (
-        <Group>
-          <Button size="compact-sm" variant="default" loading={loadingMore} onClick={loadMore}>
-            {t('admin.audit.more')}
-          </Button>
-        </Group>
-      )}
+      <LoadMore hasMore={hasMore} loading={loadingMore} onLoad={loadMore} />
     </Stack>
   );
 }

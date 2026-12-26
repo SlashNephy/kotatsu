@@ -31,7 +31,7 @@ export function UnknownDRCSList() {
         {t('drcs.unknown', { count: glyphs.length })}
       </Text>
       {/* 登録しない外字 (ロゴなど) が溜まっても、字幕の履歴を押し下げすぎないよう、高さを抑える。 */}
-      <Box mah={200} style={{ overflowY: 'auto' }}>
+      <Box mah={200} style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}>
         <Stack gap={4}>
           {glyphs.map((glyph) => (
             <UnknownDRCSRow key={glyph.md5} glyph={glyph} />

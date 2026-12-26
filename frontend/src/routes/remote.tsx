@@ -1,16 +1,15 @@
 import {
   ActionIcon,
   Alert,
-  Badge,
   Button,
   Card,
   Group,
-  Loader,
   SegmentedControl,
   Slider,
   Stack,
   Text,
   Title,
+  Skeleton,
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import {
@@ -44,6 +43,7 @@ import type {
   remoteCommandMutation,
 } from './__generated__/remoteCommandMutation.graphql';
 import type { remoteQuery, remoteQuery$data } from './__generated__/remoteQuery.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/remote')({
   component: RemotePage,
@@ -63,9 +63,13 @@ function RemotePage() {
   useDocumentTitle([t('remote.title')]);
 
   return (
-    <Stack gap="md" maw={560}>
+    <Stack gap="md" maw={560} w="100%" mx="auto">
       <Title order={2}>{t('remote.title')}</Title>
-      <ErrorBoundary fallback={() => <Alert color="amber">{t('remote.error')}</Alert>}>
+      <ErrorBoundary
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('remote.error')} />
+        )}
+      >
         <Suspense fallback={<PageLoader />}>
           <RemoteControl />
         </Suspense>
@@ -216,14 +220,10 @@ function PlayerRemote({ player }: { player: Player }) {
           </Alert>
         )}
         <Stack gap={4}>
-          <Group gap="xs">
-            <Badge variant="light">
-              {t(state.kind === 'LIVE' ? 'remote.kindLive' : 'remote.kindRecording')}
-            </Badge>
-            <Text size="sm" c="dimmed">
-              {deviceName(player.userAgent) ?? t('remote.unknownDevice')}
-            </Text>
-          </Group>
+          <Text size="sm" c="dimmed">
+            {t(state.kind === 'LIVE' ? 'remote.kindLive' : 'remote.kindRecording')} ·{' '}
+            {deviceName(player.userAgent) ?? t('remote.unknownDevice')}
+          </Text>
           {state.title != null && (
             <Text fw={700}>
               <ProgramTitle name={state.title} />
@@ -344,7 +344,7 @@ function PlayerRemote({ player }: { player: Player }) {
           ))}
 
         {/* 別のチャンネルや録画を開かせる (キャスト、#802)。 */}
-        <Suspense fallback={<Loader size="sm" />}>
+        <Suspense fallback={<Skeleton h={120} />}>
           <RemoteOpen onOpen={(target) => send({ type: 'OPEN', ...target })} />
         </Suspense>
 

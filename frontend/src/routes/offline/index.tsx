@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Group, Progress, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Card, Group, Progress, Stack, Text, Title, Menu } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { HardDrive, Play, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -11,8 +11,11 @@ import {
   ProgramTitle,
   useDocumentTitle,
   zonedFormat,
+  toHalfWidth,
+  MoreMenu,
 } from '../../futon';
 import { progressRatio } from '../../offline/offline';
+import { useConfirmRemove } from '../../offline/useConfirmRemove';
 import { cancelSave, removeOfflineRecording, useOfflineRecordings } from '../../offline/store';
 
 export const Route = createFileRoute('/offline/')({
@@ -37,9 +40,11 @@ function OfflinePage() {
   const { saved, states, persisted } = useOfflineRecordings();
   const estimate = useStorageEstimate(saved);
   const saving = [...states];
+  const { confirmRemove, modal } = useConfirmRemove();
 
   return (
     <Stack>
+      {modal}
       <Title order={2}>{t('offline.title')}</Title>
       <Text size="sm" c="dimmed">
         {t('offline.description')}
@@ -83,18 +88,18 @@ function OfflinePage() {
         <Stack gap="sm">
           {saved.map((meta) => (
             <Card key={meta.id} withBorder>
-              <Group justify="space-between" wrap="wrap" gap="sm">
-                <Stack gap={2}>
+              <Group justify="space-between" wrap="nowrap" gap="sm">
+                <Stack gap={2} miw={0}>
                   <Text fw={500}>
                     <ProgramTitle name={meta.name} />
                   </Text>
                   <Text size="sm" c="dimmed">
-                    {meta.serviceName} ·{' '}
+                    {toHalfWidth(meta.serviceName)} ·{' '}
                     {dateTimeFormat.format(Date.parse(meta.startAt), meta.timeZone)} ·{' '}
                     {formatBytes(meta.size)}
                   </Text>
                 </Stack>
-                <Group gap="xs">
+                <Group gap="xs" wrap="nowrap" flex="none">
                   <Button
                     leftSection={<Play size={16} fill="currentColor" aria-hidden />}
                     renderRoot={(props) => (
@@ -107,15 +112,15 @@ function OfflinePage() {
                   >
                     {t('offline.playSaved')}
                   </Button>
-                  <Button
-                    variant="default"
-                    color="red"
-                    leftSection={<Trash2 size={16} aria-hidden />}
-                    aria-label={t('offline.removeNamed', { name: meta.name })}
-                    onClick={() => void removeOfflineRecording(meta.id)}
-                  >
-                    {t('offline.remove')}
-                  </Button>
+                  <MoreMenu name={meta.name}>
+                    <Menu.Item
+                      color="red"
+                      leftSection={<Trash2 size={16} aria-hidden />}
+                      onClick={() => confirmRemove(() => void removeOfflineRecording(meta.id))}
+                    >
+                      {t('offline.remove')}
+                    </Menu.Item>
+                  </MoreMenu>
                 </Group>
               </Group>
             </Card>

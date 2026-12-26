@@ -1,13 +1,14 @@
 import { Alert, Anchor, Button, Card, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { BellOff } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, readInlineData, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useUnreadNotificationCount } from '../changes/DataChanges';
-import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat } from '../futon';
+import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat, LoadMore } from '../futon';
+import rowLink from '../futon/rowLink.module.css';
 import { notificationPath } from './link';
 import { splitMessage } from './message';
 import type { NotificationListMoreQuery } from './__generated__/NotificationListMoreQuery.graphql';
@@ -266,8 +267,17 @@ export function NotificationList({
           // 開いている間に届いた通知は、まだ未読なので、新着として示す。
           const isNew = newIds.has(node.id) || node.readAt == null;
 
+          const path = notificationPath(node.url);
+          const externalUrl = externalPage(node.externalUrl);
+          const message = (
+            <>
+              {isNew && <VisuallyHidden>{t('notifications.new')}</VisuallyHidden>}
+              <NotificationMessage message={node.message} payload={node.payload} />
+            </>
+          );
+
           return (
-            <Card key={node.id} withBorder padding="xs" data-new={isNew}>
+            <Card key={node.id} withBorder padding="xs" data-new={isNew} className={rowLink.row}>
               <Group gap="xs" wrap="nowrap" align="flex-start">
                 <Text
                   size="xs"
@@ -278,16 +288,40 @@ export function NotificationList({
                   {isNew ? '●' : '○'}
                 </Text>
                 <Stack gap={2}>
-                  <Text size="sm" fw={isNew ? 600 : undefined}>
-                    {isNew && <VisuallyHidden>{t('notifications.new')}</VisuallyHidden>}
-                    <NotificationMessage message={node.message} payload={node.payload} />
+                  {/* 行のどこを押しても、通知が示す画面を開く。画面がなければ外部のページを開き、どちらもなければ押せない。 */}
+                  <Text size="sm" fw={isNew ? 700 : undefined}>
+                    {path !== null ? (
+                      <NotificationLink path={path} onNavigate={onNavigate}>
+                        {message}
+                      </NotificationLink>
+                    ) : externalUrl !== null ? (
+                      <a
+                        href={externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={rowLink.link}
+                      >
+                        {message}
+                      </a>
+                    ) : (
+                      message
+                    )}
                   </Text>
                   <Group gap="xs">
                     <Text size="xs" c="dimmed">
                       {dateTimeFormat.format(Date.parse(node.occurredAt))}
                     </Text>
-                    <NotificationLink url={node.url} kind={node.kind} onNavigate={onNavigate} />
-                    {node.externalUrl != null && <ExternalLink url={node.externalUrl} />}
+                    {path !== null && externalUrl !== null && (
+                      <Anchor
+                        href={externalUrl}
+                        size="xs"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={rowLink.control}
+                      >
+                        {t('notifications.openExternal')}
+                      </Anchor>
+                    )}
                   </Group>
                 </Stack>
               </Group>
@@ -295,26 +329,15 @@ export function NotificationList({
           );
         })
       )}
-      {pageable && rows.length > 0 && (
-        // 出している件数と、続きがあるかを示す (#2544)。
+      {pageable && nextCursor !== null && (
+        // 続きがあるときだけ、出している件数と「さらに読み込む」を出す (#2544)。
         <Stack gap="xs">
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <Text size="sm" c="dimmed">
-              {nextCursor === null
-                ? t('notifications.shownAll', { count: rows.length })
-                : t('notifications.shownMore', { count: rows.length })}
-            </Text>
-            {nextCursor !== null && (
-              <Button
-                size="xs"
-                variant="default"
-                loading={loadingOlder}
-                onClick={() => void loadOlder()}
-              >
-                {t('notifications.more')}
-              </Button>
-            )}
-          </Group>
+          <LoadMore
+            shown={t('notifications.shownMore', { count: rows.length })}
+            hasMore
+            loading={loadingOlder}
+            onLoad={() => void loadOlder()}
+          />
           {olderError && (
             <Alert color="red" role="alert">
               {t('notifications.moreError')}
@@ -326,27 +349,22 @@ export function NotificationList({
   );
 }
 
-// NotificationLink は、通知が示す画面 (視聴予約の通知では、そのサービスのライブ視聴) へのリンク。示す画面がなければ出さない。
+// NotificationLink は、通知が示す画面 (視聴予約の通知では、そのサービスのライブ視聴) へのリンク。押せる範囲は行全体に広げる。
 function NotificationLink({
-  url,
-  kind,
+  path,
   onNavigate,
+  children,
 }: {
-  url: string | null | undefined;
-  kind: string;
+  path: string;
   onNavigate: (() => void) | undefined;
+  children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
-  const path = notificationPath(url);
-  if (path === null) {
-    return null;
-  }
 
   return (
-    <Anchor
+    <a
       href={path}
-      size="xs"
+      className={rowLink.link}
       onClick={(event) => {
         // 修飾キーを押したときや中クリックは、ブラウザに任せて新しいタブなどで開かせる。
         if (
@@ -363,23 +381,14 @@ function NotificationLink({
         void navigate({ href: path });
       }}
     >
-      {kind === 'WATCH_REMINDER' ? t('notifications.watchLive') : t('notifications.open')}
-    </Anchor>
+      {children}
+    </a>
   );
 }
 
-// ExternalLink は、通知が示す外部のページ (記録した Annict や AniList のページ、#927) へのリンク。新しいタブで開く。
-function ExternalLink({ url }: { url: string }) {
-  const { t } = useTranslation();
-  if (!url.startsWith('https://')) {
-    return null;
-  }
-
-  return (
-    <Anchor href={url} size="xs" target="_blank" rel="noopener noreferrer">
-      {t('notifications.openExternal')}
-    </Anchor>
-  );
+// externalPage は、通知が示す外部のページ (記録した Annict や AniList のページ、#927) の URL を返す。https でなければ null を返す。
+function externalPage(url: string | null | undefined): string | null {
+  return url?.startsWith('https://') === true ? url : null;
 }
 
 // NotificationMessage は、通知の文。番組名は、ほかの画面と同じく、囲み文字をマークにして描く。

@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
@@ -73,23 +73,56 @@ describe('GoogleDriveSettings (#1902)', () => {
     expect(handlers.onSaveApp).toHaveBeenCalledWith({ clientId: 'renamed' }, expect.any(Function));
   });
 
-  test('接続していれば、アカウントを出し、外せる', () => {
+  test('登録していない間は、シークレットを入れるまで登録させない', () => {
+    renderSettings(notConfigured);
+    const register = screen.getByRole<HTMLButtonElement>('button', { name: '登録' });
+    fireEvent.change(screen.getByLabelText('クライアントID'), { target: { value: 'client' } });
+    expect(register.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('クライアントシークレット'), {
+      target: { value: 'secret' },
+    });
+    expect(register.disabled).toBe(false);
+  });
+
+  test('クライアント ID を空にして登録を消すときは、確認してから送る', () => {
+    const handlers = renderSettings(connected);
+    fireEvent.change(screen.getByLabelText('クライアントID'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '登録' }));
+    expect(handlers.onSaveApp).not.toHaveBeenCalled();
+
+    const dialog = within(screen.getByRole('dialog', { name: 'クライアントの登録の削除' }));
+    fireEvent.click(dialog.getByRole('button', { name: '削除' }));
+    expect(handlers.onSaveApp).toHaveBeenCalledExactlyOnceWith(
+      { clientId: '' },
+      expect.any(Function),
+    );
+  });
+
+  test('接続していれば、アカウントを出し、メニューから確認して外せる', async () => {
     const handlers = renderSettings(connected);
     expect(screen.getByText(/admin@example\.com と接続しています/)).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '接続を外す' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Google Driveの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '接続を解除' }));
+    expect(handlers.onDisconnect).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog', { name: '接続を解除' }));
+    fireEvent.click(dialog.getByRole('button', { name: '接続を解除' }));
     expect(handlers.onDisconnect).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '接続し直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再接続' }));
     expect(handlers.onConnect).toHaveBeenCalledOnce();
   });
 
-  test('接続したら、見せるフォルダを出し、外せる', () => {
+  test('接続したら、見せるフォルダを出し、確認して外せる', async () => {
     const handlers = renderSettings({
       ...connected,
       folders: [{ id: 'f1', name: '録画のバックアップ', libraryName: 'backup' }],
     });
     expect(screen.getByText('backup')).toBeDefined();
     expect(screen.getByText('フォルダ: 録画のバックアップ')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '外す' }));
+    fireEvent.click(screen.getByRole('button', { name: 'backupの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '登録を解除' }));
+    expect(handlers.onRemoveFolder).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog', { name: 'フォルダの登録を解除' }));
+    fireEvent.click(dialog.getByRole('button', { name: '登録を解除' }));
     expect(handlers.onRemoveFolder).toHaveBeenCalledWith('f1');
     expect(screen.getByRole('button', { name: 'フォルダを追加' })).toBeDefined();
   });
@@ -118,6 +151,9 @@ describe('GoogleDriveSettings (#1902)', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/Google Driveの読み取りを許さなかった/);
     cleanup();
     renderSettings(connected, { connected: true });
-    expect(screen.getByRole('status').textContent).toMatch(/Google Driveを接続しました/);
+    // フォルダを選んでいない間は、空の表示も status になる。
+    expect(
+      screen.getByText(/Google Driveを接続しました/).closest('[role="status"]'),
+    ).not.toBeNull();
   });
 });

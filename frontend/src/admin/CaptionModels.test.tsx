@@ -98,12 +98,19 @@ function whisperSection() {
 }
 
 describe('CaptionModels (#1682)', () => {
-  test.each<{ name: string; whisper: Slot; want: string[]; notWant?: string[] }>([
+  test.each<{
+    name: string;
+    whisper: Slot;
+    want: string[];
+    notWant?: string[];
+    removable?: boolean;
+  }>([
     {
       name: '置いていなければ、勧めるモデルを選んでダウンロードを出す',
       whisper: { kind: 'WHISPER', state: 'NOT_PLACED' },
-      want: ['置いていない', 'ダウンロードする'],
-      notWant: ['消す', '取りやめる'],
+      want: ['未配置', 'ダウンロードする'],
+      notWant: ['ダウンロードを中止'],
+      removable: false,
     },
     {
       name: 'ダウンロードしている間は、進み具合と取りやめを出す',
@@ -121,12 +128,13 @@ describe('CaptionModels (#1682)', () => {
         'ダウンロード中',
         'kotoba-whisper v2.0 (q5_0)をダウンロードしています',
         '42%',
-        '取りやめる',
+        'ダウンロードを中止',
       ],
-      notWant: ['ダウンロードする', '消す'],
+      notWant: ['ダウンロードする'],
+      removable: false,
     },
     {
-      name: '画面から置いたモデルは、名前と大きさを出し、置き換えと消すを出す',
+      name: '画面から置いたモデルは、名前と大きさを出し、置き換えと、消すメニューを出す',
       whisper: {
         kind: 'WHISPER',
         state: 'PLACED',
@@ -136,12 +144,8 @@ describe('CaptionModels (#1682)', () => {
           installedAt: '2026-11-16T03:00:00Z',
         },
       },
-      want: [
-        '置いた',
-        'Whisper small (q5_1)（190.1 MB）を置いています',
-        'ダウンロードして置き換える',
-        '消す',
-      ],
+      want: ['Whisper small (q5_1)（190.1 MB）を置いています', 'ダウンロードして置き換える'],
+      removable: true,
     },
     {
       name: '手で置いたファイルは、そのことを出す',
@@ -171,7 +175,7 @@ describe('CaptionModels (#1682)', () => {
       },
       want: ['失敗', 'kotoba-whisper v2.0 (q5_0)をダウンロードできませんでした'],
     },
-  ])('$name', async ({ whisper, want, notWant }) => {
+  ])('$name', async ({ whisper, want, notWant, removable }) => {
     await renderModels(slots(whisper));
 
     const text = document.querySelector('[data-caption-model="WHISPER"]')?.textContent ?? '';
@@ -180,6 +184,12 @@ describe('CaptionModels (#1682)', () => {
     }
     for (const part of notWant ?? []) {
       expect(text).not.toContain(part);
+    }
+    // 消す操作は、置いたモデルがあるときだけ、メニューに入れる。
+    if (removable !== undefined) {
+      expect(whisperSection().queryAllByRole('button', { name: /の操作$/ })).toHaveLength(
+        removable ? 1 : 0,
+      );
     }
   });
 
@@ -208,11 +218,12 @@ describe('CaptionModels (#1682)', () => {
       }),
     );
 
-    fireEvent.click(whisperSection().getByRole('button', { name: '消す' }));
+    fireEvent.click(whisperSection().getByRole('button', { name: /の操作$/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '削除' }));
     expect(sent).toEqual([]);
     const dialog = await screen.findByRole('dialog');
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: '消す' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
     });
 
     expect(sent).toEqual([{ name: 'CaptionModelsDeleteMutation', variables: { kind: 'WHISPER' } }]);

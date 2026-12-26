@@ -252,7 +252,7 @@ const signedOut = (operation: { name: string }) => {
 };
 
 const click =
-  (name: string): Story['play'] =>
+  (name: string | RegExp): Story['play'] =>
   async ({ canvas }) => {
     const [first] = await canvas.findAllByRole('button', { name });
     if (first !== undefined) {
@@ -332,19 +332,19 @@ export const RuleCreated: Story = {
       createAnimeWishlistRule: () => ({ id: 'Rule:anime', name: '海辺の喫茶店' }),
     },
   },
-  play: click('ルールを作る'),
+  play: click('ルールを作成'),
 };
 
 // ルールを作れなかったとき。
 export const RuleFailed: Story = {
   args: { overrides: { ...filled, createAnimeWishlistRule: failing() } },
-  play: click('ルールを作る'),
+  play: click('ルールを作成'),
 };
 
 // 予約できなかったとき。
 export const ReserveFailed: Story = {
   args: { overrides: { ...filled, createProgramReservation: failing() } },
-  play: click('予約する'),
+  play: click(/を録画予約$/),
 };
 
 // 見たことの記録を頼んだとき。

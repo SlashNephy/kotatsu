@@ -23,6 +23,7 @@ import { PoolSelect } from './PoolSelect';
 import type { ReservationSettingsDialogCreateMutation } from './__generated__/ReservationSettingsDialogCreateMutation.graphql';
 import type { ReservationSettingsDialogMutation } from './__generated__/ReservationSettingsDialogMutation.graphql';
 import type { ReservationSettingsDialogQuery } from './__generated__/ReservationSettingsDialogQuery.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 // joinDefault は、分かれたファイルをつなぐかどうかを上書きしない選択肢の値。
 const joinDefault = 'default';
@@ -52,7 +53,13 @@ export function ReservationSettingsDialog({ id, onClose, onReserved }: Props) {
       )}
     >
       <ErrorBoundary
-        fallback={() => <Alert color="amber">{t('reservations.settings.loadError')}</Alert>}
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            message={t('reservations.settings.loadError')}
+          />
+        )}
       >
         <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
           <Form id={id} onClose={onClose} onReserved={onReserved} />
@@ -200,6 +207,7 @@ function Form({ id, onClose, onReserved }: Props) {
   const [fileNameTemplate, setFileNameTemplate] = useState(
     reservation?.settings.fileNameTemplate ?? '',
   );
+  const [templateInvalid, setTemplateInvalid] = useState(false);
   const [priority, setPriority] = useState<number | null>(reservation?.settings.priority ?? null);
   const [joinSegments, setJoinSegments] = useState<boolean | null>(
     reservation?.settings.joinSegments ?? null,
@@ -251,6 +259,9 @@ function Form({ id, onClose, onReserved }: Props) {
   const detectorLabel = (detector: CMDetector) =>
     t(detector === 'LOGO' ? 'admin.settings.cmDetectorLogo' : 'admin.settings.cmDetectorFfmpeg');
   const save = () => {
+    if (templateInvalid) {
+      return;
+    }
     setError(false);
     const settings = {
       poolId,
@@ -355,6 +366,7 @@ function Form({ id, onClose, onReserved }: Props) {
             onChange={setFileNameTemplate}
             fallback={rule.settings.fileNameTemplate}
             disabled={inFlight}
+            onInvalidChange={setTemplateInvalid}
           />
         ) : (
           <InheritedFileNameTemplateField
@@ -363,6 +375,7 @@ function Form({ id, onClose, onReserved }: Props) {
             value={fileNameTemplate}
             onChange={setFileNameTemplate}
             disabled={inFlight}
+            onInvalidChange={setTemplateInvalid}
           />
         )}
         <DraftNumberInput
@@ -560,7 +573,7 @@ function Form({ id, onClose, onReserved }: Props) {
           <Button variant="default" onClick={onClose}>
             {t('reservations.settings.cancel')}
           </Button>
-          <Button type="submit" loading={inFlight}>
+          <Button type="submit" loading={inFlight} disabled={templateInvalid}>
             {t(program !== null ? 'reservations.settings.reserve' : 'reservations.settings.save')}
           </Button>
         </Group>

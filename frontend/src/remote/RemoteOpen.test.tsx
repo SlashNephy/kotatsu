@@ -43,7 +43,7 @@ describe('RemoteOpen の録画の検索 (#1423)', () => {
     });
     await renderWithRouter(<RemoteOpen onOpen={vi.fn()} />, environment);
     fireEvent.click(await screen.findByText('録画'));
-    const input = await screen.findByRole('textbox', { name: '番組名で録画を探す' });
+    const input = await screen.findByRole('textbox', { name: '番組名で録画を検索' });
 
     // A を探し、応答を待つ間に B を探す。読み込み中も、Enter で送れる。
     fireEvent.change(input, { target: { value: 'A' } });
@@ -54,11 +54,11 @@ describe('RemoteOpen の録画の検索 (#1423)', () => {
     // A の応答が先に届いても、B を待っている間は読み込み中のまま。
     await act(async () => pending.get('A')!(recordings('A の録画')));
     expect(screen.queryByText('A の録画')).toBeNull();
-    expect(screen.queryByRole('button', { name: '探す' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '録画を検索' })).toBeNull();
 
     await act(async () => pending.get('B')!(recordings('B の録画')));
     expect(screen.getByText('B の録画')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '探す' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '録画を検索' })).toBeTruthy();
   });
 
   test('B の応答の後に A の応答が届いても、B の結果のまま', async () => {
@@ -72,7 +72,7 @@ describe('RemoteOpen の録画の検索 (#1423)', () => {
     });
     await renderWithRouter(<RemoteOpen onOpen={vi.fn()} />, environment);
     fireEvent.click(await screen.findByText('録画'));
-    const input = await screen.findByRole('textbox', { name: '番組名で録画を探す' });
+    const input = await screen.findByRole('textbox', { name: '番組名で録画を検索' });
     fireEvent.change(input, { target: { value: 'A' } });
     fireEvent.submit(input.closest('form')!);
     fireEvent.change(input, { target: { value: 'B' } });
@@ -101,7 +101,7 @@ describe('RemoteOpen の録画の検索 (#1423)', () => {
     });
     await renderWithRouter(<RemoteOpen onOpen={vi.fn()} />, environment);
     fireEvent.click(await screen.findByText('録画'));
-    const input = await screen.findByRole('textbox', { name: '番組名で録画を探す' });
+    const input = await screen.findByRole('textbox', { name: '番組名で録画を検索' });
     fireEvent.change(input, { target: { value: 'A' } });
     fireEvent.submit(input.closest('form')!);
     fireEvent.change(input, { target: { value: 'B' } });

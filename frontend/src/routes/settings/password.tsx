@@ -10,9 +10,10 @@ import { AuthCard } from '../../auth/AuthCard';
 import { oidcErrorMessage } from '../../auth/messages';
 import { Reauthenticate } from '../../auth/Reauthenticate';
 import { ErrorBoundary, PageLoader, PasswordStrength, usePasswordStrength } from '../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { passwordChangeMutation } from './__generated__/passwordChangeMutation.graphql';
 import type { passwordViewerQuery } from './__generated__/passwordViewerQuery.graphql';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type PasswordSearch = {
   // error は、IdP での再認証に失敗して戻ってきたときの理由 (oidc_denied など)。
@@ -40,19 +41,7 @@ function ChangePasswordPage() {
 
   return (
     <AuthCard title={t('settings.password.title')}>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('settings.password.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <ChangePassword />
         </Suspense>

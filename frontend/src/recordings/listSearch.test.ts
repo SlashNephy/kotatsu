@@ -27,7 +27,6 @@ describe('parseRecordingListSearch', () => {
         genres: [7, 0],
         from: '2026-11-01',
         to: '2026-11-30',
-        order: 'oldest',
       },
       want: {
         rule: 'UnVsZTox',
@@ -40,7 +39,6 @@ describe('parseRecordingListSearch', () => {
         genres: [0, 7],
         from: '2026-11-01',
         to: '2026-11-30',
-        order: 'oldest',
       },
     },
     {
@@ -59,7 +57,8 @@ describe('parseRecordingListSearch', () => {
         genres: [16, '7'],
         from: '2026-02-30',
         to: 'yesterday',
-        order: 'NEWEST_FIRST',
+        // 前のバージョンのブックマークに残る並び順。
+        order: 'oldest',
       },
       want: {},
     },
@@ -143,13 +142,10 @@ describe('recordingFilter', () => {
 });
 
 describe('searchFromForm', () => {
-  test('空のフォームは、ルールと並び順だけを残す', () => {
-    const current = { rule: 'UnVsZTox', order: 'oldest' as const, tags: ['VGFnOjE='] };
+  test('空のフォームは、ルールだけを残す', () => {
+    const current = { rule: 'UnVsZTox', tags: ['VGFnOjE='] };
 
-    expect(searchFromForm(formFromSearch({}), current)).toEqual({
-      rule: 'UnVsZTox',
-      order: 'oldest',
-    });
+    expect(searchFromForm(formFromSearch({}), current)).toEqual({ rule: 'UnVsZTox' });
   });
 
   test('クエリから作ったフォームは、同じクエリに戻る', () => {

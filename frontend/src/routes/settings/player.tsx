@@ -1,16 +1,22 @@
-import { Alert, Anchor, Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
+import { Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
+import {
+  ErrorBoundary,
+  InfoField,
+  InfoSwitch,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+} from '../../futon';
 import { CommentSettingsCard } from '../../jikkyo/CommentSettingsCard';
 import { AutoSaveTextInput } from '../../settings/AutoSaveFields';
 import { useSaveNotice } from '../../settings/saveNotice';
 import { ShortcutKeysCard } from '../../settings/ShortcutKeysCard';
 import { useDeviceSave } from '../../settings/useAutoSave';
 import { WatchPositionsClear } from '../../settings/WatchPositionsClear';
-import { isUnauthenticated } from '../../relay/environment';
 import {
   autoPictureInPictureSupported,
   useAutoPictureInPicture,
@@ -44,6 +50,7 @@ import { useVideoDecoder, videoDecoders } from '../../yunomi/videoDecoder';
 import { useHDRDisplay, useHDROutput } from '../../yunomi/hdr';
 import { useMuteOtherTabs } from '../../yunomi/exclusiveAudio';
 import { hdrOutputSupported } from '../../yunomi/hdrDrawing';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 // captionBackgrounds は、字幕の背景の選択肢 (#491)。broadcast は放送の指定どおり、ほかは黒の不透明度。
 const captionBackgrounds = ['broadcast', '0', '0.25', '0.5', '0.75', '1'];
@@ -72,19 +79,7 @@ function PlayerSettingsPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.player.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <PlayerSettings />
         </Suspense>
@@ -230,180 +225,180 @@ function PlayerSettings() {
                   saveCallbacks,
                 )
               }
-              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.dataBroadcastPreload')}
-              </Group>
-            }
-            description={t('settings.account.dataBroadcastPreloadHelp')}
+          <InfoSwitch
+            name={t('settings.account.dataBroadcastPreload')}
+            info={t('settings.account.dataBroadcastPreloadHelp')}
             checked={dataBroadcastPreload}
             onChange={(event) => deviceSave(setDataBroadcastPreload)(event.currentTarget.checked)}
           />
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.lowLatency')}
-              </Group>
-            }
-            description={t('settings.account.lowLatencyHelp')}
+          <InfoSwitch
+            name={t('settings.account.lowLatency')}
+            info={t('settings.account.lowLatencyHelp')}
             checked={lowLatency}
             onChange={(event) => deviceSave(setLowLatency)(event.currentTarget.checked)}
           />
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.cmAutoSkip')}
-                <SyncedMark />
-              </Group>
-            }
-            description={t('settings.account.cmAutoSkipHelp')}
+          <InfoSwitch
+            name={t('settings.account.cmAutoSkip')}
+            mark={<SyncedMark />}
+            info={t('settings.account.cmAutoSkipHelp')}
             checked={cmAutoSkip}
             onChange={(event) => deviceSave(setCmAutoSkip)(event.currentTarget.checked)}
           />
           {/* 表示が追いつくかは端末によるので、端末ごとに保存する (#1655)。 */}
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.fieldRate')}
-              </Group>
-            }
-            description={t('settings.account.fieldRateHelp')}
+          <InfoSwitch
+            name={t('settings.account.fieldRate')}
+            info={t('settings.account.fieldRateHelp')}
             checked={fieldRate}
             onChange={(event) => deviceSave(setFieldRate)(event.currentTarget.checked)}
           />
           {/* 乱れずに間に合うかは端末とブラウザによるので、端末ごとに保存する。 */}
-          <Select
-            label={t('settings.account.videoDecoder')}
-            description={t('settings.account.videoDecoderHelp', { quality: t('player.decoded') })}
-            allowDeselect={false}
-            data={videoDecoders.map((name) => ({
-              value: name,
-              label: t(`settings.account.videoDecoders.${name}`),
-            }))}
-            value={videoDecoder}
-            onChange={(value) => {
-              const name = videoDecoders.find((candidate) => candidate === value);
-              if (name !== undefined) {
-                deviceSave(setVideoDecoder)(name);
-              }
-            }}
-            styles={{ wrapper: { maxWidth: 240 } }}
-          />
+          <InfoField
+            name={t('settings.account.videoDecoder')}
+            info={t('settings.account.videoDecoderHelp', { quality: t('player.decoded') })}
+          >
+            {(id) => (
+              <Select
+                id={id}
+                aria-label={t('settings.account.videoDecoder')}
+                allowDeselect={false}
+                data={videoDecoders.map((name) => ({
+                  value: name,
+                  label: t(`settings.account.videoDecoders.${name}`),
+                }))}
+                value={videoDecoder}
+                onChange={(value) => {
+                  const name = videoDecoders.find((candidate) => candidate === value);
+                  if (name !== undefined) {
+                    deviceSave(setVideoDecoder)(name);
+                  }
+                }}
+              />
+            )}
+          </InfoField>
           {/* GPU の負荷と、拡大する大きさは端末の画面によるので、端末ごとに保存する (#1654)。 */}
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.superResolution')}
-              </Group>
-            }
-            description={t('settings.account.superResolutionHelp')}
+          <InfoSwitch
+            name={t('settings.account.superResolution')}
+            info={t('settings.account.superResolutionHelp')}
             checked={superResolution}
             onChange={(event) => deviceSave(setSuperResolution)(event.currentTarget.checked)}
           />
           {/* 拡大の方式。Anime4K は細部が増えるが GPU の負荷が大きいので、端末の GPU に合わせて選ばせる (#1653)。 */}
-          <Select
-            label={t('settings.account.superResolutionMethod')}
-            description={t('settings.account.superResolutionMethodHelp')}
-            disabled={!superResolution}
-            allowDeselect={false}
-            data={superResolutionMethods.map((method) => ({
-              value: method,
-              label: t(`settings.account.superResolutionMethods.${method}`),
-            }))}
-            value={superResolutionMethod}
-            onChange={(value) => {
-              const method = superResolutionMethods.find((m) => m === value);
-              if (method !== undefined) {
-                deviceSave(setSuperResolutionMethod)(method);
-              }
-            }}
-            styles={{ wrapper: { maxWidth: 240 } }}
-          />
+          <InfoField
+            name={t('settings.account.superResolutionMethod')}
+            info={t('settings.account.superResolutionMethodHelp')}
+          >
+            {(id) => (
+              <Select
+                id={id}
+                aria-label={t('settings.account.superResolutionMethod')}
+                disabled={!superResolution}
+                allowDeselect={false}
+                data={superResolutionMethods.map((method) => ({
+                  value: method,
+                  label: t(`settings.account.superResolutionMethods.${method}`),
+                }))}
+                value={superResolutionMethod}
+                onChange={(value) => {
+                  const method = superResolutionMethods.find((m) => m === value);
+                  if (method !== undefined) {
+                    deviceSave(setSuperResolutionMethod)(method);
+                  }
+                }}
+              />
+            )}
+          </InfoField>
           {/* 鮮鋭化の強さ。映像の質と画面によって好みが分かれるので、RTX Video Super Resolution の品質の段階のように選ばせる (#1654)。 */}
-          <Select
-            label={t('settings.account.superResolutionStrength')}
-            description={t('settings.account.superResolutionStrengthHelp')}
-            disabled={!superResolution}
-            allowDeselect={false}
-            data={superResolutionStrengths.map((strength) => ({
-              value: String(strength),
-              label: t(`settings.account.superResolutionStrengths.${strength}`),
-            }))}
-            value={String(superResolutionStrength)}
-            onChange={(value) => {
-              const strength = superResolutionStrengths.find((s) => String(s) === value);
-              if (strength !== undefined) {
-                deviceSave(setSuperResolutionStrength)(strength);
-              }
-            }}
-            styles={{ wrapper: { maxWidth: 240 } }}
-          />
+          <InfoField
+            name={t('settings.account.superResolutionStrength')}
+            info={t('settings.account.superResolutionStrengthHelp')}
+          >
+            {(id) => (
+              <Select
+                id={id}
+                aria-label={t('settings.account.superResolutionStrength')}
+                disabled={!superResolution}
+                allowDeselect={false}
+                data={superResolutionStrengths.map((strength) => ({
+                  value: String(strength),
+                  label: t(`settings.account.superResolutionStrengths.${strength}`),
+                }))}
+                value={String(superResolutionStrength)}
+                onChange={(value) => {
+                  const strength = superResolutionStrengths.find((s) => String(s) === value);
+                  if (strength !== undefined) {
+                    deviceSave(setSuperResolutionStrength)(strength);
+                  }
+                }}
+              />
+            )}
+          </InfoField>
           {/* 画面が HDR を出せるかは端末によるので、端末ごとに保存する (#1656)。 */}
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.hdrOutput')}
-              </Group>
-            }
-            description={
-              !hdrOutputAvailable
-                ? t('settings.account.hdrOutputUnsupported')
-                : hdrDisplay
-                  ? t('settings.account.hdrOutputHelp')
-                  : t('settings.account.hdrOutputNoDisplay')
-            }
-            disabled={!hdrOutputAvailable}
-            checked={hdrOutputAvailable && hdrOutput}
-            onChange={(event) => deviceSave(setHDROutput)(event.currentTarget.checked)}
-          />
+          {hdrOutputAvailable && hdrDisplay ? (
+            <InfoSwitch
+              name={t('settings.account.hdrOutput')}
+              info={t('settings.account.hdrOutputHelp')}
+              checked={hdrOutput}
+              onChange={(event) => deviceSave(setHDROutput)(event.currentTarget.checked)}
+            />
+          ) : (
+            // 使えない理由と、入れても変わらない理由は、押さなくても読めるように出しておく。
+            <Switch
+              label={t('settings.account.hdrOutput')}
+              description={
+                hdrOutputAvailable
+                  ? t('settings.account.hdrOutputNoDisplay')
+                  : t('settings.account.hdrOutputUnsupported')
+              }
+              disabled={!hdrOutputAvailable}
+              checked={hdrOutputAvailable && hdrOutput}
+              onChange={(event) => deviceSave(setHDROutput)(event.currentTarget.checked)}
+            />
+          )}
           {/* GPU の負荷と、作ったフレームの崩れ方は端末と映像によるので、端末ごとに保存する (#1655)。 */}
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.interpolation')}
-              </Group>
-            }
-            description={t('settings.account.interpolationHelp')}
+          <InfoSwitch
+            name={t('settings.account.interpolation')}
+            info={t('settings.account.interpolationHelp')}
             checked={interpolation}
             onChange={(event) => deviceSave(setInterpolation)(event.currentTarget.checked)}
           />
           {/* ブラウザは画面の書き換えの速さを教えないので、既定は、書き換えの間隔を計測して合わせる (#1655)。 */}
           <Stack gap="xs" pl="lg">
-            <Select
+            <InfoField
               size="xs"
-              label={t('settings.account.interpolationRate')}
-              description={t('settings.account.interpolationRateHelp')}
-              disabled={!interpolation}
-              allowDeselect={false}
-              data={interpolationRates.map((rate) => ({
-                value: rate === null ? 'display' : String(rate),
-                label:
-                  rate === null
-                    ? t('settings.account.interpolationRateDisplay')
-                    : t('settings.account.interpolationRateFps', { rate }),
-              }))}
-              value={interpolationRate === null ? 'display' : String(interpolationRate)}
-              onChange={(value) =>
-                value !== null &&
-                deviceSave(setInterpolationRate)(
-                  interpolationRates.find((rate) => String(rate) === value) ?? null,
-                )
-              }
-              styles={{ wrapper: { maxWidth: 240 } }}
-            />
+              name={t('settings.account.interpolationRate')}
+              info={t('settings.account.interpolationRateHelp')}
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  aria-label={t('settings.account.interpolationRate')}
+                  size="xs"
+                  disabled={!interpolation}
+                  allowDeselect={false}
+                  data={interpolationRates.map((rate) => ({
+                    value: rate === null ? 'display' : String(rate),
+                    label:
+                      rate === null
+                        ? t('settings.account.interpolationRateDisplay')
+                        : t('settings.account.interpolationRateFps', { rate }),
+                  }))}
+                  value={interpolationRate === null ? 'display' : String(interpolationRate)}
+                  onChange={(value) =>
+                    value !== null &&
+                    deviceSave(setInterpolationRate)(
+                      interpolationRates.find((rate) => String(rate) === value) ?? null,
+                    )
+                  }
+                />
+              )}
+            </InfoField>
           </Stack>
-          <AutoSaveTextInput
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.captureFileName')}
-                <SyncedMark />
-              </Group>
-            }
-            description={t('settings.account.captureFileNameHelp', {
+          <InfoField
+            name={t('settings.account.captureFileName')}
+            mark={<SyncedMark />}
+            info={t('settings.account.captureFileNameHelp', {
               items: captureFileNameItems.join(' '),
               macros: captureFileNameMacros.join(' '),
               example: captureFileName(
@@ -413,70 +408,59 @@ function PlayerSettings() {
                 captureTemplate,
               ),
             })}
-            placeholder={t('settings.account.captureFileNameDefault')}
-            trim={false}
-            value={captureTemplate}
-            onSave={(template) => {
-              deviceSave(setCaptureTemplate)(template);
+          >
+            {(id) => (
+              <AutoSaveTextInput
+                id={id}
+                placeholder={t('settings.account.captureFileNameDefault')}
+                trim={false}
+                value={captureTemplate}
+                onSave={(template) => {
+                  deviceSave(setCaptureTemplate)(template);
 
-              return Promise.resolve(true);
-            }}
-            styles={{ wrapper: { maxWidth: 480 } }}
-          />
+                  return Promise.resolve(true);
+                }}
+              />
+            )}
+          </InfoField>
           <DataBroadcastZipcodeInput />
           <DataBroadcastStorageReset />
-          <Switch
-            label={
-              <Group gap={6} component="span">
-                {t('settings.account.miniPlayer')}
-                <SyncedMark />
-              </Group>
-            }
-            description={t('settings.account.miniPlayerHelp')}
+          <InfoSwitch
+            name={t('settings.account.miniPlayer')}
+            mark={<SyncedMark />}
+            info={t('settings.account.miniPlayerHelp')}
             checked={miniPlayer}
             onChange={(event) => deviceSave(setMiniPlayer)(event.currentTarget.checked)}
           />
           {/* 同じ端末のタブどうしの話なので、端末ごとに保存する (#2924)。 */}
-          <Switch
-            label={t('settings.account.muteOtherTabs')}
-            description={t('settings.account.muteOtherTabsHelp')}
+          <InfoSwitch
+            name={t('settings.account.muteOtherTabs')}
+            info={t('settings.account.muteOtherTabsHelp')}
             checked={muteOtherTabs}
             onChange={(event) => deviceSave(setMuteOtherTabs)(event.currentTarget.checked)}
           />
           {autoPictureInPictureAvailable && (
-            <Switch
-              label={
-                <Group gap={6} component="span">
-                  {t('settings.account.autoPictureInPicture')}
-                  <SyncedMark />
-                </Group>
-              }
-              description={t('settings.account.autoPictureInPictureHelp')}
+            <InfoSwitch
+              name={t('settings.account.autoPictureInPicture')}
+              mark={<SyncedMark />}
+              info={t('settings.account.autoPictureInPictureHelp')}
               checked={autoPictureInPicture}
               onChange={(event) => deviceSave(setAutoPictureInPicture)(event.currentTarget.checked)}
             />
           )}
           {fullscreenLandscapeAvailable && (
-            <Switch
-              label={
-                <Group gap={6} component="span">
-                  {t('settings.account.fullscreenLandscape')}
-                </Group>
-              }
-              description={t('settings.account.fullscreenLandscapeHelp')}
+            <InfoSwitch
+              name={t('settings.account.fullscreenLandscape')}
+              info={t('settings.account.fullscreenLandscapeHelp')}
               checked={fullscreenLandscape}
               onChange={(event) => deviceSave(setFullscreenLandscape)(event.currentTarget.checked)}
             />
           )}
           {swipeControlsAvailable && (
-            <Switch
-              label={
-                <Group gap={6} component="span">
-                  {t('settings.account.swipeControls')}
-                  <SyncedMark />
-                </Group>
-              }
-              description={t('settings.account.swipeControlsHelp')}
+            <InfoSwitch
+              name={t('settings.account.swipeControls')}
+              mark={<SyncedMark />}
+              info={t('settings.account.swipeControlsHelp')}
               checked={swipeControls}
               onChange={(event) => deviceSave(setSwipeControls)(event.currentTarget.checked)}
             />

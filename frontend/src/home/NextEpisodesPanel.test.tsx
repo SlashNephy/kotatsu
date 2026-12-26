@@ -56,14 +56,14 @@ const harborNext = suggestion(
   '2026-11-22T12:00:00Z',
 );
 
-// Refetching は、「読み直す」を押すと、予約した #42 を外して #43 を返すサーバーの応答に変わるホーム。
+// Refetching は、「再読み込み」を押すと、予約した #42 を外して #43 を返すサーバーの応答に変わるホーム。
 function Refetching() {
   const [current, setCurrent] = useState<readonly SeriesNextEpisode[]>([harbor, lighthouse]);
 
   return (
     <>
       <button type="button" onClick={() => setCurrent([harborNext, lighthouse])}>
-        読み直す
+        再読み込み
       </button>
       <NextEpisodesPanel suggestions={current} canEdit />
     </>
@@ -104,16 +104,16 @@ describe('ホームの続きの放送 (#1564)', () => {
     });
     await renderWithRouter(<Refetching />, environment);
 
-    fireEvent.click(screen.getByRole('button', { name: '霧笛の港 #42を予約' }));
+    fireEvent.click(screen.getByRole('button', { name: '霧笛の港 #42を録画予約' }));
 
-    expect(await screen.findByText('予約済み')).toBeTruthy();
+    expect(await screen.findByText('録画予約済み')).toBeTruthy();
     expect(requested).toEqual([
       { name: 'NextEpisodesReserveMutation', variables: { program: 'Program:42' } },
     ]);
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect(rowNames()).toEqual(['灯台の地図 #7', '霧笛の港 #42']);
-    expect(screen.getByText('予約済み')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '灯台の地図 #7を予約' })).toBeTruthy();
+    expect(screen.getByText('録画予約済み')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '灯台の地図 #7を録画予約' })).toBeTruthy();
   });
 
   test('ルールは、その行の放送の作品名と局を条件にして、ルールの作成画面で開く', async () => {
@@ -124,7 +124,7 @@ describe('ホームの続きの放送 (#1564)', () => {
 
     await act(async () => {
       fireEvent.click(
-        screen.getByRole('button', { name: '灯台の地図 #7のシリーズのルールを作る' }),
+        screen.getByRole('button', { name: '灯台の地図 #7のシリーズのルールを作成' }),
       );
       await Promise.resolve();
     });

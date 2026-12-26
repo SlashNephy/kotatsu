@@ -132,7 +132,7 @@ export function useWatchMini(): boolean {
 }
 
 // useCloseWatch は、視聴の画面 (小さなプレイヤーを含む) を閉じる関数を返す。ホストの外では何もしない。
-// 「この端末で試す」(#1771) が、ほかの再生と重ならないように、試し始める前に閉じる。
+// 「この端末の性能を計測」(#1771) が、ほかの再生と重ならないように、試し始める前に閉じる。
 export function useCloseWatch(): () => void {
   const store = useContext(WatchStoreContext);
 

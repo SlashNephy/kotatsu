@@ -1,11 +1,17 @@
-import { Button, Group, Select, Stack, Text, Title } from '@mantine/core';
+import { Button, Group, Select, Stack, Title } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { LayoutGrid } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
-import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+} from '../../futon';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { LiveTile } from '../../yunomi/LiveTile';
@@ -49,12 +55,13 @@ function MultiPage() {
 
   return (
     <Stack gap="sm">
-      <Group justify="space-between">
-        <Title order={2}>{t('live.multi.title')}</Title>
-        <Button component={Link} to="/live" variant="default" size="xs">
-          {t('live.multi.back')}
-        </Button>
-      </Group>
+      <PageBreadcrumbs
+        items={[
+          { label: t('nav.live'), renderRoot: (props) => <Link {...props} to="/live" /> },
+          { label: t('live.multi.title') },
+        ]}
+      />
+      <Title order={2}>{t('live.multi.title')}</Title>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Multi />
@@ -118,9 +125,6 @@ function Multi() {
         />
       ) : (
         <>
-          <Text size="xs" c="dimmed">
-            {t('live.multi.help')}
-          </Text>
           <div
             className={classes.grid}
             style={{ ['--multi-columns' as string]: String(columnsFor(services.length)) }}

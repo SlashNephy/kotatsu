@@ -50,7 +50,9 @@ describe('データ放送の郵便番号 (#1740)', () => {
 
     await act(async () => fireEvent.blur(input));
 
-    expect(screen.getByText('郵便番号は7桁の数字で入れてください')).toBeDefined();
+    expect(
+      screen.getByText('郵便番号の形式が正しくありません。7桁の数字を入力してください'),
+    ).toBeDefined();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
