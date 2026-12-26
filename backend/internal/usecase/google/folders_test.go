@@ -110,7 +110,7 @@ func TestDriveFolders(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, selected, 1)
 	// 別のアカウントで接続し直したら、前のアカウントで選んだフォルダは外す。
-	f.fake.Account = "other@example.com"
+	f.fake.Account = otherAccount
 	_, err = f.complete(t, f.admin, f.authorize(t))
 	require.NoError(t, err)
 	selected, err = f.service.DriveFolders(t.Context(), f.pool)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -43,12 +44,18 @@ type DriveTokens struct {
 	expiry   time.Time
 	// refreshing は、進めているアクセストークンの作り直し。なければ nil。
 	refreshing *tokenRefresh
+	// generation は、Invalidate を呼ばれた回数。
+	generation uint64
 }
 
 // tokenRefresh は、アクセストークンの 1 回の作り直し。同時に頼まれた分は、同じ作り直しの結果を待つ。
 type tokenRefresh struct {
 	// tokenFor は、作り直しに使うリフレッシュトークン (暗号化したもの)。
 	tokenFor []byte
+	// generation は、始めたときの DriveTokens の generation。
+	generation uint64
+	// retry は、失敗した後に、待っていた呼び出しがまとめて頼んだ次の作り直し。なければ nil。DriveTokens の mu で守る。
+	retry *tokenRefresh
 	// done は、作り直しを終えたら閉じる。accessToken と err は、閉じた後にだけ読む。
 	done        chan struct{}
 	accessToken string
@@ -64,7 +71,7 @@ var (
 func (s *Service) DriveTokens(db sqlc.DBTX) *DriveTokens {
 	tokens := &DriveTokens{
 		service: s, db: db, mu: sync.Mutex{}, row: nil, folders: []*medialib.DriveFolder{}, checkedAt: time.Time{},
-		token: nil, tokenFor: nil, expiry: time.Time{}, refreshing: nil,
+		token: nil, tokenFor: nil, expiry: time.Time{}, refreshing: nil, generation: 0,
 	}
 	s.tokensMu.Lock()
 	defer s.tokensMu.Unlock()
@@ -104,10 +111,14 @@ func (t *DriveTokens) Folders(ctx context.Context) ([]*medialib.DriveFolder, err
 // Token は、アクセストークンを返す。期限が近ければ、リフレッシュトークンで作り直す。リフレッシュトークンが使えなくなっていれば
 // (取り消された、同意の画面が「テスト中」で 7 日たったなど)、接続にマークを付け、ErrNotConnected を返す。管理者は接続し直す。
 //
-// 作り直しは同時に 1 つだけにし、ほかの呼び出しはその結果を待つ。待つのは ctx が終わるまでである。
+// 作り直しは同時に 1 つだけにし、ほかの呼び出しはその結果を待つ。待つのは ctx が終わるまでである。ほかの呼び出しが始めた作り直しが
+// 失敗したら、待っていた呼び出しは 1 回だけ、まとめて作り直す。
 func (t *DriveTokens) Token(ctx context.Context) (string, error) {
+	generation := t.currentGeneration()
+	// failed は、待っていて失敗した作り直し。
+	var failed *tokenRefresh
 	for {
-		accessToken, refresh, err := t.cachedOrRefresh(ctx)
+		accessToken, refresh, started, err := t.cachedOrRefresh(ctx, failed)
 		if err != nil || refresh == nil {
 			return accessToken, err
 		}
@@ -116,15 +127,37 @@ func (t *DriveTokens) Token(ctx context.Context) (string, error) {
 		case <-ctx.Done():
 			return "", fmt.Errorf("failed to wait for the Google Drive token: %w", ctx.Err())
 		}
+		// Invalidate の後に頼んだ呼び出しは、その前に始まった作り直しの結果を使わない。待つのは、作り直しを同時に 1 つだけにするためである。
+		if refresh.generation < generation {
+			continue
+		}
 		current, err := t.isCurrent(ctx, refresh)
 		if err != nil {
 			return "", err
 		}
 		// 待つ間に接続を外したか接続し直したら、前の接続の結果は使わず、今の接続で判断し直す。
-		if current {
-			return refresh.accessToken, refresh.err
+		if !current {
+			continue
 		}
+		if !started && failed == nil && retryableRefresh(refresh.err) {
+			failed = refresh
+
+			continue
+		}
+
+		return refresh.accessToken, refresh.err
 	}
+}
+
+// retryableRefresh は、作り直しの失敗 err が、待っていた呼び出しがもう 1 回試すものかどうかを返す。
+// 接続が切れたときは試しても同じで、時間切れのときは待つ時間が倍になるので、試さない。
+func retryableRefresh(err error) bool {
+	if err == nil || errors.Is(err, ErrNotConnected) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	netErr, ok := errors.AsType[net.Error](err)
+
+	return !ok || !netErr.Timeout()
 }
 
 // Invalidate は、手元のアクセストークンを破棄する。Drive API が 401 を返したときに呼ばれる。
@@ -132,39 +165,64 @@ func (t *DriveTokens) Invalidate() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.token, t.tokenFor = nil, nil
+	t.generation++
+}
+
+func (t *DriveTokens) currentGeneration() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.generation
 }
 
 // cachedOrRefresh は、手元のアクセストークンが使えればそれを返す。使えなければ、進めている作り直しを返す。なければ始める。
-func (t *DriveTokens) cachedOrRefresh(ctx context.Context) (string, *tokenRefresh, error) {
+// 3 つ目の戻り値は、この呼び出しが始めたかどうか。
+// failed は、呼び出しが待っていて失敗した作り直し。同じ作り直しを待っていた呼び出しには、同じ次の作り直しを返す。
+func (t *DriveTokens) cachedOrRefresh(ctx context.Context, failed *tokenRefresh) (string, *tokenRefresh, bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	row, err := t.connection(ctx)
 	if err != nil {
-		return "", nil, err
+		return "", nil, false, err
 	}
 	if row == nil || row.RevokedAt != nil {
-		return "", nil, ErrNotConnected
+		return "", nil, false, ErrNotConnected
 	}
 	if t.token != nil && slices.Equal(t.tokenFor, row.RefreshTokenEncrypted) && t.expiry.Add(-expiryMargin).After(t.service.clock.Now()) {
-		return t.token.AccessToken, nil, nil
+		return t.token.AccessToken, nil, false, nil
+	}
+	// 次の作り直しがもう終わっていても、その結果を使う。始め直すと、失敗が続くときに、待っていた呼び出しの数だけ問い合わせる。
+	if failed != nil && failed.retry != nil && slices.Equal(failed.retry.tokenFor, row.RefreshTokenEncrypted) {
+		return "", failed.retry, false, nil
 	}
 	// 接続し直す前のリフレッシュトークンでの作り直しは待たない。
-	if t.refreshing == nil || !slices.Equal(t.refreshing.tokenFor, row.RefreshTokenEncrypted) {
-		t.refreshing = &tokenRefresh{tokenFor: row.RefreshTokenEncrypted, done: make(chan struct{}), accessToken: "", err: nil}
+	started := t.refreshing == nil || !slices.Equal(t.refreshing.tokenFor, row.RefreshTokenEncrypted)
+	if started {
+		t.refreshing = &tokenRefresh{
+			tokenFor: row.RefreshTokenEncrypted, generation: t.generation, retry: nil, done: make(chan struct{}), accessToken: "", err: nil,
+		}
 		// 始めた呼び出しが取りやめても、待っているほかの呼び出しには結果を返す。
 		go t.runRefresh(context.WithoutCancel(ctx), t.refreshing)
 	}
 
-	return "", t.refreshing, nil
+	if failed != nil {
+		failed.retry = t.refreshing
+	}
+
+	return "", t.refreshing, started, nil
 }
 
-// isCurrent は、作り直し refresh に使ったリフレッシュトークンが、今の接続のものかどうかを返す。
+// isCurrent は、作り直し refresh に使ったリフレッシュトークンが、今の接続のものかどうかを返す。DB を読めなければ、最後に読めた接続で判断する。
 func (t *DriveTokens) isCurrent(ctx context.Context, refresh *tokenRefresh) (bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	row, err := t.connection(ctx)
 	if err != nil {
-		return false, err
+		// 読み直しを頼まれた後は、このプロセスが接続を変えているので、前に読んだ接続では判断しない。
+		if t.checkedAt.IsZero() {
+			return false, err
+		}
+		row = t.row
 	}
 
 	return row != nil && slices.Equal(row.RefreshTokenEncrypted, refresh.tokenFor), nil
@@ -190,7 +248,8 @@ func (t *DriveTokens) runRefresh(ctx context.Context, refresh *tokenRefresh) {
 		return
 	}
 	refresh.accessToken = token.AccessToken
-	if !current {
+	// 作り直す間に Invalidate されたら、手元には残さない。
+	if !current || refresh.generation != t.generation {
 		return
 	}
 	// 期限は、時計をそろえるため、Google が返した残りの長さから、この部品の時計で決める。
@@ -243,6 +302,13 @@ func (t *DriveTokens) connection(ctx context.Context) (*sqlc.GoogleDriveConnecti
 	if !t.checkedAt.IsZero() && now.Sub(t.checkedAt) < connectionTTL {
 		return t.row, nil
 	}
+
+	return t.readConnection(ctx)
+}
+
+// readConnection は、接続を DB から読み直す。接続していなければ nil を返す。t.mu を持って呼ぶ。
+func (t *DriveTokens) readConnection(ctx context.Context) (*sqlc.GoogleDriveConnection, error) {
+	now := t.service.clock.Now()
 	q := sqlc.New(t.db)
 	row, err := q.GetGoogleDriveConnection(ctx)
 	switch {
@@ -271,22 +337,39 @@ func (t *DriveTokens) markRevoked(ctx context.Context, encrypted []byte) {
 	ctx, cancel := context.WithTimeout(ctx, t.service.tokenTimeout)
 	defer cancel()
 	now := t.service.clock.Now()
-	if _, err := sqlc.New(t.db).MarkGoogleDriveConnectionRevoked(ctx, sqlc.MarkGoogleDriveConnectionRevokedParams{
+	marked, err := sqlc.New(t.db).MarkGoogleDriveConnectionRevoked(ctx, sqlc.MarkGoogleDriveConnectionRevokedParams{
 		Now: &now, RefreshTokenEncrypted: encrypted,
-	}); err != nil {
+	})
+	if err != nil {
 		t.service.logger.WarnContext(ctx, "failed to mark the Google Drive connection as revoked", slog.Any("error", err))
 	}
+	if !t.forgetRejected(ctx, encrypted, now, err == nil && marked == 0) {
+		return
+	}
 	t.service.logger.WarnContext(ctx, "the Google Drive refresh token was rejected; reconnect Google Drive on the integrations page")
+}
 
+// forgetRejected は、拒まれたリフレッシュトークン encrypted を手元で使わないようにし、今の接続のものだったかどうかを返す。
+// 作り直す間に、接続を外したか接続し直したら、今の接続には付けない。reread は、接続を DB から読み直すかどうか。
+// マークを付ける行がなかったときは、接続が変わったか、ほかのロールが先に付けたかを、読み直して見分ける。
+func (t *DriveTokens) forgetRejected(ctx context.Context, encrypted []byte, now time.Time, reread bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	// 作り直す間に、接続を外したか接続し直したら、今の接続には付けない。
-	if row := t.row; row != nil && slices.Equal(row.RefreshTokenEncrypted, encrypted) {
-		t.row = &sqlc.GoogleDriveConnection{
-			ID: row.ID, RefreshTokenEncrypted: row.RefreshTokenEncrypted, AccountName: row.AccountName, ConnectedAt: row.ConnectedAt, RevokedAt: &now,
-		}
-	}
 	if slices.Equal(t.tokenFor, encrypted) {
 		t.token, t.tokenFor = nil, nil
 	}
+	if reread {
+		if _, err := t.readConnection(ctx); err != nil {
+			t.service.logger.WarnContext(ctx, "failed to read the Google Drive connection again", slog.Any("error", err))
+		}
+	}
+	row := t.row
+	if row == nil || !slices.Equal(row.RefreshTokenEncrypted, encrypted) {
+		return false
+	}
+	t.row = &sqlc.GoogleDriveConnection{
+		ID: row.ID, RefreshTokenEncrypted: row.RefreshTokenEncrypted, AccountName: row.AccountName, ConnectedAt: row.ConnectedAt, RevokedAt: &now,
+	}
+
+	return true
 }

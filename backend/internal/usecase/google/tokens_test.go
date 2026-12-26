@@ -1,7 +1,9 @@
 package google_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"maps"
@@ -9,12 +11,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/google"
@@ -25,6 +31,8 @@ const (
 	waitLimit = 10 * time.Second
 	// neverTimeout は、テストの間に来ない、トークンの API の時間切れ。
 	neverTimeout = time.Hour
+	// otherAccount は、接続し直すアカウント。
+	otherAccount = "other@example.com"
 )
 
 // heldRequest は、gate が止めているリクエスト。release を閉じると応答を返す。
@@ -41,15 +49,63 @@ func (h *heldRequest) finish() {
 type gate struct {
 	mu    sync.Mutex
 	match func(r *http.Request) bool
+	// before は、Google が処理する前に止めるかどうか。
+	before bool
+	// failures は、次から何回の作り直しに 503 を返すか。refreshes は、届いた作り直しの数。
+	failures  int
+	refreshes int
 	// held は、止めたリクエストを、止めた順に渡す。
 	held chan *heldRequest
 	all  []*heldRequest
+	// logs は、部品が出したログ。
+	logs *logBuffer
+}
+
+// logBuffer は、別の goroutine が書いている間も読めるログの出力先。
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }
 
 func (g *gate) hold(match func(r *http.Request) bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.match = match
+	g.match, g.before = match, false
+}
+
+// holdBefore は、選んだリクエストを、Google が処理する前で止める。
+func (g *gate) holdBefore(match func(r *http.Request) bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.match, g.before = match, true
+}
+
+// failRefreshes は、次から n 回の作り直しに 503 を返す。
+func (g *gate) failRefreshes(n int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failures = n
+}
+
+func (g *gate) refreshCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return g.refreshes
 }
 
 func (g *gate) next(t *testing.T) *heldRequest {
@@ -77,18 +133,33 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 		_ = r.ParseForm()
 		g.mu.Lock()
 		var held *heldRequest
+		before, handler := g.before, next
+		if isRefresh(r) {
+			g.refreshes++
+			if g.failures > 0 {
+				g.failures--
+				handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+			}
+		}
 		if g.match != nil && g.match(r) {
 			held = &heldRequest{release: make(chan struct{}), once: sync.Once{}}
 			g.all = append(g.all, held)
 		}
 		g.mu.Unlock()
 		if held == nil {
-			next.ServeHTTP(w, r)
+			handler.ServeHTTP(w, r)
+
+			return
+		}
+		if before {
+			g.held <- held
+			<-held.release
+			handler.ServeHTTP(w, r)
 
 			return
 		}
 		recorder := httptest.NewRecorder()
-		next.ServeHTTP(recorder, r)
+		handler.ServeHTTP(recorder, r)
 		g.held <- held
 		<-held.release
 		maps.Copy(w.Header(), recorder.Header())
@@ -113,13 +184,13 @@ func isRevoke(r *http.Request) bool {
 func newGatedFixture(t *testing.T) (*fixture, *gate) {
 	t.Helper()
 	f := newFixture(t)
-	g := &gate{mu: sync.Mutex{}, match: nil, held: make(chan *heldRequest, 64), all: []*heldRequest{}}
+	g := &gate{mu: sync.Mutex{}, match: nil, before: false, failures: 0, refreshes: 0, logs: new(logBuffer), held: make(chan *heldRequest, 64), all: []*heldRequest{}}
 	server := httptest.NewServer(g.wrap(f.fake.Handler()))
 	t.Cleanup(server.Close)
 	t.Cleanup(g.finishAll)
 	service, err := google.NewService(&google.Options{
 		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32), HTTPClient: server.Client(),
-		Logger: slog.New(slog.DiscardHandler), URL: server.URL, ReservedLibraryNames: []string{reservedPool},
+		Logger: slog.New(slog.NewTextHandler(g.logs, nil)), URL: server.URL, ReservedLibraryNames: []string{reservedPool},
 	})
 	require.NoError(t, err)
 	service.SetTokenTimeout(neverTimeout)
@@ -351,7 +422,7 @@ func TestReconnectDuringRefresh(t *testing.T) {
 			held := g.next(t)
 			g.hold(nil)
 
-			f.fake.Account = "other@example.com"
+			f.fake.Account = otherAccount
 			_, err := f.complete(t, f.admin, f.authorize(t))
 			require.NoError(t, err)
 			// 前の接続の作り直しを待たずに、新しい接続で作る。
@@ -368,7 +439,7 @@ func TestReconnectDuringRefresh(t *testing.T) {
 			assert.Equal(t, after.token, token, "the old token must not be written back")
 			account, err := f.service.DriveClient(tokens).About(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, "other@example.com", account)
+			assert.Equal(t, otherAccount, account)
 			drive, err := f.service.Drive(t.Context(), f.pool)
 			require.NoError(t, err)
 			assert.Nil(t, drive.RevokedAt, "the new connection must not be marked as revoked")
@@ -436,4 +507,267 @@ func TestTokenOverlapsConnectionChanges(t *testing.T) {
 	account, err := f.service.DriveClient(tokens).About(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "admin@example.com", account)
+}
+
+// joinedContext は、Token が作り直しを待ち始めたことを joined で伝える context。待つときに Done を呼ぶことを使う。取りやめない。
+type joinedContext struct {
+	once   sync.Once
+	joined chan struct{}
+}
+
+func (c *joinedContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (c *joinedContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.joined) })
+
+	return nil
+}
+
+func (c *joinedContext) Err() error { return nil }
+
+func (c *joinedContext) Value(any) any { return nil }
+
+// joinToken は、別の goroutine で Token を呼び、作り直しを待ち始めるまで待つ。接続を DB から読み直す時刻では使えない
+// (DB を読むときにも Done を呼ぶため)。
+func joinToken(t *testing.T, tokens *google.DriveTokens) <-chan tokenResult {
+	t.Helper()
+	ctx := &joinedContext{once: sync.Once{}, joined: make(chan struct{})}
+	result := startToken(ctx, tokens)
+	receive(t, ctx.joined, "the caller must wait for the refresh")
+
+	return result
+}
+
+// TestFailedRefreshIsRetriedOnce は、ほかの呼び出しが始めた作り直しが失敗したら、待っていた呼び出しが 1 回だけ、まとめて作り直すことを確認する。
+// 失敗が続いても、待つ呼び出しの数だけ問い合わせが増えない。
+func TestFailedRefreshIsRetriedOnce(t *testing.T) {
+	t.Parallel()
+	const waiting = 20
+
+	tests := []struct {
+		name     string
+		failures int
+		// timeout は、トークンの API の時間の上限。
+		timeout time.Duration
+		// wantFailed は、失敗する呼び出しの数。作り直しを始めた呼び出しも数える。
+		wantFailed   int
+		wantRequests int
+	}{
+		{name: "最初の 1 回だけ失敗する", failures: 1, timeout: neverTimeout, wantFailed: 1, wantRequests: 2},
+		{name: "失敗が続く", failures: 1000, timeout: neverTimeout, wantFailed: waiting + 1, wantRequests: 2},
+		{name: "時間切れなら作り直さない", failures: 0, timeout: 2 * time.Second, wantFailed: waiting + 1, wantRequests: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, g := newGatedFixture(t)
+			tokens := f.service.DriveTokens(f.pool)
+			f.service.SetTokenTimeout(tt.timeout)
+			g.failRefreshes(tt.failures)
+			g.hold(isRefresh)
+			results := make([]<-chan tokenResult, 0, waiting+1)
+			results = append(results, startToken(t.Context(), tokens))
+			held := g.next(t)
+			g.hold(nil)
+			for range waiting {
+				results = append(results, joinToken(t, tokens))
+			}
+			if tt.timeout == neverTimeout {
+				held.finish()
+			}
+			failed := 0
+			for _, result := range results {
+				if receive(t, result, "every caller must finish").err != nil {
+					failed++
+				}
+			}
+			assert.Equal(t, tt.wantFailed, failed)
+			assert.Equal(t, tt.wantRequests, g.refreshCount())
+		})
+	}
+}
+
+// TestInvalidateDuringRefresh は、作り直しの途中で Invalidate した呼び出しが、その作り直しの結果を使わず、
+// 多数の呼び出しが同時に Invalidate しても、次の作り直しが 1 回で済むことを確認する。
+func TestInvalidateDuringRefresh(t *testing.T) {
+	t.Parallel()
+	f, g := newGatedFixture(t)
+	tokens := f.service.DriveTokens(f.pool)
+	g.hold(isRefresh)
+	first := startToken(t.Context(), tokens)
+	held := g.next(t)
+	g.hold(nil)
+	// 発行した直後に使えなくなる。
+	f.fake.ExpireAccessTokens()
+	waiters := make([]<-chan tokenResult, 0, 20)
+	for range cap(waiters) {
+		tokens.Invalidate()
+		waiters = append(waiters, joinToken(t, tokens))
+	}
+	held.finish()
+	before := receive(t, first, "the first caller must finish")
+	require.NoError(t, before.err)
+	seen := map[string]bool{}
+	for _, waiter := range waiters {
+		result := receive(t, waiter, "the callers that invalidated the token must finish")
+		require.NoError(t, result.err)
+		assert.NotEqual(t, before.token, result.token, "the refresh started before Invalidate")
+		seen[result.token] = true
+	}
+	assert.Len(t, seen, 1)
+	assert.Equal(t, 2, g.refreshCount())
+	// 使えなくなったトークンは手元に残らない。
+	_, err := f.service.DriveClient(tokens).About(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 2, g.refreshCount())
+}
+
+var errDatabaseDown = errors.New("the database is down")
+
+// flakyDB は、down の間、すべての操作に失敗する DB。
+type flakyDB struct {
+	sqlc.DBTX
+
+	down atomic.Bool
+}
+
+func (d *flakyDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if d.down.Load() {
+		return pgconn.CommandTag{}, errDatabaseDown
+	}
+
+	return d.DBTX.Exec(ctx, sql, args...)
+}
+
+func (d *flakyDB) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if d.down.Load() {
+		return nil, errDatabaseDown
+	}
+
+	return d.DBTX.Query(ctx, sql, args...)
+}
+
+func (d *flakyDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if d.down.Load() {
+		return failedRow{}
+	}
+
+	return d.DBTX.QueryRow(ctx, sql, args...)
+}
+
+type failedRow struct{}
+
+func (failedRow) Scan(...any) error { return errDatabaseDown }
+
+// TestTokenWhileDatabaseIsDown は、作り直しの途中で接続のキャッシュが切れ、DB も読めないときに、最後に読めた接続で判断することを確認する。
+// 接続を外したことをこのプロセスが知っていれば、作ったトークンを使わない。
+func TestTokenWhileDatabaseIsDown(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name       string
+		disconnect bool
+		wantErr    error
+	}{
+		{name: "接続は変わっていない", disconnect: false, wantErr: nil},
+		{name: "このプロセスで接続を外した", disconnect: true, wantErr: errDatabaseDown},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, g := newGatedFixture(t)
+			db := &flakyDB{DBTX: f.pool, down: atomic.Bool{}}
+			tokens := f.service.DriveTokens(db)
+			g.hold(isRefresh)
+			result := startToken(t.Context(), tokens)
+			held := g.next(t)
+			if tt.disconnect {
+				require.NoError(t, f.service.DisconnectDrive(t.Context(), f.pool, audit.User(f.admin.UserID)))
+			}
+			f.clock.Advance(time.Minute)
+			db.down.Store(true)
+			held.finish()
+			got := receive(t, result, "the refresh has finished")
+			require.ErrorIs(t, got.err, tt.wantErr)
+			assert.Equal(t, tt.wantErr == nil, got.token != "")
+		})
+	}
+}
+
+// TestRejectedRefreshWarning は、作り直しを拒まれたときに、今の接続のトークンなら接続し直すよう警告し、
+// 外したか接続し直した後の、前の接続のトークンなら警告しないことを確認する。
+func TestRejectedRefreshWarning(t *testing.T) {
+	t.Parallel()
+	const warning = "reconnect Google Drive"
+
+	for _, tt := range []struct {
+		name string
+		// during は、作り直しが Google に届く前にすること。
+		during   func(t *testing.T, f *fixture)
+		wantWarn bool
+		wantErr  error
+	}{
+		{name: "利用者が Google で取り消した", wantWarn: true, wantErr: google.ErrNotConnected, during: func(_ *testing.T, f *fixture) {
+			f.fake.RevokeAll()
+		}},
+		{name: "ほかのロールが先に気づいてマークを付けた", wantWarn: true, wantErr: google.ErrNotConnected, during: func(t *testing.T, f *fixture) {
+			t.Helper()
+			f.fake.RevokeAll()
+			_, err := f.pool.Exec(t.Context(), "UPDATE google_drive_connections SET revoked_at = $1", f.clock.Now())
+			require.NoError(t, err)
+		}},
+		{name: "接続を外した", wantWarn: false, wantErr: google.ErrNotConnected, during: func(t *testing.T, f *fixture) {
+			t.Helper()
+			require.NoError(t, f.service.DisconnectDrive(t.Context(), f.pool, audit.User(f.admin.UserID)))
+		}},
+		{name: "別のアカウントで接続し直した", wantWarn: false, wantErr: nil, during: func(t *testing.T, f *fixture) {
+			t.Helper()
+			f.fake.Account = otherAccount
+			_, err := f.complete(t, f.admin, f.authorize(t))
+			require.NoError(t, err)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, g := newGatedFixture(t)
+			tokens := f.service.DriveTokens(f.pool)
+			g.holdBefore(isRefresh)
+			result := startToken(t.Context(), tokens)
+			held := g.next(t)
+			g.hold(nil)
+			tt.during(t, f)
+			held.finish()
+			require.ErrorIs(t, receive(t, result, "the refresh has finished").err, tt.wantErr)
+			if tt.wantWarn {
+				assert.Contains(t, g.logs.String(), warning)
+			} else {
+				assert.NotContains(t, g.logs.String(), warning)
+			}
+		})
+	}
+}
+
+// TestDownloadsSurviveFailedRefreshes は、並列の Download で、作り直しの失敗に巻き込まれる呼び出しの数を確認する。
+func TestDownloadsSurviveFailedRefreshes(t *testing.T) {
+	t.Parallel()
+	const parallel = 10
+	f, g := newGatedFixture(t)
+	for range 10 {
+		tokens := f.service.DriveTokens(f.pool)
+		g.failRefreshes(1)
+		var failed atomic.Int32
+		var wg sync.WaitGroup
+		for range parallel {
+			wg.Go(func() {
+				body, err := f.service.DriveClient(tokens).Download(t.Context(), "a", 0)
+				if err != nil {
+					failed.Add(1)
+
+					return
+				}
+				_ = body.Close()
+			})
+		}
+		wg.Wait()
+		assert.Equal(t, int32(1), failed.Load(), "only the caller that started the failed refresh fails")
+	}
 }
