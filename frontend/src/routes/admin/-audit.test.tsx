@@ -166,7 +166,7 @@ describe('AuditPage (#2146)', () => {
     });
     await renderRoute(Route, '/admin/audit', '/admin/audit', environment);
     fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
-    const failure = '続きを読み込めませんでした。時間をおいてやり直してください';
+    const failure = '続きを読み込めませんでした。時間をおいてやり直してください。';
     await screen.findByText(failure);
 
     const before = reads;

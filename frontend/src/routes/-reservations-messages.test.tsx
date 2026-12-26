@@ -16,10 +16,10 @@ afterEach(cleanup);
 
 // disableLast は、いちばん下の予約を選んで、まとめての操作で無効にする。終わると、画面は一覧を読み直す。
 async function disableLast() {
-  fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+  fireEvent.click(await screen.findByRole('button', { name: '選択' }));
   fireEvent.click(screen.getAllByRole('checkbox').at(-1)!);
   await act(async () =>
-    fireEvent.click(screen.getByRole('button', { name: '選んだ1件を無効にする' })),
+    fireEvent.click(screen.getByRole('button', { name: '選択した1件を無効にする' })),
   );
 }
 
@@ -41,7 +41,7 @@ test('まとめての操作が成功した後、次の操作が失敗したら�
   await screen.findByText('1件の予約を無効にしました');
 
   await disableLast();
-  await screen.findByText('切り替えられませんでした。時間をおいてやり直してください');
+  await screen.findByText('切り替えられませんでした。時間をおいてやり直してください。');
   expect(screen.queryByText('1件の予約を無効にしました')).toBeNull();
 });
 
@@ -76,7 +76,7 @@ async function setupPages(fail: () => Error | Promise<Error>) {
   return { environment, loaded };
 }
 
-const failure = '続きを読み込めませんでした。時間をおいてやり直してください';
+const failure = '続きを読み込めませんでした。時間をおいてやり直してください。';
 
 test('続きの読み込みに失敗した後、絞り込みを変えて読めたら、失敗の表示を消す', async () => {
   const { environment, loaded } = await setupPages(() => new Error('failed'));
@@ -84,12 +84,12 @@ test('続きの読み込みに失敗した後、絞り込みを変えて読め�
   fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
   await screen.findByText(failure);
 
-  fireEvent.click(screen.getByRole('radio', { name: '録画が欠ける見込み' }));
+  fireEvent.click(screen.getByRole('button', { name: /録画が欠ける見込み/ }));
   await waitFor(() => expect(loaded.at(-1)).toEqual(['PARTIAL', 'CONFLICT']));
   await waitFor(() =>
     expect(
-      screen.getByRole<HTMLInputElement>('radio', { name: '録画が欠ける見込み' }).checked,
-    ).toBe(true),
+      screen.getByRole('button', { name: /録画が欠ける見込み/ }).getAttribute('aria-pressed'),
+    ).toBe('true'),
   );
 
   expect(screen.queryByText(failure)).toBeNull();

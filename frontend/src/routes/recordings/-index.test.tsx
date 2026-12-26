@@ -41,6 +41,26 @@ function recordingsRejectingBadRegexp(args: { filter?: { keywords?: KeywordFilte
 }
 
 describe('RecordingsPage', () => {
+  test('一覧を、絞り込みのフォームのデータを待たずに読み始める', async () => {
+    const listed: unknown[] = [];
+    const environment = createDemoEnvironment(
+      {},
+      {
+        hold: ({ name }, variables) => {
+          if (name === 'recordingsListQuery') {
+            listed.push(variables);
+          }
+
+          return name === 'recordingsTagsQuery';
+        },
+      },
+    );
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    await waitFor(() => expect(listed).toHaveLength(1));
+    // フォームのデータが来ないうちは、一覧だけを出さない。
+    expect(screen.queryByRole('button', { name: '絞り込む' })).toBeNull();
+  });
+
   test('読めない正規表現で探しても、絞り込みのフォームを残し、修正して探し直せる (#2391)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const environment = createDemoEnvironment({ recordings: recordingsRejectingBadRegexp });
@@ -104,6 +124,34 @@ describe('RecordingsPage', () => {
     await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
   });
 
+  test('絞り込みを変えて読み直す間も、前の一覧を出したままにする', async () => {
+    const demo = createRootValue(createEventHub(), Date.now()) as {
+      recordings: (args: Record<string, unknown>) => unknown;
+    };
+    let release: () => void = () => {};
+    const environment = createDemoEnvironment({
+      recordings: async (args: { filter?: { states?: string[] } | null }) => {
+        if (args.filter?.states !== undefined) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+
+        return demo.recordings(args);
+      },
+    });
+    const { router } = await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const cards = () => document.querySelectorAll('[data-recording-id]').length;
+    await waitFor(() => expect(cards()).toBeGreaterThan(0));
+    const before = cards();
+
+    await act(async () => router.navigate({ to: '/recordings', search: { states: ['FAILED'] } }));
+    expect(cards()).toBe(before);
+
+    await act(async () => release());
+    await waitFor(() => expect(cards()).toBeLessThan(before));
+  });
+
   test('続きを読み込む間に視聴済みにした続きの録画は、読み込んだ後も視聴済みのまま出す', async () => {
     const now = Date.now();
     const demo = createRootValue(createEventHub(), now) as {
@@ -157,7 +205,7 @@ describe('RecordingsPage', () => {
       },
     });
     await renderRoute(Route, '/recordings/', '/recordings', environment);
-    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    fireEvent.click(await screen.findByRole('button', { name: '選択' }));
     const box = await waitFor(() => {
       const found = document.querySelector<HTMLElement>(
         '[data-watched-card] [role=checkbox][aria-disabled=false]',
@@ -167,9 +215,9 @@ describe('RecordingsPage', () => {
       return found!;
     });
     fireEvent.click(box);
-    fireEvent.click(await screen.findByRole('button', { name: '選んだ1件を削除' }));
-    await screen.findByRole('dialog');
-    fireEvent.click(screen.getAllByRole('button', { name: '選んだ1件を削除' }).at(-1)!);
+    fireEvent.click(await screen.findByRole('button', { name: '選択した1件を削除' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('削除できませんでした');
   });
@@ -187,7 +235,7 @@ describe('RecordingsPage', () => {
     }));
     await renderRoute(Route, '/recordings/', '/recordings', environment);
     const removeFirst = async () => {
-      fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+      fireEvent.click(await screen.findByRole('button', { name: '選択' }));
       // デモの録画は時刻で変わるので、番組名ではなく、選べる最初の録画を選ぶ。
       const box = await waitFor(() => {
         const found = document.querySelector<HTMLElement>(
@@ -198,11 +246,9 @@ describe('RecordingsPage', () => {
         return found!;
       });
       fireEvent.click(box);
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を削除' }));
-      const dialog = await screen.findByRole('dialog', { name: '録画をまとめて削除' });
-      await act(async () =>
-        fireEvent.click(within(dialog).getByRole('button', { name: '選んだ1件を削除' })),
-      );
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を削除' }));
+      const dialog = await screen.findByRole('dialog', { name: '録画の削除' });
+      await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: '削除' })));
     };
     await removeFirst();
     await screen.findByText('1件の録画を削除しました');

@@ -70,8 +70,9 @@ describe('RecordingPage', () => {
     expect(await screen.findByText('まだ解析していません')).toBeTruthy();
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 
-    // まだ解析していない録画では、「CMの区間」のカードのボタンから頼む。
-    fireEvent.click(screen.getByRole('button', { name: 'CMの区間を解析する' }));
+    // 「CMの区間」のカードの三点のメニューから頼む。
+    fireEvent.click(screen.getByRole('button', { name: 'CMの区間のほかの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'CMの区間を解析する' }));
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText('解析を待っています')).toBeTruthy();
 
@@ -140,25 +141,25 @@ const actionError = '操作できませんでした。時間をおいてやり�
 const requests = [
   {
     mutation: 'RecordingIdDetectCmMutation',
-    menu: false,
+    menu: 'CMの区間のほかの操作',
     button: 'CMの区間を解析する',
     accepted: '解析を待っています',
   },
   {
     mutation: 'RecordingIdGenerateCaptionsMutation',
-    menu: false,
+    menu: '自動生成の字幕のほかの操作',
     button: '自動字幕を生成する',
     accepted: /^字幕を生成するモデルが、サーバーに置かれていません/,
   },
   {
     mutation: 'RecordingIdRegenerateMutation',
-    menu: true,
+    menu: '画像と解析の操作',
     button: 'サムネイルを再生成する',
     accepted: '作り直しを始めました。終わると画像が入れ替わります',
   },
   {
     mutation: 'RecordingIdReanalyzeMutation',
-    menu: true,
+    menu: '画像と解析の操作',
     button: 'TSファイルを再解析する',
     accepted: '解析をやり直しています。終わるとドロップの集計と画像が入れ替わります',
   },
@@ -187,12 +188,10 @@ async function renderFailing(failing: ReadonlySet<string>) {
   await renderRoute(Route, '/recordings/$recordingId', `/recordings/${recordingId}`, environment);
 }
 
-// send は、requests の 1 つを頼む。
-async function send({ menu, button }: { menu: boolean; button: string }) {
-  if (menu) {
-    fireEvent.click(await screen.findByRole('button', { name: 'そのほかの操作' }));
-  }
-  const target = await screen.findByRole(menu ? 'menuitem' : 'button', { name: button });
+// send は、requests の 1 つを、カードのメニューから頼む。
+async function send({ menu, button }: { menu: string; button: string }) {
+  fireEvent.click(await screen.findByRole('button', { name: menu }));
+  const target = await screen.findByRole('menuitem', { name: button });
   await act(async () => fireEvent.click(target));
 }
 
@@ -253,7 +252,7 @@ describe('録画の詳細の操作の結果の表示', () => {
       failure: actionError,
       operate: async () => {
         fireEvent.click(screen.getByRole('button', { name: '視聴済み' }));
-        const dialog = await screen.findByRole('dialog', { name: '視聴済みの記録を削除' });
+        const dialog = await screen.findByRole('dialog', { name: '視聴済みの記録の削除' });
         fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
       },
     },

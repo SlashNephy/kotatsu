@@ -188,7 +188,7 @@ describe('timeshift PlayPage', { timeout: 15_000 }, () => {
       `/play/timeshift/Service:1?program=${encodeURIComponent(startAt)}`,
       environment,
     );
-    const loadError = '読み込めませんでした。時間をおいてやり直してください';
+    const loadError = '読み込めませんでした。時間をおいてやり直してください。';
     expect(await screen.findByText(loadError)).toBeTruthy();
 
     await act(() =>

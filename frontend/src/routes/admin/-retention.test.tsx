@@ -124,7 +124,7 @@ describe('保持期間 (#1452)', () => {
 
     await act(async () => fireEvent.keyDown(field(3), { key: 'Enter' }));
 
-    expect(screen.getByText('入れてください')).toBeDefined();
+    expect(screen.getByText('空のままでは保存できません。値を入力してください')).toBeDefined();
     expect(sent).toEqual([]);
   });
 });
@@ -187,7 +187,7 @@ describe('監査ログの保持期間 (#1869)', () => {
 
     await act(async () => fireEvent.blur(input));
 
-    expect(screen.getByText('1〜3650 の整数で入れてください')).toBeDefined();
+    expect(screen.getByText('値が小さすぎます。1〜3650 の整数を入力してください')).toBeDefined();
     expect(sent).toEqual([]);
   });
 });

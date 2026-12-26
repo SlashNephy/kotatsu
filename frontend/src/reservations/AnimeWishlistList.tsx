@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Group, Stack, Text, Menu } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import { ListChecks, RefreshCw } from 'lucide-react';
+import { ListChecks, RefreshCw, ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -9,12 +9,13 @@ import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
 import { useAnimeWishlistImportOnOpen } from '../anime/useAnimeWishlistImportOnOpen';
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, zonedFormat } from '../futon';
+import { EmptyState, zonedFormat, MoreMenu, clearActionNotice, notifyActionDone } from '../futon';
 import { AnimeCandidateCard } from './AnimeCandidateCard';
 import type { AnimeWishlistListCreateRuleMutation } from './__generated__/AnimeWishlistListCreateRuleMutation.graphql';
 import type { AnimeWishlistListQuery } from './__generated__/AnimeWishlistListQuery.graphql';
 import type { AnimeWishlistListRefreshMutation } from './__generated__/AnimeWishlistListRefreshMutation.graphql';
 import type { AnimeWishlistListReserveMutation } from './__generated__/AnimeWishlistListReserveMutation.graphql';
+import { useWorkNotice } from './workNotice';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -104,22 +105,18 @@ export function AnimeWishlistList() {
       refreshAnimeWishlist
     }
   `);
-  const [failed, setFailed] = useState<'rule' | 'reserve' | 'refresh' | null>(null);
-  const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
-  // refreshed は、取り込みを始めた表示を出しているかどうか。refreshes は、取り込み直しを頼んだ回数。
-  // 次の操作で表示を消しても読み直すよう、分けて持つ。
+  const notice = useWorkNotice();
   const [refreshed, setRefreshed] = useState(false);
-  const [refreshes, setRefreshes] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   // 取り込み直しを頼んだら、少し待ってから読み直す。
   useEffect(() => {
-    if (refreshes === 0) {
+    if (!refreshed) {
       return undefined;
     }
     const timer = setTimeout(() => setFetchKey((key) => key + 1), refreshDelayMs);
 
     return () => clearTimeout(timer);
-  }, [refreshes]);
+  }, [refreshed]);
 
   const wishlist = data.animeWishlist;
   useAnimeWishlistImportOnOpen(wishlist.enabled && wishlist.imports.length > 0);
@@ -142,43 +139,37 @@ export function AnimeWishlistList() {
     );
   }
 
-  // start は、操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
-  const start = () => {
-    setFailed(null);
-    setCreated(null);
-    setRefreshed(false);
-  };
   const onCreateRule = (tid: number) => {
-    start();
+    clearActionNotice();
     setBusy(`rule:${tid}`);
     createRule({
       variables: { tid },
       onCompleted: (response, errors) => {
         setBusy(null);
         if (errors != null && errors.length > 0) {
-          setFailed('rule');
+          notice.failed('rule');
 
           return;
         }
-        setCreated(response.createAnimeWishlistRule);
+        notice.ruleCreated(response.createAnimeWishlistRule);
         // ルールの照合で予約ができた放送は、一覧から外れるので読み直す。
         setFetchKey((key) => key + 1);
       },
       onError: () => {
         setBusy(null);
-        setFailed('rule');
+        notice.failed('rule');
       },
     });
   };
   const onReserve = (programId: string) => {
-    start();
+    clearActionNotice();
     setBusy(programId);
     reserve({
       variables: { program: programId },
       onCompleted: (_, errors) => {
         setBusy(null);
         if (errors != null && errors.length > 0) {
-          setFailed('reserve');
+          notice.failed('reserve');
 
           return;
         }
@@ -187,24 +178,25 @@ export function AnimeWishlistList() {
       },
       onError: () => {
         setBusy(null);
-        setFailed('reserve');
+        notice.failed('reserve');
       },
     });
   };
   const onRefresh = () => {
-    start();
+    clearActionNotice();
+    setRefreshed(false);
     refresh({
       variables: {},
       onCompleted: (_, errors) => {
         if (errors != null && errors.length > 0) {
-          setFailed('refresh');
+          notice.failed('refresh');
 
           return;
         }
         setRefreshed(true);
-        setRefreshes((count) => count + 1);
+        notifyActionDone(t('reservations.wishlist.refreshStarted'));
       },
-      onError: () => setFailed('refresh'),
+      onError: () => notice.failed('refresh'),
     });
   };
   const pending = creatingRule || reserving;
@@ -214,7 +206,7 @@ export function AnimeWishlistList() {
       <Text size="xs" c="dimmed">
         {t('reservations.wishlist.description')}
       </Text>
-      <Group gap="xs" justify="space-between" wrap="wrap">
+      <Group gap="xs" justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={0}>
           {wishlist.imports.map((imported) => {
             const name =
@@ -242,42 +234,15 @@ export function AnimeWishlistList() {
             );
           })}
         </Stack>
-        <Button
-          size="xs"
-          variant="default"
-          leftSection={<RefreshCw size={14} aria-hidden />}
-          loading={refreshing}
-          onClick={onRefresh}
-        >
-          {t('reservations.wishlist.refresh')}
-        </Button>
+        <MoreMenu name={t('reservations.wishlist.tab')} loading={refreshing}>
+          <Menu.Item leftSection={<RefreshCw size={16} aria-hidden />} onClick={onRefresh}>
+            {t('reservations.wishlist.refresh')}
+          </Menu.Item>
+        </MoreMenu>
       </Group>
-      {refreshed && (
-        <Alert color="gray" role="status" withCloseButton onClose={() => setRefreshed(false)}>
-          {t('reservations.wishlist.refreshStarted')}
-        </Alert>
-      )}
       {!canEdit && (
         <Alert color="gray" role="note">
           {t('reservations.wishlist.viewerNote')}
-        </Alert>
-      )}
-      {created !== null && (
-        <Alert color="teal" role="status" withCloseButton onClose={() => setCreated(null)}>
-          {t('reservations.wishlist.ruleCreated', { name: created.name })}{' '}
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link {...props} to="/rules/$ruleId" params={{ ruleId: created.id }} />
-            )}
-          >
-            {t('reservations.wishlist.openRule')}
-          </Anchor>
-        </Alert>
-      )}
-      {failed !== null && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(null)}>
-          {t(`reservations.wishlist.error.${failed}`)}
         </Alert>
       )}
       {wishlist.works.length === 0 ? (
@@ -304,6 +269,7 @@ export function AnimeWishlistList() {
                   variant="light"
                   size="sm"
                   tt="none"
+                  rightSection={<ExternalLink size={10} aria-hidden />}
                   style={{ cursor: 'pointer' }}
                 >
                   {t('reservations.wishlist.source', {

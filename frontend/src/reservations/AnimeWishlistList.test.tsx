@@ -78,21 +78,32 @@ const refreshStarted = '取り込みを始めました。少し待つと、一�
 // operations は、操作のボタンと、成功と失敗の表示。
 const operations = [
   {
-    button: 'ルールを作る',
+    button: 'ルールを作成',
     mutation: 'AnimeWishlistListCreateRuleMutation',
-    failure: 'ルールを作れませんでした。時間をおいてやり直してください',
+    failure: 'ルールを作れませんでした。時間をおいてやり直してください。',
   },
   {
-    button: '予約する',
+    button: '灯台の地図 #5を録画予約',
     mutation: 'AnimeWishlistListReserveMutation',
-    failure: '予約できませんでした。時間をおいてやり直してください',
+    failure: '予約できませんでした。時間をおいてやり直してください。',
   },
   {
-    button: '取り込み直す',
+    button: '再取り込み',
     mutation: 'AnimeWishlistListRefreshMutation',
-    failure: '取り込み直せませんでした。時間をおいてやり直してください',
+    failure: '取り込み直せませんでした。時間をおいてやり直してください。',
   },
 ];
+
+// press は、操作 button を押す。「再取り込み」は、見出しのメニューから選ぶ。
+async function press(button: string) {
+  if (button === '再取り込み') {
+    fireEvent.click(await screen.findByRole('button', { name: '見たいリストの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: button }));
+
+    return;
+  }
+  fireEvent.click(await screen.findByRole('button', { name: button }));
+}
 
 describe('見たいリスト (#928) の操作の結果の表示', () => {
   test.each(operations)(
@@ -100,11 +111,11 @@ describe('見たいリスト (#928) の操作の結果の表示', () => {
     async ({ button, mutation, failure }) => {
       const failing = new Set<string>();
       await renderWithRouter(<AnimeWishlistList />, setup(failing));
-      fireEvent.click(await screen.findByRole('button', { name: 'ルールを作る' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'ルールを作成' }));
       await screen.findByText(ruleCreated);
 
       failing.add(mutation);
-      fireEvent.click(screen.getByRole('button', { name: button }));
+      await press(button);
 
       expect(await screen.findByText(failure)).toBeTruthy();
       expect(screen.queryByText(ruleCreated)).toBeNull();
@@ -116,11 +127,11 @@ describe('見たいリスト (#928) の操作の結果の表示', () => {
     async ({ button, mutation, failure }) => {
       const failing = new Set<string>();
       await renderWithRouter(<AnimeWishlistList />, setup(failing));
-      fireEvent.click(await screen.findByRole('button', { name: '取り込み直す' }));
+      await press('再取り込み');
       await screen.findByText(refreshStarted);
 
       failing.add(mutation);
-      fireEvent.click(screen.getByRole('button', { name: button }));
+      await press(button);
 
       expect(await screen.findByText(failure)).toBeTruthy();
       expect(screen.queryByText(refreshStarted)).toBeNull();
@@ -136,10 +147,10 @@ describe('見たいリスト (#928) の操作の結果の表示', () => {
       }
     });
     await renderWithRouter(<AnimeWishlistList />, environment);
-    fireEvent.click(await screen.findByRole('button', { name: '取り込み直す' }));
+    await press('再取り込み');
     await screen.findByText(refreshStarted);
-    fireEvent.click(screen.getByRole('button', { name: '予約する' }));
-    await screen.findByText('予約できませんでした。時間をおいてやり直してください');
+    fireEvent.click(screen.getByRole('button', { name: '灯台の地図 #5を録画予約' }));
+    await screen.findByText('予約できませんでした。時間をおいてやり直してください。');
     const before = loads;
 
     await act(async () => vi.advanceTimersByTime(3_000));

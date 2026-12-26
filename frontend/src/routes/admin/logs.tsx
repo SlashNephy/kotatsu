@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { ScrollText, Server, RefreshCw, Bug } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { memo, useDeferredValue, useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +19,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
 import { AdminPage } from '../../admin/AdminPage';
 import { Section } from '../../admin/Section';
-import { PageLoader, parseUrlText, useUrlText } from '../../futon';
+import { EmptyState, PageLoader, parseUrlText, useUrlText, LoadMore } from '../../futon';
 import { environmentText, otherRoles } from '../../admin/logs/environment';
 import { IssueDialog } from '../../admin/logs/IssueDialog';
 import { redact } from '../../admin/logs/redact';
@@ -133,7 +134,7 @@ function failureKey(failure: string) {
   }
 }
 
-// Logs は、開いたときと「読み直す」を押したときに、ログをサーバーから読み、読み終えてから描く。
+// Logs は、開いたときと「再読み込み」を押したときに、ログをサーバーから読み、読み終えてから描く。
 // 描くときに useLazyLoadQuery の network-only で読むことはしない。Relay は、描いた部品の effect が片付けられてから走り直すと
 // (開発中の StrictMode など)、読み込みのキーを変えて読み直す。network-only ではそのたびに送り、ログの行は送るたびに変わるので、
 // 読み込み中のまま送り続けた (#1990)。サーバーから読むのは fetchQuery にし、描くときは読んだ結果をストアから読む。
@@ -243,10 +244,20 @@ function LogsView({ refresh }: { refresh: () => void }) {
           {t('admin.logs.description')}
         </Text>
         <Group gap="xs">
-          <Button size="compact-sm" variant="default" onClick={refresh}>
+          <Button
+            leftSection={<RefreshCw size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={refresh}
+          >
             {t('admin.logs.refresh')}
           </Button>
-          <Button size="compact-sm" onClick={openIssue}>
+          <Button
+            leftSection={<Bug size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={openIssue}
+          >
             {t('admin.logs.reportIssue')}
           </Button>
         </Group>
@@ -270,11 +281,11 @@ function LogsView({ refresh }: { refresh: () => void }) {
         </Alert>
       )}
 
-      <Section title={t('admin.logs.environment')}>
+      <Section icon={Server} title={t('admin.logs.environment')}>
         <Code block>{environment}</Code>
       </Section>
 
-      <Section title={t('admin.logs.lines')}>
+      <Section icon={ScrollText} title={t('admin.logs.lines')}>
         <Stack gap="xs">
           <Group gap="xs">
             {report.sources.map((source, index) => (
@@ -334,11 +345,9 @@ function LogsView({ refresh }: { refresh: () => void }) {
               </Alert>
             ))}
           {filtered.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              {t('admin.logs.empty')}
-            </Text>
+            <EmptyState icon={ScrollText} title={t('admin.logs.empty')} />
           ) : (
-            <ScrollArea.Autosize mah="70vh" type="auto">
+            <ScrollArea.Autosize mah="70vh" type="auto" overscrollBehavior="contain">
               <Stack gap={0} data-testid="log-lines">
                 {filtered.slice(0, shown).map((line, index) => (
                   <LogRow
@@ -356,23 +365,14 @@ function LogsView({ refresh }: { refresh: () => void }) {
               </Stack>
             </ScrollArea.Autosize>
           )}
-          <Group justify="space-between">
-            <Text size="xs" c="dimmed">
-              {t('admin.logs.showing', {
-                shown: Math.min(shown, filtered.length),
-                count: filtered.length,
-              })}
-            </Text>
-            {shown < filtered.length && (
-              <Button
-                size="compact-xs"
-                variant="default"
-                onClick={() => setShown(shown + pageSize)}
-              >
-                {t('admin.logs.more')}
-              </Button>
-            )}
-          </Group>
+          <LoadMore
+            shown={t('admin.logs.showing', {
+              shown: Math.min(shown, filtered.length),
+              count: filtered.length,
+            })}
+            hasMore={shown < filtered.length}
+            onLoad={() => setShown(shown + pageSize)}
+          />
         </Stack>
       </Section>
 
@@ -383,7 +383,7 @@ function LogsView({ refresh }: { refresh: () => void }) {
   );
 }
 
-// LogRow は、ログの 1 行。「もっと見る」で行を足したときに、描いてある行を描き直さないよう、memo にする。
+// LogRow は、ログの 1 行。「さらに読み込む」で行を足したときに、描いてある行を描き直さないよう、memo にする。
 const LogRow = memo(function LogRow({ line, source }: { line: ViewLine; source: string | null }) {
   const { t } = useTranslation();
 
