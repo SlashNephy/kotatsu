@@ -1,3 +1,4 @@
+import { Checkbox, Menu, type CheckboxProps, type MenuProps } from '@mantine/core';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -10,6 +11,24 @@ import { createExecutor } from '../demo/executor';
 
 import { createDemoEnvironment, renderRoute } from '../test/route';
 import { Route } from './reservations';
+
+// Checkbox と Menu は動きを変えずに、描いた回数だけを数えられるようにする。予約の行を描き直したかを確認するのに使う。
+vi.mock(import('@mantine/core'), async (importOriginal) => {
+  const original = await importOriginal();
+  const { Checkbox, Menu } = original;
+
+  return {
+    ...original,
+    Checkbox: Object.assign(
+      vi.fn((props: CheckboxProps) => <Checkbox {...props} />),
+      Checkbox,
+    ),
+    Menu: Object.assign(
+      vi.fn((props: MenuProps) => <Menu {...props} />),
+      Menu,
+    ),
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -270,6 +289,30 @@ describe('予約の一覧', () => {
     await act(async () => release());
     await waitFor(() => expect(menus().length).toBeGreaterThan(second));
     expect(row().dataset.disabled).toBe('true');
+  });
+
+  test('予約を選んだり外したりしても、その行の選ぶ欄のほかは描き直さない', async () => {
+    await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment());
+    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.length).toBeGreaterThan(1);
+    const box = boxes.find((element) => !element.disabled)!;
+    vi.mocked(Checkbox).mockClear();
+    vi.mocked(Menu).mockClear();
+    const label = box.getAttribute('aria-label');
+    const drawn = () => vi.mocked(Checkbox).mock.calls.map(([props]) => props['aria-label']);
+
+    fireEvent.click(box);
+    expect(box.checked).toBe(true);
+    expect(screen.getByRole('button', { name: '選んだ1件を無効にする' })).toBeTruthy();
+    expect(boxes.filter((element) => element.checked)).toEqual([box]);
+    expect(drawn()).toEqual([label]);
+    expect(Menu).not.toHaveBeenCalled();
+
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    expect(drawn()).toEqual([label, label]);
+    expect(Menu).not.toHaveBeenCalled();
   });
 
   test('まとめての操作は絞り込みで隠れた、選んだ予約には及ばない (#2339)', async () => {
