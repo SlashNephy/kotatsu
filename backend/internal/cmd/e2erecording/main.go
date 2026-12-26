@@ -29,6 +29,8 @@
 //     終えずに、番組の終わりが決まるまで続きを録る (設計書 5.1、5.4)。
 //   - yield-tuner: チューナーが 1 本しかなく、後ろの優先度の高い予約に本編の終わりを削られた録画で、番組の終わりが未定になる。
 //     延長せずに予定の終わりでチューナーを譲り、後ろの予約を始まりから録る (設計書 5.1)。
+//   - relay-overtime: 予定の終わりから 1 時間を過ぎて延長している録画の番組が、臨時のサブチャンネルへリレーする。neko がリレー先の番組の
+//     予約を作り、続きを録る (設計書 4.6)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -75,6 +77,8 @@ const (
 	// stateCompleted と stateCompletedWithErrors は、録画を終えたと見なす状態。
 	stateCompleted           = "completed"
 	stateCompletedWithErrors = "completed_with_errors"
+	// statePartial は、一部だけ録れた状態。
+	statePartial = "partial"
 	// stepTimeout は、1 つの段階が済むのを待つ時間の上限。
 	stepTimeout = time.Minute
 	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。担当の行を書くのは予定の開始の 2 分前からなので、
@@ -113,7 +117,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,relay-overtime",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -207,6 +211,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return lostCommit, true
 	case "handover-overtime":
 		return handoverOvertime, true
+	case "relay-overtime":
+		return relayOvertime, true
 	case "stalled-database":
 		return stalledDatabase, true
 	default:
@@ -387,7 +393,7 @@ func crashedMikan(ctx context.Context, s *stack) error {
 		return err
 	}
 
-	return s.waitForEnd(ctx, rec, []string{"partial"}, 2)
+	return s.waitForEnd(ctx, rec, []string{statePartial}, 2)
 }
 
 // databaseErrorAtEnd は、予定の終わりをまたいで、録画を終える記録が DB のエラーで書けなくても、録画を失敗にせず、
