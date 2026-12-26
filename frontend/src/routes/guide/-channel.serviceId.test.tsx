@@ -21,14 +21,14 @@ describe('ChannelGuidePage', () => {
       environment,
     );
     expect(
-      await screen.findByText('読み込めませんでした。時間をおいてやり直してください'),
+      await screen.findByText('読み込めませんでした。時間をおいてやり直してください。'),
     ).toBeTruthy();
 
     await act(() =>
       router.navigate({ to: '/guide/channel/$serviceId', params: { serviceId: 'Service:2' } }),
     );
 
-    expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください')).toBeNull();
+    expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください。')).toBeNull();
     expect(requested.some((variables) => variables.includes('Service:2'))).toBe(true);
   });
 });

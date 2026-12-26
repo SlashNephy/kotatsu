@@ -1,10 +1,10 @@
 import {
   Alert,
   Anchor,
-  Badge,
   Breadcrumbs,
   Button,
   Card,
+  CloseButton,
   Group,
   Stack,
   Table,
@@ -27,6 +27,7 @@ import {
   zonedFormat,
   DataTable,
 } from '../../futon';
+import rowLink from '../../futon/rowLink.module.css';
 import { graphQLErrorDetails } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
@@ -64,9 +65,6 @@ function LibraryPage() {
   return (
     <Stack gap="md">
       <Title order={2}>{t('library.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('library.description')}
-      </Text>
       <ErrorBoundary
         resetKey={`${library ?? ''}:${path}:${q ?? ''}`}
         fallback={(error, retry) => {
@@ -102,13 +100,16 @@ function LibraryPage() {
 }
 
 // FolderLink は、ファイラーで、ライブラリ library のディレクトリ path (根元は空) を開くリンク。library がなければ、ライブラリの一覧を開く。
+// className は、一覧の行全体を押せるようにするときに渡す。
 function FolderLink({
   library,
   path,
+  className,
   children,
 }: {
   library: string | undefined;
   path: string;
+  className?: string;
   children: ReactNode;
 }) {
   const search: LibrarySearch =
@@ -117,6 +118,7 @@ function FolderLink({
   return (
     <Anchor
       size="sm"
+      className={className}
       style={{ wordBreak: 'break-all' }}
       renderRoot={(props) => <Link {...props} to="/library" search={search} />}
     >
@@ -125,18 +127,18 @@ function FolderLink({
   );
 }
 
-// useLibraryKind は、ライブラリの種類から、表示名とバッジの色を返す関数を返す。
-function useLibraryKind() {
+// useLibraryKindLabel は、ライブラリの種類から、表示名を返す関数を返す。
+function useLibraryKindLabel() {
   const { t } = useTranslation();
 
   return (kind: string) => {
     switch (kind) {
       case 'POOL':
-        return { label: t('library.kind.pool'), color: 'blue' };
+        return t('library.kind.pool');
       case 'GOOGLE_DRIVE':
-        return { label: t('library.kind.googleDrive'), color: 'teal' };
+        return t('library.kind.googleDrive');
       default:
-        return { label: t('library.kind.folder'), color: 'gray' };
+        return t('library.kind.folder');
     }
   };
 }
@@ -155,7 +157,7 @@ function LibraryList() {
     `,
     {},
   );
-  const kindOf = useLibraryKind();
+  const kindLabel = useLibraryKindLabel();
   if (libraries.length === 0) {
     return <EmptyState icon={HardDrive} title={t('library.empty')} hint={t('library.emptyHint')} />;
   }
@@ -173,14 +175,18 @@ function LibraryList() {
         >
           <Group gap="sm" wrap="nowrap">
             {library.kind === 'GOOGLE_DRIVE' ? (
-              <Cloud size={18} aria-hidden />
+              <Cloud size={18} aria-hidden style={{ flexShrink: 0 }} />
             ) : (
-              <HardDrive size={18} aria-hidden />
+              <HardDrive size={18} aria-hidden style={{ flexShrink: 0 }} />
             )}
-            <Text fw={500}>{library.name}</Text>
-            <Badge variant="light" color={kindOf(library.kind).color}>
-              {kindOf(library.kind).label}
-            </Badge>
+            <Stack gap={0} miw={0}>
+              <Text fw={500} style={{ wordBreak: 'break-all' }}>
+                {library.name}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {kindLabel(library.kind)}
+              </Text>
+            </Stack>
           </Group>
         </Card>
       ))}
@@ -249,7 +255,7 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
         />
       ) : (
         <Table.ScrollContainer minWidth={0}>
-          <DataTable verticalSpacing="xs">
+          <DataTable highlightOnHover verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('library.name')}</Table.Th>
@@ -261,16 +267,20 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
             </Table.Thead>
             <Table.Tbody>
               {directory.path !== '' && (
-                <Table.Tr>
+                <Table.Tr className={rowLink.row}>
                   <Table.Td colSpan={3}>
-                    <FolderLink library={library} path={parentPath(directory.path)}>
+                    <FolderLink
+                      library={library}
+                      path={parentPath(directory.path)}
+                      className={rowLink.link}
+                    >
                       {t('library.up')}
                     </FolderLink>
                   </Table.Td>
                 </Table.Tr>
               )}
               {directory.entries.map((entry) => (
-                <Table.Tr key={entry.path}>
+                <Table.Tr key={entry.path} className={rowLink.row}>
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
                       {entry.directory ? (
@@ -279,12 +289,13 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
                         <FileVideo size={16} aria-hidden />
                       )}
                       {entry.directory ? (
-                        <FolderLink library={library} path={entry.path}>
+                        <FolderLink library={library} path={entry.path} className={rowLink.link}>
                           {entry.name}
                         </FolderLink>
                       ) : (
                         <Anchor
                           size="sm"
+                          className={rowLink.link}
                           style={{ wordBreak: 'break-all' }}
                           renderRoot={(props) => (
                             <Link
@@ -363,23 +374,23 @@ function SearchBox({ library, path, q }: { library: string; path: string; q: str
           value={text}
           maxLength={100}
           onChange={(event) => setText(event.currentTarget.value)}
+          rightSection={
+            q !== undefined && (
+              <CloseButton
+                size="sm"
+                aria-label={t('library.search.clear')}
+                onClick={() => {
+                  go(undefined);
+                  // 押した × は消えるので、フォーカスを検索の入力へ移す (#2549)。
+                  input.current?.focus();
+                }}
+              />
+            )
+          }
         />
         <Button type="submit" size="sm" variant="default">
           {t('library.search.submit')}
         </Button>
-        {q !== undefined && (
-          <Button
-            size="sm"
-            variant="subtle"
-            onClick={() => {
-              go(undefined);
-              // 押したボタンは消えるので、フォーカスを検索の入力へ移す (#2549)。
-              input.current?.focus();
-            }}
-          >
-            {t('library.search.clear')}
-          </Button>
-        )}
       </Group>
     </form>
   );
@@ -429,7 +440,7 @@ function SearchResults({ library, path, q }: { library: string; path: string; q:
         </Alert>
       )}
       <Table.ScrollContainer minWidth={0}>
-        <DataTable verticalSpacing="xs">
+        <DataTable highlightOnHover verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('library.name')}</Table.Th>
@@ -441,12 +452,13 @@ function SearchResults({ library, path, q }: { library: string; path: string; q:
           </Table.Thead>
           <Table.Tbody>
             {result.hits.map(({ entry, folderNames }) => (
-              <Table.Tr key={entry.path}>
+              <Table.Tr key={entry.path} className={rowLink.row}>
                 <Table.Td>
                   <Group gap={6} wrap="nowrap">
                     <FileVideo size={16} aria-hidden />
                     <Anchor
                       size="sm"
+                      className={rowLink.link}
                       style={{ wordBreak: 'break-all' }}
                       renderRoot={(props) => (
                         <Link

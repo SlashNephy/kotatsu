@@ -49,11 +49,16 @@ function SecondFactor() {
   const [error, setError] = useState<string | null>(null);
   // passkeyError は、パスキーでの確認のエラー。コードの入力欄のエラーと分けて、ボタンの近くに出す。
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  // submitting は、返事を待っている方法。押したボタンだけにスピナーを出し、ほかは押せなくする。
+  const [submitting, setSubmitting] = useState<'code' | 'passkey' | null>(null);
 
   // complete は、verify でログインを完了させる。待っているログインが切れていれば、パスワードの入力に戻す。
-  const complete = async (verify: () => Promise<unknown>, report: (message: string) => void) => {
-    setSubmitting(true);
+  const complete = async (
+    method: 'code' | 'passkey',
+    verify: () => Promise<unknown>,
+    report: (message: string) => void,
+  ) => {
+    setSubmitting(method);
     setError(null);
     setPasskeyError(null);
     try {
@@ -69,13 +74,14 @@ function SecondFactor() {
       report(authErrorMessage(t, caught));
       setCode('');
     } finally {
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void complete(
+      'code',
       () => (useRecovery ? authApi.recoveryCode(code.trim()) : authApi.totp(code)),
       setError,
     );
@@ -83,6 +89,7 @@ function SecondFactor() {
 
   const verifyPasskey = () =>
     void complete(
+      'passkey',
       () => verifyWithPasskey(authApi.beginPasskeySecondFactor, authApi.confirmPasskeySecondFactor),
       setPasskeyError,
     );
@@ -93,8 +100,8 @@ function SecondFactor() {
         <Stack gap="xs">
           <Text size="sm">{t('auth.secondFactor.passkeyDescription')}</Text>
           <Button
-            loading={submitting}
-            disabled={!passkeyAvailable()}
+            loading={submitting === 'passkey'}
+            disabled={!passkeyAvailable() || submitting !== null}
             onClick={verifyPasskey}
             leftSection={<ScanFace size={16} aria-hidden />}
           >
@@ -164,7 +171,11 @@ function SecondFactor() {
                 {error}
               </Alert>
             )}
-            <Button type="submit" loading={submitting} disabled={code === ''}>
+            <Button
+              type="submit"
+              loading={submitting === 'code'}
+              disabled={(useRecovery ? code.trim() === '' : code.length < 6) || submitting !== null}
+            >
               {t('auth.secondFactor.submit')}
             </Button>
             {hasRecoveryCode && (
@@ -172,6 +183,7 @@ function SecondFactor() {
                 component="button"
                 type="button"
                 size="sm"
+                style={{ alignSelf: 'center' }}
                 onClick={() => {
                   setUseRecovery(!useRecovery);
                   setCode('');

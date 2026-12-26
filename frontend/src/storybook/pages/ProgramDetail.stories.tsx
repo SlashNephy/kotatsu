@@ -5,6 +5,7 @@ import type { DemoRoot } from '../../demo';
 import type { Executor } from '../../demo/executor';
 import { broadcastDay, dateOf } from '../../guide/layout';
 import { asViewer, call } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, PageStory } from '../PageStory';
 
 // 番組表の番組の詳細 (/guide?program=...) のパネル (#2056)。録画予約の状態 (予約なし、番組予約、ルール予約、無効、
@@ -123,6 +124,8 @@ function peersOf(root: DemoRoot, names: string[]) {
     __typename: 'Reservation',
     id: `Reservation:peer-${index}`,
     name,
+    kind: 'RULE',
+    startAt: new Date(Date.now() + 3_600_000).toISOString(),
     service: services[index % services.length],
   }));
 }
@@ -319,7 +322,7 @@ export const EndedWithRecording: Story = {
 export const SearchSameName: Story = {
   args: { url: programPath(ended) },
   play: async () => {
-    await userEvent.click(await body.findByRole('button', { name: '同じ番組名で探す' }));
+    await userEvent.click(await body.findByRole('button', { name: '同じ番組名で検索' }));
   },
 };
 
@@ -378,11 +381,37 @@ export const Drama: Story = {
   },
 };
 
+// 管理者が、結びついたドラマの作品を直すダイアログ。
+export const DramaOverride: Story = {
+  args: Drama.args,
+  play: async () => {
+    await chooseInMenu(within(document.body), '縁側の午後の操作', '作品を変更');
+  },
+};
+
+// 作品に結びつかなかったドラマの番組 (#3065)。管理者が、作品を決めるダイアログを開いたとき。
+export const DramaUnlinked: Story = {
+  args: {
+    url: programPath((program, now) => upcoming(program, now) && program.genre === 3),
+    overrides: (root) => ({
+      systemSettings: () => ({
+        ...(root['systemSettings'] as () => object)(),
+        dramaLinkingEnabled: true,
+      }),
+    }),
+  },
+  play: async () => {
+    const unlinked = within(await body.findByTestId('drama-unlinked'));
+    await userEvent.click(unlinked.getByRole('button'));
+    await userEvent.click(await body.findByRole('menuitem', { name: '作品を決める' }));
+  },
+};
+
 // ドラマの番組の、作品名でほかのサイトを探すメニュー。
 export const SearchElsewhere: Story = {
   args: { url: programPath((program, now) => upcoming(program, now) && program.genre === 3) },
   play: async () => {
-    await userEvent.click(await body.findByRole('button', { name: 'ほかのサイトで探す' }));
+    await userEvent.click(await body.findByRole('button', { name: 'ほかのサイトで検索' }));
   },
 };
 
