@@ -138,6 +138,7 @@ func (r *Recorder) Session() recording.Session {
 // neko が担当の優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、途切れさせずにつなぎ替える。チャンクも番組も閉じない
 // (設計書 5.7、#2664)。つなぎ替えられなければ、チャンクを閉じ、新しい優先度で待たずに開き直す。
 // 開き直すのを待っている間に変えたときも、待つのをやめて、間隔を最初に戻し、新しい優先度で開き直す。
+// 変えた優先度のストリームを開けないうちに、録っているストリームが切れたときも同じである。
 func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment) error {
 	logger := r.logger.With(slog.String("assignment_id", assignment.ID.String()), slog.Int64("service_id", assignment.ServiceID))
 	// 落ちた mikan の代わりに取ったなら、書きかけのチャンクと番組を閉じる。
@@ -157,7 +158,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 	}
 	state := &sessionState{
 		serviceID: assignment.ServiceID, programs: programs, created: 0, pending: pending, lastChunkEnd: time.Time{}, lastChunkStart: time.Time{},
-		priority: atomic.Int64{}, openedAt: time.Time{},
+		priority: atomic.Int64{}, openedPriority: 0, openedAt: time.Time{},
 	}
 	state.priority.Store(int64(assignment.Priority))
 	// 録るのをやめるときも、DB に届かずに記録できなかった分を、1 度は書いてみる。
@@ -169,6 +170,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 		state.openedAt = startedAt
 		// ストリームを開く優先度。見張りが動くのは recordStream の中だけなので、ここで読んだ値で開く。
 		priority := state.priority.Load()
+		state.openedPriority = priority
 		deleted, streamErr := r.recordStream(ctx, logger, assignment, state, priority)
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
@@ -198,17 +200,19 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 			}
 			attempt++
 		}
-		waited := state.priority.Load()
-		deleted, err := r.waitUntil(ctx, logger, assignment, state, &waitWindow{floor: floor, until: until}, waited)
+		// 最後に確認した優先度ではなく、ストリームを開いた優先度と比較する。見張りが優先度の変更に気づいても、
+		// 新しい優先度のストリームを開けないうちに、録っているストリームが切れることがあるためである。
+		opened := state.openedPriority
+		deleted, err := r.waitUntil(ctx, logger, assignment, state, &waitWindow{floor: floor, until: until}, opened)
 		if err != nil {
 			return err
 		}
 		if deleted {
 			return r.stopDeleted(ctx, logger, state)
 		}
-		if state.priority.Load() != waited {
-			logger.InfoContext(ctx, "the priority of the timeshift assignment changed while waiting; reopening the stream",
-				slog.Int("from", int(waited)), slog.Int("to", int(state.priority.Load())))
+		if state.priority.Load() != opened {
+			logger.InfoContext(ctx, "the priority of the timeshift assignment changed; reopening the stream with the new priority",
+				slog.Int("from", int(opened)), slog.Int("to", int(state.priority.Load())))
 			attempt = 0
 		}
 	}
@@ -229,6 +233,10 @@ type sessionState struct {
 	// priority は、最後に確認した、担当の優先度 (設計書 1.6)。ストリームをこの優先度で開く。
 	// 見張りの goroutine が書くので、atomic にする。
 	priority atomic.Int64
+	// openedPriority は、最後にストリームを開こうとした優先度か、開いているストリームをその場で変えた優先度。見張りの goroutine が、
+	// 新しい優先度のストリームを開けたか、その場で変えたら進める。見張りが開けなかった優先度は入れない。
+	// 読み込みのループは、見張りが止まってから読む。
+	openedPriority int64
 	// openedAt は、最後にストリームを開いた時刻。優先度を変えたストリームを開いたら、見張りの goroutine が進める。
 	// 読み込みのループは、見張りが止まってから読む。
 	openedAt time.Time
@@ -335,7 +343,7 @@ type waitWindow struct {
 }
 
 // waitUntil は、時計が window.until になるまで待つ。その間に担当の行が消えたら true を返す。ctx が終わったら、その原因を返す。
-// 担当の優先度が opened から変わったら、until を待たずに、window.floor になったら返る。
+// 担当の優先度が、ストリームを開いた優先度 opened と違えば、until を待たずに、window.floor になったら返る。
 // 新しい優先度なら、チューナーを確保できるかもしれないためである (#2664)。
 // 待つ間も、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。
 func (r *Recorder) waitUntil(
@@ -531,6 +539,7 @@ func (r *Recorder) watch(
 				logger.InfoContext(ctx, "the priority of the timeshift assignment changed; changed the priority of the stream in place",
 					slog.Int("from", int(opened)), slog.Int("to", int(priority)))
 				opened = priority
+				state.openedPriority = priority
 
 				continue
 			}
@@ -554,7 +563,7 @@ func (r *Recorder) watch(
 		spliced.Offer(stream)
 		streams.current = stream
 		opened, offeredAt = priority, openedAt
-		state.openedAt = openedAt
+		state.openedPriority, state.openedAt = priority, openedAt
 	}
 }
 
