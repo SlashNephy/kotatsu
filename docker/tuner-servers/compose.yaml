@@ -64,7 +64,7 @@ services:
 
   # アンテナより先に起動すると、起動時のサービスの走査に失敗したまま戻らないので、アンテナを待つ。
   mahiron:
-    image: ghcr.io/rokoucha/mahiron:5.3.4@sha256:3c31b3fc151b235911a73ebe0fe567f46a381672d3edcc0f386f3b6e6eab63be
+    image: ghcr.io/rokoucha/mahiron:5.4.0@sha256:104f9e7a0f930b05180a690615873fb6f618590b58cbdb8f13e4ecdf4fe15e82
     init: true
     environment:
       TZ: Asia/Tokyo
