@@ -1690,7 +1690,7 @@ func (t *endTracker) check(ctx context.Context) endReason {
 	if now.Before(end) {
 		t.yields = reservation.YieldsTuner
 	}
-	t.observeBroadcast(ctx, now)
+	t.observeBroadcast(ctx)
 	end = t.extend(ctx, q, end, now)
 	end, notBroadcast := t.broadcastEnd(end, now)
 	if t.yields && !now.Before(*reservation.PlannedEndAt) && end.After(*reservation.PlannedEndAt) {
@@ -1797,14 +1797,17 @@ func (t *endTracker) program(ctx context.Context, q *sqlc.Queries) (sqlc.GetProg
 }
 
 // observeBroadcast は、録画中の TS の EIT[p/f] を読み、放送の開始と終了を記録する (#389)。
-func (t *endTracker) observeBroadcast(ctx context.Context, now time.Time) {
+func (t *endTracker) observeBroadcast(ctx context.Context) {
 	analyzer := t.analyzer.Load()
 	if t.broadcast == nil || analyzer == nil {
 		return
 	}
 	r := t.recorder
 	q := sqlc.New(r.pool)
-	change := t.broadcast.update(analyzer.PresentFollowing(t.serviceID16), now)
+	// 時刻は EIT[p/f] を読んだ後に取る。先に取ると、その間に届いた EIT[p/f] を、届く前の時刻で記録する。
+	pf := analyzer.PresentFollowing(t.serviceID16)
+	now := r.clock.Now()
+	change := t.broadcast.update(pf, now)
 	if change.started {
 		if err := q.SetRecordingBroadcastStarted(ctx, sqlc.SetRecordingBroadcastStartedParams{At: &now, ID: t.recordingID}); err != nil {
 			t.pendingBroadcast = true
