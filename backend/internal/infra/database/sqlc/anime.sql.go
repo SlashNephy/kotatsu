@@ -206,6 +206,23 @@ func (q *Queries) DeleteRecordingAnimeEpisodes(ctx context.Context, recordingID 
 	return err
 }
 
+const fillRecordingHistoryAnime = `-- name: FillRecordingHistoryAnime :exec
+UPDATE recording_history h SET syobocal_tid = a.syobocal_tid, anime_count = a.count_start
+FROM (
+  SELECT min(e.syobocal_tid)::integer AS syobocal_tid, min(e.count_start)::double precision AS count_start
+  FROM recording_anime_episodes e
+  WHERE e.recording_id = $1
+  HAVING count(*) = 1 AND min(e.count_start) = min(e.count_end)
+) a
+WHERE h.recording_id = $1 AND h.syobocal_tid IS NULL
+`
+
+// 録画履歴に TID と話数がなければ、録画の結びつきから埋める。条件は InsertRecordingHistoryFromRecording と同じ。
+func (q *Queries) FillRecordingHistoryAnime(ctx context.Context, recordingID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, fillRecordingHistoryAnime, recordingID)
+	return err
+}
+
 const getAnimeImport = `-- name: GetAnimeImport :one
 SELECT source, etag, checked_at, imported_at, item_count, error FROM anime_imports WHERE source = $1
 `
@@ -808,17 +825,29 @@ func (q *Queries) ListAnimePrograms(ctx context.Context, arg ListAnimeProgramsPa
 }
 
 const listAnimeProgramsToFinalize = `-- name: ListAnimeProgramsToFinalize :many
-SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, false AS archived
 FROM programs p
 LEFT JOIN program_anime_matches m ON m.service_id = p.service_id AND m.start_at = p.start_at
 WHERE p.service_id = ANY($1::bigint[]) AND p.end_at <= $2 AND NOT p.end_undecided
   AND p.genres @> '[{"lv1": 7}]'::jsonb AND m.finalized_at IS NULL
-ORDER BY p.service_id, p.start_at
+UNION ALL
+SELECT u.service_id, u.event_id, u.start_at, u.end_at, u.name, u.series_episode, u.series_repeat, true AS archived
+FROM (
+  SELECT a.service_id, a.event_id, a.start_at, a.end_at, a.name, a.series_episode, a.series_repeat
+  FROM program_anime_matches m
+  JOIN program_archives a ON a.service_id = m.service_id AND a.start_at = m.start_at AND a.event_id = m.event_id
+  WHERE m.finalized_at IS NULL AND a.service_id = ANY($1::bigint[]) AND a.end_at <= $2
+    AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = a.service_id AND p.start_at = a.start_at)
+  ORDER BY a.start_at DESC, a.service_id
+  LIMIT $3
+) u
+ORDER BY service_id, start_at
 `
 
 type ListAnimeProgramsToFinalizeParams struct {
-	ServiceIds []int64
-	Now        time.Time
+	ServiceIds  []int64
+	Now         time.Time
+	MaxArchived int32
 }
 
 type ListAnimeProgramsToFinalizeRow struct {
@@ -829,11 +858,13 @@ type ListAnimeProgramsToFinalizeRow struct {
 	Name          string
 	SeriesEpisode *int32
 	SeriesRepeat  pgtype.Bool
+	Archived      bool
 }
 
-// 放送が終わり、まだアーカイブへ移していない、結びつきを確定させていないアニメと特撮の番組を返す。
+// 放送が終わり、結びつきを確定させていないアニメと特撮の番組を返す。
+// 過去の番組は、照合した記録があって確定させていないものだけを、新しいものから max_archived 件まで返す。
 func (q *Queries) ListAnimeProgramsToFinalize(ctx context.Context, arg ListAnimeProgramsToFinalizeParams) ([]ListAnimeProgramsToFinalizeRow, error) {
-	rows, err := q.db.Query(ctx, listAnimeProgramsToFinalize, arg.ServiceIds, arg.Now)
+	rows, err := q.db.Query(ctx, listAnimeProgramsToFinalize, arg.ServiceIds, arg.Now, arg.MaxArchived)
 	if err != nil {
 		return nil, err
 	}
@@ -849,6 +880,7 @@ func (q *Queries) ListAnimeProgramsToFinalize(ctx context.Context, arg ListAnime
 			&i.Name,
 			&i.SeriesEpisode,
 			&i.SeriesRepeat,
+			&i.Archived,
 		); err != nil {
 			return nil, err
 		}
@@ -1065,15 +1097,15 @@ func (q *Queries) ListLibraryAnimeEpisodes(ctx context.Context, arg ListLibraryA
 }
 
 const listOtherAnimeBroadcasts = `-- name: ListOtherAnimeBroadcasts :many
-SELECT b.pid, b.start_at, b.end_at, b.offset_seconds, j.jikkyo_channel_id::integer AS jikkyo_channel_id
+SELECT b.pid, b.start_at, b.end_at, j.jikkyo_channel_id::integer AS jikkyo_channel_id
 FROM anime_episode_broadcasts b
 JOIN (
   SELECT DISTINCT syobocal_channel_id, jikkyo_channel_id FROM anime_channel_definitions
   WHERE syobocal_channel_id IS NOT NULL AND jikkyo_channel_id IS NOT NULL
 ) j ON j.syobocal_channel_id = b.channel_id
 WHERE b.tid = $1 AND b.episode_count = $2
-  AND b.end_at + make_interval(secs => b.offset_seconds) <= $3
-ORDER BY b.start_at + make_interval(secs => b.offset_seconds), b.pid, j.jikkyo_channel_id
+  AND b.end_at <= $3
+ORDER BY b.start_at, b.pid, j.jikkyo_channel_id
 `
 
 type ListOtherAnimeBroadcastsParams struct {
@@ -1086,7 +1118,6 @@ type ListOtherAnimeBroadcastsRow struct {
 	Pid             int32
 	StartAt         time.Time
 	EndAt           time.Time
-	OffsetSeconds   int32
 	JikkyoChannelID int32
 }
 
@@ -1104,7 +1135,6 @@ func (q *Queries) ListOtherAnimeBroadcasts(ctx context.Context, arg ListOtherAni
 			&i.Pid,
 			&i.StartAt,
 			&i.EndAt,
-			&i.OffsetSeconds,
 			&i.JikkyoChannelID,
 		); err != nil {
 			return nil, err
@@ -1688,6 +1718,23 @@ func (q *Queries) ProgramAnimeMatchExists(ctx context.Context, arg ProgramAnimeM
 	return exists, err
 }
 
+const programAnimeMatchFinalized = `-- name: ProgramAnimeMatchFinalized :one
+SELECT EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = $1 AND start_at = $2 AND finalized_at IS NOT NULL)
+`
+
+type ProgramAnimeMatchFinalizedParams struct {
+	ServiceID int64
+	StartAt   time.Time
+}
+
+// 番組の結びつきを確定させたかを返す。確定させていない結びつきは、後で変わることがある。
+func (q *Queries) ProgramAnimeMatchFinalized(ctx context.Context, arg ProgramAnimeMatchFinalizedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, programAnimeMatchFinalized, arg.ServiceID, arg.StartAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const pruneProgramAnimeMatches = `-- name: PruneProgramAnimeMatches :execrows
 DELETE FROM program_anime_matches m
 WHERE m.matched_at < $1
@@ -1705,7 +1752,7 @@ func (q *Queries) PruneProgramAnimeMatches(ctx context.Context, before time.Time
 }
 
 const pruneSyobocalLookups = `-- name: PruneSyobocalLookups :execrows
-DELETE FROM syobocal_lookups WHERE day_start < $1
+DELETE FROM syobocal_lookups WHERE day_start < $1 AND fetched_at < $1
 `
 
 func (q *Queries) PruneSyobocalLookups(ctx context.Context, before time.Time) (int64, error) {
@@ -1717,9 +1764,10 @@ func (q *Queries) PruneSyobocalLookups(ctx context.Context, before time.Time) (i
 }
 
 const pruneSyobocalPrograms = `-- name: PruneSyobocalPrograms :execrows
-DELETE FROM syobocal_programs WHERE end_at < $1
+DELETE FROM syobocal_programs WHERE end_at < $1 AND fetched_at < $1
 `
 
+// 過去の番組を照合するために引いたばかりのデータは、照合に使っている途中かもしれないので残す。
 func (q *Queries) PruneSyobocalPrograms(ctx context.Context, before time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneSyobocalPrograms, before)
 	if err != nil {
