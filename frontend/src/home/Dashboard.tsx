@@ -1,6 +1,7 @@
 import { Alert, Anchor, Badge, Box, Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import { CalendarClock, Clapperboard, History, Tv } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
+import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -62,6 +63,9 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
   const { t } = useTranslation();
   // 予約やチューナーの状態などが、ほかの端末や neko で変わったら読み直す (#866)。
   const changes = useDataChanges(homeChannels);
+  // removals は、続きから見るから外した回数。外したら、上限より後ろの分を補うよう読み直す。
+  const [removals, setRemovals] = useState(0);
+  const onRemoved = () => startTransition(() => setRemovals((count) => count + 1));
   const data = useLazyLoadQuery<DashboardQuery>(
     graphql`
       query DashboardQuery(
@@ -103,6 +107,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
             name
             startAt
             endAt
+            endUndecided
             sharedFrom {
               id
             }
@@ -258,7 +263,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       recordings: recentRecordings,
       upcoming: upcomingFetch,
     },
-    { fetchKey: changes, fetchPolicy: 'store-and-network' },
+    { fetchKey: `${changes}:${removals}`, fetchPolicy: 'store-and-network' },
   );
   // これからの予約は、まだ始まっていないものだけにする。始まった予約は、録画中として最近の録画に出る。
   const upcoming = data.upcoming.edges
@@ -423,9 +428,19 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
           <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
             {data.continueWatching.map((item) =>
               item.__typename === 'Recording' ? (
-                <ContinueWatchingCard key={item.id} recording={item} first={recentRecordings} />
+                <ContinueWatchingCard
+                  key={item.id}
+                  recording={item}
+                  first={recentRecordings}
+                  onRemoved={onRemoved}
+                />
               ) : item.__typename === 'ContinueWatchingLibraryFile' ? (
-                <ContinueWatchingLibraryCard key={item.id} file={item} first={recentRecordings} />
+                <ContinueWatchingLibraryCard
+                  key={item.id}
+                  file={item}
+                  first={recentRecordings}
+                  onRemoved={onRemoved}
+                />
               ) : null,
             )}
           </SimpleGrid>

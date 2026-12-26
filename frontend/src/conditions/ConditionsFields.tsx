@@ -31,6 +31,7 @@ import { CardTitle, InfoPopover } from '../futon';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { markDescription, markOptions } from '../futon/programMarks';
 import { GenreMultiSelect } from '../guide/GenreMultiSelect';
 import { decodeGenre, encodeGenre } from '../guide/guideView';
@@ -603,17 +604,20 @@ function TimeRangeRows({ rows, onChange }: TimeRangeRowsProps) {
             type="time"
             aria-label={t('rules.startTime')}
             value={toTime(row.startMinute)}
-            onChange={(e) => change(index, { startMinute: fromTime(e.currentTarget.value) })}
+            onChange={(e) => {
+              // 時か分を消している途中は空の値が届くので、始まりの時刻を変えずに、入力し終えるのを待つ。
+              if (e.currentTarget.value !== '') {
+                change(index, { startMinute: fromTime(e.currentTarget.value) });
+              }
+            }}
             w={110}
             size="xs"
           />
           {t('rules.rangeFrom')}
-          <NumberInput
+          <DraftNumberInput
             aria-label={t('rules.rangeDuration')}
             value={row.durationMinutes}
-            onChange={(value) =>
-              change(index, { durationMinutes: typeof value === 'number' ? value : 60 })
-            }
+            onChange={(value) => change(index, { durationMinutes: value ?? 60 })}
             min={1}
             max={7 * 24 * 60}
             allowDecimal={false}

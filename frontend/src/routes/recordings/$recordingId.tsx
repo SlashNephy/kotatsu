@@ -1306,9 +1306,9 @@ function Recording({ recordingId }: { recordingId: string }) {
 
                             return;
                           }
-                          // 保存したら、サーバーが返したタグを出す。
+                          // 保存したら、サーバーが返したタグを出す。応答を待つ間に続けて変えたタグは、保存していないので残す。
                           setFailure(null);
-                          setEditedTags(null);
+                          setEditedTags((current) => (current === tags ? null : current));
                         },
                         onError: () => actionFailed('tags'),
                       })

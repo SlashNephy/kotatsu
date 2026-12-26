@@ -601,13 +601,14 @@ function RecordingGrid({
 
       return next;
     });
-  const remove = (ids: string[]) =>
+  const remove = (ids: string[]) => {
+    setError(null);
     deleteMany({
       variables: { ids },
       onCompleted: (response, errors) => {
         setConfirming(false);
         if (errors != null && errors.length > 0) {
-          setError(true);
+          setError('delete');
 
           return;
         }
@@ -617,9 +618,10 @@ function RecordingGrid({
       },
       onError: () => {
         setConfirming(false);
-        setError(true);
+        setError('delete');
       },
     });
+  };
   const changes = useDataChanges(recordingChannels);
   const data = useFirstPage(filter, changes);
   // more は、続きの読み込みで足した録画と、その次のカーソル。changes は、読み込んだときの録画の変更の回数。
@@ -670,7 +672,8 @@ function RecordingGrid({
   });
   useEffect(() => restoreFocus(), []);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // error は、最後に失敗した操作。続きの読み込みか、まとめての削除。
+  const [error, setError] = useState<'load' | 'delete' | null>(null);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
   // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
   // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
@@ -695,7 +698,7 @@ function RecordingGrid({
 
   const loadMore = async () => {
     setLoading(true);
-    setError(false);
+    setError(null);
     try {
       const page = await fetchQuery<recordingsListQuery>(environment, query, {
         first: pageSize,
@@ -703,17 +706,26 @@ function RecordingGrid({
         filter,
       }).toPromise();
       if (page !== undefined) {
-        setMore({
-          key,
-          changes,
-          recordings: [...(more?.recordings ?? []), ...page.recordings.edges],
-          next: page.recordings.pageInfo.hasNextPage
-            ? (page.recordings.pageInfo.endCursor ?? null)
-            : null,
+        // 読み込む間に切り替えた視聴済みを戻さないよう、押したときの続きではなく、今の続きに足す。
+        // 読み込む間に続きを破棄していたら、間の録画が抜けるので足さない。
+        setMore((current) => {
+          const shown = current?.key === key && current.changes === changes ? current : null;
+          if (shown?.next !== more?.next) {
+            return current;
+          }
+
+          return {
+            key,
+            changes,
+            recordings: [...(shown?.recordings ?? []), ...page.recordings.edges],
+            next: page.recordings.pageInfo.hasNextPage
+              ? (page.recordings.pageInfo.endCursor ?? null)
+              : null,
+          };
         });
       }
     } catch {
-      setError(true);
+      setError('load');
     } finally {
       setLoading(false);
     }
@@ -910,9 +922,9 @@ function RecordingGrid({
             {t('recordings.moreDiscarded')}
           </Text>
         )}
-      {error && (
+      {error !== null && (
         <Alert color="red" role="alert">
-          {t('recordings.error')}
+          {t(error === 'delete' ? 'recordings.deleteError' : 'recordings.error')}
         </Alert>
       )}
       <LoadMore hasMore={next !== null} loading={loading} onLoad={() => void loadMore()} />

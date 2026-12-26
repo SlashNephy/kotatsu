@@ -17,6 +17,7 @@ import {
   Menu,
 } from '@mantine/core';
 import { Trash2, SlidersHorizontal, Video } from 'lucide-react';
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { useTimeZoneLabel } from '../futon/timeZone';
 import { useBlocker, useLocation, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
@@ -169,7 +170,14 @@ export const ruleEditorRuleFragment = graphql`
 
 // sameRule は、2 つの入力が、保存すると同じルールになるかどうかを返す。
 function sameRule(a: RuleForm, b: RuleForm) {
-  return JSON.stringify(toSaveInput(a)) === JSON.stringify(toSaveInput(b));
+  // tenban は、同じ時刻でも画面と違う書き方 (0 の小数秒を省く) で返すので、文字列ではなく時刻で比較する。
+  const comparable = (form: RuleForm) => ({
+    ...toSaveInput(form),
+    validFrom: form.validFrom === null ? null : Date.parse(form.validFrom),
+    validUntil: form.validUntil === null ? null : Date.parse(form.validUntil),
+  });
+
+  return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 }
 
 // RuleEditor は、ルールを編集するフォームと、条件に一致する番組のプレビュー (設計書 4.3)。
@@ -190,7 +198,15 @@ export function RuleEditor({
   const zoneLabel = useTimeZoneLabel();
   const navigate = useNavigate();
   const listSearch = useLocation({ select: (location) => location.state.rulesSearch });
-  const { form, outdated, dirty, set: setFields, reload } = useSyncedForm(initial, sameRule);
+  const {
+    form,
+    outdated,
+    dirty,
+    set: setFields,
+    markSent,
+    forgetSent,
+    reload,
+  } = useSyncedForm(initial, sameRule);
   // 保存していない入力があれば、ほかの画面へ移る前と、タブを閉じる前に確認を出す (#2531)。
   // 保存や削除を終えて自分で移るときは、確認を出さない。
   const leaving = useRef(false);
@@ -202,6 +218,8 @@ export function RuleEditor({
   const [result, setResult] = useState<'saved' | 'error' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [templateInvalid, setTemplateInvalid] = useState(false);
+  // namingGroup は、新しいグループの名前を入れているかどうか。作る前に保存すると元のグループのままになるので、その間は保存させない。
+  const [namingGroup, setNamingGroup] = useState(false);
   // previewPrograms は、プレビューに出ている番組。ファイル名のテンプレートを当てはめる番組の候補にする。
   const [previewPrograms, setPreviewPrograms] = useState<{ id: string; name: string }[]>([]);
   const [create, creating] = useMutation<RuleEditorCreateMutation>(graphql`
@@ -239,7 +257,15 @@ export function RuleEditor({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (readOnly || input.name === '' || !conditionsGiven || invalid || creating || updating) {
+    if (
+      readOnly ||
+      input.name === '' ||
+      !conditionsGiven ||
+      invalid ||
+      namingGroup ||
+      creating ||
+      updating
+    ) {
       return;
     }
     setResult(null);
@@ -266,10 +292,19 @@ export function RuleEditor({
         onError,
       });
     } else {
+      markSent();
       update({
         variables: { id: ruleId, input: toSaveInput(form) },
-        onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
-        onError,
+        onCompleted: (_response, errors) => {
+          if (failed(errors)) {
+            forgetSent();
+          }
+          setResult(failed(errors) ? 'error' : 'saved');
+        },
+        onError: () => {
+          forgetSent();
+          onError();
+        },
       });
     }
   };
@@ -308,6 +343,7 @@ export function RuleEditor({
                     groups={groups}
                     value={form.groupId}
                     onChange={(groupId) => set({ groupId })}
+                    onNamingChange={setNamingGroup}
                     disabled={readOnly}
                   />
                   {/* 番組の開始時刻が、この期間に入る番組だけを予約する (設計書 4.2)。空なら区切らない。 */}
@@ -420,18 +456,11 @@ export function RuleEditor({
                       })
                     }
                   />
-                  <NumberInput
+                  <DraftNumberInput
                     label={t('rules.priority')}
                     description={t('rules.priorityDescription')}
-                    value={form.settings.priority ?? ''}
-                    onChange={(value) =>
-                      set({
-                        settings: {
-                          ...form.settings,
-                          priority: typeof value === 'number' ? value : null,
-                        },
-                      })
-                    }
+                    value={form.settings.priority}
+                    onChange={(priority) => set({ settings: { ...form.settings, priority } })}
                     min={-10}
                     max={10}
                     allowDecimal={false}
@@ -584,7 +613,8 @@ export function RuleEditor({
                   </Group>
                 </Alert>
               )}
-              {result === 'saved' && (
+              {/* 応答を待つ間に入力を続けたら、続きは保存していないので、保存したとは伝えない。 */}
+              {result === 'saved' && !dirty && (
                 <Alert color="teal" role="status">
                   {t('rules.saved')}
                 </Alert>
@@ -599,7 +629,7 @@ export function RuleEditor({
                   <Button
                     type="submit"
                     loading={creating || updating}
-                    disabled={input.name === '' || !conditionsGiven || invalid}
+                    disabled={input.name === '' || !conditionsGiven || invalid || namingGroup}
                   >
                     {t('rules.save')}
                   </Button>

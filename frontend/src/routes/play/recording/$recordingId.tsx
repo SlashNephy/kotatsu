@@ -229,7 +229,12 @@ const recordingRefreshMs = 30_000;
 
 function Player({ recordingId, start }: { recordingId: string; start: number | undefined }) {
   const { t } = useTranslation();
-  const data = useLazyLoadQuery<RecordingIdPlayQuery>(playQuery, { id: recordingId });
+  // 再生を始める位置は、開いたときに一度だけ決める。ほかの端末で進めた位置から始めるよう、必ずサーバーから読む。
+  const data = useLazyLoadQuery<RecordingIdPlayQuery>(
+    playQuery,
+    { id: recordingId },
+    { fetchPolicy: 'network-only' },
+  );
   const navigate = useNavigate();
   const listState = useListState();
   const recording = data.node?.__typename === 'Recording' ? data.node : null;

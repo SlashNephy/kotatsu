@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,8 +37,16 @@ const (
 	mirakurunIDBase = 100000
 	// maxRuleNameLength は、ルールの名前の上限 (Kotatsu のルールの名前の上限と同じ)。
 	maxRuleNameLength = 200
+	// maxKeywordLength は、キーワードの長さの上限 (Kotatsu のルールの条件の上限と同じ)。
+	maxKeywordLength = 1000
+	// maxExcludeWords は、除外キーワードの語の数の上限。語の並べ方をすべて書くので、語が増えると正規表現が長くなりすぎる。
+	maxExcludeWords = 3
+	// maxNotedKeywordLength は、メモに残すキーワードの長さの上限。メモの長さの上限を超えると、ルールをインポートできない。
+	maxNotedKeywordLength = 200
 	// maxDuplicateWindowDays は、重複を避ける期間の上限 (Kotatsu のルールの上限と同じ)。
 	maxDuplicateWindowDays = 3650
+	// hoursPerDay は、1 日の時間の数。
+	hoursPerDay = 24
 	// pgUniqueViolation は、一意制約の違反を表す PostgreSQL のエラーコード。
 	pgUniqueViolation = "23505"
 )
@@ -316,10 +325,14 @@ func (a *applier) ruleInput(r *Rule) *rule.Input {
 // ruleConditions は、EPGStation のルールの条件を、Kotatsu のルールの条件に変換する。表せない項目は、破棄したことを notes に返す。
 func ruleConditions(r *Rule) (*match.Conditions, []string) {
 	notes := []string{}
+	exclude, ok := excludeKeywords(&r.IgnoreKeyword)
+	if !ok {
+		notes = append(notes, "除外キーワード "+truncate(r.IgnoreKeyword.Keyword, maxNotedKeywordLength)+" (すべての語を含む番組だけを除く条件にできない)")
+	}
 	conditions := &match.Conditions{
 		Keywords:           keywords(&r.Keyword),
 		KeywordMatch:       match.KeywordMatchAll,
-		ExcludeKeywords:    keywords(&r.IgnoreKeyword),
+		ExcludeKeywords:    exclude,
 		ChannelTypes:       []string{},
 		ServiceIDs:         []int64{},
 		ExcludeServiceIDs:  []int64{},
@@ -342,13 +355,13 @@ func ruleConditions(r *Rule) (*match.Conditions, []string) {
 		conditions.Genres = append(conditions.Genres, &match.Genre{Lv1: genre.Genre, Lv2: genre.SubGenre})
 	}
 	for _, t := range r.Times {
-		timeRange, ok := timeRangeOf(t, r.IsTimeSpecification)
+		timeRanges, ok := timeRangesOf(t, r.IsTimeSpecification)
 		if !ok {
 			notes = append(notes, "曜日のない時刻の条件")
 
 			continue
 		}
-		conditions.TimeRanges = append(conditions.TimeRanges, timeRange)
+		conditions.TimeRanges = append(conditions.TimeRanges, timeRanges...)
 	}
 	if r.IsTimeSpecification {
 		notes = append(notes, "時刻指定 (番組の時刻の条件としてインポートした)")
@@ -390,9 +403,90 @@ func keywords(option *KeywordOption) []*match.Keyword {
 	return result
 }
 
-// timeRangeOf は、EPGStation の時刻の条件を Kotatsu の時刻の範囲に変換する。曜日がなければ false を返す。
+// excludeKeywords は、EPGStation の除外キーワードを Kotatsu の除外キーワードに変換する。
+// EPGStation は空白で区切ったすべての語を 1 つの項目の中に含む番組だけを除く。Kotatsu はどれか 1 つの除外キーワードに一致した番組を除くので、
+// 語ごとのキーワードに分けず、語をどの順に並べても一致する 1 つの正規表現にする。
+// 語の端どうしが重なった番組名 (「ニュース スポーツ」に対する「ニュースポーツ」) には一致しないが、除かずに録画するだけなので許容する。
+// 語が多いか長くて正規表現にできなければ、除外キーワードを破棄して false を返す。語の一部だけで除くと、録画するはずの番組を録り逃すためである。
+func excludeKeywords(option *KeywordOption) ([]*match.Keyword, bool) {
+	separated := keywords(option)
+	if option.Regexp {
+		return separated, true
+	}
+	words := distinctKeywords(separated)
+	if len(words) <= 1 {
+		return words, true
+	}
+	if len(words) > maxExcludeWords {
+		return []*match.Keyword{}, false
+	}
+
+	// 照合では正規表現を正規化しないので、語を先に正規化する。
+	quoted := make([]string, 0, len(words))
+	for _, word := range words {
+		quoted = append(quoted, regexp.QuoteMeta(domain.Normalize(word.Text)))
+	}
+	orders := []string{}
+	for _, order := range permutations(quoted) {
+		orders = append(orders, strings.Join(order, ".*"))
+	}
+	// 概要と詳細は改行を含むので、改行をはさんだ語にも一致させる。
+	pattern := "(?s)" + strings.Join(orders, "|")
+	if utf8.RuneCountInString(pattern) > maxKeywordLength {
+		return []*match.Keyword{}, false
+	}
+
+	return []*match.Keyword{{Text: pattern, Regexp: true, CaseSensitive: option.CaseSensitive, Fields: words[0].Fields}}, true
+}
+
+// distinctKeywords は、同じ語と、ほかの語の一部になっている語を除いて返す。
+// 「再 再放送」のような語では、「再放送」を含めば「再」も含む。
+func distinctKeywords(words []*match.Keyword) []*match.Keyword {
+	texts := make([]string, 0, len(words))
+	for _, word := range words {
+		text := domain.Normalize(word.Text)
+		if !word.CaseSensitive {
+			text = strings.ToLower(text)
+		}
+		texts = append(texts, text)
+	}
+	distinct := []*match.Keyword{}
+	for i, word := range words {
+		covered := false
+		for j, text := range texts {
+			// 同じ語は最初の 1 つを残す。
+			if i != j && strings.Contains(text, texts[i]) && (text != texts[i] || j < i) {
+				covered = true
+
+				break
+			}
+		}
+		if !covered {
+			distinct = append(distinct, word)
+		}
+	}
+
+	return distinct
+}
+
+// permutations は、words のすべての並べ方を返す。
+func permutations(words []string) [][]string {
+	if len(words) <= 1 {
+		return [][]string{words}
+	}
+	result := [][]string{}
+	for i, first := range words {
+		for _, rest := range permutations(slices.Delete(slices.Clone(words), i, i+1)) {
+			result = append(result, append([]string{first}, rest...))
+		}
+	}
+
+	return result
+}
+
+// timeRangesOf は、EPGStation の時刻の条件を Kotatsu の時刻の範囲に変換する。曜日がなければ false を返す。
 // 番組の照合では Start と Range が時、時刻指定のルールでは秒を表す。Start がなければ終日とする。
-func timeRangeOf(t *SearchTime, timeSpecification bool) (*match.TimeRange, bool) {
+func timeRangesOf(t *SearchTime, timeSpecification bool) ([]*match.TimeRange, bool) {
 	weekdays := []int{}
 	for weekday := range 7 {
 		if t.Week&(1<<weekday) != 0 {
@@ -400,18 +494,36 @@ func timeRangeOf(t *SearchTime, timeSpecification bool) (*match.TimeRange, bool)
 		}
 	}
 	if len(weekdays) == 0 {
-		return nil, false
+		return []*match.TimeRange{}, false
 	}
-	startMinute, durationMinutes := 0, 24*60
-	if t.Start != nil && t.Range != nil {
-		if timeSpecification {
-			startMinute, durationMinutes = *t.Start/60, max(*t.Range/60, 1)
-		} else {
-			startMinute, durationMinutes = *t.Start*60, *t.Range*60
-		}
+	switch {
+	case t.Start == nil || t.Range == nil:
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: 0, DurationMinutes: hoursPerDay * 60}}, true
+	case timeSpecification:
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: *t.Start / 60, DurationMinutes: max(*t.Range/60, 1)}}, true
+	default:
+		return hourRangesOf(weekdays, *t.Start, *t.Range), true
+	}
+}
+
+// hourRangesOf は、start 時から hours 時間の範囲を、Kotatsu の時刻の範囲に変換する。
+// EPGStation は番組の始まる曜日と時を別々に確認するので、火曜日の 23 時から 3 時間の条件は、火曜日の 0 時台、1 時台、23 時台に一致する。
+// Kotatsu の範囲は 0 時をまたぐと次の曜日へ続くので、0 時で 2 つに分け、どちらも同じ曜日にする。
+// hours が 0 以下の範囲は、そのまま返して条件の検証で拒ませる。除くと、時刻で絞り込まないルールになる。
+func hourRangesOf(weekdays []int, start, hours int) []*match.TimeRange {
+	start %= hoursPerDay
+	if hours >= hoursPerDay {
+		start, hours = 0, hoursPerDay
+	}
+	afterMidnight := start + hours - hoursPerDay
+	if afterMidnight <= 0 {
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: start * 60, DurationMinutes: hours * 60}}
 	}
 
-	return &match.TimeRange{Weekdays: weekdays, StartMinute: startMinute, DurationMinutes: durationMinutes}, true
+	return []*match.TimeRange{
+		{Weekdays: weekdays, StartMinute: start * 60, DurationMinutes: (hoursPerDay - start) * 60},
+		{Weekdays: slices.Clone(weekdays), StartMinute: 0, DurationMinutes: afterMidnight * 60},
+	}
 }
 
 // ruleName は、ルールの名前を、キーワードから作る。キーワードがなければ、EPGStation のルールの ID を使う。
@@ -420,11 +532,17 @@ func ruleName(r *Rule) string {
 	if name == "" {
 		return "EPGStation #" + strconv.FormatInt(r.ID, 10)
 	}
-	if utf8.RuneCountInString(name) > maxRuleNameLength {
-		name = string([]rune(name)[:maxRuleNameLength])
+
+	return truncate(name, maxRuleNameLength)
+}
+
+// truncate は、text を先頭の limit 文字までにする。
+func truncate(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
 	}
 
-	return name
+	return string([]rune(text)[:limit])
 }
 
 // droppedFields は、Kotatsu にインポートしない録画の設定のうち、値が入っているものの説明を返す。
@@ -495,7 +613,7 @@ func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, 
 	}
 	reservation, created, err := a.importer.reservations.CreateProgram(ctx, tx, a.actor, &reserve.ProgramInput{
 		ServiceID: *r.ProgramID / mirakurunIDBase, EventID: *r.ProgramID % mirakurunIDBase,
-		FollowEventRelay: r.IsEventRelay, Overrides: overrides,
+		FollowEventRelay: r.IsEventRelay, Overrides: overrides, EnableExisting: false,
 	})
 	if err != nil {
 		return nil, err

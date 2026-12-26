@@ -31,7 +31,8 @@ export function JikkyoPanel({ channelName, status, onPost }: Props) {
     setError(null);
     try {
       await onPost(value);
-      setText('');
+      // 待つ間に次のコメントを打っていたら、消さずに残す。
+      setText((current) => (current.trim() === value ? '' : current));
     } catch {
       setError(t('jikkyo.postError'));
     } finally {

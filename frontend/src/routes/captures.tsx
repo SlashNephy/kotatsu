@@ -34,6 +34,7 @@ import {
   useConfirm,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { useCaptureFileNameTemplate } from '../yunomi/captureFileNameTemplate';
 import { captureFileName, copyBlob, saveBlob } from '../yunomi/capture';
@@ -42,7 +43,6 @@ import type {
   capturesListQuery$data,
 } from './__generated__/capturesListQuery.graphql';
 import type { capturesDeleteMutation } from './__generated__/capturesDeleteMutation.graphql';
-import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 type CapturesSearch = {
   // q は、番組名、サービス名、撮ったときの字幕の文から探す語。戻ったときや開き直したときに保つよう、URL に持つ (#2146)。
@@ -127,6 +127,7 @@ function CapturesPage() {
         onChange={(event) => changeKeyword(event.currentTarget.value)}
       />
       <ErrorBoundary
+        resetKey={deferred}
         fallback={(error, retry) => (
           <LoadErrorAlert error={error} retry={retry} message={t('captures.loadError')} />
         )}

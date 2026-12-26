@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -332,10 +334,19 @@ func TestRecorderKeepsRecordingWithoutPresentFollowing(t *testing.T) {
 	f.recordHistory(t, recheckDescription)
 	// EIT[p/f] には、予約した番組 (eventId 6) が出ない。
 	pf := loopablePF(t, 0x0400, pfEvent{eventID: 4, name: "", description: ""}, pfEvent{eventID: 5, name: recheckName, description: recheckDescription})
-	recorder, _ := f.newRecorder(t, newFakeTunerStream(t, pf), nil)
+	recorder, dir := f.newRecorder(t, newFakeTunerStream(t, pf), nil)
 	_, done := f.session(t, recorder, reservationID)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	require.Eventually(t, func() bool { return len(f.files(t, reservationID)) == 1 }, waitTimeout, 10*time.Millisecond)
+	// 待つ上限は、最初のデータが届いてから数える。ファイルを作った直後はまだ届いていないことがあるので、書き始めるまで待ってから時計を進める。
+	require.Eventually(t, func() bool {
+		files := f.files(t, reservationID)
+		if len(files) != 1 {
+			return false
+		}
+		info, err := os.Stat(filepath.Join(dir, files[0].path))
+
+		return err == nil && info.Size() > 0
+	}, waitTimeout, 10*time.Millisecond)
 	assert.Zero(t, f.startedEvents(t))
 
 	// 待つ上限の手前では、まだ通知しない。

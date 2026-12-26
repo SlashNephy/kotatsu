@@ -133,11 +133,45 @@ function TimeshiftSettings() {
       refresh();
     });
 
+  const editors = data.timeshiftChannels.map((channel) => (
+    <TimeshiftServiceEditor
+      key={channel.service.id}
+      channel={channel}
+      onSave={
+        data.timeshiftAvailable
+          ? (retentionSeconds) => setTimeshift(channel.service.id, retentionSeconds)
+          : undefined
+      }
+      onRemove={() =>
+        void save(async () => {
+          await mutate<timeshiftRemoveMutation>(
+            environment,
+            graphql`
+              mutation timeshiftRemoveMutation($serviceId: ID!) {
+                removeTimeshiftChannel(serviceId: $serviceId)
+              }
+            `,
+            { serviceId: channel.service.id },
+          );
+          refresh();
+        })
+      }
+    />
+  ));
+
+  // ディレクトリの設定をやめても、前に足した放送局は外せる (設計書 5.7、#3066)。足すことと、保持時間を変えることはできない。
   if (!data.timeshiftAvailable) {
     return (
-      <Alert color="amber" role="status">
-        {t('admin.timeshift.unavailable')}
-      </Alert>
+      <Stack gap="md">
+        <Alert color="amber" role="status">
+          {t('admin.timeshift.unavailable')}
+        </Alert>
+        {editors.length > 0 && (
+          <Section icon={Tv} title={t('admin.timeshift.services')}>
+            {editors}
+          </Section>
+        )}
+      </Stack>
     );
   }
 
@@ -157,27 +191,7 @@ function TimeshiftSettings() {
         {data.timeshiftChannels.length === 0 && (
           <EmptyState icon={Tv} title={t('admin.timeshift.empty')} />
         )}
-        {data.timeshiftChannels.map((channel) => (
-          <TimeshiftServiceEditor
-            key={channel.service.id}
-            channel={channel}
-            onSave={(retentionSeconds) => setTimeshift(channel.service.id, retentionSeconds)}
-            onRemove={() =>
-              void save(async () => {
-                await mutate<timeshiftRemoveMutation>(
-                  environment,
-                  graphql`
-                    mutation timeshiftRemoveMutation($serviceId: ID!) {
-                      removeTimeshiftChannel(serviceId: $serviceId)
-                    }
-                  `,
-                  { serviceId: channel.service.id },
-                );
-                refresh();
-              })
-            }
-          />
-        ))}
+        {editors}
       </Section>
 
       {/* ライブ視聴しているサービスを、視聴している間だけ録るかどうかと、その保持時間 (設計書 5.7、#1408)。 */}
@@ -211,7 +225,7 @@ function retentionHours(seconds: number): number {
 }
 
 // TimeshiftServiceEditor は、タイムシフトで録るサービスの、録っているかとバッファの範囲を出し、保持時間を変えるか、外す行。
-// 保持時間は、欄を離れたときか Enter で保存する (#1740)。外すのは、録ったバッファを破棄するので、確認してから行う。
+// 保持時間は、欄を離れたときか Enter で保存する (#1740)。onSave がなければ、保持時間の欄を出さない。外すのは、録ったバッファを破棄するので、確認してから行う。
 function TimeshiftServiceEditor({
   channel,
   onSave,
@@ -229,7 +243,7 @@ function TimeshiftServiceEditor({
     bufferedUntil: string | null | undefined;
     recording: boolean;
   };
-  onSave: (retentionSeconds: number) => Promise<boolean>;
+  onSave: ((retentionSeconds: number) => Promise<boolean>) | undefined;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
@@ -263,16 +277,18 @@ function TimeshiftServiceEditor({
               : t('admin.timeshift.noBuffer')}
           </Text>
         </Stack>
-        <AutoSaveNumberInput
-          size="xs"
-          w={140}
-          label={t('admin.timeshift.retention')}
-          min={1}
-          max={maxRetentionHours}
-          allowDecimal={false}
-          value={retentionHours(channel.retentionSeconds)}
-          onSave={(hours) => onSave(hours * secondsPerHour)}
-        />
+        {onSave && (
+          <AutoSaveNumberInput
+            size="xs"
+            w={140}
+            label={t('admin.timeshift.retention')}
+            min={1}
+            max={maxRetentionHours}
+            allowDecimal={false}
+            value={retentionHours(channel.retentionSeconds)}
+            onSave={(hours) => onSave(hours * secondsPerHour)}
+          />
+        )}
         <Button
           size="compact-sm"
           mb={2}

@@ -46,7 +46,7 @@ func TestMatchLibrary(t *testing.T) {
 		broadcast *anime.LibraryBroadcast
 		// fail なら、しょぼいカレンダーへの問い合わせが失敗する。
 		fail bool
-		// matchProgram なら、照合の前に、番組表の番組を照合しておく。
+		// matchProgram なら、照合の前に、番組表の番組を照合し、結びつきを確定させておく。
 		matchProgram bool
 		wantMatched  bool
 		wantEpisodes [][2]float64
@@ -60,7 +60,7 @@ func TestMatchLibrary(t *testing.T) {
 			wantMatched: true, wantEpisodes: [][2]float64{{11, 2}}, wantLookups: 1,
 		},
 		{
-			name: "同じ放送の番組を照合していれば、問い合わせずにコピーする",
+			name: "同じ放送の番組の結びつきを確定させていれば、問い合わせずにコピーする",
 			broadcast: &anime.LibraryBroadcast{
 				ServiceID: grService, StartAt: jst(2, 0, 0), EndAt: jst(2, 0, 30), Name: libraryProgramName,
 			},
@@ -88,6 +88,8 @@ func TestMatchLibrary(t *testing.T) {
 			db, _, client, matcher := newMatchFixture(t)
 			if tt.matchProgram {
 				_, err := matcher.MatchHorizon(t.Context())
+				require.NoError(t, err)
+				_, err = db.Exec(t.Context(), `UPDATE program_anime_matches SET finalized_at = matched_at`)
 				require.NoError(t, err)
 				client.takeCalls()
 			}

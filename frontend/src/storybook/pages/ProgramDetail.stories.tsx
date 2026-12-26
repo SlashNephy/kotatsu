@@ -389,6 +389,24 @@ export const DramaOverride: Story = {
   },
 };
 
+// 作品に結びつかなかったドラマの番組 (#3065)。管理者が、作品を決めるダイアログを開いたとき。
+export const DramaUnlinked: Story = {
+  args: {
+    url: programPath((program, now) => upcoming(program, now) && program.genre === 3),
+    overrides: (root) => ({
+      systemSettings: () => ({
+        ...(root['systemSettings'] as () => object)(),
+        dramaLinkingEnabled: true,
+      }),
+    }),
+  },
+  play: async () => {
+    const unlinked = within(await body.findByTestId('drama-unlinked'));
+    await userEvent.click(unlinked.getByRole('button'));
+    await userEvent.click(await body.findByRole('menuitem', { name: '作品を決める' }));
+  },
+};
+
 // ドラマの番組の、作品名でほかのサイトを探すメニュー。
 export const SearchElsewhere: Story = {
   args: { url: programPath((program, now) => upcoming(program, now) && program.genre === 3) },

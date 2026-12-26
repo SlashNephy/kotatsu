@@ -243,7 +243,12 @@ export function keywordErrorsOf(
 // 内容のないキーワードの行と、曜日のない時間帯の行は、編集の途中とみなして送らない。
 export function toConditionsInput(form: ConditionsForm) {
   const keywords = (rows: KeywordRow[]) =>
-    rows.filter(sentKeywordRow).map((row) => ({ ...row, text: row.text.trim() }));
+    rows.filter(sentKeywordRow).map((row) => ({
+      ...row,
+      text: row.text.trim(),
+      // 選んだ順で違う入力にならないよう、読むとき (copyKeyword) と同じ順に並べる。
+      fields: keywordFields.filter((field) => row.fields.includes(field)),
+    }));
 
   return {
     keywords: keywords(form.keywords),

@@ -460,8 +460,9 @@ function Guide() {
                       }
                     }}
                     onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      if (value !== '') {
+                      // 年を打ち直す途中では、0002 年のような日付になるので、min から max までの日になるまで移らない。
+                      const { value, validity } = event.currentTarget;
+                      if (value !== '' && validity.valid) {
                         moveTo(Math.round((dayFrom(value, today.from) - today.from) / day), true);
                       }
                     }}

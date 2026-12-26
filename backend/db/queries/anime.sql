@@ -71,6 +71,16 @@ ORDER BY s.id;
 -- name: ListAnimeChannelDefinitions :many
 SELECT channel_type, network_id, sid, name, syobocal_channel_id, annict_channel_id FROM anime_channel_definitions;
 
+-- name: LockAnimeChannels :exec
+-- チャンネルの対応 (取り込んだ対応と管理者の上書き) を変える前に、照合した結果を書いているトランザクションが終わるのを待つ。
+-- トランザクションの終わりまで持ち、その間は、照合した結果を書くのを待たせる。
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_channels'));
+
+-- name: ShareAnimeChannels :exec
+-- 照合した結果を書いている間、チャンネルの対応を変えるのを待たせる。書くトランザクションどうしは待たない。
+-- 待つ間にコミットされた対応を読めるよう、対応を読むのとは別の文でロックを取る。
+SELECT pg_advisory_xact_lock_shared(hashtext('kotatsu.anime_channels'));
+
 -- name: LockAnimeChannelOverride :one
 -- 変える前の値を監査ログに残すため、上書きの行をロックして読む。サービスがなければ行を返さない。
 SELECT s.id AS service_id, o.syobocal_channel_id, o.annict_channel_id
@@ -108,13 +118,25 @@ WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.start_at < @range_end AND
 ORDER BY p.service_id, p.start_at;
 
 -- name: ListAnimeProgramsToFinalize :many
--- 放送が終わり、まだアーカイブへ移していない、結びつきを確定させていないアニメと特撮の番組を返す。
-SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat
+-- 放送が終わり、結びつきを確定させていないアニメと特撮の番組を返す。
+-- 過去の番組は、照合した記録があって確定させていないものだけを、新しいものから max_archived 件まで返す。
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, false AS archived
 FROM programs p
 LEFT JOIN program_anime_matches m ON m.service_id = p.service_id AND m.start_at = p.start_at
 WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.end_at <= @now AND NOT p.end_undecided
   AND p.genres @> '[{"lv1": 7}]'::jsonb AND m.finalized_at IS NULL
-ORDER BY p.service_id, p.start_at;
+UNION ALL
+SELECT u.service_id, u.event_id, u.start_at, u.end_at, u.name, u.series_episode, u.series_repeat, true AS archived
+FROM (
+  SELECT a.service_id, a.event_id, a.start_at, a.end_at, a.name, a.series_episode, a.series_repeat
+  FROM program_anime_matches m
+  JOIN program_archives a ON a.service_id = m.service_id AND a.start_at = m.start_at AND a.event_id = m.event_id
+  WHERE m.finalized_at IS NULL AND a.service_id = ANY(@service_ids::bigint[]) AND a.end_at <= @now
+    AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = a.service_id AND p.start_at = a.start_at)
+  ORDER BY a.start_at DESC, a.service_id
+  LIMIT @max_archived
+) u
+ORDER BY service_id, start_at;
 
 -- name: ListSyobocalLookups :many
 SELECT channel_id, day_start, fetched_at FROM syobocal_lookups
@@ -177,10 +199,11 @@ WHERE (e.service_id, e.start_at) IN (SELECT unnest(@service_ids::bigint[]), unne
 ORDER BY e.service_id, e.start_at, e.position;
 
 -- name: PruneSyobocalPrograms :execrows
-DELETE FROM syobocal_programs WHERE end_at < @before;
+-- 過去の番組を照合するために引いたばかりのデータは、照合に使っている途中かもしれないので残す。
+DELETE FROM syobocal_programs WHERE end_at < @before AND fetched_at < @before;
 
 -- name: PruneSyobocalLookups :execrows
-DELETE FROM syobocal_lookups WHERE day_start < @before;
+DELETE FROM syobocal_lookups WHERE day_start < @before AND fetched_at < @before;
 
 -- name: PruneProgramAnimeMatches :execrows
 -- 番組表からも過去の番組からもなくなった番組の結びつきを消す。照合したばかりの結びつきは、番組を書く途中かもしれないので残す。
@@ -285,6 +308,21 @@ WHERE e.service_id = @service_id AND e.start_at = @start_at;
 
 -- name: ProgramAnimeMatchExists :one
 SELECT EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = @service_id AND start_at = @start_at);
+
+-- name: ProgramAnimeMatchFinalized :one
+-- 番組の結びつきを確定させたかを返す。確定させていない結びつきは、後で変わることがある。
+SELECT EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = @service_id AND start_at = @start_at AND finalized_at IS NOT NULL);
+
+-- name: FillRecordingHistoryAnime :exec
+-- 録画履歴に TID と話数がなければ、録画の結びつきから埋める。条件は InsertRecordingHistoryFromRecording と同じ。
+UPDATE recording_history h SET syobocal_tid = a.syobocal_tid, anime_count = a.count_start
+FROM (
+  SELECT min(e.syobocal_tid)::integer AS syobocal_tid, min(e.count_start)::double precision AS count_start
+  FROM recording_anime_episodes e
+  WHERE e.recording_id = @recording_id
+  HAVING count(*) = 1 AND min(e.count_start) = min(e.count_end)
+) a
+WHERE h.recording_id = @recording_id AND h.syobocal_tid IS NULL;
 
 -- name: InsertRecordingAnimeEpisode :exec
 INSERT INTO recording_anime_episodes (
@@ -433,15 +471,15 @@ WHERE recording_id = @recording_id ORDER BY position;
 
 -- name: ListOtherAnimeBroadcasts :many
 -- 同じエピソードの、放送が終わった放送を、実況のチャンネルがあるものだけ、古い順に返す (#1361)。
-SELECT b.pid, b.start_at, b.end_at, b.offset_seconds, j.jikkyo_channel_id::integer AS jikkyo_channel_id
+SELECT b.pid, b.start_at, b.end_at, j.jikkyo_channel_id::integer AS jikkyo_channel_id
 FROM anime_episode_broadcasts b
 JOIN (
   SELECT DISTINCT syobocal_channel_id, jikkyo_channel_id FROM anime_channel_definitions
   WHERE syobocal_channel_id IS NOT NULL AND jikkyo_channel_id IS NOT NULL
 ) j ON j.syobocal_channel_id = b.channel_id
 WHERE b.tid = @tid AND b.episode_count = @episode_count
-  AND b.end_at + make_interval(secs => b.offset_seconds) <= @now
-ORDER BY b.start_at + make_interval(secs => b.offset_seconds), b.pid, j.jikkyo_channel_id;
+  AND b.end_at <= @now
+ORDER BY b.start_at, b.pid, j.jikkyo_channel_id;
 
 -- name: ListRecordingsForNicolog :many
 -- NICOLOG のファイルを探す録画 (#1363)。1 話だけに結びつき、CM の区間のある録画を対象にする。見つからなかった録画は、終えて間もない間だけ確認し直す。

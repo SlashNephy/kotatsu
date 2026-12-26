@@ -189,9 +189,8 @@ function PlayerRemote({ player }: { player: Player }) {
       { id: player.id, command },
     ).catch((caught: unknown) => setError(settingsErrorMessage(t, caught)));
   };
-  const position = estimatedPosition(state, player.lastSeenAt, now);
-  // seeking と volume は、スライダーを動かしている間の値。離したところで送り、ほかの端末から新しい状態が届くまで保つ。
-  // すぐに破棄すると、届くまでの間、スライダーが前の値に戻って見える。
+  // seeking と volume は、スライダーを動かしている間の値と、送った行き先。ほかの端末から新しい状態が届くまで保つ。
+  // すぐに破棄すると、届くまでの間、スライダーが前の値に戻って見え、続けて押した早送りが前の位置から数えられる。
   const [seeking, setSeeking] = useState<number | null>(null);
   const [volume, setVolume] = useState<number | null>(null);
   // 新しい状態が届いたら、描く間に、前の値から変わったかを見て、動かしていた値を破棄する (#2626)。
@@ -205,6 +204,11 @@ function PlayerRemote({ player }: { player: Player }) {
     setVolumeSeen(state.volume);
     setVolume(null);
   }
+  const position = seeking ?? estimatedPosition(state, player.lastSeenAt, now);
+  const seek = (target: number) => {
+    setSeeking(target);
+    send({ type: 'SEEK', position: target });
+  };
   const keyGroups = new Set(state.keyGroups as KeyGroup[]);
 
   return (
@@ -234,14 +238,14 @@ function PlayerRemote({ player }: { player: Player }) {
               min={0}
               max={state.duration}
               step={1}
-              value={seeking ?? position}
+              value={position}
               label={(value) => formatDuration(value)}
               onChange={setSeeking}
-              onChangeEnd={(value) => send({ type: 'SEEK', position: value })}
+              onChangeEnd={seek}
             />
             <Group justify="space-between">
               <Text size="xs" c="dimmed">
-                {formatDuration(seeking ?? position)}
+                {formatDuration(position)}
               </Text>
               <Text size="xs" c="dimmed">
                 {formatDuration(state.duration)}
@@ -257,7 +261,7 @@ function PlayerRemote({ player }: { player: Player }) {
               size="xl"
               radius="xl"
               aria-label={t('remote.rewind', { seconds: skipSeconds })}
-              onClick={() => send({ type: 'SEEK', position: Math.max(0, position - skipSeconds) })}
+              onClick={() => seek(Math.max(0, position - skipSeconds))}
             >
               <Rewind size={22} aria-hidden />
             </ActionIcon>
@@ -276,12 +280,7 @@ function PlayerRemote({ player }: { player: Player }) {
               size="xl"
               radius="xl"
               aria-label={t('remote.forward', { seconds: skipSeconds })}
-              onClick={() =>
-                send({
-                  type: 'SEEK',
-                  position: Math.min(position + skipSeconds, state.duration ?? Infinity),
-                })
-              }
+              onClick={() => seek(Math.min(position + skipSeconds, state.duration ?? Infinity))}
             >
               <FastForward size={22} aria-hidden />
             </ActionIcon>

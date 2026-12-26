@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"uuid"
+
+	"github.com/SlashNephy/kotatsu/internal/domain"
 )
 
 // Pool は保存先プールの設定。
@@ -60,7 +62,7 @@ type Location struct {
 }
 
 var (
-	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。
+	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。CheckMounted は、設定したディレクトリがないときにも返す。
 	ErrPoolNotMounted = errors.New("pool is not mounted on this instance")
 	// ErrNoPoolFits は、推定サイズを収められるプールがないことを表す。
 	ErrNoPoolFits = errors.New("no pool has enough free space")
@@ -175,7 +177,7 @@ func (s *Store) HasDataDir() bool {
 }
 
 // WriteFile は、プール poolID の rel (プール内の相対パス) に data を書く。ディレクトリがなければ作る。
-// 同じディレクトリの一時ファイル (rel に .tmp を付けたもの) に書いてから名前を変え、読む側に書きかけのファイルを見せない。
+// 同じディレクトリの一時ファイル (rel に .tmp を付けたもの。長すぎれば切り詰める) に書いてから名前を変え、読む側に書きかけのファイルを見せない。
 // プールの中に限って書くので、シンボリックリンクでもプールの外には書かない。
 func (s *Store) WriteFile(poolID, rel string, data []byte) error {
 	mount, ok := s.mounts[poolID]
@@ -190,7 +192,8 @@ func (s *Store) WriteFile(poolID, rel string, data []byte) error {
 		return fmt.Errorf("failed to open pool %s: %w", poolID, err)
 	}
 	defer root.Close()
-	tmp := rel + ".tmp"
+	dir, name := filepath.Split(rel)
+	tmp := dir + domain.FitFileName(name, ".tmp")
 	// ディレクトリを作ってから書くまでの間に、同じディレクトリの最後のファイルを消すと、Remove が空のディレクトリを消すことがある。
 	// そのときは、ディレクトリを作り直して、もう一度だけ書く。
 	for attempt := 0; ; attempt++ {
@@ -426,6 +429,40 @@ func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 	// 消せなければ (空でないか、ほかの理由で)、そこで止める。録画ファイルは消せているので、エラーにはしない。
 	if root != nil {
 		removeEmptyParents(root, rel)
+	}
+
+	return nil
+}
+
+// CheckRemovable は、プールのファイル rel を消せない (ディレクトリに書き込む権限がないか、読み取り専用でマウントされている) と
+// 分かれば、エラーを返す。権限を確認できない OS では、権限がなくてもエラーを返さない。
+// Remove はプールの中に限って消すので、シンボリックリンクをたどってプールの外に出るファイルも、消せないものとする。
+func (s *Store) CheckRemovable(poolID, rel string) error {
+	root, err := s.openPool(poolID, rel)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir := filepath.Dir(rel)
+	if _, err := root.Stat(dir); err != nil {
+		return fmt.Errorf("failed to open the directory in pool %s: %w", poolID, err)
+	}
+
+	return checkRemovable(filepath.Join(s.mounts[poolID], dir))
+}
+
+// CheckMounted は、プール poolID のファイルを操作できるかを確認する。マウント先が設定されていないときのほか、設定したディレクトリが
+// ないときも ErrPoolNotMounted を返す。マウントポイントの中のディレクトリをプールにしていると、マウントが外れている間は
+// ディレクトリごとなくなる (設計書 5.6)。ファイルがないことを「もう済んだ」とみなす処理は、先にこれで確認する。
+func (s *Store) CheckMounted(poolID string) error {
+	mount, mounted := s.mounts[poolID]
+	if !mounted {
+		return fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
+	}
+	if _, err := os.Stat(mount); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: the directory of pool %s does not exist", ErrPoolNotMounted, poolID)
+	} else if err != nil {
+		return fmt.Errorf("failed to inspect the directory of pool %s: %w", poolID, err)
 	}
 
 	return nil

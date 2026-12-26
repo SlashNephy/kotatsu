@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
+import { isDramaMatchTarget } from '../drama/DramaEpisode';
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
 import { conditionsFromProgram } from '../conditions/form';
@@ -137,6 +138,10 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
         viewer {
           role
         }
+        # 作品に結びつかなかった番組に「作品を決める」を出すのは、連携を使うときだけにする (#3065)。
+        systemSettings {
+          dramaLinkingEnabled
+        }
         node(id: $id) {
           __typename
           ... on Program {
@@ -188,6 +193,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               url
               watched
             }
+            dramaTitleKey
             # しょぼいカレンダーで結びつけたエピソード (設計書 3.8)。詳細でだけ引く。
             animeEpisodes {
               syobocalTid
@@ -602,6 +608,11 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
         dramaEpisode={program.dramaEpisode}
         programName={program.name}
         canOverride={data.viewer.role === 'ADMIN'}
+        canLink={
+          data.viewer.role === 'ADMIN' &&
+          data.systemSettings.dramaLinkingEnabled &&
+          isDramaMatchTarget(program)
+        }
       />
       {program.description !== '' && (
         <Text size="sm">
@@ -713,6 +724,7 @@ function CancelDialog({ reservationId, byRule, programName, onClose }: CancelPro
         id
         reservation {
           id
+          kind
           enabled
         }
       }

@@ -1076,6 +1076,9 @@ CREATE TABLE recordings (
   -- 録画中の TS の EIT[p/f] で、予約した番組が放送中になった日時と、放送中でなくなった日時 (設計書 5.1)。分からなければ NULL。
   broadcast_started_at timestamptz,
   broadcast_ended_at timestamptz,
+  -- 番組の延長か繰り下げで、予定の終わりを過ぎても録っているときの、今決まっている録画の終わり (設計書 5.1、5.4)。録り続ける間は後ろへ動く。
+  -- 録画を引き継ぐ mikan が、続きを録るかを決めるのに使う。予定の終わりまでに録り終えた録画では NULL。
+  overtime_until timestamptz,
   -- 番組が遅れて始まったので、それまでに書いた前の番組の TS を消し、放送中になるまで待ってから書き始めたかどうか (#1046)。
   -- 待った録画は、冒頭が欠けたかを、予定の開始でなく放送の開始と比較して確認する。
   waited_for_broadcast boolean NOT NULL DEFAULT false,
@@ -1313,6 +1316,10 @@ CREATE INDEX recordings_recorded_from_id_idx ON recordings (recorded_from DESC, 
 CREATE INDEX recordings_rule_id_idx ON recordings (rule_id) WHERE rule_id IS NOT NULL;
 -- 番組表で、番組の録画があるかをまとめて引く (#1278)。
 CREATE INDEX recordings_service_id_event_id_idx ON recordings (service_id, event_id);
+-- 録画中の録画を探すのと、状態ごとに録画を数えるのに使う。
+CREATE INDEX recordings_state_idx ON recordings (state);
+-- 失敗の理由ごとに録画を数えるのと、「中止」の状態を足す前のバイナリが失敗 (cancelled) にした録画を探すのに使う。
+CREATE INDEX recordings_failure_reason_idx ON recordings (failure_reason) WHERE failure_reason IS NOT NULL;
 
 -- 録画のタグ (設計書 8.2)。名前は、前後の空白を落として重ならないようにする。
 CREATE TABLE tags (
@@ -1615,6 +1622,16 @@ CREATE TABLE timeshift_chunks (
 );
 CREATE INDEX timeshift_chunks_service_started_at_idx ON timeshift_chunks (service_id, started_at);
 
+-- 破棄したタイムシフトのチャンクが録っていた範囲 (設計書 5.7)。破棄のジョブが、チャンクを消すときに記録する。
+-- 再生の時間は途切れた区間を含めないので、起点より後のチャンクを破棄した後も、残ったチャンクの位置をずらさずに求めるのに使う。
+CREATE TABLE timeshift_pruned_chunks (
+  id uuid PRIMARY KEY,
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  started_at timestamptz NOT NULL,
+  ended_at timestamptz NOT NULL
+);
+CREATE INDEX timeshift_pruned_chunks_service_ended_at_idx ON timeshift_pruned_chunks (service_id, ended_at);
+
 -- タイムシフトで録っている間の、放送中の番組の履歴 (設計書 5.7)。チャンクの時間軸に番組名を重ねて見せるのに使う。
 -- 番組の変わり目を mikan が記録するので、ended_at が NULL の行が、今放送中の番組。
 CREATE TABLE timeshift_programs (
@@ -1731,7 +1748,7 @@ CREATE TABLE syobocal_programs (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   -- 話数。話数のない放送 (特番など) では空。
   count text NOT NULL,
@@ -1753,7 +1770,7 @@ CREATE TABLE anime_episode_broadcasts (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   episode_count double precision NOT NULL
 );

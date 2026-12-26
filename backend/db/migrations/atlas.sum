@@ -1,4 +1,4 @@
-h1:i77XRyE+h90KhlTB3tKgthMUDTs0uL6TS43dHjP1Rg0=
+h1:MOPavWaDJt3ZVReO+i3XdRWeR2ViL9aVhkb9PGec3dg=
 20261009102215_init.sql h1:djnv0wCljjLLAM5B5hIIhKRznUe+i3cP9cxgvQGM8xc=
 20261009105537_coordination.sql h1:4kuzfKBnc3dZixraSK3FOFkkX25e2X59okkh0iXnETo=
 20261009114515_audit_events.sql h1:5zL6ffLkLETRIkZis+kRS1SdjTlgdvLW4NNecIsxWQE=
@@ -179,3 +179,7 @@ h1:i77XRyE+h90KhlTB3tKgthMUDTs0uL6TS43dHjP1Rg0=
 20261220043349_add_library_anime_matches.sql h1:GxdAx+nkt3HQNyp27lwQNRQjln6cmvJmlwEXCJWJ+co=
 20261220050320_add_unknown_drcs.sql h1:Yld/zVDkDQy3lMXbWHYWL5cU/la/Ba0Lo6smUbyVJFY=
 20261221143741_add_recording_stopped.sql h1:JXtTIFkJzdRSPxh96G+wnckW6W99LryO/w4Zg/ltGS0=
+20261224184457_add_timeshift_pruned_chunks.sql h1:8fPfHtSwsP4uv/sHDQcN2dfC5oNyTm+bkiw+yp8mhZk=
+20261224200915_add_recording_overtime.sql h1:QWW86vXKPM2nqI8uDzN/ame2zV9quSaN/2/zSGJI2oQ=
+20261225075915_add_recordings_state_index.sql h1:ITPKoFzJ/Es3l1VU8fbwXfe5YhRN1wRBsemFTvWKX6M=
+20261226135955_rematch_offset_anime.sql h1:2CRRrP0dOSKkIkpxthHlpzoMUG1rXeq3SAwXDRat4QI=

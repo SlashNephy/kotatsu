@@ -299,17 +299,25 @@ function Integrations() {
   const saveSettings = (input: SystemSettingsInput | (() => SystemSettingsInput)) =>
     save(() =>
       gate.save(async () => {
-        await mutate<integrationsSystemSettingsMutation>(
+        const { updateSystemSettings: saved } = await mutate<integrationsSystemSettingsMutation>(
           environment,
           graphql`
             mutation integrationsSystemSettingsMutation($input: SystemSettingsInput!) {
               updateSystemSettings(input: $input) {
                 updatedAt
+                commentSources
               }
             }
           `,
           { input: typeof input === 'function' ? input() : input },
         );
+        // 読み直しが届くまでの間に実況のソースを切り替えても、前の切り替えを元に戻さないよう、保存した一覧を先に入れる。
+        environment.commitUpdate((store) => {
+          store
+            .getRoot()
+            .getLinkedRecord('systemSettings')
+            ?.setValue([...saved.commentSources], 'commentSources');
+        });
         refresh();
       }),
     );

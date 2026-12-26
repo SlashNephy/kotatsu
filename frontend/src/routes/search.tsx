@@ -4,7 +4,6 @@ import {
   Card,
   Group,
   Loader,
-  NumberInput,
   Stack,
   Switch,
   Text,
@@ -16,6 +15,7 @@ import { History, ListPlus, SearchX, Search as SearchIcon } from 'lucide-react';
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { ConditionsFields } from '../conditions/ConditionsFields';
@@ -313,13 +313,18 @@ function Search() {
       if (traversal) {
         // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
         request.current++;
+        // 戻る前に検索した条件をもう一度入力したときも、検索し直す。
+        scheduledKey.current = null;
         setLoading(null);
         setError(null);
         if (page !== null && page.key === nextKey) {
           // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
+          // 入力し直して同じ条件に戻ったときも、読んだ続きを残す。
           restoredKey.current = nextKey;
+          scheduledKey.current = nextKey;
         } else if (nextKey === key && hasConditions(nextConditions)) {
           // 条件が変わらないと、条件を見て検索する effect は走らないので、ここで検索し直す。
+          scheduledKey.current = nextKey;
           search();
         }
       }
@@ -432,15 +437,13 @@ function Search() {
                 onChange={(e) => setIncludeArchive(e.currentTarget.checked)}
               />
               {includeArchive && (
-                <NumberInput
+                <DraftNumberInput
                   aria-label={t('search.archiveDays')}
                   size="xs"
                   w={150}
                   leftSection={<History size={14} aria-hidden />}
                   value={archiveDays}
-                  onChange={(value) =>
-                    setArchiveDays(typeof value === 'number' ? value : defaultArchiveDays)
-                  }
+                  onChange={(value) => setArchiveDays(value ?? defaultArchiveDays)}
                   min={1}
                   max={3650}
                   allowDecimal={false}

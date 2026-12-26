@@ -213,10 +213,11 @@ test('スマートフォンで、ユーザーのメニューを何度でも開�
   }
 });
 
-test('スマートフォンの幅で、ヘッダーと画面が横にはみ出さない (#1879)', async ({
-  browser,
-}, testInfo) => {
-  for (const width of [360, 390, 412]) {
+// 幅ごとに分ける。1 つのテストですべての幅の画面を開くと、遅い CI ではテストの時間の上限に達する。
+for (const width of [360, 390, 412]) {
+  test(`スマートフォンの幅 (${width}px) で、ヘッダーと画面が横にはみ出さない (#1879)`, async ({
+    browser,
+  }, testInfo) => {
     // スマートフォンのブラウザは、ページが横にはみ出すとレイアウトの幅を広げる。この振る舞いは isMobile で真似る。
     const context = await browser.newContext({
       ...devices['Pixel 7'],
@@ -259,8 +260,8 @@ test('スマートフォンの幅で、ヘッダーと画面が横にはみ出�
     } finally {
       await context.close();
     }
-  }
-});
+  });
+}
 
 // ipv4 は、IPv4 アドレスの形。
 const ipv4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/;

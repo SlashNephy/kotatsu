@@ -64,7 +64,8 @@ describe('linkUpdatedPlayerSettings', () => {
     });
     const preferences = [{ key: 'kotatsu.player.keymap', value: '{}' }];
     const query = createOperationDescriptor(PreferencesSyncQueryNode, {});
-    env.commitPayload(query, { playerSettings: { preferences } });
+    const viewer = { id: 'VXNlcjox' };
+    env.commitPayload(query, { viewer, playerSettings: { preferences } });
 
     await new Promise<void>((resolve, reject) => {
       commitMutation<usePlayerSettingsMutation>(env, {
@@ -78,7 +79,7 @@ describe('linkUpdatedPlayerSettings', () => {
 
     const snapshot = env.lookup(query.fragment);
     expect(snapshot.isMissingData).toBe(false);
-    expect(snapshot.data).toEqual({ playerSettings: { preferences } });
+    expect(snapshot.data).toEqual({ viewer, playerSettings: { preferences } });
   });
 });
 

@@ -1,10 +1,37 @@
 import { act, cleanup, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createDemoEnvironment, createFailingEnvironment, renderRoute } from '../../../test/route';
+import { saveCaptionTrack } from '../../../yunomi/captionTrack';
 import { Route } from './$recordingId';
 
+// device は、テストごとに変える端末の能力。convert は、ブラウザの中で変換する経路を使えるか。
+const device = vi.hoisted(() => ({ convert: false }));
+
+// jsdom には MediaSource がないので、変換できる端末としても振る舞えるようにする。
+vi.mock('../../../yunomi/capabilities', () => ({
+  detectCapabilities: () => ({
+    convert: device.convert,
+    hls: false,
+    hevc: false,
+    hevcUhd: false,
+    decode: false,
+  }),
+}));
+// TsPlayer は jsdom で動かないので、放送の字幕を重ねるかどうかと、映像に重ねるものだけを描く部品に置き換える。
+vi.mock('../../../yunomi/TsPlayer', () => ({
+  TsPlayer: ({ captions, underlay }: { captions: boolean; underlay?: ReactNode }) => (
+    <>
+      <p>{captions ? '放送の字幕を重ねる' : '放送の字幕を重ねない'}</p>
+      {underlay}
+    </>
+  ),
+}));
+
 afterEach(() => {
+  device.convert = false;
+  localStorage.clear();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -59,5 +86,61 @@ describe('recordings PlayPage', () => {
     const guide = await screen.findByRole('radio', { name: '番組表' });
 
     expect((guide as HTMLInputElement).checked).toBe(true);
+  });
+
+  // 自動生成の字幕がないまま放送の字幕も止めると、字幕が何も出なくなる (設計書 7.4、#3067)。
+  test.each([
+    {
+      name: '自動生成した字幕がまだなければ、放送の字幕を重ねる',
+      count: 0,
+      want: '放送の字幕を重ねる',
+    },
+    {
+      name: '自動生成した字幕があれば、放送の字幕を重ねない',
+      count: 1,
+      want: '放送の字幕を重ねない',
+    },
+  ])('字幕の種類が「自動生成」でも、$name', { timeout: 20000 }, async ({ count, want }) => {
+    device.convert = true;
+    saveCaptionTrack(localStorage, 'auto');
+    let recordingId = '';
+    const environment = createDemoEnvironment((root) => {
+      const { recordings, node } = root as {
+        recordings: (args: { first: number }) => {
+          edges: { node: { id: string; service: { videoFormat: string } } }[];
+        };
+        node: (args: { id: string }) => object;
+      };
+      // 4K の録画は別のプレイヤーで再生する。デモの録画の並びは時刻で変わり、先頭が 4K のこともあるので、除いて選ぶ。
+      recordingId = recordings({ first: 25 }).edges.find(
+        ({ node }) => node.service.videoFormat !== 'UHD',
+      )!.node.id;
+
+      return {
+        node: (args: { id: string }) => ({
+          ...node(args),
+          autoCaptions: Array.from({ length: count }, () => ({
+            from: '2026-11-11T00:00:00+09:00',
+            to: '2026-11-11T00:00:05+09:00',
+            text: '字幕',
+          })),
+          autoCaptionsStatus: {
+            state: count === 0 ? 'RUNNING' : 'GENERATED',
+            generatedAt: null,
+            model: null,
+            count,
+            progress: null,
+          },
+        }),
+      };
+    });
+    await renderRoute(
+      Route,
+      '/play/recording/$recordingId',
+      `/play/recording/${encodeURIComponent(recordingId)}`,
+      environment,
+    );
+
+    expect(await screen.findByText(want)).toBeTruthy();
   });
 });

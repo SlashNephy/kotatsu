@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Box } from '@mantine/core';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { demoStreamURL } from '../../demo/streamURL';
@@ -162,21 +162,34 @@ export const TimeshiftMoreActions: Story = {
   play: openMoreActions,
 };
 
+// clickControl は、操作バーのボタンを押す。操作バーは、しばらく操作がないと隠れて押せなくなるので、
+// 視聴者と同じく、映像の上でマウスを動かして出してから押す。
+async function clickControl(canvasElement: HTMLElement, button: HTMLElement) {
+  await userEvent.hover(canvasElement.querySelector('video')!);
+  await waitFor(() => expect(getComputedStyle(button).pointerEvents).not.toBe('none'));
+  await userEvent.click(button);
+}
+
 // タイムシフトで、ライブの端より後ろを見ているとき (一時停止してさかのぼった)。
 export const TimeshiftBehind: Story = {
   args: { overrides: timeshift },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     // 一時停止のボタンは、映像を読み込んでから出るので、長めに待つ。
-    await userEvent.click(
+    await clickControl(
+      canvasElement,
       await canvas.findByRole('button', { name: '一時停止' }, { timeout: 20_000 }),
     );
   },
 };
 
-// データ放送を出しているとき。
+// データ放送を出しているとき。右の枠にリモコンを開く。データ放送のボタンは、映像が tenban の配信の URL のときだけ出るので、その形の URL に替える。
+// Storybook には tenban がないので、映像とデータ放送は届かず、リモコンのボタンは押せないままになる。
 export const DataBroadcast: Story = {
-  play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: /データ放送/ }));
+  args: { overrides: nodeWith(service, { streamUrl: '/internal/streams/services/1024' }) },
+  play: async ({ canvas, canvasElement }) => {
+    await clickControl(canvasElement, await canvas.findByRole('button', { name: 'データ放送' }));
+    await userEvent.click(await canvas.findByRole('radio', { name: 'リモコン' }));
+    await canvas.findByRole('group', { name: 'リモコン' });
   },
 };
 

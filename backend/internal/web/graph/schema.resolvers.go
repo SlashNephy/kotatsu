@@ -2,7 +2,6 @@ package graph
 
 import (
 	"context"
-	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -48,37 +47,7 @@ func (r *queryResolver) TimeZone(ctx context.Context) (string, error) {
 	return r.location.String(), nil
 }
 
-// Heartbeat is the resolver for the heartbeat field.
-func (r *subscriptionResolver) Heartbeat(ctx context.Context) (<-chan *time.Time, error) {
-	ch := make(chan *time.Time, 1)
-	go func() {
-		defer close(ch)
-		ticker := time.NewTicker(r.heartbeatInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case ch <- new(r.clock.Now()):
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-
-	return ch, nil
-}
-
 // Query returns generated.QueryResolver implementation.
 func (r *Resolver) Query() generated.QueryResolver { return &queryResolver{r} }
 
-// Subscription returns generated.SubscriptionResolver implementation.
-func (r *Resolver) Subscription() generated.SubscriptionResolver { return &subscriptionResolver{r} }
-
-type (
-	queryResolver        struct{ *Resolver }
-	subscriptionResolver struct{ *Resolver }
-)
+type queryResolver struct{ *Resolver }

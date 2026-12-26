@@ -84,6 +84,76 @@ describe('予約の一覧', () => {
     expect(screen.queryByRole('dialog', { name: '録画を中止' })).toBeNull();
   });
 
+  test('ルールにも一致する手動予約を削除すると、一覧に、無効の予約として残す', async () => {
+    const now = Date.now();
+    const executor = createExecutor(createRootValue(createEventHub(), now));
+    const programs = generatePrograms(now);
+    const listed = await executor.execute(
+      `query ($from: Time!, $to: Time!) {
+        reservations(from: $from, to: $to, first: 100, kinds: [RULE]) { edges { node { name startAt eventId service { id } } } }
+      }`,
+      { from: new Date(now).toISOString(), to: new Date(now + 7 * 24 * 60 * 60_000).toISOString() },
+    );
+    const target = (
+      listed.data as {
+        reservations: {
+          edges: {
+            node: { name: string; startAt: string; eventId: number; service: { id: string } };
+          }[];
+        };
+      }
+    ).reservations.edges
+      .map((edge) => edge.node)
+      .find((node) => Date.parse(node.startAt) > now)!;
+    const program = programs.find(
+      (item) => item.service.id === target.service.id && item.eventId === target.eventId,
+    )!;
+    await executor.execute(
+      'mutation ($program: ID!) { createProgramReservation(input: { program: $program }) { id } }',
+      { program: program.id },
+    );
+    const environment = new Environment({
+      network: Network.create(
+        async (request, variables) =>
+          (await executor.execute(documentText(request), variables)) as GraphQLResponse,
+      ),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/reservations', '/reservations', environment);
+    const rows = () =>
+      screen.getAllByRole('button', { name: '予約の操作' }).map((button) => rowOf(button));
+    await screen.findAllByRole('button', { name: '予約の操作' });
+    const count = rows().length;
+
+    // 削除のメニューは、手動予約の行にだけ出る。
+    let found = false;
+    for (const row of rows()) {
+      if (!row.textContent?.includes(target.name) || row.dataset.disabled !== undefined) {
+        continue;
+      }
+      fireEvent.click(within(row).getByRole('button', { name: '予約の操作' }));
+      await screen.findByRole('menuitem', { name: '無効にする' });
+      const remove = screen.queryByRole('menuitem', { name: '削除' });
+      if (remove !== null) {
+        fireEvent.click(remove);
+        found = true;
+        break;
+      }
+      fireEvent.click(within(row).getByRole('button', { name: '予約の操作' }));
+      await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    }
+    expect(found).toBe(true);
+    const disabled = rows().filter((row) => row.dataset.disabled === 'true').length;
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(rows().filter((row) => row.dataset.disabled === 'true')).toHaveLength(disabled + 1),
+    );
+    expect(rows()).toHaveLength(count);
+  });
+
   test('行を個別に無効にした後に、まとめて有効にすると、その行も有効の表示になる (#1425)', async () => {
     await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment());
     const actions = await screen.findAllByRole('button', { name: '予約の操作' });
@@ -150,6 +220,56 @@ describe('予約の一覧', () => {
     await loadMore();
 
     expect(lastRow().dataset.disabled).toBeUndefined();
+  });
+
+  test('続きを読み込む間に無効にした続きの予約は、読み込んだ後も無効の表示のまま出す', async () => {
+    // 3 ページ目 (1 ページは 25 件) まであるよう、デモの予約を 60 件足す。3 ページ目は、release を呼ぶまで待たせる。
+    const now = Date.now();
+    const executor = createExecutor(createRootValue(createEventHub(), now));
+    const programs = generatePrograms(now)
+      .filter((item) => item.start > now + 60 * 60_000)
+      .slice(0, 60);
+    for (const program of programs) {
+      await executor.execute(
+        'mutation ($program: ID!) { createProgramReservation(input: { program: $program }) { id } }',
+        { program: program.id },
+      );
+    }
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let loads = 0;
+    const environment = new Environment({
+      network: Network.create(async (request, variables) => {
+        if (request.name === 'reservationsQuery' && variables.after != null && ++loads === 2) {
+          await held;
+        }
+
+        return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
+      }),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/reservations', '/reservations', environment);
+    const menus = () => screen.getAllByRole('button', { name: '予約の操作' });
+    const first = (await screen.findAllByRole('button', { name: '予約の操作' })).length;
+    fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() => expect(menus().length).toBeGreaterThan(first));
+    const second = menus().length;
+    // デモには、同じエピソードを録画済みで無効にした予約があり、時刻によって 2 ページ目に入るので、有効な予約を選ぶ。
+    const index = menus().findLastIndex((button) => rowOf(button).dataset.disabled === undefined);
+    expect(index).toBeGreaterThanOrEqual(first);
+    const row = () => rowOf(menus()[index]!);
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() => expect(loads).toBe(2));
+    fireEvent.click(menus()[index]!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
+    await waitFor(() => expect(row().dataset.disabled).toBe('true'));
+
+    await act(async () => release());
+    await waitFor(() => expect(menus().length).toBeGreaterThan(second));
+    expect(row().dataset.disabled).toBe('true');
   });
 
   test('まとめての操作は絞り込みで隠れた、選んだ予約には及ばない (#2339)', async () => {

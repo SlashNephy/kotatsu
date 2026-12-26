@@ -1,9 +1,12 @@
 -- name: GetBackupSettings :one
 SELECT recipients, interval_hours, generations, updated_at FROM backup_settings WHERE id = 1;
 
--- name: LockBackupSettings :exec
--- 設定を読んでから書き終えるまでに、ほかの変更が割り込んで、互いの変更を消さないようにする。一度も変えていなければ行がないので、行のロックは使えない。
-SELECT pg_advisory_xact_lock(hashtext('kotatsu.backup_settings'));
+-- name: LockBackupSettings :one
+-- 行がなければ既定値で作り、行をロックする。同時に変えても、片方の変更を失わない。
+INSERT INTO backup_settings (id, recipients, interval_hours, generations, updated_at)
+VALUES (1, '{}', @interval_hours, @generations, @now)
+ON CONFLICT (id) DO UPDATE SET id = backup_settings.id
+RETURNING recipients, interval_hours, generations, updated_at;
 
 -- name: SaveBackupSettings :exec
 INSERT INTO backup_settings (id, recipients, interval_hours, generations, updated_at)

@@ -97,10 +97,7 @@ func RemoveRecipient(ctx context.Context, db Beginner, recorder audit.Recorder, 
 // 同時に変える操作は 1 つずつ行い、互いの変更を消さないようにする。
 func changeSettings(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor, now time.Time, change func(*Settings) bool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if err := sqlc.New(tx).LockBackupSettings(ctx); err != nil {
-			return fmt.Errorf("failed to lock the backup settings: %w", err)
-		}
-		settings, err := LoadSettings(ctx, tx)
+		settings, err := lockSettings(ctx, tx, now)
 		if err != nil {
 			return err
 		}
@@ -126,6 +123,18 @@ func changeSettings(ctx context.Context, db Beginner, recorder audit.Recorder, a
 			SourceIP: netip.Addr{}, UserAgent: "",
 		})
 	})
+}
+
+// lockSettings は、定期のバックアップの設定を、トランザクション tx が終わるまでロックして読む。一度も変えていなければ、既定値で作る。
+func lockSettings(ctx context.Context, tx pgx.Tx, now time.Time) (*Settings, error) {
+	row, err := sqlc.New(tx).LockBackupSettings(ctx, sqlc.LockBackupSettingsParams{
+		IntervalHours: DefaultIntervalHours, Generations: DefaultGenerations, Now: now,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock the backup settings: %w", err)
+	}
+
+	return &Settings{Recipients: row.Recipients, IntervalHours: int(row.IntervalHours), Generations: int(row.Generations), UpdatedAt: &row.UpdatedAt}, nil
 }
 
 // RequestManual は、今すぐバックアップを作成するジョブを入れ、actor の操作として監査ログに残す (#1926)。

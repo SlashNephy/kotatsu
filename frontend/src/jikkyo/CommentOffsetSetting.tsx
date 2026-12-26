@@ -1,7 +1,7 @@
-import { NumberInput } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 
 import { InfoField } from '../futon';
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { AutoSaveNumberInput } from '../settings/AutoSaveFields';
 import { commentOffsetStepMs, maxCommentOffsetMs, useCommentOffset } from './commentOffset';
 
@@ -43,12 +43,12 @@ export function CommentOffsetSetting({ onSaved }: { onSaved?: () => void }) {
   }
 
   return (
-    <NumberInput
+    <DraftNumberInput
       {...props}
       label={label}
       description={description}
       value={ms / 1_000}
-      onChange={(value) => setMs((typeof value === 'number' ? value : Number(value) || 0) * 1_000)}
+      onChange={(value) => setMs((value ?? 0) * 1_000)}
     />
   );
 }

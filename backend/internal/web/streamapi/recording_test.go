@@ -123,7 +123,6 @@ func (f *recordingFixture) recording(t *testing.T, state string) uuid.UUID {
 func (f *recordingFixture) segment(t *testing.T, recordingID uuid.UUID, name string, data []byte, offset time.Duration, open bool) uuid.UUID {
 	t.Helper()
 
-	require.NoError(t, os.WriteFile(filepath.Join(f.dir, name), data, 0o600))
 	var index bytes.Buffer
 	writer, err := ts.NewIndexWriter(&index)
 	require.NoError(t, err)
@@ -134,18 +133,33 @@ func (f *recordingFixture) segment(t *testing.T, recordingID uuid.UUID, name str
 	indexLocation := kago.IndexLocation(segmentID)
 	require.NoError(t, os.MkdirAll(filepath.Join(f.dir, segmentID.String()), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, indexLocation.Path), index.Bytes(), 0o600))
+	f.insertSegment(t, recordingID, segmentID, name, data, offset, open)
 
+	return segmentID
+}
+
+// unindexedSegment は書き終えた data のセグメントを、インデックスを作れなかった録画ファイルとして置く。
+// 流している間に足したセグメントは、DB に足した直後に読まれることがある。後からインデックスを消すのでは間に合わない。
+func (f *recordingFixture) unindexedSegment(t *testing.T, recordingID uuid.UUID, name string, data []byte, offset time.Duration) {
+	t.Helper()
+
+	f.insertSegment(t, recordingID, id.New(), name, data, offset, false)
+}
+
+// insertSegment は data をファイルに書いてから、録画ファイルの行を作る。インデックスのファイルは呼ぶ前に置いておく。
+func (f *recordingFixture) insertSegment(t *testing.T, recordingID, segmentID uuid.UUID, name string, data []byte, offset time.Duration, open bool) {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, name), data, 0o600))
 	startedAt := f.startedAt.Add(offset)
 	var endedAt *time.Time
 	if !open {
 		endedAt = new(startedAt.Add(time.Minute))
 	}
-	_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
 		VALUES ($1, $2, 'segment', $3, $4, 0, $5, $6, $5)`,
 		segmentID, recordingID, poolID, name, startedAt, endedAt)
 	require.NoError(t, err)
-
-	return segmentID
 }
 
 // fetched は、取得した応答。
@@ -636,6 +650,7 @@ func TestRecordingHandlerEndsWhenSegmentClosesShort(t *testing.T) {
 func TestRecordingHandlerErrors(t *testing.T) {
 	t.Parallel()
 
+	const invalidStart = "start must be a non-negative number of seconds"
 	tests := []struct {
 		name       string
 		pools      map[string]string
@@ -649,11 +664,15 @@ func TestRecordingHandlerErrors(t *testing.T) {
 		{name: "セグメントがない", recording: true, segment: false, wantStatus: http.StatusNotFound, wantBody: "the recording has no segment to play"},
 		{
 			name: "開始位置が負", recording: true, segment: true, query: "?start=-1",
-			wantStatus: http.StatusBadRequest, wantBody: "start must be a non-negative number of seconds",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
 		},
 		{
 			name: "開始位置が数でない", recording: true, segment: true, query: "?start=NaN",
-			wantStatus: http.StatusBadRequest, wantBody: "start must be a non-negative number of seconds",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
+		},
+		{
+			name: "開始位置が上限を超える", recording: true, segment: true, query: "?start=86400.1",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
 		},
 		{
 			name: "プールをマウントしていない", pools: map[string]string{"sub": os.TempDir()}, recording: true, segment: true,
@@ -789,8 +808,7 @@ func TestRecordingHandlerFollowsUnindexedSegment(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// 流している間に、インデックスを作れなかったセグメントと、その後のセグメントを書き終え、録画が終わる。
-	unindexed := f.segment(t, recordingID, "b.m2ts", data[second:third], 2*time.Minute, false)
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dir, unindexed.String())))
+	f.unindexedSegment(t, recordingID, "b.m2ts", data[second:third], 2*time.Minute)
 	f.segment(t, recordingID, "c.m2ts", data[third:], 4*time.Minute, false)
 	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET state = 'completed' WHERE id = $1", recordingID)
 	require.NoError(t, err)

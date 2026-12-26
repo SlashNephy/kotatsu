@@ -39,10 +39,11 @@
 
 ツールとタスクは、mise の monorepo の構成で、ルートと `backend/`、`frontend/` の `mise.toml` に分けています。
 
-- `backend/` と `frontend/` のタスクは、`mise run //backend:test` や `mise run //frontend:check` のように呼びます。ルートのタスクは `mise run build` のように呼びます。
+- `backend/` と `frontend/` のタスクは、`mise run //backend:test` や `mise run //frontend:test` のように呼びます。ルートのタスクは `mise run build` のように呼びます。
 - `mise install` は、そのディレクトリの `mise.toml` のツールだけを入れます。`backend/` のツールは `mise -C backend install` で入れます。
 
-- リポジトリの決まりの検査は、`mise run check` でまとめて流せます。コミットした変更を `origin/main` と比較します。機械で判定できる決まりを増やすときは、`scripts/checks/` に検査を足します（[docs/testing.md](docs/testing.md) の「決まりの検査」）。
+- push の前に、`mise run check` を流します。`origin/main` から変えたファイルに関わる検査（決まり、生成物、lint、型、テスト、ビルド）をまとめて流します（[docs/testing.md](docs/testing.md) の「手元でまとめて流す検査」）。
+- リポジトリの決まりの検査だけなら、`mise run check:rules` で流せます。コミットした変更を `origin/main` と比較します。機械で判定できる決まりを増やすときは、`scripts/checks/` に検査を足します（[docs/testing.md](docs/testing.md) の「決まりの検査」）。
 
 ## テスト
 

@@ -2199,6 +2199,10 @@
       "checkedAt": "最後に確認した日時 {{at}}",
       "tuners": "チューナー",
       "noTuners": "チューナーの情報がありません",
+      "tunerName": "名前",
+      "tunerTypes": "放送波",
+      "tunerPhysical": "物理",
+      "poolMinFreeConfirmTitle": "容量の閾値を変更",
       "tunerUnavailable": "利用不可",
       "tunerRemote": "リモート",
       "tunerFault": "故障",
@@ -2277,11 +2281,7 @@
       "channelTypeEnabled": "使う",
       "channelTypeEnabledOf": "{{type}} を使う",
       "channelTypesDescription": "使わない放送波の放送局は、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。",
-      "typeSeparator": "・",
-      "tunerName": "名前",
-      "tunerTypes": "放送波",
-      "tunerPhysical": "物理",
-      "poolMinFreeConfirmTitle": "容量の閾値を変更"
+      "typeSeparator": "・"
     },
     "users": {
       "title": "ユーザー",
@@ -3141,8 +3141,10 @@
     "unknownSeries": "作品名を取得していません",
     "overridden": "管理者が指定",
     "attributionNote": "作品とエピソードの情報は、TMDBから取得しています",
+    "unlinked": "TMDBの作品に結びついていません",
     "override": {
       "button": "作品を変更",
+      "decide": "作品を決める",
       "help": "番組名から読んだ作品名の番組を、すべてこの作品に結びつけます。反映は次の照合を待ちます。",
       "series": "TMDBの作品のIDかURL",
       "invalid": "TMDBの作品のIDかURLとして読めません。IDか、/tv/の後に数字のあるURLを入力してください",

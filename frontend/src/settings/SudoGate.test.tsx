@@ -24,7 +24,7 @@ afterEach(() => {
 
 // renderInAct は、use で待つ部品を描く。await した act の中で描かないと、待った後の描き直しが進まない。
 const renderInAct = (node: ReactNode) =>
-  act(async () => void render(<MantineProvider>{node}</MantineProvider>));
+  act(async () => void render(<MantineProvider env="test">{node}</MantineProvider>));
 
 const renderGate = () =>
   renderInAct(

@@ -76,7 +76,7 @@ jobs:
             mysql: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea # renovate: oldest
             mariadb: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8 # renovate: oldest
           - db: latest
-            postgres: postgres:18@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42 # renovate: latest
+            postgres: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 # renovate: latest
             mysql: mysql:26.10@sha256:3819b2b23835c4a73c8b022fafc33c8095c0f81c929a8b7a84613d2fba6c52f5 # renovate: latest
             mariadb: mariadb:13.1@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c # renovate: latest
     services:
@@ -84,6 +84,9 @@ jobs:
         image: ${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: postgres
+          # DB を使うテストをすべて流すと、4 コアでも、同時に使う接続が既定の上限の 100 を超えることがある。
+          # services のコンテナには postgres の起動の引数を渡せないので、initdb で設定に書く。
+          POSTGRES_INITDB_ARGS: -c max_connections=300
         ports:
           - 5432:5432
         options: >-
@@ -397,6 +400,8 @@ jobs:
       - run: mise run //backend:generate
       # 生成物や未生成のマイグレーションがあれば、新しいファイルも含めて差分として検出する。
       - run: git add -N . && git diff --exit-code
+      # 設計書 付録 A の既定値が、実装の既定値と食い違っていないかを確認する (#2960)。
+      - run: mise run //backend:check:defaults
 
   # フロントエンド (設計書 10.1)。整形、lint、型検査、Vitest、Storybook のビルドと表示の検査、E2E テストを行う。
   # ルーティングと Relay の定義はビルドで生成するので、コミットしたものと食い違っていないかも確認する。
@@ -410,7 +415,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
-      - run: mise run //frontend:check
+      - run: mise run //frontend:lint
       # Vitest はカバレッジを計測して流す。合計はジョブの要約に、HTML の報告は成果物に残す。
       - run: mise run //frontend:test:coverage
       - if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
@@ -430,7 +435,7 @@ jobs:
       # Playwright のブラウザは、frontend/package.json で固定した @playwright/test のバージョンに合わせて入れる。
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: frontend
-      # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないことを検査する (#2967)。
+      # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないこと (#2967) と、Story の play を最後まで実行できることを検査する。
       - run: mise run //frontend:storybook:layout
       - run: mise run //frontend:e2e
 
@@ -677,7 +682,7 @@ jobs:
           retention-days: 7
       - if: github.event_name == 'push'
         id: app-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ vars.KOTATSU_BOT_CLIENT_ID }}
           private-key: ${{ secrets.KOTATSU_BOT_PRIVATE_KEY }}

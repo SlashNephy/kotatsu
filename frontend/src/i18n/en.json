@@ -2290,6 +2290,10 @@
       "checkedAt": "Last checked {{at}}",
       "tuners": "Tuners",
       "noTuners": "No tuner information",
+      "tunerName": "Name",
+      "tunerTypes": "Channel types",
+      "tunerPhysical": "Physical",
+      "poolMinFreeConfirmTitle": "Change the free space threshold",
       "tunerUnavailable": "Unavailable",
       "tunerRemote": "Remote",
       "tunerFault": "Fault",
@@ -2368,11 +2372,7 @@
       "channelTypeEnabled": "Use",
       "channelTypeEnabledOf": "Use {{type}}",
       "channelTypesDescription": "Channels of unused channel types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue.",
-      "typeSeparator": ", ",
-      "tunerName": "Name",
-      "tunerTypes": "Channel types",
-      "tunerPhysical": "Physical",
-      "poolMinFreeConfirmTitle": "Change the free space threshold"
+      "typeSeparator": ", "
     },
     "users": {
       "title": "Users",
@@ -3238,8 +3238,10 @@
     "unknownSeries": "Series name not fetched yet",
     "overridden": "Set by an administrator",
     "attributionNote": "Series and episode data is provided by TMDB",
+    "unlinked": "Not linked to a TMDB series",
     "override": {
       "button": "Fix series",
+      "decide": "Choose series",
       "help": "Links every program with the same title to this series. It takes effect at the next matching run.",
       "series": "TMDB series ID or URL",
       "invalid": "Not a valid TMDB series ID or URL. Enter an ID or a URL with a number after /tv/",

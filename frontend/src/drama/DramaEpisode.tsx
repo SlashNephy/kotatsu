@@ -173,9 +173,10 @@ export function DramaEpisode({
         </MoreMenu>
         {canOverride && (
           <DramaOverrideDialog
+            title={t('drama.override.button')}
             opened={overriding}
             programName={programName}
-            overridden={episode.seriesSource === 'OVERRIDE'}
+            resettable={episode.seriesSource === 'OVERRIDE'}
             onClose={() => setOverriding(false)}
           />
         )}
@@ -188,6 +189,56 @@ export function DramaEpisode({
         />
       )}
     </Stack>
+  );
+}
+
+// dramaGenre は、照合する番組の最初のジャンルの大分類。minMatchedMs より短い番組は、作品に結びつけない (設計書 3.9)。
+const dramaGenre = 0x3;
+const minMatchedMs = 10 * 60_000;
+
+// isDramaMatchTarget は、番組が、TMDB の作品との照合の対象かどうかを返す。アーカイブに移した番組は、照合し直さない。
+// 宣伝や総集編のマークで照合から外れる番組は、ここでは見分けない。
+export function isDramaMatchTarget(program: {
+  readonly archived: boolean;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly endUndecided: boolean;
+  readonly genres: readonly { readonly lv1: number }[];
+  readonly dramaTitleKey: string;
+}): boolean {
+  return (
+    !program.archived &&
+    program.genres[0]?.lv1 === dramaGenre &&
+    program.dramaTitleKey !== '' &&
+    (program.endUndecided ||
+      Date.parse(program.endAt) - Date.parse(program.startAt) >= minMatchedMs)
+  );
+}
+
+// DramaUnlinked は、作品に結びつかなかった番組に、管理者が作品を決める操作を出す (#3065、設計書 3.9)。
+// 検索で見つからなかったのか、結びつけないと決めたのかは分からないので、決めたことを消す操作をいつも置く。
+export function DramaUnlinked({ programName }: { programName: string }) {
+  const { t } = useTranslation();
+  const [deciding, setDeciding] = useState(false);
+
+  return (
+    <Group justify="space-between" wrap="nowrap" gap="xs" data-testid="drama-unlinked">
+      <Text size="sm" c="dimmed">
+        {t('drama.unlinked')}
+      </Text>
+      <MoreMenu name={programName}>
+        <Menu.Item leftSection={<Pencil size={16} aria-hidden />} onClick={() => setDeciding(true)}>
+          {t('drama.override.decide')}
+        </Menu.Item>
+      </MoreMenu>
+      <DramaOverrideDialog
+        title={t('drama.override.decide')}
+        opened={deciding}
+        programName={programName}
+        resettable
+        onClose={() => setDeciding(false)}
+      />
+    </Group>
   );
 }
 
@@ -230,18 +281,20 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
   );
 }
 
-// DramaOverrideDialog は、管理者が、番組名から読んだ作品名の TMDB の作品を直すダイアログ (#1651)。
-// 直すと、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
-// overridden は、管理者が作品を指定しているかどうか。指定していれば、検索に戻せる。
+// DramaOverrideDialog は、管理者が、番組名から読んだ作品名の TMDB の作品を決めるダイアログ (#1651)。title は、開いたメニューの項目と同じ文言。
+// 決めると、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
+// resettable なら、決めたことを消して検索に戻す操作も置く。
 function DramaOverrideDialog({
+  title,
   opened,
   programName,
-  overridden,
+  resettable,
   onClose,
 }: {
+  title: string;
   opened: boolean;
   programName: string;
-  overridden: boolean;
+  resettable: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -286,7 +339,7 @@ function DramaOverrideDialog({
   };
 
   return (
-    <Modal opened={opened} onClose={close} title={t('drama.override.button')}>
+    <Modal opened={opened} onClose={close} title={title}>
       <form onSubmit={submit}>
         <Stack>
           <Text size="sm">{t('drama.override.help')}</Text>
@@ -304,7 +357,7 @@ function DramaOverrideDialog({
             </Text>
           )}
           <Group justify="flex-end">
-            {overridden && (
+            {resettable && (
               <Button variant="default" disabled={busy} onClick={() => void save({ reset: true })}>
                 {t('drama.override.reset')}
               </Button>
