@@ -294,7 +294,7 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	if err := w.encode(ctx, encoder, opened, preset, plan.fields, partial, w.reporter(ctx, logger, job, est)); err != nil {
 		return err
 	}
-	created, err := place(partial, out.path, out.ours)
+	created, err := place(os.Link, partial, out.path, out.ours)
 	if err != nil {
 		return err
 	}
@@ -506,8 +506,9 @@ func isRecordingDeleted(err error) bool {
 
 // place は、書き終えた partial を out に置き、out を新しく作ったかを返す。
 // 前に変換した MP4 (ours) なら置き換える。そうでなければ、置いている間にほかのファイルが現れても上書きしないよう、
-// ハードリンクで、まだないときだけ置く。
-func place(partial, out string, ours bool) (bool, error) {
+// ハードリンクで、まだないときだけ置く。ハードリンクを作れないファイルシステムでは、確認してから名前を変えて置く。
+// link は、ハードリンクを作る関数 (os.Link)。テストでは差し替える。
+func place(link func(oldname, newname string) error, partial, out string, ours bool) (bool, error) {
 	if ours {
 		if err := os.Rename(partial, out); err != nil {
 			return false, fmt.Errorf("failed to move the transcoded file: %w", err)
@@ -515,9 +516,20 @@ func place(partial, out string, ours bool) (bool, error) {
 
 		return false, nil
 	}
-	if err := os.Link(partial, out); errors.Is(err, os.ErrExist) {
-		return false, river.JobCancel(fmt.Errorf("%w: %s", errPathTaken, out))
-	} else if err != nil {
+	errTaken := river.JobCancel(fmt.Errorf("%w: %s", errPathTaken, out))
+	err := link(partial, out)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, os.ErrExist):
+		return false, errTaken
+	}
+	if _, err := os.Lstat(out); err == nil {
+		return false, errTaken
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("failed to check the output path: %w", err)
+	}
+	if err := os.Rename(partial, out); err != nil {
 		return false, fmt.Errorf("failed to move the transcoded file: %w", err)
 	}
 
