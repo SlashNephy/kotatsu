@@ -272,21 +272,15 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 		if err != nil {
 			return err
 		}
-		verified := verification.OK
-		if verified {
-			// 検証には時間がかかるので、ユーザーの行は検証した後にロックする。検証している間にパスワードを設定されたか、
-			// ユーザーを無効にされていれば、パスワードを間違えたときと同じく扱う。
-			// ロックした後に始まった設定と無効化は、この Challenge がコミットされるのを待ってから、Challenge を消す。
-			user, err = q.GetUserForUpdate(ctx, user.ID)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("failed to lock the user: %w", err)
+		if verification.OK {
+			verification, err = reverifyPassword(ctx, tx, &user, secret, verification)
+			if err != nil {
+				return err
 			}
-			current := loginPasswordHash(&user)
-			verified = current != nil && *current == *hash
-			hash = current
+			hash = loginPasswordHash(&user)
 		}
 
-		if !verified {
+		if !verification.OK {
 			var userID *uuid.UUID
 			if hash != nil {
 				userID = &user.ID
@@ -317,6 +311,34 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 	}
 
 	return token, challenge, nil
+}
+
+// reverifyPassword は、verification で確認できたユーザーの行をロックして user に読み直し、今も同じ結果になるかを確認する。
+//
+// 検証には時間がかかるので、ユーザーの行は検証した後にロックする。検証している間にパスワードを設定されたか、
+// ユーザーを無効にされていれば、パスワードを間違えたときと同じく扱う。
+// ロックした後に始まった設定と無効化は、Challenge がコミットされるのを待ってから、Challenge を消す。
+//
+// ハッシュだけが変わっていれば、変わった後のハッシュで検証し直す。ほかの端末からのログインが、同じパスワードのハッシュを
+// 作り直しただけのときに、正しいパスワードを拒まないためである。ロックしたまま検証するのは、このときだけである。
+func reverifyPassword(
+	ctx context.Context, tx pgx.Tx, user *sqlc.User, secret string, verification *password.Verification,
+) (*password.Verification, error) {
+	verified := *user.PasswordHash
+	locked, err := sqlc.New(tx).GetUserForUpdate(ctx, user.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to lock the user: %w", err)
+	}
+	*user = locked
+	current := loginPasswordHash(user)
+	if current == nil {
+		return &password.Verification{OK: false, NeedsRehash: false}, nil
+	}
+	if *current == verified {
+		return verification, nil
+	}
+
+	return verifyPassword(secret, current)
 }
 
 // loginPasswordHash は、ログインで確認するパスワードのハッシュを返す。ユーザーが無効か、パスワードを持たなければ nil を返す。

@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -406,4 +407,29 @@ func TestLoginOverlapsDisable(t *testing.T) {
 		_, err = auth.NewSessions(&auth.SessionsOptions{Clock: f.clock}).Authenticate(t.Context(), f.db, result.Token)
 		require.ErrorIs(t, err, auth.ErrSessionInvalid)
 	})
+}
+
+// TestPasswordLoginOverlapsRehash は、パスワードの確認の途中で、ほかの端末からのログインがハッシュを作り直しても、
+// 正しいパスワードのログインを拒まず、失敗にも数えないことを確認する。
+func TestPasswordLoginOverlapsRehash(t *testing.T) {
+	t.Parallel()
+
+	f := newLoginFixture(t)
+	_, err := f.db.Exec(t.Context(), "UPDATE users SET password_hash = $1 WHERE id = $2", oldHash(loginPhrase), f.user.ID)
+	require.NoError(t, err)
+	other := *f.client
+	other.SourceIP = netip.MustParseAddr("192.168.1.11")
+	db := newOverlapDB(t, f.db, "GetUserByUsername", func() error {
+		_, _, err := f.logins.Password(t.Context(), f.db, loginName, loginPhrase, &other)
+
+		return err
+	})
+
+	token, _, err := f.logins.Password(t.Context(), db, loginName, loginPhrase, f.client)
+	require.NoError(t, db.result())
+	require.NoError(t, err)
+	_, err = f.logins.BeginEnrollment(t.Context(), f.db, token)
+	require.NoError(t, err)
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles"))
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'user.password_verified' AND summary->>'rehashed' = 'true'"))
 }
