@@ -469,6 +469,29 @@ func TestResolveUnnumberedNeighbors(t *testing.T) {
 			target:   item{name: work + " #1~#3", anime: anime(100, 13)},
 		},
 		{
+			// 結びつきのない放送は、録画済みの期とも、録っていない期とも、番組名が同じになる。
+			name:     "another season on air with an unlinked broadcast after the first season was recorded",
+			recorded: []item{{name: work + " #1・#2", anime: anime(100, 1)}},
+			others:   []item{{name: work + " #1・#2"}},
+			target:   item{name: work + " 第1話・第2話", anime: anime(200, 1)},
+		},
+		{
+			name:     "a decimal episode of another season on air with an unlinked broadcast",
+			recorded: []item{{name: work + " 第12.5話", anime: anime(100, 12.5)}},
+			others:   []item{{name: work + " 第12.5話"}},
+			target:   item{name: work + " 第12.5話", anime: anime(200, 12.5)},
+		},
+		{
+			name:   "two seasons on air with an unlinked broadcast",
+			others: []item{{name: work + " #1・#2", anime: anime(100, 1)}, {name: work + " #1・#2"}},
+			target: item{name: work + " 第1話・第2話", anime: anime(200, 1)},
+		},
+		{
+			name:   "two seasons on air whose numbers are not readable",
+			others: []item{{name: work + " #1~#3一挙放送", anime: anime(100, 1)}},
+			target: item{name: work + " #1~#3一挙放送", anime: anime(200, 1)},
+		},
+		{
 			name:   "no number while a range and a single episode are on air",
 			others: []item{{name: work + " #1~#3"}, {name: ep4}},
 			target: item{name: work},

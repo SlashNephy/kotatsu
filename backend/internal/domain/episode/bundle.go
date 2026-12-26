@@ -51,16 +51,10 @@ func Resolve(broadcasts []*Broadcast, recorded []*Recorded) []*Decision {
 		decisions[i] = &Decision{Recorded: nil, Instead: nil}
 	}
 	known, unknown := bundleKnown(broadcasts)
+	known = splitDifferentAnime(broadcasts, known)
 	unknown = attachUnknown(broadcasts, known, unknown)
 	for _, bundle := range known {
-		if r := findRecorded(broadcasts, bundle.members, recorded); r != nil {
-			for _, i := range bundle.members {
-				decisions[i].Recorded = r
-			}
-
-			continue
-		}
-		pick(broadcasts, bundle.members, decisions)
+		pick(broadcasts, markRecorded(broadcasts, bundle.members, recorded, decisions), decisions)
 	}
 	for _, members := range bundleUnknown(broadcasts, unknown) {
 		pick(broadcasts, members, decisions)
@@ -146,6 +140,43 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 	}
 
 	return bundles, unknown
+}
+
+// splitDifferentAnime は、しょぼいカレンダーの作品か話数の違う放送が入った束を、1 本ずつに分ける。
+// 番組名が同じ別の期の放送が、結びつきのない放送を介してつながったもので、どれが同じエピソードかを決められないからである。
+func splitDifferentAnime(broadcasts []*Broadcast, bundles []*bundle) []*bundle {
+	result := make([]*bundle, 0, len(bundles))
+	for _, bu := range bundles {
+		if !hasDifferentAnime(broadcasts, bu.members) {
+			result = append(result, bu)
+
+			continue
+		}
+		for _, i := range bu.members {
+			result = append(result, &bundle{members: []int{i}})
+		}
+	}
+
+	return result
+}
+
+// hasDifferentAnime は、members の複数の話数か小数の話数を書いた放送に、しょぼいカレンダーの作品か話数の違うものがあるかどうかを返す。
+func hasDifferentAnime(broadcasts []*Broadcast, members []int) bool {
+	var first *Episode
+	for _, i := range members {
+		ep := broadcasts[i].Episode
+		if ep.irregularAnime() == nil {
+			continue
+		}
+		if first == nil {
+			first = ep
+		}
+		if differentAnime(first, ep) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // forEachCandidatePair は、エピソードの分かる放送 known のうち、Same か certainlySame で同じエピソードと判定されうる組を、1 組につき 1 回ずつ f に渡す。
@@ -278,7 +309,8 @@ func attachable(u, b *Broadcast) bool {
 
 // bundleUnknown は、残ったエピソードの分からない放送を、飾りのマークを除いて揃えた番組名ごとに分け、時間が重なるものだけをまとめる。
 // 時刻をまたいではまとめない。まとめると、毎日の「ニュース」が初回しか録れなくなる。2 本以上のグループだけを返す。
-// 間の放送を介してつながるだけで、どれかの組が重ならないグループは、まとめない。エピソードが分からないので、どれも録る。
+// 間の放送を介してつながるだけで、どれかの組が重ならないグループと、しょぼいカレンダーの作品か話数の違う放送が入ったグループは、まとめない。
+// エピソードが分からないので、どれも録る。
 func bundleUnknown(broadcasts []*Broadcast, unknown []int) [][]int {
 	byKey := map[string][]int{}
 	for _, i := range unknown {
@@ -304,7 +336,7 @@ func bundleUnknown(broadcasts []*Broadcast, unknown []int) [][]int {
 	}
 	result := [][]int{}
 	for _, members := range uf.groups(unknown) {
-		if len(members) >= 2 && allOverlap(broadcasts, members) {
+		if len(members) >= 2 && allOverlap(broadcasts, members) && !hasDifferentAnime(broadcasts, members) {
 			result = append(result, members)
 		}
 	}
@@ -327,6 +359,33 @@ func allOverlap(broadcasts []*Broadcast, members []int) bool {
 
 func overlaps(a, b *Broadcast) bool {
 	return a.StartAt.Before(b.EndAt) && b.StartAt.Before(a.EndAt)
+}
+
+// markRecorded は、束のどれかと同じエピソードを録画済みなら、束の放送を「録画済み」として外し、外さなかった放送の添字を返す。
+// 番組名が同じでも、しょぼいカレンダーの作品か話数が録画済みのエピソードと違う放送は、束のほかの放送と一緒に外さない。
+func markRecorded(broadcasts []*Broadcast, members []int, recorded []*Recorded, decisions []*Decision) []int {
+	r := findRecorded(broadcasts, members, recorded)
+	if r == nil {
+		return members
+	}
+	rest := []int{}
+	for _, i := range members {
+		ep := broadcasts[i].Episode
+		if !differentAnime(ep, r.Episode) {
+			decisions[i].Recorded = r
+
+			continue
+		}
+		// 束の中で最初に見つかった録画とは違っても、ほかの録画とは同じかもしれない。
+		if own := findRecorded(broadcasts, []int{i}, recorded); own != nil {
+			decisions[i].Recorded = own
+
+			continue
+		}
+		rest = append(rest, i)
+	}
+
+	return rest
 }
 
 // findRecorded は、束のエピソードの分かる放送のどれかと同じ、録画済みのエピソードを返す。無ければ nil。

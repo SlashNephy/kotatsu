@@ -242,17 +242,14 @@ func resolveAllPairs(broadcasts []*Broadcast, recorded []*Recorded, cov *allPair
 		decisions[i] = &Decision{Recorded: nil, Instead: nil}
 	}
 	known, unknown := bundleKnownAllPairs(broadcasts, cov)
+	known = splitDifferentAnime(broadcasts, known)
 	unknown = attachUnknownAllPairs(broadcasts, known, unknown, cov)
 	for _, bundle := range known {
-		if r := findRecorded(broadcasts, bundle.members, recorded); r != nil {
+		rest := markRecorded(broadcasts, bundle.members, recorded, decisions)
+		if len(rest) < len(bundle.members) {
 			cov.recorded++
-			for _, i := range bundle.members {
-				decisions[i].Recorded = r
-			}
-
-			continue
 		}
-		pick(broadcasts, bundle.members, decisions)
+		pick(broadcasts, rest, decisions)
 	}
 	for _, members := range bundleUnknownAllPairs(broadcasts, unknown, cov) {
 		pick(broadcasts, members, decisions)
@@ -404,6 +401,9 @@ func bundleUnknownAllPairs(broadcasts []*Broadcast, unknown []int, cov *allPairs
 		if !isCliqueAllPairs(members, adjacent) {
 			cov.unknownNotClique++
 
+			continue
+		}
+		if hasDifferentAnime(broadcasts, members) {
 			continue
 		}
 		cov.unknownBundled++

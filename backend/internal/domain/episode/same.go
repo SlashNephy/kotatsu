@@ -50,7 +50,7 @@ func summaryMatches(a, b *Episode) bool {
 // sameAnime は、両方にしょぼいカレンダーの作品と話数があれば、それで同じエピソードかを決める。2 つ目の値は、決まったかどうか。
 // 複数の話数を書いた番組名どうしは、作品か話数が違えば違うエピソードとし、同じなら決めない。番組名が同じ別の期の放送を、取り違えないためである。
 func sameAnime(a, b *Episode) (bool, bool) {
-	if a.SeveralAnime != nil && b.SeveralAnime != nil && *a.SeveralAnime != *b.SeveralAnime {
+	if differentAnime(a, b) {
 		return false, true
 	}
 	if a.Anime == nil || b.Anime == nil {
@@ -58,6 +58,25 @@ func sameAnime(a, b *Episode) (bool, bool) {
 	}
 
 	return *a.Anime == *b.Anime, true
+}
+
+// irregularAnime は、複数の話数か小数の話数を書いた番組名の放送が結びついた、しょぼいカレンダーの作品と話数を返す。なければ nil。
+func (e *Episode) irregularAnime() *Anime {
+	switch {
+	case e.Several:
+		return e.SeveralAnime
+	case e.Decimal:
+		return e.Anime
+	default:
+		return nil
+	}
+}
+
+// differentAnime は、複数の話数か小数の話数を書いた番組名どうしで、しょぼいカレンダーの作品か話数が違うかどうかを返す。
+func differentAnime(a, b *Episode) bool {
+	x, y := a.irregularAnime(), b.irregularAnime()
+
+	return x != nil && y != nil && *x != *y
 }
 
 // Same は、2 つのエピソードが同じかどうかを返す。
