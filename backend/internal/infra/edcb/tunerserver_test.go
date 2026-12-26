@@ -482,6 +482,144 @@ func TestTunerServerProgramsShareDetails(t *testing.T) {
 	}
 }
 
+// bsEvent は BS のサービスの番組。
+type bsEvent struct {
+	eid  uint16
+	name string
+	// day は、開始時刻の日 (2026 年 11 月)。
+	day uint16
+	// source は共有のイベントグループで指す番組。nil なら、何も指さない。
+	source *edcb.EventRef
+}
+
+// bsEvents は、TSID が tsid の BS のサービス sid の、EPGDB_SERVICE_EVENT_INFO を組む。
+func bsEvents(tsid, sid uint16, events ...bsEvent) payload {
+	items := make([]payload, 0, len(events))
+	for _, e := range events {
+		body := payload{}.u16(4).u16(tsid).u16(sid).u16(e.eid).u8(1)
+		for _, v := range []uint16{2026, 11, 0, e.day, 21, 0, 0, 0} {
+			body = body.u16(v)
+		}
+		body = body.u8(1).u32(1800)
+		short, group := sized(nil), sized(nil)
+		if e.name != "" {
+			short = sized(payload{}.str(e.name).str("概要"))
+		}
+		if e.source != nil {
+			ref := sized(payload{}.u16(e.source.ONID).u16(e.source.TSID).u16(e.source.SID).u16(e.source.EventID))
+			group = sized(payload{}.u8(1).append(vector(ref)))
+		}
+		body = body.append(short).append(sized(nil)).append(sized(nil)).append(sized(nil)).append(sized(nil))
+		items = append(items, sized(body.append(group).append(sized(nil)).u8(0)))
+	}
+	info := sized(payload{}.u16(4).u16(tsid).u16(sid).u8(1).u8(0).str("").str("").str("").str("").u8(1))
+
+	return sized(info.append(vector(items...)))
+}
+
+// newName は、番組が変わった後の、新しい TSID の EPG にある番組名。
+const newName = "変更後"
+
+// TestTunerServerProgramsOfMovedService は、放送波の再編で TSID が変わり、前の TSID の EPG が残っていても、
+// 番組を、EPG が先まである TSID からだけ返すことを確認する。
+// 番組の ID は TSID を含まないので、両方を返すと、同期のたびに、同じ番組の時刻と番組名が新旧で入れ替わる。
+func TestTunerServerProgramsOfMovedService(t *testing.T) {
+	t.Parallel()
+
+	const newOnlyName = "新しい番組表だけ"
+	oldEvents := bsEvents(oldTSID, 101, bsEvent{eid: 500, name: "変更前", day: 13}, bsEvent{eid: 501, name: "前の番組表だけ", day: 14})
+	newEvents := bsEvents(newTSID, 101, bsEvent{eid: 500, name: newName, day: 14}, bsEvent{eid: 502, name: newOnlyName, day: 20})
+	tests := []struct {
+		name  string
+		list  []payload
+		query *tunerserver.ProgramsQuery
+		want  map[int64]string
+	}{
+		{
+			name: "the old TSID comes first", list: []payload{oldEvents, newEvents}, query: nil,
+			want: map[int64]string{40010100500: newName, 40010100502: newOnlyName},
+		},
+		{
+			name: "the old TSID comes last", list: []payload{newEvents, oldEvents}, query: nil,
+			want: map[int64]string{40010100500: newName, 40010100502: newOnlyName},
+		},
+		{
+			name: "narrowed by event ID", list: []payload{oldEvents, newEvents}, query: &tunerserver.ProgramsQuery{NetworkID: 0, ServiceID: 0, EventID: 500},
+			want: map[int64]string{40010100500: newName},
+		},
+		{
+			// 移っていないサービスの番組は、ほかのサービスが移っていても、すべて返す。
+			name: "another service stays", list: []payload{oldEvents, bsEvents(oldTSID, 102, bsEvent{eid: 500, name: "別のサービス", day: 13}), newEvents}, query: nil,
+			want: map[int64]string{40010100500: newName, 40010100502: newOnlyName, 40010200500: "別のサービス"},
+		},
+		{
+			// 前の TSID の番組は返さないが、ほかのサービスの番組が共有で指していれば、文をコピーする元にする。
+			name: "another service shares the old event",
+			list: []payload{
+				oldEvents, newEvents,
+				bsEvents(oldTSID, 102, bsEvent{eid: 501, name: "", day: 14, source: &edcb.EventRef{ONID: 4, TSID: oldTSID, SID: 101, EventID: 501}}),
+			},
+			query: nil,
+			want:  map[int64]string{40010100500: newName, 40010100502: newOnlyName, 40010200501: "前の番組表だけ"},
+		},
+		{
+			// スキャンし直すまでは、新しい TSID がチャンネルの設定にない。その TSID の番組しかなければ、その番組を返す。
+			name: "only the new TSID", list: []payload{newEvents}, query: nil,
+			want: map[int64]string{40010100500: newName, 40010100502: newOnlyName},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newFakeServer(t, map[uint32]reply{1029: {status: 1, payload: vector(tt.list...), stream: nil, hold: false, drop: false}})
+			programs, err := edcb.NewTunerServer(s.client(t), nil).Programs(t.Context(), tt.query)
+			require.NoError(t, err)
+
+			got := make(map[int64]string, len(programs))
+			for _, p := range programs {
+				got[p.ID] = p.Name
+			}
+			assert.Equal(t, tt.want, got)
+			assert.Len(t, programs, len(tt.want), "each program is returned once")
+		})
+	}
+}
+
+// TestTunerServerProgramsOfMovedServiceByService は、サービスを絞ったときも、サービスの一覧と同じく、EPG が先まである TSID だけを取得することを確認する。
+// どちらの TSID か決められなければ、前の TSID かもしれない番組を返さず、ErrBusy を返す。
+func TestTunerServerProgramsOfMovedServiceByService(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		lasts   reply
+		wantErr error
+		want    []uint32
+	}{
+		{name: "loaded", lasts: lastStarts(100, 200), wantErr: nil, want: []uint32{1060, 1028, 1029}},
+		{name: "not loaded", lasts: reply{status: 208, payload: nil, stream: nil, hold: false, drop: false}, wantErr: edcb.ErrBusy, want: []uint32{1060, 1028}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server, s, _ := movedServer(t, movedRows(oldTSID, newTSID), tt.lasts)
+			s.replies[1029] = reply{status: 1, payload: vector(bsEvents(newTSID, 101, bsEvent{eid: 500, name: newName, day: 14})), stream: nil, hold: false, drop: false}
+			programs, err := server.Programs(t.Context(), &tunerserver.ProgramsQuery{NetworkID: 4, ServiceID: 101, EventID: 0})
+			require.ErrorIs(t, err, tt.wantErr)
+			received := s.received()
+			require.Equal(t, tt.want, commands(received))
+			if tt.wantErr != nil {
+				return
+			}
+			require.Len(t, programs, 1)
+			// 要求には新しい TSID のサービスだけを並べる。
+			assert.Equal(t, fromHex(t, "28000000040000000000000000000000"+"6500904004000000"+"0000000000000000"+"ffffffffffffff7f"), received[2].body)
+		})
+	}
+}
+
 func TestTunerServerProgramsRestoresText(t *testing.T) {
 	t.Parallel()
 
