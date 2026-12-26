@@ -813,6 +813,9 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	default:
 		// 名前は、置き換えて元のセグメントを消した後に確定させるので、置き換えは終えている。終えた後は、別の録画が同じ名前を
 		// 使い直すことがあるので、ファイルには触らない (設計書 0.7)。解析を投入する前に落ちたかもしれないので、投入だけをする。
+		if err := w.checkMoved(ctx, args); err != nil {
+			return err
+		}
 	}
 
 	// つないだファイルのインデックスと集計、画像を作り直す。解析のジョブが、終わったら画像のジョブを投入する。
@@ -876,6 +879,35 @@ func (w *FinalizeWorker) replace(ctx context.Context, args *FinalizeArgs) error 
 	return nil
 }
 
+// checkMoved は、最初のセグメントの名前が変わっているときに、つないだ一時ファイルが残っていれば errNotReplaced を返す。
+// つなぐジョブが録画ごとのロックを持つ接続を失っている間に、残っていた SettleArgs のジョブが名前を確定させると、置き換えないまま名前が変わる。
+// 成功で終えると、つないだファイルと元のセグメントが DB にないファイルとして扱われ、消されて録画の後半を失う。
+// 残っているかを確認できないときも、成功にはしない。プールの中が見えなければ待たせ、ほかの理由ならエラーを返す。
+// 大きさと更新日時を控えていないジョブでは、別の録画の一時ファイルと見分けられないので、確認しない。
+func (w *FinalizeWorker) checkMoved(ctx context.Context, args *FinalizeArgs) error {
+	if args.Joining == nil {
+		return nil
+	}
+	checker := w.store.NewChecker()
+	defer checker.Close()
+	if err := checker.Available(args.PoolID); err != nil {
+		return w.postpone(ctx, args.RecordingID, args.PoolID, err)
+	}
+	w.waits.end(args.RecordingID)
+	info, err := w.store.Stat(args.PoolID, JoiningPath(args.Path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to inspect the file being joined: %w", err)
+	}
+	if args.Joining.matches(info) {
+		return fmt.Errorf("%w: %s", errNotReplaced, args.Path)
+	}
+
+	return nil
+}
+
 // moveJoined は、つないだファイルを、最初のセグメントの名前に置き換える。
 // 録画が消されると、別の録画が同じ名前を使い直せるようになる。その録画のファイルを上書きしないよう、最初のセグメントの記録をロックし、
 // 置き換え終えるまで削除を待たせる。記録がある間は、別の録画は同じ名前を記録できない。
@@ -897,6 +929,9 @@ func (w *FinalizeWorker) moveJoined(ctx context.Context, args *FinalizeArgs) err
 		if err != nil || path != args.Path {
 			return errRecordChanged
 		}
+		if joined, err := w.joinedOrGone(ctx, args); err != nil || !joined {
+			return err
+		}
 		// 最初のセグメントのインデックスは、置き換えると合わなくなるので、先に消す。解析のジョブが作り直す。
 		index := kago.IndexLocation(args.FileID)
 		if indexPath, err := w.store.Path(index.PoolID, index.Path); err != nil {
@@ -911,6 +946,39 @@ func (w *FinalizeWorker) moveJoined(ctx context.Context, args *FinalizeArgs) err
 
 		return nil
 	})
+}
+
+// joinedOrGone は、一時ファイルがつないだときと同じ大きさか、もうないかを返す。大きさが違えば、ログに残して false を返す。
+// 置き換えた後も名前が変わらない録画では、次につなぐ途中で落ちた書きかけが、同じ名前で残ることがある。置き換えると録画を失う。
+// 最初のセグメントの記録がある間は、別の録画のファイルではないので、更新日時は比較しない。ディスクを交換してコピーすると、
+// 更新日時だけが変わり、比較すると置き換わらなくなる。大きさを控えていないジョブでは、確認せずに true を返す。
+func (w *FinalizeWorker) joinedOrGone(ctx context.Context, args *FinalizeArgs) (bool, error) {
+	if args.Joining == nil {
+		return true, nil
+	}
+	info, err := w.store.Stat(args.PoolID, JoiningPath(args.Path))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect the file being joined: %w", err)
+	}
+	if info.Size() == args.Joining.Size {
+		return true, nil
+	}
+	w.logger.WarnContext(ctx, "kept the file being joined; its size differs from that of the joined file",
+		slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", args.PoolID), slog.String("path", JoiningPath(args.Path)),
+		slog.Int64("size", info.Size()), slog.Int64("joined_size", args.Joining.Size))
+
+	return false, nil
+}
+
+// postpone は、プール poolID の中を確認できない理由 reason をログに残し、確認し直すまで待たせるエラーを返す。
+func (w *FinalizeWorker) postpone(ctx context.Context, recordingID uuid.UUID, poolID string, reason error) error {
+	w.logger.Log(ctx, w.waits.begin(recordingID), "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
+		slog.String("recording_id", recordingID.String()), slog.String("pool_id", poolID), slog.Any("error", reason))
+
+	return river.JobSnooze(unmountedSnooze)
 }
 
 // awaitPools は、つないだファイルと消すセグメントのプールの中を確認できなければ、確認できるまで一定の間隔で待たせるエラーを返す。
@@ -934,10 +1002,7 @@ func (w *FinalizeWorker) awaitPools(ctx context.Context, args *FinalizeArgs) err
 		}
 	}
 	if err != nil {
-		w.logger.Log(ctx, w.waits.begin(args.RecordingID), "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
-			slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", poolID), slog.Any("error", err))
-
-		return river.JobSnooze(unmountedSnooze)
+		return w.postpone(ctx, args.RecordingID, poolID, err)
 	}
 	w.waits.end(args.RecordingID)
 

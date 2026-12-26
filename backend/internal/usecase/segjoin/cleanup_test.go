@@ -2,7 +2,9 @@ package segjoin_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,7 +14,10 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +34,9 @@ const (
 	// missingDirectory と emptyMountPoint は、ディスクが外れたときのプールの状態の、テストでの名前。
 	missingDirectory = "ディレクトリがない"
 	emptyMountPoint  = "空のマウントポイントが残る"
+	// recordingKept と recordingDeleted は、つないだ後に録画が残っているか、消されたかの、テストでの名前。
+	recordingKept    = "録画がある"
+	recordingDeleted = "録画が消された"
 )
 
 // split は、書き終えてから 1 時間たった 3 つのセグメントに分かれた録画を作る。最後のセグメントだけを secondPool に置く。
@@ -341,7 +349,7 @@ func existing(files []string) []string {
 func TestFinalizeDoesNotLogRemovedFiles(t *testing.T) {
 	t.Parallel()
 
-	for name, deleted := range map[string]bool{"録画がある": false, "録画が消された": true} {
+	for name, deleted := range map[string]bool{recordingKept: false, recordingDeleted: true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -430,7 +438,7 @@ func TestJoinEndsWhenRecordingWithoutFilesIsDeleted(t *testing.T) {
 func TestFinalizeKeepsFilesOfJobWithoutStamps(t *testing.T) {
 	t.Parallel()
 
-	for name, deleted := range map[string]bool{"録画がある": false, "録画が消された": true} {
+	for name, deleted := range map[string]bool{recordingKept: false, recordingDeleted: true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -457,7 +465,160 @@ func TestFinalizeKeepsFilesOfJobWithoutStamps(t *testing.T) {
 			if !deleted {
 				assert.NoFileExists(t, filepath.Join(f.dir, segjoin.JoiningPath(paths[0])))
 				assert.Contains(t, f.jobs(t), kindAnalyze)
+				// 終えたジョブをやり直しても、一時ファイルを見分けられないからと、エラーにはしない。
+				require.NoError(t, f.finalize(t, raw))
 			}
 		})
 	}
+}
+
+// TestFinalizeWaitsForJoinOfSamePath は、同じ名前の一時ファイルをほかの録画がつないでいる間は、録画があっても消されていても、
+// 後片付けをせずに待つことを確認する。待たずに消すと、つないでいる途中の別の録画のファイルを消しうる (設計書 0.7)。
+func TestFinalizeWaitsForJoinOfSamePath(t *testing.T) {
+	t.Parallel()
+
+	for name, deleted := range map[string]bool{recordingKept: false, recordingDeleted: true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			args := f.jobs(t)[kindFinalize]
+			if deleted {
+				f.deleteRecording(t, recordingID, paths[0])
+			}
+			joining := segjoin.JoiningPath(paths[0])
+			conn, err := f.pool.Acquire(t.Context())
+			require.NoError(t, err)
+			defer conn.Release()
+			key := poolID + "/" + filepath.ToSlash(joining)
+			_, err = conn.Exec(t.Context(), "SELECT pg_advisory_lock(hashtext('kotatsu.segjoin'), hashtext($1))", key)
+			require.NoError(t, err)
+
+			var snooze *river.JobSnoozeError
+			require.ErrorAs(t, f.finalize(t, args), &snooze)
+			assert.FileExists(t, filepath.Join(f.dir, joining), domain.InvariantOwnFilesOnly)
+			assert.FileExists(t, filepath.Join(f.dir, paths[1]), domain.InvariantOwnFilesOnly)
+
+			_, err = conn.Exec(t.Context(), "SELECT pg_advisory_unlock(hashtext('kotatsu.segjoin'), hashtext($1))", key)
+			require.NoError(t, err)
+			require.NoError(t, f.finalize(t, args))
+			assert.NoFileExists(t, filepath.Join(f.dir, joining))
+			assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
+		})
+	}
+}
+
+// TestFinalizeWaitsForEmptyMountPointOfRemovedSegment は、消すセグメントのプールだけが空のマウントポイントになっていれば、
+// 消したとみなさずに待つことを確認する (設計書 5.4)。
+func TestFinalizeWaitsForEmptyMountPointOfRemovedSegment(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	_, args, paths, second := f.split(t)
+	restore := detach(t, second, "")
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, f.finalize(t, args), &snooze)
+	restore()
+	assert.FileExists(t, filepath.Join(f.dir, segjoin.JoiningPath(paths[0])))
+
+	require.NoError(t, f.finalize(t, args))
+	assert.NoFileExists(t, filepath.Join(second, "c.m2ts.part"))
+}
+
+// TestFinalizeEndsAfterEmptyingPool は、セグメントを消してプールが空になった後、名前を確定させる前に失敗しても、やり直すと終わることを
+// 確認する。空のプールを外れたディスクとみなすと、待ち続ける。
+func TestFinalizeEndsAfterEmptyingPool(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	_, raw, paths, second := f.split(t)
+	removed := filepath.Join(second, "c.m2ts.part")
+	db := &hookDB{Pool: f.pool, hook: nil, commitErr: nil, commitLost: true}
+	failed := false
+	db.hook = func(context.Context) {
+		if _, err := os.Stat(removed); err != nil && !failed {
+			failed, db.commitErr = true, errors.New("connection reset by peer")
+		}
+	}
+	var args segjoin.FinalizeArgs
+	require.NoError(t, json.Unmarshal(raw, &args))
+	worker := segjoin.NewFinalizeWorker(db, f.store, f.inserter, slog.New(slog.DiscardHandler), time.Now)
+	require.Error(t, worker.Work(t.Context(), &river.Job[segjoin.FinalizeArgs]{JobRow: new(rivertype.JobRow), Args: args}))
+	require.NoFileExists(t, removed)
+	require.NotContains(t, f.jobs(t), kindAnalyze)
+
+	require.NoError(t, f.finalize(t, raw))
+	assert.FileExists(t, filepath.Join(f.dir, kago.TrimPart(paths[0])))
+	assert.Contains(t, f.jobs(t), kindAnalyze)
+}
+
+// ownerLookupDB は、録画ファイルの持ち主を探す問い合わせに失敗する DB。
+type ownerLookupDB struct {
+	*pgxpool.Pool
+}
+
+func (db *ownerLookupDB) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := db.Pool.Begin(ctx)
+
+	return &ownerLookupTx{Tx: tx}, err
+}
+
+type ownerLookupTx struct {
+	pgx.Tx
+}
+
+func (tx *ownerLookupTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if strings.Contains(sql, "name: GetRecordingFileOwner ") {
+		return failedRow{}
+	}
+
+	return tx.Tx.QueryRow(ctx, sql, args...)
+}
+
+type failedRow struct{}
+
+func (failedRow) Scan(...any) error { return errors.New("connection reset by peer") }
+
+// TestFinalizeRetriesWhenOwnerIsUnknown は、録画が消された後の後片付けで、ファイルの持ち主を DB で確認できなければ、残して終えずに
+// やり直すことを確認する。DB が戻れば消せるためである。
+func TestFinalizeRetriesWhenOwnerIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, raw, paths, second := f.split(t)
+	f.deleteRecording(t, recordingID, paths[0])
+	files := []string{filepath.Join(f.dir, segjoin.JoiningPath(paths[0])), filepath.Join(f.dir, paths[1]), filepath.Join(second, "c.m2ts.part")}
+	var args segjoin.FinalizeArgs
+	require.NoError(t, json.Unmarshal(raw, &args))
+	worker := segjoin.NewFinalizeWorker(&ownerLookupDB{Pool: f.pool}, f.store, f.inserter, slog.New(slog.DiscardHandler), time.Now)
+	require.Error(t, worker.Work(t.Context(), &river.Job[segjoin.FinalizeArgs]{JobRow: new(rivertype.JobRow), Args: args}))
+	assert.Equal(t, files, existing(files), domain.InvariantOwnFilesOnly)
+
+	require.NoError(t, f.finalize(t, raw))
+	assert.Empty(t, existing(files))
+}
+
+// TestFinalizeRetriesToRemoveDerivedFiles は、データディレクトリが見えているのに、元のセグメントの生成ファイルを消せなければ、
+// 終えずにやり直すことを確認する。
+func TestFinalizeRetriesToRemoveDerivedFiles(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	require.NoError(t, f.join(t, recordingID))
+	args := f.jobs(t)[kindFinalize]
+	// 中にディレクトリがあると、生成ファイルのディレクトリとはみなさず、消さない。
+	derived := filepath.Join(f.dataRoot, f.segmentIDs[paths[1]].String())
+	blocker := filepath.Join(derived, "blocker")
+	require.NoError(t, os.Mkdir(blocker, 0o755))
+
+	require.Error(t, f.finalize(t, args))
+	assert.NotContains(t, f.jobs(t), kindAnalyze)
+
+	require.NoError(t, os.Remove(blocker))
+	require.NoError(t, f.finalize(t, args))
+	assert.NoDirExists(t, derived)
+	assert.Contains(t, f.jobs(t), kindAnalyze)
 }
