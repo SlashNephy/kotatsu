@@ -239,7 +239,10 @@ for (const width of [360, 390, 412]) {
         await mobile.goto(path);
         await expect(mobile.getByRole('button', { name: admin.displayName })).toBeVisible();
         await expect(content).toBeVisible();
-        await expect(mobile.locator('main [role="status"]')).toHaveCount(0);
+        // 空の一覧 (EmptyState) も role="status" なので、読み込み中のものだけを文で選ぶ。
+        await expect(
+          mobile.locator('main').getByRole('status').filter({ hasText: '読み込んでいます' }),
+        ).toHaveCount(0);
         const layout = await mobile.evaluate(() => ({
           innerWidth: window.innerWidth,
           scrollWidth: document.documentElement.scrollWidth,
