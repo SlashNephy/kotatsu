@@ -146,6 +146,17 @@ func TestRecordingStatus(t *testing.T) {
 			},
 		},
 		{
+			name: "止めて試した回数に数えなかった回の進み具合は、試行の番号が同じでも出さない",
+			setup: func(t *testing.T, f *fixture, recordingID uuid.UUID, now time.Time) {
+				t.Helper()
+				jobID := f.job(t, recordingID, "running", 1, now.Add(time.Minute))
+				f.progress(t, jobID, 1, 0.8, nil)
+			},
+			want: func(time.Time) *cmdetect.Status {
+				return &cmdetect.Status{State: cmdetect.StateRunning, DetectedAt: nil, Progress: nil, Note: "", VideoMissing: 0}
+			},
+		},
+		{
 			name: "見分け直しているジョブは、前に見分けた日時と一緒に、見分けている",
 			setup: func(t *testing.T, f *fixture, recordingID uuid.UUID, now time.Time) {
 				t.Helper()

@@ -184,12 +184,13 @@ func (r *Resolver) jobModels(ctx context.Context, rows []*rivertype.JobRow) ([]*
 
 // jobProgress は、動いているジョブの進み具合を、ジョブの ID ごとにまとめて引く (#1511)。
 // 前の試行の行 (再試行する前に書いたもの) と、終えたジョブの行は返さない。
+// 止めて試した回数に数えなかったジョブは、同じ試行の番号でやり直すので、今の試行を始める前に書いた行も返さない。
 func (r *Resolver) jobProgress(ctx context.Context, rows []*rivertype.JobRow) (map[int64]*model.JobProgress, error) {
-	attempts := map[int64]int{}
+	running := map[int64]*rivertype.JobRow{}
 	ids := []int64{}
 	for _, row := range rows {
 		if row.State == rivertype.JobStateRunning {
-			attempts[row.ID] = row.Attempt
+			running[row.ID] = row
 			ids = append(ids, row.ID)
 		}
 	}
@@ -202,7 +203,8 @@ func (r *Resolver) jobProgress(ctx context.Context, rows []*rivertype.JobRow) (m
 		return nil, fmt.Errorf("failed to list the progress of the jobs: %w", err)
 	}
 	for _, p := range progress {
-		if int(p.Attempt) != attempts[p.JobID] {
+		row := running[p.JobID]
+		if int(p.Attempt) != row.Attempt || (row.AttemptedAt != nil && p.UpdatedAt.Before(*row.AttemptedAt)) {
 			continue
 		}
 		job := &model.JobProgress{Ratio: p.Ratio, RemainingSeconds: nil, UpdatedAt: p.UpdatedAt}

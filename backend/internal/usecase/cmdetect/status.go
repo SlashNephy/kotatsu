@@ -96,6 +96,7 @@ func RecordingStatus(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) (
 }
 
 // lastJob は、録画 recordingID の、最後に入れた見分けのジョブと、今の試行の進み具合を返す。ジョブがなければ false を返す。
+// 止めて試した回数に数えなかったジョブは、同じ試行の番号でやり直すので、今の試行を始める前に書いた進み具合は返さない。
 // River のテーブルは sqlc のスキーマにないので、直接読む。
 func lastJob(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) (*latestJob, bool, error) {
 	var (
@@ -106,7 +107,7 @@ func lastJob(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) (*latestJ
 	)
 	err := db.QueryRow(ctx, `SELECT j.state::text, j.attempted_at, p.ratio, p.remaining_ms, p.updated_at
 		FROM river_job j
-		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt
+		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt AND p.updated_at >= j.attempted_at
 		WHERE j.kind = $1 AND j.args @> jsonb_build_object('recordingId', $2::text)
 		ORDER BY j.id DESC
 		LIMIT 1`, new(DetectArgs).Kind(), recordingID.String()).Scan(&job.state, &job.attemptedAt, &ratio, &remainingMs, &updatedAt)
