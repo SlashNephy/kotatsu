@@ -223,6 +223,7 @@ func forEachPair(members []int, f func(i, j int)) {
 
 // attachUnknown は、エピソードの分からない放送を、時間が重なり、作品名が完全に一致する放送を持つ束が 1 つだけなら、その束に入れる。
 // 番組名にも概要にも話数を載せずに、別の局が話数を付けて流すエピソードと同じ時刻に流す局があるからである。
+// 複数の話数か小数の話数を書いた放送も時間が重なり、作品名が一致すれば、どちらと同じ放送か決められないので、入れない。
 // どの束にも入れなかった放送の添字を返す。
 func attachUnknown(broadcasts []*Broadcast, bundles []*bundle, unknown []int) []int {
 	// 入れる先になりうる放送を、作品名で分けておく。束に入れる放送はエピソードが分からないので、入れる先にはならない。
@@ -236,6 +237,13 @@ func attachUnknown(broadcasts []*Broadcast, bundles []*bundle, unknown []int) []
 			if ep := broadcasts[i].Episode; ep.Work != "" {
 				byWork[ep.Work] = append(byWork[ep.Work], member{bundle: bu, index: i})
 			}
+		}
+	}
+
+	irregular := map[string][]*Broadcast{}
+	for _, b := range broadcasts {
+		if ep := b.Episode; ep.Work != "" && (ep.Several || ep.Decimal) {
+			irregular[ep.Work] = append(irregular[ep.Work], b)
 		}
 	}
 
@@ -253,7 +261,7 @@ func attachUnknown(broadcasts []*Broadcast, bundles []*bundle, unknown []int) []
 				}
 			}
 		}
-		if count != 1 {
+		if count != 1 || slices.ContainsFunc(irregular[ub.Episode.Work], func(b *Broadcast) bool { return overlaps(ub, b) }) {
 			rest = append(rest, u)
 
 			continue

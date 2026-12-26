@@ -436,3 +436,89 @@ func TestResolveUnnumberedWithAnime(t *testing.T) {
 		})
 	}
 }
+
+// TestResolveUnnumberedNeighbors は、複数の話数か小数の話数を書いた放送を最初の話数の放送とみなさなくても、
+// 周りの放送を、別のエピソードと取り違えて外さないことを確認する。
+func TestResolveUnnumberedNeighbors(t *testing.T) {
+	t.Parallel()
+
+	const (
+		weekly   = "港町の灯台で暮らす二人が、毎週一つずつ古い地図の謎を解いていく物語をお届けします。どうぞお楽しみに。"
+		overseas = work + " 海外版 #4"
+	)
+	type item struct {
+		name, description string
+		anime             *episode.Anime
+	}
+	anime := func(tid int32, count float64) *episode.Anime { return &episode.Anime{TID: tid, Count: count} }
+	tests := []struct {
+		name string
+		// others は、target と同じ時刻に流れる放送。
+		others, recorded []item
+		target           item
+	}{
+		{
+			name:     "the same numbers of another season with the same title",
+			recorded: []item{{name: work + " #1・#2", anime: anime(100, 1)}},
+			target:   item{name: work + " #1・#2", anime: anime(200, 1)},
+		},
+		{
+			// 分割 2 クール目が、番組名では #1 から数え直す。
+			name:     "the same numbers of the second half with the same title",
+			recorded: []item{{name: work + " #1~#3", anime: anime(100, 1)}},
+			target:   item{name: work + " #1~#3", anime: anime(100, 13)},
+		},
+		{
+			name:   "no number while a range and a single episode are on air",
+			others: []item{{name: work + " #1~#3"}, {name: ep4}},
+			target: item{name: work},
+		},
+		{
+			name:   "no number while separated episodes and a single episode are on air",
+			others: []item{{name: work + " #1 霧笛 #2 潮騒"}, {name: ep4}},
+			target: item{name: work},
+		},
+		{
+			name:   "no number while a decimal episode and a single episode are on air",
+			others: []item{{name: work + " #3.5スペシャル"}, {name: ep4}},
+			target: item{name: work},
+		},
+		{
+			// 別の話数の放送と概要が同じなら毎週同じ番組紹介なので、概要の一致でシリーズ名の違いを緩めない。
+			name:     "a weekly summary shared with a range",
+			recorded: []item{{name: ep4, description: weekly}, {name: work + " #1~#3", description: weekly}},
+			target:   item{name: overseas, description: weekly},
+		},
+		{
+			name:     "a weekly summary shared with separated episodes",
+			recorded: []item{{name: ep4, description: weekly}, {name: work + " #1 霧笛 #2 潮騒", description: weekly}},
+			target:   item{name: overseas, description: weekly},
+		},
+		{
+			name:     "a weekly summary shared with a decimal episode",
+			recorded: []item{{name: ep4, description: weekly}, {name: work + " #3.5", description: weekly}},
+			target:   item{name: overseas, description: weekly},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			parse := func(i item) *episode.Episode {
+				return episode.Parse(&episode.Source{Name: i.name, Description: i.description, Anime: i.anime})
+			}
+			// 同じエピソードとみなされたら外されるよう、target のサービス ID を最も大きくする。
+			broadcasts := []*episode.Broadcast{}
+			for i, it := range append([]item{tt.target}, tt.others...) {
+				broadcasts = append(broadcasts, &episode.Broadcast{
+					Episode: parse(it), ServiceID: int64(100 - i), EventID: 1, StartAt: base(), EndAt: base().Add(time.Hour),
+				})
+			}
+			recorded := []*episode.Recorded{}
+			for _, it := range tt.recorded {
+				recorded = append(recorded, &episode.Recorded{Episode: parse(it)})
+			}
+			assert.Equal(t, &episode.Decision{Recorded: nil, Instead: nil}, episode.Resolve(broadcasts, recorded)[0])
+		})
+	}
+}

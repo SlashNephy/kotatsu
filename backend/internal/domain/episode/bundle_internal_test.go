@@ -169,19 +169,26 @@ func randomCandidates(r *numbers) ([]*Broadcast, []*Recorded) {
 			Core:              pickString("", "ab", "abcd", "zz2"),
 			Number:            r.IntN(4),
 			Numbering:         "",
+			Several:           false,
+			Decimal:           false,
 			Subtitle:          pickString("", "", "s1", "s2"),
 			UncertainSubtitle: r.IntN(3) == 0,
 			Fingerprint:       pickString("", "", "fp1", "fp2", "fpx"),
 			Key:               pickString("", "k1", "k1", "k2"),
 			Special:           r.IntN(8) == 0,
 			Anime:             nil,
+			SeveralAnime:      nil,
 		}
 		if r.IntN(4) == 0 {
-			ep.Number, ep.Numbering = 0, pickString("1~2", "1~3")
+			ep.Number, ep.Numbering, ep.Several = 0, pickString("1~2", "1~3"), true
 		}
 		if r.IntN(4) == 0 {
 			a := *animes[r.IntN(len(animes))]
-			ep.Anime = &a
+			if ep.Several {
+				ep.SeveralAnime = &a
+			} else {
+				ep.Anime = &a
+			}
 		}
 
 		return ep
@@ -354,6 +361,12 @@ func attachUnknownAllPairs(broadcasts []*Broadcast, bundles []*bundle, unknown [
 						break
 					}
 				}
+			}
+		}
+		for _, b := range broadcasts {
+			// 複数の話数か小数の話数を書いた放送と、どちらと同じか決められなければ、入れない。
+			if (b.Episode.Several || b.Episode.Decimal) && b.Episode.Work == ub.Episode.Work && overlaps(ub, b) {
+				count = 0
 			}
 		}
 		if count != 1 {

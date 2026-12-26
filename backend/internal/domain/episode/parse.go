@@ -47,6 +47,8 @@ type Episode struct {
 	Numbering string
 	// Several は、番組名に複数の話数が書いてあるかどうか。話数をすべては読み取れなくても true にする。
 	Several bool
+	// Decimal は、番組名に小数の話数が 1 つだけ書いてあるかどうか。話数を読み取れなくても true にする。
+	Decimal bool
 	// Subtitle はサブタイトル。UncertainSubtitle は、サブタイトルが後ろの枠名や出演者かもしれない (確かでない) かどうか。
 	Subtitle          string
 	UncertainSubtitle bool
@@ -58,6 +60,9 @@ type Episode struct {
 	Special bool
 	// Anime は、しょぼいカレンダーの作品と話数。なければ nil。
 	Anime *Anime
+	// SeveralAnime は、複数の話数を書いた番組名の放送が結びついた、しょぼいカレンダーの作品と話数。なければ nil。
+	// まとめたエピソードの 1 つだけかもしれないので、同じエピソードとみなすのには使わず、違うエピソードとみなすのにだけ使う。
+	SeveralAnime *Anime
 }
 
 // Known は、エピソードが分かる (話数かサブタイトルか、複数の話数か小数の話数を読めたか、しょぼいカレンダーのエピソードに結びついた) かどうかを返す。
@@ -125,16 +130,18 @@ func Parse(src *Source) *Episode {
 		Number:            t.number,
 		Numbering:         t.numbers,
 		Several:           t.numbering == numberingSeveral,
+		Decimal:           t.numbering == numberingDecimal,
 		Subtitle:          canon(t.subtitle),
 		UncertainSubtitle: isUncertain(t.subtitle),
 		Fingerprint:       fingerprint(description),
 		Key:               canon(stripped),
 		Special:           hasSpecialMark(name) || hasSpecialMark(description) || t.numbering != numberingSingle,
 		Anime:             src.Anime,
+		SeveralAnime:      nil,
 	}
 	if ep.Several {
 		// 番組名が複数のエピソードを書いていれば、その 1 つだけに結びついていても、そのエピソードとみなさない。
-		ep.Anime = nil
+		ep.Anime, ep.SeveralAnime = nil, src.Anime
 	}
 	if t.numbering != numberingSingle {
 		// 記述子の話数と概要の話数も、まとめたエピソードの 1 つか、小数を落とした値かもしれないので読まない。

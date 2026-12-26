@@ -2,6 +2,7 @@ package episode
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -47,7 +48,11 @@ func summaryMatches(a, b *Episode) bool {
 }
 
 // sameAnime は、両方にしょぼいカレンダーの作品と話数があれば、それで同じエピソードかを決める。2 つ目の値は、決まったかどうか。
+// 複数の話数を書いた番組名どうしは、作品か話数が違えば違うエピソードとし、同じなら決めない。番組名が同じ別の期の放送を、取り違えないためである。
 func sameAnime(a, b *Episode) (bool, bool) {
+	if a.SeveralAnime != nil && b.SeveralAnime != nil && *a.SeveralAnime != *b.SeveralAnime {
+		return false, true
+	}
 	if a.Anime == nil || b.Anime == nil {
 		return false, false
 	}
@@ -126,19 +131,34 @@ func weeklyKey(fingerprint string) string {
 	return digitsPattern.ReplaceAllString(fingerprint, "#")
 }
 
+// numberKey は、話数の種類を数えるための、話数か話数の並びを返す。書いてある話数をすべては読み取れなければ、番組名で代える。話数がなければ空。
+func (e *Episode) numberKey() string {
+	switch {
+	case e.Number > 0:
+		return strconv.Itoa(e.Number)
+	case e.Numbering != "":
+		return e.Numbering
+	case e.Several || e.Decimal:
+		return e.Key
+	default:
+		return ""
+	}
+}
+
 // SuppressWeeklySummaries は、毎週同じ概要 (番組紹介) を、関わるエピソードの概要の指紋から除く。
-// 同じキーの中で話数が 2 種類以上あれば、その概要はエピソードを見分けないので使わない。episodes の指紋を書き換える。
+// 同じキーの中で話数 (複数の話数や小数の話数も) が 2 種類以上あれば、その概要はエピソードを見分けないので使わない。episodes の指紋を書き換える。
 func SuppressWeeklySummaries(episodes []*Episode) {
-	numbers := map[string]map[int]bool{}
+	numbers := map[string]map[string]bool{}
 	for _, ep := range episodes {
-		if ep.Fingerprint == "" || ep.Number == 0 {
+		number := ep.numberKey()
+		if ep.Fingerprint == "" || number == "" {
 			continue
 		}
 		key := weeklyKey(ep.Fingerprint)
 		if numbers[key] == nil {
-			numbers[key] = map[int]bool{}
+			numbers[key] = map[string]bool{}
 		}
-		numbers[key][ep.Number] = true
+		numbers[key][number] = true
 	}
 	for _, ep := range episodes {
 		if ep.Fingerprint != "" && len(numbers[weeklyKey(ep.Fingerprint)]) >= 2 {
