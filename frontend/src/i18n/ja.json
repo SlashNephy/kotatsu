@@ -1633,7 +1633,7 @@
     "download": "ダウンロード",
     "downloadTvtplayChapter": "TvtPlayのチャプターファイル",
     "unknownEnd": "不明",
-    "moreActions": "そのほかの操作",
+    "moreActions": "画像と解析の操作",
     "playOptions": "再生のほかの操作",
     "saveOptions": "保存のほかの操作",
     "titleMenu": "録画のほかの操作",
@@ -2020,7 +2020,7 @@
     },
     "switchChannel": "ほかの放送局を見る",
     "recentChannels": "最近",
-    "moreActions": "そのほかの操作",
+    "moreActions": "視聴のほかの操作",
     "tuneRequest": {
       "title": "放送局を切り替えますか",
       "body": "データ放送が「{{name}}」への選局を求めています",

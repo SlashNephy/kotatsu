@@ -1691,7 +1691,7 @@
     "download": "Download",
     "downloadTvtplayChapter": "TvtPlay chapter file",
     "unknownEnd": "Unknown",
-    "moreActions": "More actions",
+    "moreActions": "Image and analysis actions",
     "playOptions": "More playback options",
     "saveOptions": "More save options",
     "titleMenu": "More recording actions",
@@ -2095,7 +2095,7 @@
     },
     "switchChannel": "Watch another channel",
     "recentChannels": "Recent",
-    "moreActions": "More actions",
+    "moreActions": "More viewing actions",
     "tuneRequest": {
       "title": "Switch channel?",
       "body": "Data broadcasting is requesting a switch to “{{name}}”.",
