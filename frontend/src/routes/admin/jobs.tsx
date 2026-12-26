@@ -335,7 +335,7 @@ function Jobs() {
             {jobStates.map((name) => {
               const Icon = stateIcons[name];
               return (
-                // 並びきらない幅では、タブを縮めずに横へスクロールする。縮めると、数のバッジの中身が消える。
+                // 並びきらない幅では、タブを縮めずに横へスクロールする。縮めると、バッジの中の数が消える。
                 <Tabs.Tab
                   key={name}
                   style={{ flexShrink: 0 }}

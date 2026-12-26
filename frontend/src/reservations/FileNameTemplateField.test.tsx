@@ -218,7 +218,7 @@ describe('誤ったテンプレートを保存させない', () => {
     expect(onInvalidChange).not.toHaveBeenCalledWith(true);
   });
 
-  test('誤りと分かった値は確定させず、直したら確定させる', async () => {
+  test('誤りと分かった値は確定させず、修正したら確定させる', async () => {
     const onCommit = vi.fn<(value: string) => void>();
     await renderWithRouter(<Field onCommit={onCommit} />, createTestEnvironment(respond));
     const input = screen.getByRole('textbox', { name: 'ファイル名のテンプレート' });

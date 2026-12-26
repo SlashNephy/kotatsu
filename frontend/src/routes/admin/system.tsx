@@ -410,7 +410,7 @@ function TunerTable({
           return (
             <Table.Tr key={tuner.index}>
               <Table.Td>
-                {/* 幅は中身に合わせる。放送波の名前は管理者が付けられるので、長い名前は折り返して省略する。 */}
+                {/* 幅は内容に合わせる。放送波の名前は管理者が付けられるので、長い名前は折り返して省略する。 */}
                 <Text inherit lineClamp={3} title={types} w="max-content" maw="min(28rem, 36vw)">
                   {types}
                 </Text>

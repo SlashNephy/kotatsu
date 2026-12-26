@@ -667,7 +667,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 5 }}>
-        {/* 右の列の方が長いので、広い画面では、送っても画像と再生のボタンを画面に残す。 */}
+        {/* 右のカラムの方が長いので、広い画面では、送っても画像と再生のボタンを画面に残す。 */}
         <Stack className={classes.side}>
           {/* ホームのカードと同じく、マウスを乗せている間はプレビュー画像を見せ、どこまで見たかを下端に示す。
               乗せていない間は前回見た位置のフレームではなく代表画像を出す。 */}

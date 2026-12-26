@@ -344,7 +344,7 @@ function Recordings({
   // keywordFields は、キーワードの欄 (#966)。番組の検索と同じ入力で、録画は詳細では探さないので、番組名と概要だけを選べる。
   const keywordFields = (
     <SimpleGrid cols={{ base: 1, sm: 2 }}>
-      {/* 欄の少ない除外のキーワードは、含めるキーワードの下に置き、右の列を空けない。 */}
+      {/* 欄の少ない除外のキーワードは、含めるキーワードの下に置き、右のカラムを空けない。 */}
       <Stack>
         <KeywordRows
           label={t('recordings.keywords')}

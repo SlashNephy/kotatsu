@@ -7,7 +7,7 @@ import { Route } from './security';
 afterEach(cleanup);
 
 // openRenaming は、パスキー「スマートフォン」の名前を変えるダイアログを開き、名前を「電話」にして送る。
-// fails なら、サーバーが保存を断る。返す renamed は、サーバーに届いた変更。
+// fails なら、サーバーが保存を拒否する。返す renamed は、サーバーに届いた変更。
 async function openRenaming(fails: boolean) {
   let name = 'スマートフォン';
   const renamed: { id: string; name: string }[] = [];

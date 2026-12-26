@@ -96,7 +96,7 @@ describe('バックアップの設定 (#1926)', () => {
     expect(run.hasAttribute('disabled') || run.getAttribute('data-disabled') === 'true').toBe(true);
   });
 
-  test('公開鍵は、足したらすぐ、消すときは確認してから、その鍵だけを送る', async () => {
+  test('公開鍵は、足したらすぐ、消すときは確認してから、そのキーだけを送る', async () => {
     const { environment, sent } = serve([keyA], null);
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);

@@ -79,7 +79,7 @@ describe('並べた画面の枚 (#2925)', () => {
   test.each([
     { name: 'アクティブな枚', index: 0 },
     { name: 'アクティブでない枚', index: 1 },
-  ])('$name の視聴が切れたら、映像に重ねて知らせ、1 回押せばつなぎ直す', async ({ index }) => {
+  ])('$name の視聴が切れたら、映像に重ねて通知し、1 回押せばつなぎ直す', async ({ index }) => {
     const tiles = await openTiles();
     const tile = tiles[index]!;
     await disconnect(tile);

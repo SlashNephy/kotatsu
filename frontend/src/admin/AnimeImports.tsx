@@ -64,7 +64,7 @@ export function AnimeImports({ imports }: { imports: readonly AnimeImportItem[] 
             <Table.Tr key={item.source}>
               <Table.Td>
                 {name}
-                {/* 狭い画面では、件数と日時の列を隠し、名前の下に出す。 */}
+                {/* 狭い画面では、件数と日時のカラムを隠し、名前の下に出す。 */}
                 {imported !== null && (
                   <Text size="xs" c="dimmed" hiddenFrom="xs">
                     {t('admin.settings.animeImported', imported)}

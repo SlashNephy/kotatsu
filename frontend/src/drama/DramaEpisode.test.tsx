@@ -180,7 +180,7 @@ describe('DramaEpisode', () => {
     expect(screen.getByText('「第8話」')).toBeDefined();
   });
 
-  // openOverride は、管理者として item の作品を直すダイアログを開く。送った入力を sent に積み、fails なら保存を断る。
+  // openOverride は、管理者として item の作品を変えるダイアログを開く。送った入力を sent に足し、fails なら保存を拒否する。
   async function openOverride(item: DramaEpisodeItem, fails = false) {
     const sent: unknown[] = [];
     render(
@@ -220,7 +220,7 @@ describe('DramaEpisode', () => {
     await waitFor(() => expect(dialog.isConnected).toBe(false));
   });
 
-  test('管理者が指定した作品には印を付け、検索に戻せる', async () => {
+  test('管理者が指定した作品にはマークを付け、検索に戻せる', async () => {
     const { sent, dialog } = await openOverride(episode({ seriesSource: 'OVERRIDE' }));
     expect(screen.getByText('管理者が指定')).toBeDefined();
 
