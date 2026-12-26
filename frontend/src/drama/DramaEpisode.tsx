@@ -1,6 +1,6 @@
-import { MoreMenu } from '../futon';
-import { ExternalLink } from 'lucide-react';
-import { Badge, Button, Group, Image, Popover, Stack, Text, TextInput, Menu } from '@mantine/core';
+import { MoreMenu, notifyActionDone } from '../futon';
+import { ExternalLink, Pencil } from 'lucide-react';
+import { Badge, Button, Group, Image, Menu, Modal, Stack, Text, TextInput } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -116,6 +116,7 @@ export function DramaEpisode({
   canOverride: boolean;
 }) {
   const { t } = useTranslation();
+  const [overriding, setOverriding] = useState(false);
   if (episode == null) {
     return null;
   }
@@ -143,7 +144,6 @@ export function DramaEpisode({
                 {t('drama.overridden')}
               </Badge>
             )}
-            {canOverride && <DramaOverrideButton programName={programName} episode={episode} />}
           </Group>
           {(label !== null || episodeName !== null) && (
             <Group gap="xs" wrap="wrap">
@@ -162,7 +162,23 @@ export function DramaEpisode({
           >
             {t('drama.tmdb')}
           </Menu.Item>
+          {canOverride && (
+            <Menu.Item
+              leftSection={<Pencil size={16} aria-hidden />}
+              onClick={() => setOverriding(true)}
+            >
+              {t('drama.override.button')}
+            </Menu.Item>
+          )}
         </MoreMenu>
+        {canOverride && (
+          <DramaOverrideDialog
+            opened={overriding}
+            programName={programName}
+            overridden={episode.seriesSource === 'OVERRIDE'}
+            onClose={() => setOverriding(false)}
+          />
+        )}
       </Group>
       {episode.watched !== undefined && (
         // 読み直して、状態やエピソードが変わったら、手元の状態を作り直す。
@@ -214,24 +230,34 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
   );
 }
 
-// DramaOverrideButton は、管理者が、番組名から読んだ作品名の TMDB の作品を直す操作 (#1651)。
+// DramaOverrideDialog は、管理者が、番組名から読んだ作品名の TMDB の作品を直すダイアログ (#1651)。
 // 直すと、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
-function DramaOverrideButton({
+// overridden は、管理者が作品を指定しているかどうか。指定していれば、検索に戻せる。
+function DramaOverrideDialog({
+  opened,
   programName,
-  episode,
+  overridden,
+  onClose,
 }: {
+  opened: boolean;
   programName: string;
-  episode: DramaEpisodeItem;
+  overridden: boolean;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
-  const [opened, setOpened] = useState(false);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const seriesId = parseTMDBSeriesId(value);
+  const close = () => {
+    setValue('');
+    setError(null);
+    onClose();
+  };
   const save = async (input: { tmdbSeriesId?: number; exclude?: boolean; reset?: boolean }) => {
     setBusy(true);
+    setError(null);
     try {
       await mutate<DramaEpisodeOverrideMutation>(
         environment,
@@ -244,78 +270,54 @@ function DramaOverrideButton({
         `,
         { input: { programName, ...input } },
       );
-      setMessage({ ok: true, text: t('drama.override.saved') });
-      setValue('');
+      close();
+      notifyActionDone(t('drama.override.saved'));
     } catch (caught) {
-      setMessage({ ok: false, text: settingsErrorMessage(t, caught) });
+      setError(settingsErrorMessage(t, caught));
     } finally {
       setBusy(false);
     }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (seriesId !== null) {
+    if (seriesId !== null && !busy) {
       void save({ tmdbSeriesId: seriesId });
     }
   };
 
   return (
-    <Popover opened={opened} onChange={setOpened} width={320} position="bottom-start" withArrow>
-      <Popover.Target>
-        <Button size="compact-xs" variant="subtle" onClick={() => setOpened((o) => !o)}>
-          {t('drama.override.button')}
-        </Button>
-      </Popover.Target>
-      <Popover.Dropdown>
-        <form onSubmit={submit}>
-          <Stack gap="xs">
-            <Text size="xs" c="dimmed">
-              {t('drama.override.help')}
+    <Modal opened={opened} onClose={close} title={t('drama.override.button')}>
+      <form onSubmit={submit}>
+        <Stack>
+          <Text size="sm">{t('drama.override.help')}</Text>
+          <TextInput
+            label={t('drama.override.series')}
+            placeholder="https://www.themoviedb.org/tv/123"
+            data-autofocus
+            value={value}
+            onChange={(event) => setValue(event.currentTarget.value)}
+            error={value !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
+          />
+          {error !== null && (
+            <Text size="sm" c="red" role="alert">
+              {error}
             </Text>
-            <TextInput
-              size="xs"
-              label={t('drama.override.series')}
-              placeholder="https://www.themoviedb.org/tv/123"
-              value={value}
-              onChange={(event) => setValue(event.currentTarget.value)}
-              error={value !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
-            />
-            <Group gap="xs">
-              <Button size="compact-xs" type="submit" disabled={busy || seriesId === null}>
-                {t('drama.override.save')}
+          )}
+          <Group justify="flex-end">
+            {overridden && (
+              <Button variant="default" disabled={busy} onClick={() => void save({ reset: true })}>
+                {t('drama.override.reset')}
               </Button>
-              <Button
-                size="compact-xs"
-                variant="light"
-                color="red"
-                disabled={busy}
-                onClick={() => void save({ exclude: true })}
-              >
-                {t('drama.override.exclude')}
-              </Button>
-              {episode.seriesSource === 'OVERRIDE' && (
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  disabled={busy}
-                  onClick={() => void save({ reset: true })}
-                >
-                  {t('drama.override.reset')}
-                </Button>
-              )}
-            </Group>
-            {message !== null && (
-              <Text
-                size="xs"
-                c={message.ok ? 'teal' : 'red'}
-                role={message.ok ? 'status' : 'alert'}
-              >
-                {message.text}
-              </Text>
             )}
-          </Stack>
-        </form>
-      </Popover.Dropdown>
-    </Popover>
+            <Button variant="default" disabled={busy} onClick={() => void save({ exclude: true })}>
+              {t('drama.override.exclude')}
+            </Button>
+            <Button type="submit" disabled={busy || seriesId === null}>
+              {t('drama.override.save')}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
   );
 }

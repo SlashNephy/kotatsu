@@ -5,6 +5,7 @@ import type { DemoRoot } from '../../demo';
 import type { Executor } from '../../demo/executor';
 import { broadcastDay, dateOf } from '../../guide/layout';
 import { asViewer, call } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, PageStory } from '../PageStory';
 
 // 番組表の番組の詳細 (/guide?program=...) のパネル (#2056)。録画予約の状態 (予約なし、番組予約、ルール予約、無効、
@@ -377,6 +378,14 @@ export const Drama: Story = {
         watched: false,
       },
     })),
+  },
+};
+
+// 管理者が、結びついたドラマの作品を直すダイアログ。
+export const DramaOverride: Story = {
+  args: Drama.args,
+  play: async () => {
+    await chooseInMenu(within(document.body), '縁側の午後の操作', '作品を変更');
   },
 };
 

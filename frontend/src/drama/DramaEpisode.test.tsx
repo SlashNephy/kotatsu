@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RelayEnvironmentProvider } from 'react-relay';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -98,7 +98,7 @@ describe('DramaEpisode', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     // 帰属の表示は、このアプリについての画面 (/about) にだけ出す。
     expect(screen.queryByText(TMDB_NOTICE)).toBeNull();
-    expect(screen.queryByRole('button', { name: '作品を変更' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '作品を変更' })).toBeNull();
   });
 
   test('エピソードを決められなければ、メニューから作品のページを開く', async () => {
@@ -148,11 +148,66 @@ describe('DramaEpisode', () => {
     expect(screen.getByText('「第8話」')).toBeDefined();
   });
 
-  test('管理者には、作品を直す操作を出し、管理者が指定した作品には印を付ける', () => {
-    renderEpisode(episode({ seriesSource: 'OVERRIDE' }), true);
+  // openOverride は、管理者として item の作品を直すダイアログを開く。送った入力を sent に積み、fails なら保存を断る。
+  async function openOverride(item: DramaEpisodeItem, fails = false) {
+    const sent: unknown[] = [];
+    render(
+      <RelayEnvironmentProvider
+        environment={createTestEnvironment((_request, variables) => {
+          sent.push(variables['input']);
 
-    expect(screen.getByRole('button', { name: '作品を変更' })).toBeDefined();
+          return fails
+            ? new Error('unavailable')
+            : { data: { updateDramaTitleOverride: [{ titleKey: 'もうパパ!' }] } };
+        })}
+      >
+        <MantineProvider env="test">
+          <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride />
+        </MantineProvider>
+      </RelayEnvironmentProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'もうパパ！の操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '作品を変更' }));
+
+    return { sent, dialog: await screen.findByRole('dialog', { name: '作品を変更' }) };
+  }
+
+  test('管理者は、メニューから開いたダイアログで、番組名の作品を TMDB の URL で直せる', async () => {
+    const { sent, dialog } = await openOverride(episode({}));
+    const save = within(dialog).getByRole<HTMLButtonElement>('button', { name: '結びつける' });
+    expect(save.disabled).toBe(true);
+    // 管理者が指定していない作品には、戻す先がない。
+    expect(within(dialog).queryByRole('button', { name: '検索に戻す' })).toBeNull();
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'TMDBの作品のIDかURL' }), {
+      target: { value: 'https://www.themoviedb.org/tv/123-name' },
+    });
+    await act(async () => fireEvent.click(save));
+
+    expect(sent).toEqual([{ programName: 'もうパパ！　＃７', tmdbSeriesId: 123 }]);
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  });
+
+  test('管理者が指定した作品には印を付け、検索に戻せる', async () => {
+    const { sent, dialog } = await openOverride(episode({ seriesSource: 'OVERRIDE' }));
     expect(screen.getByText('管理者が指定')).toBeDefined();
+
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: '検索に戻す' })),
+    );
+
+    expect(sent).toEqual([{ programName: 'もうパパ！　＃７', reset: true }]);
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  });
+
+  test('作品を直せなければ、ダイアログを開いたまま理由を示す', async () => {
+    const { dialog } = await openOverride(episode({}), true);
+
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: '結びつけない' })),
+    );
+
+    expect(within(dialog).getByRole('alert')).toBeDefined();
   });
 
   test('結びついていなければ、何も出さない', () => {
