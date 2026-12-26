@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -650,15 +651,7 @@ func (w *JoinWorker) appendSegment(ctx context.Context, joiner *ts.Joiner, segme
 	if i > 0 && overlaps(segments[i-1], segment) {
 		appendFile = joiner.AppendOverlapping
 	}
-	// 数十 GB を読む間でも、nekonote が止まるときは読むのをやめる (#3284)。やめないと、ジョブは DB に実行中のまま残り、
-	// River が救い出すまでやり直されない。
-	shift, err := appendFile(readerFunc(func(p []byte) (int, error) {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-
-		return in.Read(p[:min(len(p), joinReadSize)])
-	}))
+	shift, err := appendFile(readerWithContext(ctx, in))
 
 	return shift, newStamp(info), err
 }
@@ -668,9 +661,24 @@ type readerFunc func(p []byte) (int, error)
 
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
+// readerWithContext は、r を読む io.Reader を返す。読むたびに ctx を確認し、終わっていれば、読まずに ctx.Err() を返す。
+// 1 回に読むのは joinReadSize までにする。
+// 数十 GB を読む間でも、nekonote が止まるときは読むのをやめる (#3284)。やめないと、ジョブは DB に実行中のまま残り、
+// River が救い出すまでやり直されない。
+func readerWithContext(ctx context.Context, r io.Reader) io.Reader {
+	return readerFunc(func(p []byte) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+
+		return r.Read(p[:min(len(p), joinReadSize)])
+	})
+}
+
 // syncWithContext は、ファイルの sync (os.File.Sync) を呼び、終わるのを待つ。ctx が終わったら、待たずに ctx.Err() を返す。
 // sync は途中でやめられず、書いた量によっては、nekonote が止まるときにジョブを待つ時間より長くかかる (#3284)。
-// sync が終わる前に、呼ぶ側がファイルを閉じても消してもよい。実際に閉じるのは、sync が終わった後になる。
+// sync が終わる前に、呼ぶ側はファイルを閉じて消してよい。ただし、FUSE のように、閉じるか消す操作が sync の終わりを待つ
+// ファイルシステムでは、その操作が sync の終わりまで戻らない。
 func syncWithContext(ctx context.Context, sync func() error) error {
 	done := make(chan error, 1)
 	go func() { done <- sync() }()

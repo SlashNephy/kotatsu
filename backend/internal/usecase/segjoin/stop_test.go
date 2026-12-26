@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -204,26 +205,42 @@ func TestStopAtEveryStep(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/after=%t", tt.name, after), func(t *testing.T) {
 				t.Parallel()
 
-				stopped, done := 0, false
-				for at := int64(1); !done && !t.Failed(); at++ {
+				// try は、at 番目の文で取りやめてからやり直し、送った文の数と、取りやめたかを返す。at が 0 なら取りやめない。
+				try := func(t *testing.T, at int64) (int64, bool) {
+					t.Helper()
+
+					f := newFixture(t)
+					// 何度もつなぐので、重なりを見分けられるだけの大きさに縮める。
+					f.original = f.original[:3*256*ts.PacketSize]
+					recordingID, paths := f.recording(t, tt.segments(f.original))
+					tt.prepare(t, f, recordingID, paths)
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					stop := &stopper{cancel: cancel, at: at, after: after}
+					err := tt.job(t, f, f.stoppingPool(t, stop), recordingID)(ctx)
+					if err != nil {
+						// ほかのエラーを返すと、River は失敗に数え、やり直すまでの間隔を延ばす。
+						require.ErrorIs(t, err, context.Canceled)
+						require.NoError(t, tt.job(t, f, f.pool, recordingID)(t.Context()))
+					}
+					tt.check(t, f, recordingID, paths)
+
+					return stop.count.Load(), err != nil
+				}
+
+				// 先に、取りやめずに終わるまで流して文を数える。DB がなければ、ここで場面ごと飛ばす。
+				// 文を数えずに、取りやめなくなるまで繰り返すと、サブテストだけが飛ばされ、ループが終わらない。
+				total, _ := try(t, 0)
+				stopped := 0
+				for at := int64(1); at <= total; at++ {
 					// 操作ごとにサブテストを分け、DB の接続をその都度閉じる。
 					t.Run(fmt.Sprintf("operation %d", at), func(t *testing.T) {
-						f := newFixture(t)
-						// 何度もつなぐので、重なりを見分けられるだけの大きさに縮める。
-						f.original = f.original[:3*256*ts.PacketSize]
-						recordingID, paths := f.recording(t, tt.segments(f.original))
-						tt.prepare(t, f, recordingID, paths)
-						ctx, cancel := context.WithCancel(t.Context())
-						defer cancel()
-						stop := &stopper{cancel: cancel, at: at, after: after}
-						if err := tt.job(t, f, f.stoppingPool(t, stop), recordingID)(ctx); err != nil {
-							// ほかのエラーを返すと、River は失敗に数え、やり直すまでの間隔を延ばす。
-							require.ErrorIs(t, err, context.Canceled)
+						count, canceled := try(t, at)
+						// River が通知を送るかは時刻で決まり、送った分だけ文が増える。増えた文でも取りやめる。
+						total = max(total, count)
+						if canceled {
 							stopped++
-							require.NoError(t, tt.job(t, f, f.pool, recordingID)(t.Context()))
 						}
-						tt.check(t, f, recordingID, paths)
-						done = stop.count.Load() < at
 					})
 				}
 				assert.Positive(t, stopped)
@@ -283,3 +300,50 @@ func TestSyncWithContext(t *testing.T) {
 		})
 	}
 }
+
+// TestReaderWithContext は、1 回で大きく読もうとしても、途中で取りやめられたら、読み終える前にやめることを確認する (#3284)。
+// 重なりを探すときは数十 MB をまとめて読むので、上限がないと、遅いディスクではその間やめられない。
+func TestReaderWithContext(t *testing.T) {
+	t.Parallel()
+
+	const size = 8 << 20
+	tests := []struct {
+		name string
+		// canceled は、最初に読んだときに取りやめるかどうか。
+		canceled bool
+		want     error
+	}{
+		{name: "取りやめなければ、最後まで読む", canceled: false, want: nil},
+		{name: "途中で取りやめたら、残りを読まない", canceled: true, want: context.Canceled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			data := bytes.Repeat([]byte{0x47}, size)
+			source := io.TeeReader(bytes.NewReader(data), writerFunc(func(p []byte) (int, error) {
+				if tt.canceled {
+					cancel()
+				}
+
+				return len(p), nil
+			}))
+			got := make([]byte, size)
+			n, err := io.ReadFull(segjoin.ReaderWithContext(ctx, source), got)
+			require.ErrorIs(t, err, tt.want)
+			if tt.canceled {
+				assert.Less(t, n, size)
+
+				return
+			}
+			assert.True(t, bytes.Equal(data, got), "the data must not change")
+		})
+	}
+}
+
+// writerFunc は、関数を io.Writer として使う。
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
