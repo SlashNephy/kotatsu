@@ -233,22 +233,33 @@ func (f *fixture) moveWithoutReplacing(t *testing.T, recordingID uuid.UUID, firs
 
 // TestFinalizeFailsWhileJoinedFileRemains は、最初のセグメントの名前が変わっていても、つないだ一時ファイルが残っていれば、
 // 置き換えを終えたとみなさずにエラーにすることを確認する。成功で終えると、つないだファイルと元のセグメントが DB にないファイルとして扱われ、
-// 消されて録画の後半を失う (設計書 5.4)。
+// 消されて録画の後半を失う (設計書 5.4)。待つ間に別のディスクへコピーして、更新日時だけが変わっていても同じである。
 func TestFinalizeFailsWhileJoinedFileRemains(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	recordingID, paths := f.recording(t, overlapping(f.original))
-	require.NoError(t, f.join(t, recordingID))
-	args := f.jobs(t)[kindFinalize]
-	f.moveWithoutReplacing(t, recordingID, paths[0])
+	for name, copied := range map[string]bool{"つないだときのまま": false, "更新日時だけが変わった": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.Error(t, f.finalize(t, args))
-	joined, err := os.ReadFile(filepath.Join(f.dir, segjoin.JoiningPath(paths[0])))
-	require.NoError(t, err)
-	assert.True(t, bytes.Equal(f.original, joined))
-	assert.FileExists(t, filepath.Join(f.dir, paths[1]))
-	assert.NotContains(t, f.jobs(t), kindAnalyze)
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			args := f.jobs(t)[kindFinalize]
+			f.moveWithoutReplacing(t, recordingID, paths[0])
+			joining := filepath.Join(f.dir, segjoin.JoiningPath(paths[0]))
+			if copied {
+				modifiedAt := time.Now().Add(time.Hour)
+				require.NoError(t, os.Chtimes(joining, modifiedAt, modifiedAt))
+			}
+
+			require.Error(t, f.finalize(t, args))
+			joined, err := os.ReadFile(joining)
+			require.NoError(t, err)
+			assert.True(t, bytes.Equal(f.original, joined))
+			assert.FileExists(t, filepath.Join(f.dir, paths[1]))
+			assert.NotContains(t, f.jobs(t), kindAnalyze)
+		})
+	}
 }
 
 // TestFinalizeWaitsToInspectJoinedFile は、最初のセグメントの名前が変わっていて、つないだ一時ファイルが残っているかを確認できなければ、

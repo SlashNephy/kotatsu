@@ -883,7 +883,9 @@ func (w *FinalizeWorker) replace(ctx context.Context, args *FinalizeArgs) error 
 // つなぐジョブが録画ごとのロックを持つ接続を失っている間に、残っていた SettleArgs のジョブが名前を確定させると、置き換えないまま名前が変わる。
 // 成功で終えると、つないだファイルと元のセグメントが DB にないファイルとして扱われ、消されて録画の後半を失う。
 // 残っているかを確認できないときも、成功にはしない。プールの中が見えなければ待たせ、ほかの理由ならエラーを返す。
-// 大きさと更新日時を控えていないジョブでは、別の録画の一時ファイルと見分けられないので、確認しない。
+// 待つ間に別のディスクへコピーすると更新日時だけが変わるので、大きさだけを比較する。同じ名前を使い直した別の録画の一時ファイルが、
+// たまたま同じ大きさでも、その録画の置き換えが終わればなくなるので、やり直すと終わる。
+// 大きさを控えていないジョブでは、別の録画の一時ファイルと見分けられないので、確認しない。
 func (w *FinalizeWorker) checkMoved(ctx context.Context, args *FinalizeArgs) error {
 	if args.Joining == nil {
 		return nil
@@ -901,7 +903,7 @@ func (w *FinalizeWorker) checkMoved(ctx context.Context, args *FinalizeArgs) err
 	if err != nil {
 		return fmt.Errorf("failed to inspect the file being joined: %w", err)
 	}
-	if args.Joining.matches(info) {
+	if info.Size() == args.Joining.Size {
 		return fmt.Errorf("%w: %s", errNotReplaced, args.Path)
 	}
 
