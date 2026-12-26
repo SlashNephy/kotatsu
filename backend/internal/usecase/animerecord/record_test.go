@@ -33,6 +33,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/dramalibrary"
 	"github.com/SlashNephy/kotatsu/internal/usecase/epg"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
@@ -1097,4 +1098,49 @@ func TestLogSecrets(t *testing.T) {
 	} {
 		assert.Contains(t, secrets, want)
 	}
+}
+
+// TestUnwatchDramaDoesNotRecordAgain は、アニメとドラマの両方に結びついた番組で、ドラマの見たエピソードを取り消して見た区間を消し、
+// もう一度割合まで見ても、記録先に送ったエピソードを送り直さないことを確認する。
+func TestUnwatchDramaDoesNotRecordAgain(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	_, err := settings.NewStore(f.clock, audit.NewRecorder(f.clock)).Update(t.Context(), f.pool, audit.User(f.bob.UserID), &settings.Changes{DramaLinkingEnabled: new(true)})
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO program_drama_matches (service_id, start_at, event_id, title_key, tmdb_series_id, season_number,
+		episode_number, series_source, episode_source, matched_at)
+		SELECT service_id, start_at, event_id, 'テスト', 9001, 1, 4, 'search', 'air_date', now() FROM programs WHERE service_id = $1 AND start_at = $2`,
+		serviceID(), at(12, 0))
+	require.NoError(t, err)
+	episode := &dramalibrary.Episode{SeriesID: 9001, Season: 1, Number: 4}
+	// 画面からの報告と同じく、ドラマ、アニメの順に足す。
+	watch := func() {
+		live := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil}
+		intervals := []*animerecord.Interval{interval(12, 0, 12, 7)}
+		_, err := dramalibrary.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, intervals, f.clock.Now())
+		require.NoError(t, err)
+		_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, intervals)
+		require.NoError(t, err)
+		watched, err := dramalibrary.Watched(t.Context(), f.pool, f.alice.UserID, episode)
+		require.NoError(t, err)
+		require.True(t, watched)
+	}
+
+	watch()
+	jobs := f.inserter.taken()
+	require.Len(t, jobs, 1)
+	require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+	require.Equal(t, []string{annictThirdRecorded, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
+
+	require.NoError(t, dramalibrary.SetWatched(t.Context(), f.pool, f.alice.UserID, episode, false, f.clock.Now()))
+	var spans int
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM anime_watch_progress WHERE user_id = $1`, f.alice.UserID).Scan(&spans))
+	require.Zero(t, spans, "the played spans are deleted")
+	watch()
+
+	assert.Len(t, f.inserter.taken(), 1, "no more jobs")
+	require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+	records, _, _ := f.annict.snapshot()
+	assert.Equal(t, []string{"E3", "E4"}, records, "each episode is sent once")
 }

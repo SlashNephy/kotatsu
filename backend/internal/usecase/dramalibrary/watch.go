@@ -140,28 +140,19 @@ func (e *Episode) valid() bool {
 // SetWatched は、ユーザー userID が、エピソード episode を見たことを手で付けるか (watched が true)、外す (false)。
 // 見たことにしたエピソードは、後からプレイヤーで見ても、付け直さない。付けられるのは、番組か録画に結びついた作品のエピソードだけにする
 // (配信で見たエピソードも付けられるよう、エピソードそのものの結びつきは求めない)。外すのは、結びつきがなくてもできる。
+// 外したエピソードは、もう一度割合まで見たら、また見たエピソードにする (設計書 3.9)。
 // 管理者が連携を無効にしていれば ErrUnavailable を、番号が正しくなければ ErrInvalidEpisode を、結びつきのない作品なら ErrNotLinked を返す。
-func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Episode, watched bool, now time.Time) error {
+func SetWatched(ctx context.Context, db Database, userID uuid.UUID, episode *Episode, watched bool, now time.Time) error {
 	if !episode.valid() {
 		return ErrInvalidEpisode
 	}
 	if err := available(ctx, db); err != nil {
 		return err
 	}
-	q := sqlc.New(db)
 	if !watched {
-		wasFinished, err := finished(ctx, q, userID, episode.SeriesID, now)
-		if err != nil {
-			return err
-		}
-		if _, err := q.DeleteDramaWatchedEpisode(ctx, sqlc.DeleteDramaWatchedEpisodeParams{
-			UserID: userID, TmdbSeriesID: episode.SeriesID, SeasonNumber: episode.Season, EpisodeNumber: episode.Number,
-		}); err != nil {
-			return fmt.Errorf("failed to delete the watched drama episode: %w", err)
-		}
-
-		return reopenIfUnfinished(ctx, q, userID, episode.SeriesID, wasFinished, now)
+		return unwatch(ctx, db, userID, episode, now)
 	}
+	q := sqlc.New(db)
 	linked, err := q.DramaSeriesLinked(ctx, episode.SeriesID)
 	if err != nil {
 		return fmt.Errorf("failed to check the drama links: %w", err)
@@ -177,6 +168,32 @@ func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Ep
 	}
 
 	return completeIfFinished(ctx, q, userID, episode.SeriesID, now)
+}
+
+// unwatch は、エピソード episode を見たことを取り消し、そのエピソードに結びついた番組の見た区間も消す。区間を残すと、同じ番組を少し
+// 再生しただけで、前に見た分と合わせて割合に届き、見たエピソードに戻る。
+func unwatch(ctx context.Context, db Database, userID uuid.UUID, episode *Episode, now time.Time) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		// 見た区間を先に消す。同じ番組の報告 (Report) も区間の行を先にロックするので、報告の途中なら終わるのを待ち、
+		// その報告が付けた見たエピソードと作品の状態も、この後で読んで取り消せる。まだ区間のない番組の初めの報告とは待ち合わせない。
+		if err := q.DeleteDramaEpisodeWatchProgress(ctx, sqlc.DeleteDramaEpisodeWatchProgressParams{
+			UserID: userID, TmdbSeriesID: episode.SeriesID, SeasonNumber: episode.Season, EpisodeNumber: episode.Number,
+		}); err != nil {
+			return fmt.Errorf("failed to delete the watch progress of the drama episode: %w", err)
+		}
+		wasFinished, err := finished(ctx, q, userID, episode.SeriesID, now)
+		if err != nil {
+			return err
+		}
+		if _, err := q.DeleteDramaWatchedEpisode(ctx, sqlc.DeleteDramaWatchedEpisodeParams{
+			UserID: userID, TmdbSeriesID: episode.SeriesID, SeasonNumber: episode.Season, EpisodeNumber: episode.Number,
+		}); err != nil {
+			return fmt.Errorf("failed to delete the watched drama episode: %w", err)
+		}
+
+		return reopenIfUnfinished(ctx, q, userID, episode.SeriesID, wasFinished, now)
+	})
 }
 
 // finished は、ユーザー userID が、作品 seriesID の最後のシーズンの最後のエピソードまで見たかどうかを返す。
