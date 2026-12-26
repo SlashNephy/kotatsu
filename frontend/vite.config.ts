@@ -279,7 +279,8 @@ export default defineConfig(({ mode }) => ({
     // Relay のコンパイラが routes/ に生成する __generated__ は、ルートではない。
     tanstackRouter({
       target: 'react',
-      autoCodeSplitting: true,
+      // テストでは、画面の部品を別のファイルに分けない。分けると、最初のテストの中で読み込むので、テストの時間の上限を超えることがある。
+      autoCodeSplitting: process.env.VITEST === undefined,
       routeFileIgnorePattern: '__generated__',
     }),
     react(),
