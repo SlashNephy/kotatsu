@@ -3,15 +3,20 @@ package cli_test
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/registry"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
@@ -109,6 +114,53 @@ func TestTenbanStreamsLive(t *testing.T) {
 	_, err = io.ReadFull(resp.Body, packet)
 	require.NoError(t, err)
 	assert.Equal(t, ts[:len(packet)], packet)
+}
+
+// TestTenbanAbortsCutOffHLS は、kyusu の応答がセグメントの途中で切れたら、tenban のルーターとミドルウェアを通しても、
+// クライアントへの応答が打ち切られ、panic のスタックをログに残さないことを確認する。
+func TestTenbanAbortsCutOffHLS(t *testing.T) {
+	t.Parallel()
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, 188*1000))
+		_ = http.NewResponseController(w).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(backend.Close)
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	base, pool := startTenbanWithLogger(t, slog.New(slog.NewJSONHandler(&lockedWriter{mu: &mu, w: &buf}, nil)), nil)
+	clk := new(clock.Real)
+	require.NoError(t, registry.New(pool, clk, uuid.New()).Register(t.Context(), roleKyusu, backend.Listener.Addr().String()))
+	user, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{
+		Username: "cutoff", DisplayName: "Cut Off", Role: domain.RoleViewer, PasswordHash: nil,
+	})
+	require.NoError(t, err)
+	session, _, err := auth.NewSessions(nil).Create(t.Context(), pool, user.ID, nil)
+	require.NoError(t, err)
+
+	client := httpclienttest.New(t)
+	for _, path := range []string{
+		"/internal/streams/services/3273601024/hls/720p/0/segment00001.ts",
+		"/internal/streams/recordings/0199d000-0000-7000-8000-000000000999/hls/720p/0/segment00001.ts",
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, http.NoBody)
+		require.NoError(t, err)
+		req.Header.Set("Cookie", auth.CookieName+"="+session)
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		_, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF, path)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	logs := buf.String()
+	assert.Equal(t, 2, strings.Count(logs, "the response from kyusu was cut off"), logs)
+	assert.NotContains(t, logs, "panic")
+	assert.NotContains(t, logs, `"level":"ERROR"`)
 }
 
 // TestTenbanRejectsCrossSiteStreams は、映像の配信 (/internal/streams/*) が、ほかのサイトから遷移した要求 (Sec-Fetch-Site: cross-site) を
