@@ -14,9 +14,9 @@ import {
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
-import { Suspense, useState, useTransition } from 'react';
+import { Suspense, useDeferredValue, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation } from 'react-relay';
+import { graphql, useMutation, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { DataChannel } from '../changes/dataChanges';
@@ -75,6 +75,9 @@ const timeFormat = zonedFormat({ hour: '2-digit', minute: '2-digit', hourCycle: 
 const minPriority = -10;
 const maxPriority = 10;
 
+// staleOpacity は、読み直している間に出したままにする、前の結果の濃さ。
+const staleOpacity = 0.6;
+
 // ConflictPage は、競合している予約を並べて比較し、優先度を変えたときと予約を無効にしたときの割り当てを、保存する前に試算する画面
 // (#2568、設計書 4.5)。
 function ConflictPage() {
@@ -125,9 +128,15 @@ type Entry = NonNullable<Data['reservationConflict']>['entries'][number];
 
 function Conflict({ reservationId }: { reservationId: string }) {
   const { t } = useTranslation();
+  const environment = useRelayEnvironment();
   const [drafts, setDrafts] = useState<Drafts>({});
-  // 下書きを変えたら試算を読み直す。読み直す間は、前の試算を出したままにする。
-  const [pending, startTransition] = useTransition();
+  // 入力には下書きをすぐ出し、試算の読み直しだけを遅らせる。入力まで遅らせると、続けて変えたときに、前の値から変えることになる。
+  // trialDrafts は、いま画面に出している試算の下書き。drafts と違う間は、前の試算を出したままにする。
+  const trialDrafts = useDeferredValue(drafts);
+  // reloading は、保存した後の割り当てを読み直しているかどうか。
+  const [reloading, startReload] = useTransition();
+  const calculating = trialDrafts !== drafts;
+  const pending = calculating || reloading;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -215,7 +224,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
         }
       }
     `,
-    { id: reservationId, changes: toChanges(drafts) },
+    { id: reservationId, changes: toChanges(trialDrafts) },
     // ほかの端末で予約が変わったときと、保存した後は、読み直す。
     { fetchKey: `${changes}-${saveCount}`, fetchPolicy: 'store-and-network' },
   );
@@ -280,7 +289,21 @@ function Conflict({ reservationId }: { reservationId: string }) {
   // 試算を読み込んでいる間も入力できるので、前の描画の下書きではなく、最新の下書きに重ねる。
   const update = (change: (prev: Drafts) => Drafts) => {
     setSaved(false);
-    startTransition(() => setDrafts(change));
+    setDrafts(change);
+  };
+  // inputOf は、入力に出す優先度と、録画するかどうかを返す。試算の結果 entry の優先度は、試算の下書きを重ねた値なので、
+  // 下書きがなければ、保存してある優先度に戻して出す。
+  const inputOf = (entry: Entry) => {
+    const id = entry.reservation.id;
+    const original = trialDrafts[id]?.saved ?? entry.priority;
+    // 録画が始まった予約は、無効にしても試算から外れない。
+    const enabled = entry.recording || drafts[id]?.disabled !== true;
+
+    return {
+      original,
+      enabled,
+      priority: (enabled ? drafts[id]?.priority : undefined) ?? original,
+    };
   };
 
   const save = async () => {
@@ -318,8 +341,15 @@ function Conflict({ reservationId }: { reservationId: string }) {
           });
         });
       }
+      // 下書きのない割り当ては、保存する前に読んだものが残っている。保存した後の結果として出さないよう、無効にして読み直しを待たせる。
+      environment.commitUpdate((store) => {
+        store
+          .getRoot()
+          .getLinkedRecord('reservationConflict', { reservation: reservationId, changes: [] })
+          ?.invalidateRecord();
+      });
       setSaved(true);
-      startTransition(() => {
+      startReload(() => {
         setDrafts({});
         setSaveCount((n) => n + 1);
       });
@@ -345,7 +375,8 @@ function Conflict({ reservationId }: { reservationId: string }) {
         tuner: shown.tuner ?? null,
         state: shown.state,
         changed:
-          dirty && (shown.state !== entry.current.state || shown.tuner !== entry.current.tuner),
+          Object.keys(trialDrafts).length > 0 &&
+          (shown.state !== entry.current.state || shown.tuner !== entry.current.tuner),
       };
     });
 
@@ -366,11 +397,11 @@ function Conflict({ reservationId }: { reservationId: string }) {
             end: Date.parse(b.endAt),
           })),
         }))}
-        style={{ opacity: pending ? 0.6 : 1 }}
+        style={{ opacity: pending ? staleOpacity : 1 }}
       />
       {/* 狭い画面ではテーブルがはみ出して優先度と状態が隠れるので、予約ごとのカードにする。 */}
       <Table.ScrollContainer minWidth={720} visibleFrom="sm">
-        <Table striped verticalSpacing="xs" style={{ opacity: pending ? 0.6 : 1 }}>
+        <Table striped verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('reservations.conflict.column.program')}</Table.Th>
@@ -388,10 +419,12 @@ function Conflict({ reservationId }: { reservationId: string }) {
                 tunerNumbers={tunerNumbers}
                 key={entry.reservation.id}
                 entry={entry}
-                readOnly={readOnly || saving}
+                input={inputOf(entry)}
+                stale={pending}
+                readOnly={readOnly || saving || reloading}
                 onPriority={(priority) =>
                   update((prev) =>
-                    withPriority(prev, entry.reservation.id, priority, entry.priority),
+                    withPriority(prev, entry.reservation.id, priority, inputOf(entry).original),
                   )
                 }
                 onEnabled={(enabled) =>
@@ -402,16 +435,20 @@ function Conflict({ reservationId }: { reservationId: string }) {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-      <Stack gap="xs" hiddenFrom="sm" style={{ opacity: pending ? 0.6 : 1 }}>
+      <Stack gap="xs" hiddenFrom="sm">
         {conflict.entries.map((entry) => (
           <EntryRow
             layout="card"
             tunerNumbers={tunerNumbers}
             key={entry.reservation.id}
             entry={entry}
-            readOnly={readOnly || saving}
+            input={inputOf(entry)}
+            stale={pending}
+            readOnly={readOnly || saving || reloading}
             onPriority={(priority) =>
-              update((prev) => withPriority(prev, entry.reservation.id, priority, entry.priority))
+              update((prev) =>
+                withPriority(prev, entry.reservation.id, priority, inputOf(entry).original),
+              )
             }
             onEnabled={(enabled) =>
               update((prev) => withDisabled(prev, entry.reservation.id, !enabled))
@@ -425,6 +462,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
           variant="light"
           icon={<TriangleAlert size={16} aria-hidden />}
           title={t('reservations.conflict.worsened')}
+          style={{ opacity: pending ? staleOpacity : 1 }}
         >
           <Stack gap={2}>
             {conflict.worsened.map((w) => (
@@ -451,10 +489,16 @@ function Conflict({ reservationId }: { reservationId: string }) {
         </Text>
       ) : (
         <Stack gap="xs">
-          {dirty && (
-            <Text size="sm" c="dimmed">
-              {t('reservations.conflict.trialHint')}
+          {calculating ? (
+            <Text size="sm" c="dimmed" role="status">
+              {t('reservations.conflict.calculating')}
             </Text>
+          ) : (
+            dirty && (
+              <Text size="sm" c="dimmed">
+                {t('reservations.conflict.trialHint')}
+              </Text>
+            )
           )}
           {saved && !dirty && (
             <Text size="sm" c="teal" role="status">
@@ -473,7 +517,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
             <Button
               variant="default"
               onClick={() => update(() => ({}))}
-              disabled={!dirty || saving}
+              disabled={!dirty || saving || reloading}
             >
               {t('reservations.conflict.discard')}
             </Button>
@@ -485,10 +529,13 @@ function Conflict({ reservationId }: { reservationId: string }) {
 }
 
 // EntryRow は、一群の予約 1 件。広い画面ではテーブルの行に、狭い画面ではカードにする。
+// input は、入力に出す優先度と、録画するかどうか。stale なら、試算の結果 (録画する予定と状態) は、いまの入力のものではない。
 function EntryRow({
   layout,
   tunerNumbers,
   entry,
+  input,
+  stale,
   readOnly,
   onPriority,
   onEnabled,
@@ -496,6 +543,8 @@ function EntryRow({
   layout: 'row' | 'card';
   tunerNumbers: ReadonlyMap<number, number>;
   entry: Entry;
+  input: { priority: number; enabled: boolean };
+  stale: boolean;
   readOnly: boolean;
   onPriority: (priority: number) => void;
   onEnabled: (enabled: boolean) => void;
@@ -536,7 +585,7 @@ function EntryRow({
     </Text>
   );
   const planned = (
-    <Text size="sm">
+    <Text size="sm" style={{ opacity: stale ? staleOpacity : 1 }}>
       {trial == null || trial.tuner == null
         ? '—'
         : t('reservations.conflict.plannedOn', {
@@ -556,8 +605,8 @@ function EntryRow({
       step={1}
       allowDecimal={false}
       clampBehavior="strict"
-      value={entry.priority}
-      disabled={readOnly || !entry.enabled}
+      value={input.priority}
+      disabled={readOnly || !input.enabled}
       onChange={(value) => {
         if (typeof value === 'number') {
           onPriority(value);
@@ -566,7 +615,7 @@ function EntryRow({
     />
   );
   const state = (
-    <Group gap={4} wrap="nowrap">
+    <Group gap={4} wrap="nowrap" style={{ opacity: stale ? staleOpacity : 1 }}>
       {changed && trial != null && (
         <>
           <StateBadge state={current.state} faded />
@@ -588,7 +637,7 @@ function EntryRow({
     <Switch
       size="sm"
       aria-label={t('reservations.conflict.column.record')}
-      checked={entry.enabled}
+      checked={input.enabled}
       disabled={readOnly || entry.recording}
       title={entry.recording ? t('reservations.conflict.recording') : undefined}
       onChange={(event) => onEnabled(event.currentTarget.checked)}
