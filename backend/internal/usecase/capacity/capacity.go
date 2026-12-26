@@ -90,10 +90,12 @@ func (m *Manager) RunOnce(ctx context.Context) ([]*PoolResult, error) {
 	if err := q.ClearUnmountedStoragePoolMeasurements(ctx, mounted); err != nil {
 		errs = append(errs, fmt.Errorf("failed to clear the measurements of unmounted storage pools: %w", err))
 	}
-	for _, id := range mounted {
+	started := m.clock.Now()
+	for i, id := range mounted {
 		var free uint64
 		if row, ok := settings[id]; ok && row.MinFreeBytes > 0 {
-			result, err := m.check(ctx, row, mounted)
+			// 前のプールで時間を使い切っても、後のプールで消せるよう、消す時間をプールの数で分ける。
+			result, err := m.check(ctx, row, mounted, started.Add(maxDeletionTime*time.Duration(i+1)/time.Duration(len(mounted))))
 			if err != nil {
 				errs = append(errs, fmt.Errorf("pool %s: %w", id, err))
 
@@ -138,7 +140,8 @@ func clampBytes(bytes uint64) int64 {
 
 // check は、プールの空き容量が閾値を下回っていれば、保護されていない古い録画から消し、空き容量の不足を通知する。
 // 消しても空きが増えないことが続いたら、自動削除を止める (no-futile-deletion)。
-func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []string) (*PoolResult, error) {
+// deadline を過ぎたら、続きは次の確認で消す。
+func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []string, deadline time.Time) (*PoolResult, error) {
 	threshold := uint64(max(row.MinFreeBytes, 0))
 	free, err := m.store.PoolFreeSpace(row.ID)
 	if err != nil {
@@ -153,7 +156,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 	// skipped は、録画ファイルが見つからないか、消せずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
 	skipped := int32(0)
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
-	for attempts := 0; !waiting && free < threshold && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
+	for attempts := 0; !waiting && free < threshold && m.clock.Now().Before(deadline) && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
 		candidates, err := sqlc.New(m.pool).ListDeletableRecordings(ctx, sqlc.ListDeletableRecordingsParams{
 			PoolID: row.ID, Mounted: mounted, MaxCount: 1, Skip: skipped,
 		})

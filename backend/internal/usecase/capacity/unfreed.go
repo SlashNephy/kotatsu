@@ -16,6 +16,8 @@ const (
 	growthGrace = time.Minute
 	// growthPollInterval は、空きが増えるのを待つ間に計測する間隔。
 	growthPollInterval = time.Second
+	// maxDeletionTime は、1 回の確認で録画を消し始める時間の上限 (付録 A)。最後の 1 件の空きを待っても、ジョブの時間の上限までに終える。
+	maxDeletionTime = CheckInterval - 2*growthGrace
 	// countedBytesPerDeletion は、自動削除を止める判断で、1 件の削除を数える大きさの上限 (付録 A)。小さなファイルは、消した空きが
 	// ほかの書き込みに紛れて見えないことがあるので、件数ではなく大きさで数える。
 	countedBytesPerDeletion = 256 << 20

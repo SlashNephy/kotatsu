@@ -410,6 +410,32 @@ func TestRunOnceKeepsDeletingWhileRecording(t *testing.T) {
 	}
 }
 
+// TestRunOnceFinishesBeforeNextCheck は、空きが遅れて戻るプールで多くの録画を消すときも、ジョブの時間の上限までに確認を終え、
+// 残りを次の確認で消すことを確認する。
+func TestRunOnceFinishesBeforeNextCheck(t *testing.T) {
+	t.Parallel()
+
+	d := newSimulation(t, 400*gib)
+	d.releaseAt = func(now time.Time, _ int64) (time.Time, bool) {
+		return now.Truncate(30 * time.Second).Add(30 * time.Second), true
+	}
+	for range 80 {
+		d.add(t, 4*gib)
+	}
+	// 空きは 80 GiB。閾値まで、4 GiB の録画を 20 件消す。
+	d.f.setThreshold(t, 160*gib)
+	deleted := 0
+	for range 5 {
+		started := d.f.clock.Now()
+		results := d.f.runOnce(t)
+		require.Len(t, results, 1)
+		assert.Less(t, d.f.clock.Now().Sub(started), new(capacity.CheckWorker).Timeout(nil))
+		assert.False(t, results[0].Paused, domain.InvariantNoFutileDeletion)
+		deleted += results[0].Deleted
+	}
+	assert.Equal(t, 20, deleted)
+}
+
 // TestSaveStoragePoolUnfreedKeepsNewerSettings は、確認の途中で管理者がプールの設定を保存したら、消すのをやめた記録を書かないことを確認する。
 func TestSaveStoragePoolUnfreedKeepsNewerSettings(t *testing.T) {
 	t.Parallel()
