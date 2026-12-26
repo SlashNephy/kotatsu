@@ -580,10 +580,18 @@ func (s *Store) openPool(poolID, rel string) (*os.Root, error) {
 }
 
 // removeEmptyParents は、rel の親のディレクトリが空なら、プールの直下まで遡って消す。空でないディレクトリで止める。
+// 親がシンボリックリンクなど、ディレクトリそのものでなければ、消さずに止める。root.Remove は、リンクの先が空でなくても
+// リンクを消すので、先に残った録画を、リンクを通したパスで開けなくなる (#3281)。
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない。
 func removeEmptyParents(root *os.Root, rel string) {
-	for dir := filepath.Dir(rel); dir != "." && root.Remove(dir) == nil; {
-		dir = filepath.Dir(dir)
+	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
+		// Windows のジャンクションも、IsDir は false を返す。
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return
+		}
+		if err := root.Remove(dir); err != nil {
+			return
+		}
 	}
 }
 
