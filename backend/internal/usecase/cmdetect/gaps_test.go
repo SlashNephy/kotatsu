@@ -93,9 +93,13 @@ func TestRecordedSections(t *testing.T) {
 		want    [2]float64
 	}{
 		{name: "途切れの前", section: [2]float64{10, 50}, want: [2]float64{10, 50}},
-		{name: "途切れを含む", section: [2]float64{40, 70}, want: [2]float64{40, 60}},
-		{name: "途切れの後", section: [2]float64{62, 92}, want: [2]float64{52, 82}},
-		{name: "2 つの途切れの後", section: [2]float64{130, 160}, want: [2]float64{121, 151}},
+		{name: "途切れを含む", section: [2]float64{40, 75}, want: [2]float64{40, 65}},
+		{name: "途切れの後", section: [2]float64{75, 92}, want: [2]float64{65, 82}},
+		{name: "2 つの途切れの後", section: [2]float64{145, 160}, want: [2]float64{136, 151}},
+		// 記録の途切れは、映像がなくなってから 10 秒後の 60 秒に始まる。画面は、記録の途切れより前の時刻からは何も差し引かないので、
+		// 途切れの後の 10 秒間は、記録の途切れの長さも足さない。
+		{name: "途切れの直後に始まる", section: [2]float64{62, 92}, want: [2]float64{50, 82}},
+		{name: "途切れの直後に終わる", section: [2]float64{40, 65}, want: [2]float64{40, 53}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

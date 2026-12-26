@@ -332,8 +332,8 @@ func TestLogoDetectorGaps(t *testing.T) {
 	const lostFrom, lostTo, delay = 4.0, 5.5, 38.5
 	// ストリームが届かなくなってから切れたとみなすまでの 10 秒は、録画の記録の途切れに入らない。
 	recorded := gapsOf([2]float64{lostFrom + 10, lostTo + delay})
-	// 途切れの後の区間が、除いた所を詰めた時刻より遅れる長さ。
-	const shift = lostFrom + 30 - lostTo
+	// 元の映像の時刻に足す秒数。closed を足すと、除いた所を詰めた時刻になり、shift を足すと、それに記録の途切れの長さを加えた時刻になる。
+	const closed, shift = lostFrom - lostTo, lostFrom + 30 - lostTo
 	// つないだファイルも書くので、画質を下げて、1 本を 100 MB ほどにする。
 	video := encodeLogoTS(t, hideFrom, hideTo, 1, 8)
 	tests := []struct {
@@ -341,12 +341,14 @@ func TestLogoDetectorGaps(t *testing.T) {
 		// audio は、CM の両端に無音のある音声を付けるかどうか。付けると、無音の境目とロゴを組み合わせて CM を選ぶ。
 		audio bool
 		gaps  []cmdetect.Section
-		want  float64
+		// start と end は、CM の始まりと終わりの時刻に足す秒数。CM は映像が戻ってから 2.5 秒後に始まる。記録の途切れは
+		// 映像がなくなってから 10 秒後に始まるので、CM の始まりには、記録の途切れの長さを足さない。
+		start, end float64
 	}{
-		{name: "音声がなく、ロゴだけで決める", audio: false, gaps: recorded, want: shift},
-		{name: "無音の境目とロゴを組み合わせる", audio: true, gaps: recorded, want: shift},
-		{name: "途切れの記録がない飛び", audio: false, gaps: gapsOf(), want: lostFrom - lostTo},
-		{name: "離れた所に途切れの記録がある飛び", audio: false, gaps: gapsOf([2]float64{60, 90}), want: lostFrom - lostTo},
+		{name: "音声がなく、ロゴだけで決める", audio: false, gaps: recorded, start: closed, end: shift},
+		{name: "無音の境目とロゴを組み合わせる", audio: true, gaps: recorded, start: closed, end: shift},
+		{name: "途切れの記録がない飛び", audio: false, gaps: gapsOf(), start: closed, end: closed},
+		{name: "離れた所に途切れの記録がある飛び", audio: false, gaps: gapsOf([2]float64{60, 90}), start: closed, end: closed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -374,8 +376,8 @@ func TestLogoDetectorGaps(t *testing.T) {
 			bounds, _, _ := cmdetect.MaterialBounds(material)
 			require.Equal(t, tt.audio, bounds != nil)
 			require.Len(t, got, 1, "%v", got)
-			assert.InDelta(t, hideFrom+tt.want, got[0].Start.Seconds(), 1, "%v", got)
-			assert.InDelta(t, hideTo+tt.want, got[0].End.Seconds(), 1, "%v", got)
+			assert.InDelta(t, hideFrom+tt.start, got[0].Start.Seconds(), 1, "%v", got)
+			assert.InDelta(t, hideTo+tt.end, got[0].End.Seconds(), 1, "%v", got)
 
 			// 残した材料から判定し直しても、同じ区間になる。
 			data, err := cmdetect.EncodeMaterials([]cmdetect.SegmentMaterial{{Path: "gap.ts", Material: material}})

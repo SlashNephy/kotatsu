@@ -1,6 +1,7 @@
 package cmdetect
 
 import (
+	"math"
 	"slices"
 	"time"
 )
@@ -19,9 +20,11 @@ const (
 )
 
 // gapJump は、録画の途切れた区間に対応する、フレームの時刻の飛び。frame は、飛んだ後の最初のフレームの番号。
-// recorded は、録画の記録での途切れの長さ (秒)。時刻の飛びは、映像が届かなくなってから切れたとみなすまでの分だけ、これより長いことがある。
+// from と recorded は、録画の記録での途切れの始まり (ファイルを書き始めてからの秒) と長さ (秒)。映像が届かなくなってから切れたとみなすまでの分だけ、
+// 記録の途切れは、時刻の飛びより遅く始まり、短くなることがある。対応する途切れが 2 つ以上なら、from は最初の始まり、recorded は長さの合計。
 type gapJump struct {
 	frame    int
+	from     float64
 	recorded float64
 }
 
@@ -35,7 +38,7 @@ func matchGaps(times []float64, gaps []Section) ([]gapJump, bool) {
 		case d < 0:
 			return nil, false
 		case d > gapThreshold:
-			jumps = append(jumps, gapJump{frame: i, recorded: 0})
+			jumps = append(jumps, gapJump{frame: i, from: math.Inf(1), recorded: 0})
 		}
 	}
 	matched := make([]int, len(jumps))
@@ -49,6 +52,7 @@ func matchGaps(times []float64, gaps []Section) ([]gapJump, bool) {
 			}
 		}
 		if nearest >= 0 {
+			jumps[nearest].from = min(jumps[nearest].from, gap.Start.Seconds())
 			jumps[nearest].recorded += (gap.End - gap.Start).Seconds()
 			matched[nearest]++
 		}
@@ -84,8 +88,10 @@ func (m *Material) gapLength() time.Duration {
 	return seconds(total)
 }
 
-// recordedSections は、放送の時刻の並び (最初のフレームからの時間) で出した区間を、録画を始めた日時から数える時間の並びにする。
-// 画面は、録画の記録の途切れた長さだけを差し引いて再生の位置にするので (設計書 7.2)、時刻の飛びを、記録の途切れの長さに合わせる。
+// recordedSections は、フレームの時刻 (最初のフレームからの時間) で出した区間を、録画の記録の途切れを含めて数える時刻にする。
+// 画面は、録画の記録の途切れだけを差し引いて再生の位置にするので (設計書 7.2)、時刻の飛びを除いて再生の位置にし、
+// 記録の途切れの始まりより後の時刻にだけ、その長さを足す。記録の途切れは飛びより遅く始まるので、飛びの直後の時刻にも足すと、
+// 画面での位置が最大で 10 秒ほど遅れるためである。
 func (m *Material) recordedSections(sections []Section) []Section {
 	if len(m.jumps) == 0 {
 		return sections
@@ -93,18 +99,14 @@ func (m *Material) recordedSections(sections []Section) []Section {
 	spans := m.gapSpans(-m.Times[0])
 	at := func(d time.Duration) time.Duration {
 		t := d.Seconds()
-		shift := 0.0
-		for k, s := range spans {
-			if t <= s.start {
-				break
-			}
-			shift += min(m.jumps[k].recorded-(min(t, s.end)-s.start), 0)
-			if t >= s.end {
-				shift += max(m.jumps[k].recorded-(s.end-s.start), 0)
+		t -= overlapLength(spans, 0, t)
+		for _, j := range m.jumps {
+			if t >= j.from {
+				t += j.recorded
 			}
 		}
 
-		return seconds(t + shift)
+		return seconds(t)
 	}
 	out := make([]Section, 0, len(sections))
 	for _, s := range sections {
