@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -339,6 +340,22 @@ func TestRunOnceCountsSmallDeletionsBySize(t *testing.T) {
 	assert.Zero(t, d.run(t).Deleted, domain.InvariantNoFutileDeletion)
 }
 
+// assertMasked は、消した直後の計測だけでは増えて見えない場面が、模擬で実際に起きていることを確認する。
+// masked は、組ごとの、そのような削除の数。DB がなくて飛ばした組 (-1) があれば、確認しない。
+func assertMasked(t *testing.T, masked []int) {
+	t.Helper()
+
+	if slices.Contains(masked, -1) {
+		return
+	}
+	total := 0
+	for _, n := range masked {
+		total += n
+	}
+	assert.Greater(t, total, 100)
+	t.Logf("the free space did not grow right after %d deletions", total)
+}
+
 // TestRunOnceKeepsDeletingWhileRecording は、録画の書き込みで空きが減り続け、消した空きが遅れて戻る普通の環境では、
 // 消すのをやめないことを、乱数で作った録画と書き込みで確認する。
 func TestRunOnceKeepsDeletingWhileRecording(t *testing.T) {
@@ -350,16 +367,9 @@ func TestRunOnceKeepsDeletingWhileRecording(t *testing.T) {
 		days      = 2
 		threshold = 60 * gib
 	)
-	masked := make([]int, seeds)
-	t.Cleanup(func() {
-		total := 0
-		for _, n := range masked {
-			total += n
-		}
-		// 消した直後の計測だけでは増えて見えない場面が、実際に起きていること。
-		assert.Greater(t, total, 100)
-		t.Logf("the free space did not grow right after %d deletions", total)
-	})
+	// masked は、組ごとの、消した直後に空きが増えて見えなかった削除の数。終わりまで流していない組は -1 のままにする。
+	masked := slices.Repeat([]int{-1}, seeds)
+	t.Cleanup(func() { assertMasked(t, masked) })
 	for seed := range uint64(seeds) {
 		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
