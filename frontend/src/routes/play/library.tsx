@@ -28,6 +28,7 @@ import type { PlayerMedia } from '../../yunomi/playerMedia';
 import { playableStart } from '../../yunomi/reconnect';
 import { parseStartSeconds } from '../../yunomi/shareUrl';
 import { useLibraryPositionSaver } from '../../yunomi/useWatchPositionSaver';
+import { PlayerFallback } from '../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../yunomi/WatchHost';
 import { WatchPage } from '../../yunomi/WatchLayout';
 import {
@@ -108,29 +109,33 @@ function PlayWatch({
       {/* 同じルートのまま別のファイルへ移ったときは、前のファイルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${library}:${path}`}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('library.fileNotFound')
-                : graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
-                  ? t('library.unsupported')
-                  : graphQLErrorDetails(error).code === 'CONFLICT'
-                    ? t('library.busy')
-                    : t('viewer.error')}
-            </Alert>
-          )
-        }
+        fallback={(error) => (
+          <PlayerFallback>
+            {isUnauthenticated(error) ? (
+              <Alert color="amber">
+                <Anchor
+                  component={Link}
+                  to="/login"
+                  onClick={() =>
+                    rememberReturnTo(window.location.pathname + window.location.search)
+                  }
+                >
+                  {t('guide.signedOut')}
+                </Anchor>
+              </Alert>
+            ) : (
+              <Alert color="amber">
+                {graphQLErrorDetails(error).code === 'NOT_FOUND'
+                  ? t('library.fileNotFound')
+                  : graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
+                    ? t('library.unsupported')
+                    : graphQLErrorDetails(error).code === 'CONFLICT'
+                      ? t('library.busy')
+                      : t('viewer.error')}
+              </Alert>
+            )}
+          </PlayerFallback>
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player key={`${library}:${path}`} library={library} path={path} start={start} />

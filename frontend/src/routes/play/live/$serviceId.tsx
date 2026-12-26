@@ -11,6 +11,7 @@ import { ErrorBoundary, PageLoader, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails } from '../../../relay/environment';
 import type { ServiceIdLiveQuery } from './__generated__/ServiceIdLiveQuery.graphql';
 import type { ServiceIdRecordingsQuery } from './__generated__/ServiceIdRecordingsQuery.graphql';
+import { PlayerFallback } from '../../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { readableParams } from '../../../futon/readableId';
@@ -154,13 +155,15 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
       {/* 同じルートのまま別のサービスへ移ったときは、前のサービスのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}
-        fallback={(error, retry) =>
-          graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
-            <Alert color="amber">{t('live.notFound')}</Alert>
-          ) : (
-            <LoadErrorAlert error={error} retry={retry} />
-          )
-        }
+        fallback={(error, retry) => (
+          <PlayerFallback>
+            {graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
+              <Alert color="amber">{t('live.notFound')}</Alert>
+            ) : (
+              <LoadErrorAlert error={error} retry={retry} />
+            )}
+          </PlayerFallback>
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Live key={serviceId} serviceId={serviceId} range={range} onRange={setRange} />

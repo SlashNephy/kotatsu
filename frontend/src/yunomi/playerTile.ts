@@ -10,6 +10,9 @@ export type PlayerTile = {
   active: boolean;
   // tune は、このプレイヤーの局を serviceId に替える。画面を移らず、並べたまま替える。
   tune: (serviceId: string) => void;
+  // fullscreenTarget は、このプレイヤーを全画面にするときに全画面にする、枚の外枠。局を替えてプレイヤーを作り直しても残る。
+  // 外枠を描くまでは null。
+  fullscreenTarget: HTMLElement | null;
 };
 
 // PlayerTileContext は、並べた画面のプレイヤーに、その枚の状態を渡す。並べていないプレイヤーは null。

@@ -24,6 +24,9 @@ vi.mock('../../../yunomi/LivePlayer', () => ({
 
 afterEach(() => {
   cleanup();
+  for (const name of ['fullscreenElement', 'exitFullscreen']) {
+    Reflect.deleteProperty(document, name);
+  }
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -65,6 +68,32 @@ function graphQLError(code: string) {
 }
 
 describe('LiveServicePage', () => {
+  test('全画面のまま局を読めなければ、エラーと、全画面を終えるボタンを出す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let fullscreen: Element | null = document.body;
+    const setFullscreen = (element: Element | null) => {
+      fullscreen = element;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => fullscreen,
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: () => Promise.resolve(setFullscreen(null)),
+    });
+    const { environment } = createFailingEnvironment('Service:1');
+    await renderRoute(Route, '/play/live/$serviceId', '/play/live/Service:1', environment);
+
+    // 全画面の間は、data-fullscreen を付けた要素の中だけが見える。
+    const error = await screen.findByText('読み込めませんでした。時間をおいてやり直してください');
+    expect(error.closest('[data-fullscreen]')).not.toBeNull();
+    await act(async () => screen.getByRole('button', { name: '全画面を終える' }).click());
+    expect(error.closest('[data-fullscreen]')).toBeNull();
+    expect(screen.queryByRole('button', { name: '全画面を終える' })).toBeNull();
+  });
+
   test('エラーの後に別のサービスへ移ると、エラーの表示を消して読み直す (#1453)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     // 1 つ目は読み込みに失敗する。2 つ目は、応答を返さず読み込み中のままにする。

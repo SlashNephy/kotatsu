@@ -10,6 +10,23 @@
   border-color: var(--mantine-primary-color-filled);
 }
 
+/* 枚を全画面にするときは、この要素を全画面にする。視聴の画面の外枠 (WatchHost.module.css) と同じく、プレイヤーだけを見せ、
+   局を替えてプレイヤーを作り直す間は、黒い画面にする。 */
+.tile:fullscreen {
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background: black;
+}
+
+.tile:fullscreen > * {
+  visibility: hidden;
+}
+
+.tile:fullscreen [data-fullscreen] {
+  visibility: visible;
+}
+
 .toolbar {
   position: absolute;
   top: 4px;

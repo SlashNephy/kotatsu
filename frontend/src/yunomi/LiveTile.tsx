@@ -12,7 +12,9 @@ import type { LiveTileQuery } from './__generated__/LiveTileQuery.graphql';
 import type { LiveTileRecordingsQuery } from './__generated__/LiveTileRecordingsQuery.graphql';
 import classes from './LiveTile.module.css';
 import { LivePlayer } from './LivePlayer';
+import { PlayerFallback } from './PlayerFallback';
 import { PlayerTileContext } from './playerTile';
+import { useReleaseFullscreen } from './windowFill';
 
 // recordingsQuery は、視聴が切れたときに、理由として示す録画中の録画。ライブ視聴の画面と同じものを読む。
 const recordingsQuery = graphql`
@@ -141,9 +143,9 @@ export function LiveTile({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  // 放送中の番組を出すので、番組を読む時間帯は、待たない親で決める。読み込みの間に子は描き直されて state を失うので、
-  // 子で決めると、読むたびに時刻が変わり、読み直し続ける。
-  const [range, setRange] = useState(() => rangeAt(Date.now()));
+  // frame は、枚の外枠。局を替えてプレイヤーを作り直しても残るので、全画面にするのはこの要素にする。
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  useReleaseFullscreen();
   // activating は、アクティブでない枚を押したかどうか。押した枚をアクティブにするだけにし、その押下では、操作バーのボタンなどを押さない。
   // 押すとすぐアクティブになり音が戻るので、続く click で消音のボタンなどが効くと、意図と逆に切り替わるからである。
   const activating = useRef(false);
@@ -153,6 +155,7 @@ export function LiveTile({
 
   return (
     <div
+      ref={setFrame}
       className={classes.tile}
       data-active={active || undefined}
       // 映像を押したら、その枚をアクティブにする。
@@ -187,16 +190,9 @@ export function LiveTile({
           <X size={14} />
         </ActionIcon>
       </Group>
-      <PlayerTileContext.Provider value={{ active, tune: onTune }}>
-        {/* 局を替えたら、前の局のエラーを残さず読み直す。 */}
-        <ErrorBoundary
-          resetKey={serviceId}
-          fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
-        >
-          <Suspense fallback={<PageLoader />}>
-            <Tile key={serviceId} serviceId={serviceId} range={range} onRange={setRange} />
-          </Suspense>
-        </ErrorBoundary>
+      <PlayerTileContext.Provider value={{ active, tune: onTune, fullscreenTarget: frame }}>
+        {/* 局を替えたら、前の局のエラーと時間帯を残さず、読み直す。 */}
+        <TileContent key={serviceId} serviceId={serviceId} />
       </PlayerTileContext.Provider>
       {active && (
         <Text size="xs" className={classes.badge}>
@@ -204,6 +200,27 @@ export function LiveTile({
         </Text>
       )}
     </div>
+  );
+}
+
+// TileContent は、局を読み、プレイヤーを描く部分。局を替えたら作り直す。
+function TileContent({ serviceId }: { serviceId: string }) {
+  // 放送中の番組を出すので、番組を読む時間帯は、待たない親で決める。読み込みの間に子は描き直されて state を失うので、
+  // 子で決めると、読むたびに時刻が変わり、読み直し続ける。
+  const [range, setRange] = useState(() => rangeAt(Date.now()));
+
+  return (
+    <ErrorBoundary
+      fallback={(error, retry) => (
+        <PlayerFallback>
+          <LoadErrorAlert error={error} retry={retry} />
+        </PlayerFallback>
+      )}
+    >
+      <Suspense fallback={<PageLoader />}>
+        <Tile serviceId={serviceId} range={range} onRange={setRange} />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 

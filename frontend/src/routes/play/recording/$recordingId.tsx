@@ -30,6 +30,7 @@ import { resumePosition } from '../../../yunomi/resume';
 import { parseStartSeconds } from '../../../yunomi/shareUrl';
 import type { RecordingIdPlayGenerateCaptionsMutation } from './__generated__/RecordingIdPlayGenerateCaptionsMutation.graphql';
 import type { RecordingIdPlayQuery } from './__generated__/RecordingIdPlayQuery.graphql';
+import { PlayerFallback } from '../../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { readableParams } from '../../../futon/readableId';
@@ -102,26 +103,30 @@ function PlayWatch({ recordingId, start }: { recordingId: string; start: number 
       {/* 同じルートのまま別の録画へ移ったときは、前の録画のエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={recordingId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                // 共有された URL をログインしていない端末で開いても、ログインの後に同じ位置から再生する。
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('recordings.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+        fallback={(error) => (
+          <PlayerFallback>
+            {isUnauthenticated(error) ? (
+              <Alert color="amber">
+                <Anchor
+                  component={Link}
+                  to="/login"
+                  // 共有された URL をログインしていない端末で開いても、ログインの後に同じ位置から再生する。
+                  onClick={() =>
+                    rememberReturnTo(window.location.pathname + window.location.search)
+                  }
+                >
+                  {t('guide.signedOut')}
+                </Anchor>
+              </Alert>
+            ) : (
+              <Alert color="amber">
+                {graphQLErrorDetails(error).code === 'NOT_FOUND'
+                  ? t('recordings.notFound')
+                  : t('viewer.error')}
+              </Alert>
+            )}
+          </PlayerFallback>
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player key={recordingId} recordingId={recordingId} start={start} />
@@ -321,7 +326,11 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
   const resumeAt = playableStart(opening.at, duration);
 
   if (recording === null) {
-    return <Alert color="amber">{t('recordings.notFound')}</Alert>;
+    return (
+      <PlayerFallback>
+        <Alert color="amber">{t('recordings.notFound')}</Alert>
+      </PlayerFallback>
+    );
   }
   const { recordedFrom, gaps } = recording;
   // gapMarks は、録画が途切れた位置のマーク (#479)。途切れた区間はシークバーの長さに含めないので (#754)、長さのないマークにし、
