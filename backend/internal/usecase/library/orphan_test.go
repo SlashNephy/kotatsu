@@ -2,7 +2,6 @@ package library_test
 
 import (
 	"encoding/json"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +18,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
-	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 )
@@ -236,13 +234,7 @@ func TestFindOrphansCaptures(t *testing.T) {
 	t.Parallel()
 
 	f := orphanFixture(t)
-	captures := capture.New(kago.New(nil, nil).WithDataDir(f.dataRoot), f.clock, slog.New(slog.DiscardHandler), 0)
-	saved, err := captures.Save(t.Context(), f.pool, f.userID, &capture.Upload{
-		ServiceName: "こたつテスト1", ProgramName: nil, Caption: nil, RecordingID: nil, Position: nil,
-		BroadcastAt: f.clock.Now(), TakenAt: f.clock.Now(), Image: []byte("\x89PNG\r\n\x1a\nimage"),
-	})
-	require.NoError(t, err)
-	kept := kago.CaptureLocation(f.userID, saved.ID)
+	kept := f.saveCapture(t, f.dataRoot)
 	// 記録する前に止まった画像のように、行のない画像を置く。
 	stray := kago.CaptureLocation(f.userID, id.New())
 	require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, stray.Path), []byte("\x89PNG\r\n\x1a\nstray"), 0o600))

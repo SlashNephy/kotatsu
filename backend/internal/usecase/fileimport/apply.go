@@ -30,6 +30,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/usecase/analysis"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 )
 
 const (
@@ -140,7 +141,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	if err != nil {
 		return nil, err
 	}
-	entries, err := im.store.Scan(opts.PoolID)
+	entries, err := im.store.ScanImportable(opts.PoolID)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +160,13 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	}
 
 	result := &Result{Imported: []*Imported{}, AlreadyImported: 0, AlreadyRecorded: 0, Skipped: []*Skipped{}}
-	a := &applier{importer: im, db: db, opts: opts, actor: actor, services: services, result: result}
+	files, err := recordedFiles(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	checker := im.store.NewChecker()
+	defer checker.Close()
+	a := &applier{importer: im, db: db, opts: opts, actor: actor, services: services, recorded: files, checker: checker, result: result}
 	now := im.clock.Now()
 	for _, entry := range entries {
 		if entry.SegmentDir || !inDir(entry.Path, dir) || !slices.Contains(extensions(), strings.ToLower(path.Ext(entry.Path))) {
@@ -184,6 +191,34 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	}
 
 	return result, nil
+}
+
+// recordedFiles は、DB に記録した録画ファイルと、録り続けているタイムシフトのチャンク、つないだ後に消すのを待っている元のファイルの場所を返す。
+func recordedFiles(ctx context.Context, db Database) (*kago.FileSet, error) {
+	rows, err := sqlc.New(db).ListRecordingFileLocations(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the recording files: %w", err)
+	}
+	files := kago.NewFileSet()
+	for _, row := range rows {
+		files.Add(kago.Location{PoolID: row.PoolID, Path: row.Path})
+	}
+	chunks, err := sqlc.New(db).ListTimeshiftChunkIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the timeshift chunks: %w", err)
+	}
+	for _, chunk := range chunks {
+		files.Add(kago.Location{PoolID: kago.TimeshiftPoolID, Path: chunk.Path})
+	}
+	pending, err := segjoin.PendingFiles(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range pending {
+		files.Add(kago.Location{PoolID: file.PoolID, Path: file.Path})
+	}
+
+	return files, nil
 }
 
 // cleanDir は、プールの中のディレクトリを、/ 区切りの、プールの直下からの相対パスにする。プールの全体なら空を返す。
@@ -223,6 +258,9 @@ type applier struct {
 	actor    *audit.Actor
 	// services は、Kotatsu にあるサービスの ID から名前への対応。
 	services map[int64]string
+	// recorded は、recordedFiles が返した場所。インポートしたものも足す。
+	recorded *kago.FileSet
+	checker  *kago.Checker
 	result   *Result
 }
 
@@ -243,6 +281,18 @@ func (a *applier) apply(ctx context.Context, entry *kago.Entry) error {
 	recorded, err := q.RecordingFileExistsAt(ctx, sqlc.RecordingFileExistsAtParams{PoolID: a.opts.PoolID, Path: entry.Path})
 	if err != nil {
 		return fmt.Errorf("failed to look up the recording file %s: %w", entry.Path, err)
+	}
+	location := kago.Location{PoolID: a.opts.PoolID, Path: entry.Path}
+	if !recorded {
+		// 記録の場所と違っても、同じファイルならインポートしない。確認できなければ、同じ録画を 2 つ作らないよう飛ばす。
+		recorded, err = a.recorded.Contains(a.checker, location)
+		if err != nil {
+			a.result.Skipped = append(a.result.Skipped, &Skipped{
+				Path: entry.Path, Reason: fmt.Sprintf("failed to check whether it is already recorded: %v", err),
+			})
+
+			return nil
+		}
 	}
 	if recorded {
 		a.result.AlreadyRecorded++
@@ -279,6 +329,7 @@ func (a *applier) apply(ctx context.Context, entry *kago.Entry) error {
 	if err != nil && !errors.Is(err, errDryRun) {
 		return fmt.Errorf("failed to import %s: %w", entry.Path, err)
 	}
+	a.recorded.Add(location)
 	a.result.Imported = append(a.result.Imported, &Imported{
 		Path: entry.Path, ServiceName: a.services[recording.serviceID], Name: recording.name, StartAt: recording.startAt,
 	})

@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -57,6 +60,133 @@ func (s *Store) ScanPoolIDs() []string {
 // 走査している間に消えたファイルとディレクトリは返さない。
 // プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。
 func (s *Store) Scan(poolID string) ([]*Entry, error) {
+	return s.scan(poolID, []os.FileInfo{})
+}
+
+// ScanOwn は、Scan と同じくプールの中を返す。ただし、設定が重なっていて、ほかのプールかデータディレクトリがこのプールの中にあれば、
+// その中は返さない。中のファイルの扱いは、そのプールかデータディレクトリとして決めるためである。
+// 同じディレクトリを指すものがいくつもあれば、そのうちの 1 つ (scanRank の小さいもの) だけが中を返し、ほかは空を返す。
+func (s *Store) ScanOwn(poolID string) ([]*Entry, error) {
+	others, own, err := s.otherRoots(poolID, slices.Collect(maps.Keys(s.mounts)))
+	if err != nil {
+		return nil, err
+	}
+	if !own {
+		return []*Entry{}, nil
+	}
+
+	return s.scan(poolID, others)
+}
+
+// ScanImportable は、Scan と同じくプールの中を返す。ただし、データディレクトリとタイムシフトのディレクトリがプールの中にあれば、その中は返さない。
+// ほかのプールの中は返す。どのプールとしてインポートするかは、頼んだ人が選ぶためである。
+func (s *Store) ScanImportable(poolID string) ([]*Entry, error) {
+	others, _, err := s.otherRoots(poolID, []string{DataPoolID, TimeshiftPoolID})
+	if err != nil {
+		return nil, err
+	}
+
+	return s.scan(poolID, others)
+}
+
+// Owns は、プールの rel が、ScanOwn がこのプールのものとして走査する場所にあるかを返す。
+func (s *Store) Owns(poolID, rel string) (bool, error) {
+	others, own, err := s.otherRoots(poolID, slices.Collect(maps.Keys(s.mounts)))
+	if err != nil || !own {
+		return false, err
+	}
+	root, err := s.openPool(poolID, rel)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	for dir := filepath.Clean(rel); dir != "."; dir = filepath.Dir(dir) {
+		info, err := root.Stat(dir)
+		if err != nil {
+			return false, fmt.Errorf("failed to inspect a file in pool %s: %w", poolID, err)
+		}
+		if sameAny(info, others) {
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+// otherRoots は、ids のうち、プール poolID とは別のディレクトリを指すマウント先と、このプールとして走査するかどうかを返す。
+// 同じディレクトリを指すほかのマウント先が先に走査するなら、このプールとしては走査しない。ディレクトリがないマウント先は、このプールの中にもないので除く。
+func (s *Store) otherRoots(poolID string, ids []string) ([]os.FileInfo, bool, error) {
+	mount, ok := s.mounts[poolID]
+	if !ok {
+		return nil, false, fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
+	}
+	self, err := os.Stat(mount)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to inspect pool %s: %w", poolID, err)
+	}
+	others, own := make([]os.FileInfo, 0, len(ids)), true
+	for _, id := range ids {
+		mount, ok := s.mounts[id]
+		if !ok || id == poolID {
+			continue
+		}
+		info, err := os.Stat(mount)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return nil, false, fmt.Errorf("failed to inspect pool %s: %w", id, err)
+		case !os.SameFile(self, info):
+			others = append(others, info)
+		case s.scanRank(id) < s.scanRank(poolID):
+			own = false
+		}
+	}
+
+	return others, own, nil
+}
+
+// scanRank は、同じディレクトリを指すマウント先のうち、どれとして走査するかの順を返す。タイムシフトのチャンクと生成ファイルを、
+// プールのファイルとして扱わないよう、タイムシフトのディレクトリ、データディレクトリ、プールの順にする。
+func (s *Store) scanRank(poolID string) int {
+	switch poolID {
+	case TimeshiftPoolID:
+		return -2
+	case DataPoolID:
+		return -1
+	default:
+		return s.rank(poolID)
+	}
+}
+
+// skipped は、走査で見つけた rel を返さず、ディレクトリなら中にも入らないかどうかを返す。
+// 隠しファイルと lost+found、others のどれかと同じディレクトリが当たる。
+func skipped(root *os.Root, rel string, d fs.DirEntry, others []os.FileInfo) (bool, error) {
+	if strings.HasPrefix(d.Name(), ".") || rel == lostAndFound {
+		return true, nil
+	}
+	if !d.IsDir() || len(others) == 0 {
+		return false, nil
+	}
+	// 消えかけのディレクトリは、scanFS と同じく、消え終わるまで待って確認し直す。
+	for attempt := 1; ; attempt++ {
+		info, err := root.Lstat(rel)
+		if waitForRemoval(err, attempt) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+
+		return sameAny(info, others), nil
+	}
+}
+
+func sameAny(info os.FileInfo, others []os.FileInfo) bool {
+	return slices.ContainsFunc(others, func(other os.FileInfo) bool { return os.SameFile(info, other) })
+}
+
+// scan は、Scan の本体。others のどれかと同じディレクトリの中には入らない。
+func (s *Store) scan(poolID string, others []os.FileInfo) ([]*Entry, error) {
 	mount, ok := s.mounts[poolID]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
@@ -75,14 +205,14 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 		if rel == "." {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") || rel == lostAndFound {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-
-			return nil
-		}
+		skip, err := skipped(root, rel, d, others)
 		switch {
+		case err != nil:
+			return ignoreRemoved(err, false)
+		case skip && d.IsDir():
+			return fs.SkipDir
+		case skip:
+			return nil
 		case d.IsDir() && IsSegmentDir(poolID, rel):
 			entry, err := segmentDirEntry(root, rel)
 			// 中にディレクトリのあるものは、生成ファイルのディレクトリとしては消せないので、返さない。走査している間に消えたものも返さない。
@@ -225,7 +355,8 @@ func (s *Store) RemoveEntry(poolID, rel string, segmentDir bool) error {
 }
 
 // Inspect は、Scan が返すものと同じ形で、プールのファイルか生成ファイルのディレクトリ rel を確認し直す。
-// Scan が返さないもの (隠しファイル、lost+found、普通のファイルでないもの、segmentDir と種類の合わないもの) なら ErrInvalidPath を返す。
+// Scan が返さないもの (隠しファイル、lost+found、シンボリックリンクのディレクトリの中、普通のファイルでないもの、segmentDir と種類の合わないもの) なら
+// ErrInvalidPath を返す。
 // なければ os.ErrNotExist を包んで返す。
 func (s *Store) Inspect(poolID, rel string, segmentDir bool) (*Entry, error) {
 	if _, err := s.Path(poolID, rel); err != nil {
@@ -250,6 +381,9 @@ func (s *Store) Inspect(poolID, rel string, segmentDir bool) (*Entry, error) {
 		return nil, fmt.Errorf("failed to open pool %s: %w", poolID, err)
 	}
 	defer root.Close()
+	if err := checkParents(root, rel); err != nil {
+		return nil, fmt.Errorf("failed to inspect a file in pool %s: %w", poolID, err)
+	}
 	info, err := root.Lstat(rel)
 	if err != nil {
 		return nil, fmt.Errorf("failed to inspect a file in pool %s: %w", poolID, err)
@@ -262,4 +396,19 @@ func (s *Store) Inspect(poolID, rel string, segmentDir bool) (*Entry, error) {
 	default:
 		return nil, fmt.Errorf("%w: %q is not a file of the expected kind", ErrInvalidPath, rel)
 	}
+}
+
+// checkParents は、rel の親に、シンボリックリンクのようなディレクトリでないものがあれば、ErrInvalidPath を返す。Scan はその中に入らない。
+func checkParents(root *os.Root, rel string) error {
+	for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
+		info, err := root.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: %q is not a directory", ErrInvalidPath, dir)
+		}
+	}
+
+	return nil
 }

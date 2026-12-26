@@ -2211,7 +2211,7 @@
     },
     "orphan": {
       "title": "Files not in the DB",
-      "description": "When deleting a recording fails or an import is redone, files with no record in the DB, or generated-file directories whose recording no longer exists, can be left behind. This scans the pools and data directory mounted on this instance to find them, and deletes the ones you select. Files being recorded, files being joined, and files written or renamed within the last hour are not listed.",
+      "description": "When deleting a recording fails or an import is redone, files with no record in the DB, or generated-file directories whose recording no longer exists, can be left behind. This scans the pools and data directory mounted on this instance to find them, and deletes the ones you select. Files being recorded, files being joined, files written or renamed within the last hour, and files that cannot be checked against the DB are not listed.",
       "search": "Search",
       "searchError": "Could not search. Please try again later.",
       "none": "No files missing from the DB",
