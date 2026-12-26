@@ -56,7 +56,7 @@ func MatchGaps(times []float64, gaps []Section) ([][2]float64, bool) {
 	jumps, ok := matchGaps(times, gaps)
 	out := make([][2]float64, 0, len(jumps))
 	for _, j := range jumps {
-		out = append(out, [2]float64{float64(j.frame), j.recorded})
+		out = append(out, [2]float64{float64(j.frame), j.recorded()})
 	}
 
 	return out, ok

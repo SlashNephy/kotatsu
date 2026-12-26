@@ -56,6 +56,11 @@ func TestMatchGaps(t *testing.T) {
 			name: "映像のない短いセグメントを挟んだ途切れ", times: framesOf([2]int{0, 50}, [2]int{80, 100}),
 			gaps: gapsOf([2]float64{50, 62}, [2]float64{64, 80}), want: [][2]float64{{50, 28}}, ok: true,
 		},
+		{
+			// 3 秒の途切れは、10 秒以下の飛びとして時刻に残っている。すぐ後の長い飛びにも足すと、その後の区間が 3 秒遅れる。
+			name: "長い途切れのすぐ前に短い途切れがある", times: framesOf([2]int{0, 50}, [2]int{53, 55}, [2]int{68, 100}),
+			gaps: gapsOf([2]float64{50, 53}, [2]float64{65, 68}), want: [][2]float64{{52, 3}}, ok: true,
+		},
 		{name: "途切れの記録がない飛び", times: framesOf([2]int{0, 50}, [2]int{80, 100}), gaps: gapsOf(), want: [][2]float64{}, ok: false},
 		{name: "離れた所の途切れ", times: framesOf([2]int{0, 50}, [2]int{80, 200}), gaps: gapsOf([2]float64{100, 130}), want: [][2]float64{}, ok: false},
 		{name: "途切れの間に時計が先へ飛んだ", times: framesOf([2]int{0, 50}, [2]int{3680, 3700}), gaps: gapsOf([2]float64{50, 80}), want: [][2]float64{}, ok: false},
@@ -100,6 +105,33 @@ func TestRecordedSections(t *testing.T) {
 		// 途切れの後の 10 秒間は、記録の途切れの長さも足さない。
 		{name: "途切れの直後に始まる", section: [2]float64{62, 92}, want: [2]float64{50, 82}},
 		{name: "途切れの直後に終わる", section: [2]float64{40, 65}, want: [2]float64{40, 53}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, [][2]float64{tt.want}, cmdetect.RecordedSections(m, [][2]float64{tt.section}))
+		})
+	}
+}
+
+// TestRecordedSectionsWithTwoGapsInJump は、1 つの時刻の飛びに途切れの記録が 2 つ対応するとき、始まりが過ぎた途切れの長さだけを足すことを確認する。
+func TestRecordedSectionsWithTwoGapsInJump(t *testing.T) {
+	t.Parallel()
+
+	// 映像は 50 秒から 100 秒までない。60 秒に切れたとみなし、75 秒に開き直したが、映像が届かないまま、85 秒にまた切れたとみなした。
+	// 画面は、1 つ目の途切れの始まりより前の時刻からは何も差し引かず、2 つ目の始まりより前の時刻からは 1 つ目の長さだけを差し引く。
+	m := cmdetect.WithGaps(&cmdetect.Material{
+		Fps: 1, Duration: 0, Corner: logo.TopRight, Box: logo.Box{X: 0, Y: 0, W: 0, H: 0},
+		Times: framesOf([2]int{0, 50}, [2]int{100, 200}), Measures: []logo.Measure{},
+	}, gapsOf([2]float64{60, 75}, [2]float64{85, 100}))
+	tests := []struct {
+		name    string
+		section [2]float64
+		want    [2]float64
+	}{
+		{name: "1 つ目の途切れの始まりより前から、2 つ目の始まりより前まで", section: [2]float64{105, 115}, want: [2]float64{55, 80}},
+		{name: "2 つ目の途切れの始まりより前から、その後まで", section: [2]float64{115, 125}, want: [2]float64{80, 105}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

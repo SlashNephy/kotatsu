@@ -72,13 +72,12 @@ type materialGap struct {
 	EndUs   int64 `json:"endUs"`
 }
 
-// materialJump は、Frame 番目のフレームの前の、録画の途切れた区間に対応する時刻の飛び。FromUs と RecordedUs は、録画の記録での途切れの始まりと長さ。
+// materialJump は、Frame 番目のフレームの前の、録画の途切れた区間に対応する時刻の飛び。Gaps は、録画の記録での途切れで、1 つ以上ある。
 // RestUs は、前のフレームとの時刻の差のうち、数の並びの int32 のマイクロ秒 (約 35 分) に収まらない残り。
 type materialJump struct {
-	Frame      int   `json:"frame"`
-	FromUs     int64 `json:"fromUs"`
-	RecordedUs int64 `json:"recordedUs"`
-	RestUs     int64 `json:"restUs"`
+	Frame  int           `json:"frame"`
+	Gaps   []materialGap `json:"gaps"`
+	RestUs int64         `json:"restUs"`
 }
 
 // materialBound は、境目の候補。
@@ -107,7 +106,7 @@ func EncodeMaterials(segments []SegmentMaterial) ([]byte, error) {
 		}
 		for _, j := range m.jumps {
 			info.Jumps = append(info.Jumps, materialJump{
-				Frame: j.frame, FromUs: micros(j.from), RecordedUs: micros(j.recorded), RestUs: longRest(m.Times[j.frame-1], m.Times[j.frame]),
+				Frame: j.frame, Gaps: encodeGaps(j.gaps), RestUs: longRest(m.Times[j.frame-1], m.Times[j.frame]),
 			})
 		}
 		header.Segments = append(header.Segments, info)
@@ -184,16 +183,13 @@ func DecodeMaterials(data []byte) ([]SegmentMaterial, error) {
 			Box:   logo.Box{X: info.Box[0], Y: info.Box[1], W: info.Box[2], H: info.Box[3]},
 			Times: make([]float64, 0, info.Frames), Measures: make([]logo.Measure, info.Frames),
 			bounds: decodeBounds(info.Bounds), boundsDuration: info.BoundsDuration, offset: info.Offset,
-			Gaps: decodeGaps(info.Gaps), jumps: make([]gapJump, 0, len(info.Jumps)),
+			Gaps: decodeGaps(info.Gaps), jumps: nil,
 		}
-		rests := make(map[int]int64, len(info.Jumps))
-		for _, j := range info.Jumps {
-			if j.Frame <= 0 || j.Frame >= info.Frames {
-				return nil, fmt.Errorf("%w: %s has a gap at frame %d of %d", errBrokenMaterial, info.Path, j.Frame, info.Frames)
-			}
-			m.jumps = append(m.jumps, gapJump{frame: j.Frame, from: float64(j.FromUs) / 1e6, recorded: float64(j.RecordedUs) / 1e6})
-			rests[j.Frame] = j.RestUs
+		jumps, rests, err := decodeJumps(&info)
+		if err != nil {
+			return nil, err
 		}
+		m.jumps = jumps
 		at := info.FirstUs
 		m.Times = append(m.Times, float64(at)/1e6)
 		for i := range info.Frames - 1 {
@@ -216,6 +212,20 @@ func DecodeMaterials(data []byte) ([]SegmentMaterial, error) {
 	}
 
 	return segments, nil
+}
+
+// decodeJumps は、録画の途切れた区間に対応する時刻の飛びと、フレームの番号ごとの、int32 に収まらない時刻の差の残りを返す。
+func decodeJumps(info *materialSegmentInfo) ([]gapJump, map[int]int64, error) {
+	jumps, rests := make([]gapJump, 0, len(info.Jumps)), make(map[int]int64, len(info.Jumps))
+	for _, j := range info.Jumps {
+		if j.Frame <= 0 || j.Frame >= info.Frames || len(j.Gaps) == 0 {
+			return nil, nil, fmt.Errorf("%w: %s has a broken gap at frame %d of %d", errBrokenMaterial, info.Path, j.Frame, info.Frames)
+		}
+		jumps = append(jumps, gapJump{frame: j.Frame, gaps: decodeGaps(j.Gaps)})
+		rests[j.Frame] = j.RestUs
+	}
+
+	return jumps, rests, nil
 }
 
 // longRest は、時刻 previous から current (秒) までの差のうち、int32 のマイクロ秒に収まらない残りを返す。

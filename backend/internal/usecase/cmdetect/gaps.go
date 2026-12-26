@@ -1,7 +1,6 @@
 package cmdetect
 
 import (
-	"math"
 	"slices"
 	"time"
 )
@@ -17,15 +16,21 @@ const (
 	// gapDelay は、途切れた区間 1 つにつき、時刻の飛びがそれより長くてよい幅 (秒)。データが 10 秒届かないとストリームが切れたと
 	// みなすので (設計書 5.4)、録画の記録の途切れは、映像がなくなってから最大 10 秒遅れて始まる。開き直した後に最初のデータを待つ分も含める。
 	gapDelay = 20.0
+	// shortJump は、先への時刻の飛びを、10 秒以下の途切れとみなす下限 (秒)。続くフレームの間隔や、数枚のフレームの欠けより長くする。
+	shortJump = 1.0
 )
 
 // gapJump は、録画の途切れた区間に対応する、フレームの時刻の飛び。frame は、飛んだ後の最初のフレームの番号。
-// from と recorded は、録画の記録での途切れの始まり (ファイルを書き始めてからの秒) と長さ (秒)。映像が届かなくなってから切れたとみなすまでの分だけ、
-// 記録の途切れは、時刻の飛びより遅く始まり、短くなることがある。対応する途切れが 2 つ以上なら、from は最初の始まり、recorded は長さの合計。
+// gaps は、対応する録画の記録の途切れ (ファイルを書き始めてからの時間、始まりの順)。映像が届かなくなってから切れたとみなすまでの分だけ、
+// 記録の途切れは、時刻の飛びより遅く始まり、短くなることがある。
 type gapJump struct {
-	frame    int
-	from     float64
-	recorded float64
+	frame int
+	gaps  []Section
+}
+
+// recorded は、録画の記録での途切れの長さの合計 (秒) を返す。
+func (j *gapJump) recorded() float64 {
+	return totalLength(j.gaps).Seconds()
 }
 
 // matchGaps は、ファイルの時刻のままのフレームの時刻 times (秒) の飛びを、録画の途切れた区間 gaps (ファイルを書き始めてからの時間) と
@@ -33,33 +38,36 @@ type gapJump struct {
 // 時刻の飛びが、録れていない時間なのかを決められないからである。
 func matchGaps(times []float64, gaps []Section) ([]gapJump, bool) {
 	jumps := []gapJump{}
+	// shorts は、詰められずに時刻に残る、短い飛びの後の最初のフレームの番号。
+	shorts := []int{}
 	for i := 1; i < len(times); i++ {
 		switch d := times[i] - times[i-1]; {
 		case d < 0:
 			return nil, false
 		case d > gapThreshold:
-			jumps = append(jumps, gapJump{frame: i, from: math.Inf(1), recorded: 0})
+			jumps = append(jumps, gapJump{frame: i, gaps: []Section{}})
+		case d > shortJump:
+			shorts = append(shorts, i)
 		}
 	}
-	matched := make([]int, len(jumps))
 	for _, gap := range gaps {
 		// 途切れた区間は、真ん中が最も近い飛びに対応付ける。
 		middle := (gap.Start + gap.End).Seconds() / 2
+		away := func(frame int) float64 { return max(times[frame-1]-middle, middle-times[frame], 0) }
 		nearest, distance := -1, gapTolerance
 		for k, j := range jumps {
-			if d := max(times[j.frame-1]-middle, middle-times[j.frame], 0); d < distance {
+			if d := away(j.frame); d < distance {
 				nearest, distance = k, d
 			}
 		}
-		if nearest >= 0 {
-			jumps[nearest].from = min(jumps[nearest].from, gap.Start.Seconds())
-			jumps[nearest].recorded += (gap.End - gap.Start).Seconds()
-			matched[nearest]++
+		// 短い飛びのほうが近い途切れは、既に時刻に残っているので、長い飛びに足さない。足すと、その後の区間が途切れの長さだけ遅れる。
+		if nearest >= 0 && !slices.ContainsFunc(shorts, func(frame int) bool { return away(frame) < distance }) {
+			jumps[nearest].gaps = append(jumps[nearest].gaps, gap)
 		}
 	}
-	for k, j := range jumps {
-		excess := times[j.frame] - times[j.frame-1] - j.recorded
-		if matched[k] == 0 || excess < -gapTolerance || excess > gapTolerance+gapDelay*float64(matched[k]) {
+	for _, j := range jumps {
+		excess := times[j.frame] - times[j.frame-1] - j.recorded()
+		if len(j.gaps) == 0 || excess < -gapTolerance || excess > gapTolerance+gapDelay*float64(len(j.gaps)) {
 			return nil, false
 		}
 	}
@@ -98,15 +106,16 @@ func (m *Material) recordedSections(sections []Section) []Section {
 	}
 	spans := m.gapSpans(-m.Times[0])
 	at := func(d time.Duration) time.Duration {
-		t := d.Seconds()
-		t -= overlapLength(spans, 0, t)
+		t := d - seconds(overlapLength(spans, 0, d.Seconds()))
 		for _, j := range m.jumps {
-			if t >= j.from {
-				t += j.recorded
+			for _, gap := range j.gaps {
+				if t >= gap.Start {
+					t += gap.End - gap.Start
+				}
 			}
 		}
 
-		return seconds(t)
+		return t
 	}
 	out := make([]Section, 0, len(sections))
 	for _, s := range sections {

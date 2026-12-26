@@ -110,6 +110,7 @@ func TestMaterialsKeepGaps(t *testing.T) {
 		{name: "int32 に収まる最も長い飛び", times: []float64{0, 1, 1 + longest, 2 + longest}, gaps: gapsOf([2]float64{2, longest})},
 		{name: "int32 を 1 マイクロ秒超える飛び", times: []float64{0, 1, 1 + longest + 1e-6, 2 + longest}, gaps: gapsOf([2]float64{2, longest})},
 		{name: "半日の飛びが 2 回", times: []float64{0.5, 43200.5, 43201.5, 86401.5}, gaps: gapsOf([2]float64{2, 43199}, [2]float64{43203, 86400})},
+		{name: "1 つの飛びに 2 つの途切れ", times: []float64{0, 1, 41, 56}, gaps: gapsOf([2]float64{11, 20}, [2]float64{30, 41})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
