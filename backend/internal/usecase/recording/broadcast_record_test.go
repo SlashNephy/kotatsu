@@ -360,11 +360,18 @@ func (s *steppedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tuner
 				// 録画がストリームを閉じたら、次の chunk は、開き直したストリームに渡す。
 				return
 			case chunk := <-s.chunks:
-				// io.Pipe の Write は、読む側がすべて読むまで戻らない。
+				// io.Pipe の Write は、読む側がすべて読むまで戻らない。ただし、読んだ側が解析する前に戻ることがある。
+				// 解析の前に時計を進めると、録画が、EIT[p/f] は届いていないとみなして止まることがある。
+				// drainedStream と同じく、空の Write が戻る (次の Read が来る) まで待つ。
 				if _, err := writer.Write(chunk); err != nil {
 					return
 				}
+				// 録画が次を読まずにストリームを閉じても、chunk は読み終えている。
+				_, err := writer.Write(nil)
 				s.written <- struct{}{}
+				if err != nil {
+					return
+				}
 			}
 		}
 	}()
@@ -386,7 +393,7 @@ func (c *closeNotifier) Close() error {
 	return c.ReadCloser.Close()
 }
 
-// next は、chunk を書き、録画が読み終えるまで待つ。
+// next は chunk を書き、録画が読んで解析し終えるまで待つ。
 func (s *steppedStream) next(t *testing.T, chunk []byte) {
 	t.Helper()
 
