@@ -38,7 +38,7 @@ type SkippedDuplicate struct {
 	Rules []*SkippedRule
 	// Reason は、外した理由。
 	Reason SkipReason
-	// LastRecordedAt は、前に録った録画の終わり。同じ番組名で外したときは、同じサービスで最後に録った録画の終わり。
+	// LastRecordedAt は、前に録った録画の終わり。同じ番組名で外したときは、同じサービスか、同じイベントを流すサービスで最後に録った録画の終わり。
 	// 別の放送で録るので外したときは nil。
 	LastRecordedAt *time.Time
 	// Recorded は、同じエピソードを録画済みなので外したときの、その録画。ほかの理由では nil。

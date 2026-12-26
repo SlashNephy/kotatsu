@@ -86,6 +86,34 @@ func TestKeyOf(t *testing.T) {
 			want:  nil,
 		},
 		{
+			name:  "複数のエピソードをまとめた番組では、最初の話数で探さない",
+			src:   &episode.Source{Name: "霧笛の港　＃１～＃３", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
+			drama: nil,
+			want:  nil,
+		},
+		{
+			name: "複数のエピソードをまとめた番組では、しょぼいカレンダーの最初のエピソードに結びついていても探さない",
+			src: &episode.Source{
+				Name: "霧笛の港　＃１～＃３", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 6776, Count: 1},
+			},
+			drama: nil,
+			want:  nil,
+		},
+		{
+			name:  "複数のエピソードをまとめた番組では、TMDB の最初のエピソードに結びついていても探さない",
+			src:   &episode.Source{Name: "霧笛の港　＃１　霧笛　＃２　潮騒", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
+			drama: drama,
+			want:  nil,
+		},
+		{
+			name: "小数の話数の番組は、番組名の話数でなくしょぼいカレンダーの話数で探す",
+			src: &episode.Source{
+				Name: "霧笛の港 #12.5", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 6776, Count: 12.5},
+			},
+			drama: nil,
+			want:  &nextepisode.Key{TID: 6776, Count: 12.5, Series: "", Number: 0, Drama: nil},
+		},
+		{
 			name:  "話数を読めない番組 (ニュースなど) では探さない",
 			src:   &episode.Source{Name: "ニュース7", Description: "きょうのニュース", Extended: "", SeriesEpisode: nil, Anime: nil},
 			drama: nil,

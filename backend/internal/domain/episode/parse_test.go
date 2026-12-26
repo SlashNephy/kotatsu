@@ -20,6 +20,9 @@ const (
 	harborEp3   = work + " 霧の港編 #3"
 	remasterEp3 = work + "リマスター #3"
 	news        = "夜のニュース"
+	// serial51 と serial52 は、回数を括弧で書き、その週のサブタイトルを添える帯ドラマの番組名。
+	serial51 = "【帯ドラマ】灯台の地図物語（５１）第１１週「冬の灯」[解][字][デ]"
+	serial52 = "【帯ドラマ】灯台の地図物語（５２）第１１週「冬の灯」[解][字][デ]"
 )
 
 // longSummary は、概要の指紋に使える長さの概要。
@@ -257,4 +260,178 @@ func TestParseSeasonWithLongVowel(t *testing.T) {
 	ep := episode.Parse(&episode.Source{Name: "灯台の地図　第２シーズン　＃３"})
 	assert.True(t, ep.HasSeason)
 	assert.Equal(t, 3, ep.Number)
+}
+
+// unnumberedTitle は、話数の後ろに、別の話数か小数が続く番組名。1 つの話数としては読めない。
+type unnumberedTitle struct {
+	name string
+	// comparable は、書いてある話数をすべて読み取れ、同じ話数を書いた放送どうしを比較できるかどうか。
+	comparable bool
+}
+
+func unnumberedTitles() []unnumberedTitle {
+	return []unnumberedTitle{
+		{name: work + "　＃１・＃２", comparable: true},
+		{name: work + "　＃１・２", comparable: true},
+		{name: work + "　＃１～＃３", comparable: true},
+		{name: work + "　＃１〜３", comparable: true},
+		{name: work + "　＃１～＃３【一挙放送】", comparable: true},
+		{name: work + "　＃１～３話", comparable: true},
+		{name: work + "　＃１～３一挙放送", comparable: false},
+		{name: work + "　＃１－３", comparable: true},
+		{name: work + "　＃１～３　～一挙放送～", comparable: true},
+		{name: work + "　＃１－２　－前後編－", comparable: true},
+		{name: work + "　＃１ー３", comparable: true},
+		{name: work + " #1 - 3", comparable: true},
+		{name: work + " #1 ~ #3", comparable: true},
+		{name: work + " #1#2", comparable: true},
+		{name: work + " #1 #2", comparable: true},
+		{name: work + " #1,2", comparable: true},
+		{name: work + " #1、#2", comparable: true},
+		{name: work + " #1&2", comparable: true},
+		{name: work + " #1+2", comparable: true},
+		{name: work + " #1/2", comparable: true},
+		{name: work + " #1と#2", comparable: true},
+		{name: work + "　第１話～第３話", comparable: true},
+		{name: work + "　第１話・第２話", comparable: true},
+		{name: work + "　第１話、２話", comparable: true},
+		{name: work + "　第１話第２話", comparable: true},
+		{name: work + "　第１回から第３回", comparable: true},
+		{name: work + "　第１回から３回", comparable: true},
+		// 最初の話数が 1000 以上なら、西暦に当たる数字も話数とみなす。
+		{name: work + " #1000~1999", comparable: true},
+		{name: work + "　＃１「始まりの朝」＃２「霧笛」", comparable: true},
+		{name: work + "　第１話「始まりの朝」・第２話「霧笛」", comparable: true},
+		{name: work + " episode.1~3", comparable: true},
+		{name: work + "　＃１．５", comparable: true},
+		{name: work + "　＃１．５「総集編」", comparable: true},
+		{name: work + " #1・#2・#3", comparable: true},
+		{name: work + " #1 霧笛 #2 潮騒", comparable: false},
+		{name: work + " #1 - 2 - 3", comparable: true},
+		{name: work + " #1 ~ 3一挙放送", comparable: false},
+		{name: work + "　＃１－２　－ 前後編 －", comparable: true},
+		{name: work + "　＃１～３　～ 一挙放送 ～", comparable: true},
+		{name: work + "　＃１ー２　ー 前後編 ー", comparable: true},
+		{name: work + " #1-2 -前後編 -", comparable: true},
+		{name: work + " #1-2 - 前後編-", comparable: true},
+		{name: work + " #1-2 - 前後編", comparable: true},
+		{name: work + " #1-2- 前後編 -", comparable: true},
+		{name: work + " #1-2- 前後編", comparable: true},
+		{name: work + " #1 - 2 - 前後編 -", comparable: true},
+		{name: work + " #1 -2- 前後編 -", comparable: true},
+		{name: work + " #1-2 -「霧笛」-", comparable: true},
+		{name: work + " #1 - 2ー前後編ー", comparable: true},
+		{name: work + " #1-2 -", comparable: true},
+		{name: work + " #12~#1", comparable: true},
+		{name: work + " #12~#1一挙放送", comparable: false},
+		{name: work + " #12~#1スペシャル", comparable: false},
+		{name: work + " #1.5~#2", comparable: true},
+		{name: work + " #1~#2.5", comparable: true},
+		{name: work + "　＃１２．５・＃１３", comparable: true},
+		{name: work + " #12.5話", comparable: true},
+		{name: work + "　第１２．５話", comparable: true},
+		{name: work + "　第１２．５回", comparable: true},
+		{name: work + " #12.5倍返し", comparable: false},
+		{name: work + "　＃１「霧笛」・２「潮騒」", comparable: true},
+		{name: work + "　第１話「霧笛」・２話「潮騒」", comparable: true},
+		{name: work + " #1~#3【第1回記念】", comparable: true},
+		{name: work + " #1~#3 STEP2", comparable: true},
+		{name: work + " EP1・EP2", comparable: true},
+		// 続きの話数の前に、通しの話数や、話数でない語があっても、続きの話数を見落とさない。
+		{name: work + " #1(#14) #2(#15)", comparable: false},
+		{name: work + " EP1(EP14) EP2(EP15)", comparable: false},
+		{name: work + " EP1 STEP2 EP3", comparable: false},
+		{name: work + " file.1 file2026年 file.2", comparable: false},
+	}
+}
+
+func TestParseUnnumbered(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range unnumberedTitles() {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// 番組名で 1 つに決まらない話数を、記述子の話数や、概要の最初の話数で補わない。
+			got := episode.Parse(&episode.Source{
+				Name: tt.name, Description: "#1「始まりの朝」　少年が島に着く。", Extended: "第1話「始まりの朝」", SeriesEpisode: new(int32(1)),
+			})
+			assert.Zero(t, got.Number)
+			assert.Equal(t, tt.comparable, got.Known())
+			// シリーズ名は、1 話ずつの放送と同じ値にする。録画履歴のシリーズ名と食い違わせないため。
+			assert.Equal(t, work, got.Series)
+			assert.Equal(t, work, got.Work)
+			assert.Empty(t, episode.Stem(tt.name))
+		})
+	}
+}
+
+// TestParseKeepsSubtitles は、記号や数字で始まるサブタイトルを、話数の続きと取り違えないことを確認する。
+func TestParseKeepsSubtitles(t *testing.T) {
+	t.Parallel()
+
+	const dashed = "-3人の旅-"
+	tests := []struct {
+		name         string
+		in           string
+		wantNumber   int
+		wantSubtitle string
+	}{
+		{name: "a counter after the episode", in: work + " #1 100万回の約束", wantNumber: 1, wantSubtitle: "100万回の約束"},
+		{name: "a counter after the kanji episode", in: work + "　第３話　２人の夜", wantNumber: 3, wantSubtitle: "2人の夜"},
+		{name: "a subtitle in dashes", in: work + "　＃５　－霧笛－", wantNumber: 5, wantSubtitle: "-霧笛-"},
+		{name: "a subtitle in dashes starting with a digit", in: work + "　＃５　－３人の旅－", wantNumber: 5, wantSubtitle: dashed},
+		{name: "a number in dashes", in: work + "　＃５　－２４－", wantNumber: 5, wantSubtitle: "-24-"},
+		{name: "a subtitle in attached dashes", in: work + "　＃５－３人の旅－", wantNumber: 5, wantSubtitle: dashed},
+		{name: "a subtitle in wave dashes", in: work + "　＃１０　～２つの灯～", wantNumber: 10, wantSubtitle: "~2つの灯~"},
+		{name: "a subtitle after a spaced dash", in: work + " #5 - 3人の旅", wantNumber: 5, wantSubtitle: "-3人の旅"},
+		{name: "an ordinal in the subtitle", in: work + "　＃５　～第２の人生～", wantNumber: 5, wantSubtitle: "~第2の人生~"},
+		{name: "an episode mark in a quoted subtitle", in: work + "　＃３「＃１の謎」", wantNumber: 3, wantSubtitle: "#1の謎"},
+		{name: "a match number in a quoted subtitle", in: work + "　第３話「第２回戦」", wantNumber: 3, wantSubtitle: "第2回戦"},
+		{name: "the same episode written twice", in: work + "　＃３「霧笛」＃３", wantNumber: 3, wantSubtitle: "「霧笛」#3"},
+		{name: "the number in the series and in the season", in: work + "　＃１３　第１話「霧笛」", wantNumber: 13, wantSubtitle: "第1話「霧笛」"},
+		{name: "the number in the series and in the season with a separator", in: work + "　＃１３・第１話「霧笛」", wantNumber: 13, wantSubtitle: "・第1話「霧笛」"},
+		{name: "the total number in parentheses", in: work + "　＃１（＃１４）「霧笛」", wantNumber: 1, wantSubtitle: "(#14)「霧笛」"},
+		{name: "a number in dashes with spaces", in: work + " #5 - 24 -", wantNumber: 5, wantSubtitle: "-24-"},
+		{name: "a subtitle in dashes with a space after the digit", in: work + "　＃１　－３　人の旅－", wantNumber: 1, wantSubtitle: dashed},
+		{name: "a subtitle in dashes and a note", in: work + " #1 -24- 特別編集", wantNumber: 1, wantSubtitle: "-24-特別編集"},
+		{name: "a subtitle in dashes and a note with another pair", in: work + " #1 -24- 特別編集 -前編-", wantNumber: 1, wantSubtitle: "-24-特別編集-前編-"},
+		{name: "a counter in kana after a spaced dash", in: work + " #1 - 3びきの猫", wantNumber: 1, wantSubtitle: "-3びきの猫"},
+		{name: "an attached number in dashes", in: work + "　＃５－３６－", wantNumber: 5, wantSubtitle: "-36-"},
+		{name: "a number in dashes with a space on one side", in: work + " #5 -48 -", wantNumber: 5, wantSubtitle: "-48-"},
+		{name: "a counter in spaced dashes and a note", in: work + " #5 - 3人の旅 - 特別編集", wantNumber: 5, wantSubtitle: "-3人の旅-特別編集"},
+		{name: "a past episode after a dash", in: work + " #3 - #1の謎", wantNumber: 3, wantSubtitle: "-#1の謎"},
+		{name: "a past episode in dashes", in: work + "　＃３　～＃１の約束～", wantNumber: 3, wantSubtitle: "~#1の約束~"},
+		{name: "a past episode in words after a dash", in: work + " 第3話 - 第1話の真相", wantNumber: 3, wantSubtitle: "-第1話の真相"},
+		{name: "a number in dashes after a spaced quote", in: work + " #1 「霧笛」 -2「潮騒」-", wantNumber: 1, wantSubtitle: "「霧笛」-2「潮騒」-"},
+		{name: "a number in dashes after a quote", in: work + " #1「霧笛」 -2「潮騒」-", wantNumber: 1, wantSubtitle: "「霧笛」-2「潮騒」-"},
+		{name: "a part of the episode", in: work + " #2-1", wantNumber: 2, wantSubtitle: "-1"},
+		{name: "a counter after an attached separator", in: work + "　＃１～３人の旅", wantNumber: 1, wantSubtitle: "~3人の旅"},
+		{name: "a length after an attached separator", in: work + "　＃１・２時間ＳＰ", wantNumber: 1, wantSubtitle: "・2時間sp"},
+		{name: "a year after a separator", in: work + " #1 / 2026", wantNumber: 1, wantSubtitle: "/2026"},
+		{name: "the first year after a separator", in: work + " #1 / 1900", wantNumber: 1, wantSubtitle: "/1900"},
+		{name: "the last year after a separator", in: work + " #1 / 2099", wantNumber: 1, wantSubtitle: "/2099"},
+		{name: "a counter after a quoted subtitle", in: work + " #1「霧笛」と2人の約束", wantNumber: 1, wantSubtitle: "「霧笛」と2人の約束"},
+		{name: "years after a quoted subtitle", in: work + "　第１話「霧笛」から１０年", wantNumber: 1, wantSubtitle: "「霧笛」から10年"},
+		{name: "a year after a quoted subtitle", in: work + " #1「霧笛」/ 2026", wantNumber: 1, wantSubtitle: "「霧笛」/2026"},
+		{name: "a number after a quoted subtitle", in: work + " #1「霧笛」、2", wantNumber: 1, wantSubtitle: "「霧笛」、2"},
+		{name: "an episode mark inside a word", in: work + " EP1 STEP2", wantNumber: 1, wantSubtitle: "step2"},
+		{name: "an English word with a year", in: work + " file.1 file2026年", wantNumber: 1, wantSubtitle: "file2026年"},
+		{name: "a round of the match", in: work + "　第３回　第１０回戦", wantNumber: 3, wantSubtitle: "第10回戦"},
+		{name: "a round of the match without a mark", in: work + "　第１回・２回戦", wantNumber: 1, wantSubtitle: "・2回戦"},
+		{name: "the name of the event", in: work + "　第３回　第１０回大会", wantNumber: 3, wantSubtitle: "第10回大会"},
+		{name: "a past episode in the subtitle", in: work + "　＃３　＃１の謎", wantNumber: 3, wantSubtitle: "#1の謎"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			anime := &episode.Anime{TID: 100, Count: 1}
+			got := episode.Parse(&episode.Source{Name: tt.in, Anime: anime})
+			assert.Equal(t, tt.wantNumber, got.Number)
+			assert.Empty(t, got.Numbering)
+			assert.Equal(t, tt.wantSubtitle, got.Subtitle)
+			assert.Equal(t, anime, got.Anime)
+		})
+	}
 }
