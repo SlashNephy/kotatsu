@@ -255,6 +255,21 @@ func TestBuildCuesAcrossJumps(t *testing.T) {
 			want:  []aribcaption.Cue{{Start: 2 * time.Second, End: 35 * time.Second, Text: lastLine}},
 		},
 		{
+			// 2 つ目の飛びは 90 秒で、記録した途切れた区間は 60 秒。
+			name: "PTS が戻った後でも、飛んだ先が途切れた区間の終わりに合えば、PTS が続いているとする",
+			captions: []ts.Caption{
+				{PTS: 995 * sec, Packet: 50, Text: after, Cleared: true},
+				{PTS: 996 * sec, Packet: 51, Text: "", Cleared: true},
+			},
+			base: 1000 * sec, ended: 10 * time.Minute,
+			jumps: []ts.VideoJump{
+				{BeforePacket: 19, Packet: 20, Before: 1100 * sec, After: 800 * sec},
+				{BeforePacket: 39, Packet: 40, Before: 900 * sec, After: 990 * sec},
+			},
+			gaps: []aribcaption.Gap{gapAt(100*time.Second, 10*time.Second), gapAt(210*time.Second, time.Minute)},
+			want: []aribcaption.Cue{{Start: 305 * time.Second, End: 306 * time.Second, Text: after}},
+		},
+		{
 			name: "途切れた区間のそばで映像が長く欠けても、PTS が続いているので、区間の長さに置き換えない",
 			captions: []ts.Caption{
 				{PTS: 1402 * sec, Packet: 30, Text: after, Cleared: true},

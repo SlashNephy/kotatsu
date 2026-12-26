@@ -271,6 +271,8 @@ func TestWorkerAlignsAfterPTSIsRenumbered(t *testing.T) {
 	}{
 		{name: "PTS が続いている", starts: [3]uint64{first, second, third}},
 		{name: "5 分戻り、次の途切れで元の続きに戻る", starts: [3]uint64{first, second - 300, third}},
+		// 元の続きに戻った所を、PTS が続いているとしても、録画の終わりを 1 分より長くは過ぎない。
+		{name: "2 分戻り、次の途切れで元の続きに戻る", starts: [3]uint64{first, second - 120, third}},
 		{name: "1 時間先へ飛び、次の途切れで元の続きに戻る", starts: [3]uint64{first, second + hour, third}},
 		{name: "20 時間の PTS が 0 から始まり、そのまま続く", starts: [3]uint64{20 * hour, 0, length + gapped}},
 		// 飛んだ先が録画の終わりより前なので、映像が欠けただけの PTS と見分けられない。それでも、元の続きに戻った後はずれない。
