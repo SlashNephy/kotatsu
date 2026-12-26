@@ -227,6 +227,16 @@ func TestRunOnceResumesDeletions(t *testing.T) {
 			wantDeleted: 5, wantPaused: false,
 		},
 		{
+			name: "ほかの書き込みで空きが減った後に、消した分の空きが戻る",
+			change: func(t *testing.T, d *simDisk) {
+				t.Helper()
+				d.add(t, 10*gib)
+				require.True(t, d.run(t).Paused)
+				d.held -= 7 * gib
+			},
+			wantDeleted: 1, wantPaused: false,
+		},
+		{
 			name:        "消した分の半分に満たない空きが戻る",
 			change:      func(_ *testing.T, d *simDisk) { d.held -= 5 * gib },
 			wantDeleted: 0, wantPaused: true,

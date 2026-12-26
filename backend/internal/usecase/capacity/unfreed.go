@@ -36,8 +36,9 @@ type unfreed struct {
 	bytes int64
 	// counted は、bytes のうち、自動削除を止める判断に数える分。
 	counted int64
-	// at と freeBytes は、最後に消した日時と、その前の空き容量。
-	at        *time.Time
+	// at は、最後に消した日時。
+	at *time.Time
+	// freeBytes は、消し始めてから計測した空き容量のうち、最も少ないもの。ほかの書き込みで空きが減った後でも、消した分の空きが戻ったことが分かる。
 	freeBytes *int64
 	// pausedAt は、自動削除を止めた日時。止めていなければ nil。
 	pausedAt *time.Time
@@ -73,7 +74,18 @@ func (u *unfreed) waiting(now time.Time) bool {
 func (u *unfreed) add(size int64, before uint64, now time.Time) {
 	u.bytes += size
 	u.counted += min(size, countedBytesPerDeletion)
-	u.at, u.freeBytes = &now, new(clampBytes(before))
+	u.at = &now
+	u.lower(clampBytes(before))
+}
+
+// lower は、空き容量 free が、これまでに計測した最も少ないものより少なければ、置き換える。置き換えたかどうかを返す。
+func (u *unfreed) lower(free int64) bool {
+	if u.freeBytes != nil && *u.freeBytes <= free {
+		return false
+	}
+	u.freeBytes = &free
+
+	return true
 }
 
 // pause は、空きの増えない削除が続いていれば、自動削除を止める。新しく止めたかどうかを返す。
@@ -156,6 +168,11 @@ func (m *Manager) pauseIfUnfreed(ctx context.Context, row *sqlc.StoragePool, u *
 func (m *Manager) settle(ctx context.Context, row *sqlc.StoragePool, u *unfreed, free uint64) error {
 	if u.returned(clampBytes(free)) {
 		return m.clearUnfreed(ctx, row, u)
+	}
+	if u.at != nil && u.lower(clampBytes(free)) {
+		if err := m.saveUnfreed(ctx, row, u); err != nil {
+			return err
+		}
 	}
 
 	return m.pauseIfUnfreed(ctx, row, u)
