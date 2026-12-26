@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
@@ -85,8 +86,8 @@ func TestFindMissing(t *testing.T) {
 	got, err := f.library.FindMissing(t.Context(), f.pool)
 	require.NoError(t, err)
 	assert.Equal(t, []*library.MissingRecording{
-		{RecordingID: partial, Segments: 2, MissingSegments: 1},
-		{RecordingID: allGone, Segments: 1, MissingSegments: 1},
+		{RecordingID: partial, Segments: 2, MissingSegments: 1, DeletesRecording: false},
+		{RecordingID: allGone, Segments: 1, MissingSegments: 1, DeletesRecording: true},
 	}, got)
 	assert.NotContains(t, []uuid.UUID{got[0].RecordingID, got[1].RecordingID}, present)
 	assert.NotContains(t, []uuid.UUID{got[0].RecordingID, got[1].RecordingID}, unmounted)
@@ -262,4 +263,138 @@ func TestCleanUpMissing(t *testing.T) {
 			assert.Len(t, entries, tt.wantFiles)
 		})
 	}
+}
+
+// addOther は、録画 recordingID に、その他のファイルを足す。exists なら、ファイルも作る。
+func (f *fixture) addOther(t *testing.T, recordingID uuid.UUID, other segment) {
+	t.Helper()
+
+	if other.exists {
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, other.path), []byte("other"), 0o600))
+	}
+	at := f.clock.Now()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'other', $3, $4, 5, $5, $5, $5)`, id.New(), recordingID, other.pool, other.path, at)
+	require.NoError(t, err)
+}
+
+// TestCleanUpMissingKeepsRemainingVideo は、セグメントが 1 つも見つからなくても、その他のファイルに動画が残っていれば、
+// 録画を残してセグメントの記録だけを消し、動画が残っていなければ、録画ごと消すことを確認する (#3301)。
+// 一覧に出す「録画ごと消すかどうか」が、片付けた結果と一致することも確認する。
+func TestCleanUpMissingKeepsRemainingVideo(t *testing.T) {
+	t.Parallel()
+
+	const (
+		mp4     = "a.720p.mp4"
+		deleted = "recording.deleted"
+		pruned  = "recording.missing_segments_removed"
+	)
+	gone := []segment{{pool: poolID, path: segmentA, exists: false}, {pool: poolID, path: segmentB, exists: false}}
+	tests := []struct {
+		name     string
+		segments []segment
+		others   []segment
+		// wantDeleted は、録画ごと消すかどうか。wantPruned は、記録を消すセグメントの数。
+		wantDeleted bool
+		wantPruned  int
+		wantAction  string
+	}{
+		{
+			name: "MP4 が残っていれば録画を残す", segments: gone,
+			others:      []segment{{pool: poolID, path: mp4, exists: true}},
+			wantDeleted: false, wantPruned: 2, wantAction: pruned,
+		},
+		{
+			name: "MP4 も見つからなければ録画ごと消す", segments: gone,
+			others:      []segment{{pool: poolID, path: mp4, exists: false}},
+			wantDeleted: true, wantPruned: 0, wantAction: deleted,
+		},
+		{
+			name: "MP4 の 1 つが残っていれば録画を残す", segments: gone,
+			others:      []segment{{pool: poolID, path: mp4, exists: false}, {pool: poolID, path: "a.1080p.mp4", exists: true}},
+			wantDeleted: false, wantPruned: 2, wantAction: pruned,
+		},
+		{
+			name: "動画でないファイルだけなら録画ごと消す", segments: gone,
+			others:      []segment{{pool: poolID, path: "a.chapter", exists: true}, {pool: poolID, path: "a.srt", exists: true}},
+			wantDeleted: true, wantPruned: 0, wantAction: deleted,
+		},
+		{
+			name: "MP4 のプールをマウントしていなければ、見つからないとはみなさず録画を残す", segments: gone,
+			others:      []segment{{pool: "remote", path: mp4, exists: false}},
+			wantDeleted: false, wantPruned: 2, wantAction: pruned,
+		},
+		{
+			name:        "一部のセグメントだけが見つからないときの動きは変わらない",
+			segments:    []segment{{pool: poolID, path: segmentA, exists: true}, {pool: poolID, path: segmentB, exists: false}},
+			others:      []segment{{pool: poolID, path: mp4, exists: true}},
+			wantDeleted: false, wantPruned: 1, wantAction: pruned,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.segmented(t, time.Hour, false, tt.segments...)
+			for _, other := range tt.others {
+				f.addOther(t, recordingID, other)
+			}
+
+			found, err := f.library.FindMissing(t.Context(), f.pool)
+			require.NoError(t, err)
+			require.Len(t, found, 1)
+			assert.Equal(t, tt.wantDeleted, found[0].DeletesRecording, domain.InvariantRemainingVideoKept)
+
+			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+			require.NoError(t, err)
+			got, err := f.library.CleanUpMissing(t.Context(), f.pool, inserter, audit.User(f.userID), recordingID)
+			require.NoError(t, err)
+			assert.Equal(t, &library.CleanUpResult{Deleted: tt.wantDeleted, PrunedSegments: tt.wantPruned}, got, domain.InvariantRemainingVideoKept)
+			assert.Equal(t, []string{tt.wantAction}, f.actions(t, recordingID))
+
+			// 残した録画には、その他のファイルの記録がすべて残り、片付けた後は一覧に出ない。
+			wantFiles := 0
+			if !tt.wantDeleted {
+				wantFiles = len(tt.segments) - tt.wantPruned + len(tt.others)
+			}
+			assert.Equal(t, wantFiles, f.files(t, recordingID))
+			found, err = f.library.FindMissing(t.Context(), f.pool)
+			require.NoError(t, err)
+			assert.Empty(t, found)
+			for _, other := range tt.others {
+				if other.exists {
+					assert.FileExists(t, filepath.Join(f.dir, other.path))
+				}
+			}
+		})
+	}
+}
+
+// TestCleanUpMissingKeepsStateOfRemainingVideo は、動画が残る録画では、途切れた区間と状態を変えず、画像を作り直すジョブも投入せず、
+// セグメントの生成ファイルは消すことを確認する。MP4 には録画の全体が入っているので、全体を途切れた区間にすると、見られない録画に見える。
+func TestCleanUpMissingKeepsStateOfRemainingVideo(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.segmented(t, time.Hour, false, segment{pool: poolID, path: segmentA, exists: false})
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET ended_at = started_at + interval '30 minutes' WHERE recording_id = $1", recordingID)
+	require.NoError(t, err)
+	f.addOther(t, recordingID, segment{pool: poolID, path: "a.720p.mp4", exists: true})
+
+	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	_, err = f.library.CleanUpMissing(t.Context(), f.pool, inserter, audit.User(f.userID), recordingID)
+	require.NoError(t, err)
+
+	var gaps, state string
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT gaps::text, state FROM recordings WHERE id = $1", recordingID).Scan(&gaps, &state))
+	assert.Equal(t, "[]", gaps)
+	assert.Equal(t, completed, state)
+	var images int
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM river_job WHERE kind = $1", thumbnail.GenerateArgs{}.Kind()).Scan(&images))
+	assert.Zero(t, images)
+	entries, err := os.ReadDir(f.dataRoot)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }

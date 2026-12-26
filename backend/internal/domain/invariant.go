@@ -16,6 +16,8 @@ const (
 	InvariantSingleHolder Invariant = "single-holder"
 	// InvariantStaleGenerationRejected は「古い世代の拒否」。
 	InvariantStaleGenerationRejected Invariant = "stale-generation-rejected"
+	// InvariantRemainingVideoKept は「動画が残る録画の保持」。
+	InvariantRemainingVideoKept Invariant = "remaining-video-kept"
 )
 
 // Attr は、ログに条件の名前を付ける属性を返す。

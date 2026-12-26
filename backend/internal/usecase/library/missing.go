@@ -26,11 +26,8 @@ type MissingRecording struct {
 	// Segments は、録画のセグメントの数。MissingSegments は、そのうち見つからないものの数。
 	Segments        int
 	MissingSegments int
-}
-
-// AllMissing は、セグメントのファイルが 1 つも見つからないかどうか。
-func (m *MissingRecording) AllMissing() bool {
-	return m.MissingSegments == m.Segments
+	// DeletesRecording は、片付けると録画ごと消すかどうか。セグメントが 1 つも見つからず、ほかに動画も残っていないときに true になる。
+	DeletesRecording bool
 }
 
 // FindMissing は、録画中でない録画のうち、セグメントのファイルが見つからないものを、録画を始めた日時の新しい順に返す。
@@ -49,7 +46,7 @@ func (l *Library) FindMissing(ctx context.Context, db sqlc.DBTX) ([]*MissingReco
 			if current != nil && current.MissingSegments > 0 {
 				result = append(result, current)
 			}
-			current = &MissingRecording{RecordingID: row.RecordingID, Segments: 0, MissingSegments: 0}
+			current = &MissingRecording{RecordingID: row.RecordingID, Segments: 0, MissingSegments: 0, DeletesRecording: false}
 		}
 		current.Segments++
 		missing, err := missingSegment(checker, row.PoolID, row.Path)
@@ -63,8 +60,67 @@ func (l *Library) FindMissing(ctx context.Context, db sqlc.DBTX) ([]*MissingReco
 	if current != nil && current.MissingSegments > 0 {
 		result = append(result, current)
 	}
+	if err := markDeletes(ctx, sqlc.New(db), checker, result); err != nil {
+		return nil, err
+	}
 
 	return result, nil
+}
+
+// markDeletes は、missing のうち、片付けると録画ごと消すものの DeletesRecording を true にする。CleanUpMissing と同じく videoRemains で判断する。
+func markDeletes(ctx context.Context, q *sqlc.Queries, checker *kago.Checker, missing []*MissingRecording) error {
+	ids := []uuid.UUID{}
+	for _, m := range missing {
+		if m.MissingSegments == m.Segments {
+			ids = append(ids, m.RecordingID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := q.ListRecordingFilesByRecordings(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("failed to list the files of the missing recordings: %w", err)
+	}
+	files := map[uuid.UUID][]sqlc.RecordingFile{}
+	for i := range rows {
+		files[rows[i].RecordingID] = append(files[rows[i].RecordingID], rows[i])
+	}
+	for _, m := range missing {
+		if m.MissingSegments != m.Segments {
+			continue
+		}
+		remains, err := videoRemains(checker, files[m.RecordingID])
+		if err != nil {
+			return err
+		}
+		m.DeletesRecording = !remains
+	}
+
+	return nil
+}
+
+// videoRemains は、録画ファイル files のうち、その他のファイルに動画 (変換した MP4 など) が残っているかを返す (#3301)。
+// 字幕やチャプターのファイルだけでは録画を見られないので、数えない。
+// マウントしていないプールの動画は、見つからないとは言い切れないので、残っているとみなす。
+func videoRemains(checker *kago.Checker, files []sqlc.RecordingFile) (bool, error) {
+	for i := range files {
+		if files[i].Kind != otherKind {
+			continue
+		}
+		if _, ok := domain.VideoContentType(files[i].Path); !ok {
+			continue
+		}
+		missing, err := missingSegment(checker, files[i].PoolID, files[i].Path)
+		if err != nil {
+			return false, err
+		}
+		if !missing {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // missingSegment は、セグメントのファイルが見つからないかを返す。マウントしていないプールのものは、見つからないとはみなさない。
@@ -82,14 +138,15 @@ func missingSegment(checker *kago.Checker, poolID, path string) (bool, error) {
 
 // CleanUpResult は、CleanUpMissing の結果。
 type CleanUpResult struct {
-	// Deleted は、セグメントのファイルが 1 つも見つからず、DB から消したかどうか。
+	// Deleted は、セグメントのファイルが 1 つも見つからず、ほかに動画も残っていないので、DB から消したかどうか。
 	Deleted bool
-	// PrunedSegments は、一部のセグメントだけが見つからない録画で、記録を消したセグメントの数。
+	// PrunedSegments は、残した録画で、記録を消したセグメントの数。
 	PrunedSegments int
 }
 
 // CleanUpMissing は、録画のセグメントのファイルを確認し直し、見つからないものの記録を DB から消す。プールのファイルは触らない。
 // セグメントが 1 つも見つからなければ録画を消し、一部だけなら、録画は残して、見つからないセグメントの記録だけを消す。
+// セグメントが 1 つも見つからなくても、変換した MP4 などの動画が残っていれば、録画を残す (videoRemains)。
 // 記録を消したセグメントの、データディレクトリの生成ファイル (インデックスや画像) は、記録を消した後に消す。
 // 一部だけを消したら、残ったセグメントから画像を作り直すジョブを、inserter で投入する。
 // 録画中と保護した録画は消さない。監査ログに残す。
@@ -120,13 +177,9 @@ func (l *Library) CleanUpMissing(ctx context.Context, db Database, inserter thum
 		case 0:
 			return nil
 		case segments:
-			if _, err := q.DeleteRecording(ctx, recordingID); err != nil {
-				return fmt.Errorf("failed to delete the recording: %w", err)
-			}
-			result.Deleted = true
 			removed = missing
 
-			return l.record(ctx, tx, actor, "recording.deleted", &recording, map[string]any{"reason": "missing_files"})
+			return l.cleanUpAllMissing(ctx, tx, actor, &recording, files, missing, result)
 		default:
 			if err := q.DeleteRecordingFiles(ctx, sqlc.DeleteRecordingFilesParams{RecordingID: recordingID, Ids: missing}); err != nil {
 				return fmt.Errorf("failed to delete the missing recording files: %w", err)
@@ -157,6 +210,35 @@ func (l *Library) CleanUpMissing(ctx context.Context, db Database, inserter thum
 	}
 
 	return result, nil
+}
+
+// cleanUpAllMissing は、セグメントが 1 つも見つからない録画 recording を片付け、結果を result に書く。
+// ほかに動画が残っていなければ、録画ごと消す。残っていれば、録画は残して、見つからないセグメント missing の記録だけを消す。
+// 残った動画には録画の全体が入っているので、途切れた区間と状態は変えない。画像は、作り直す元のセグメントがないので作り直さない。
+func (l *Library) cleanUpAllMissing(ctx context.Context, tx pgx.Tx, actor *audit.Actor, recording *sqlc.Recording, files []sqlc.RecordingFile, missing []uuid.UUID, result *CleanUpResult) error {
+	checker := l.store.NewChecker()
+	defer checker.Close()
+	remains, err := videoRemains(checker, files)
+	if err != nil {
+		return err
+	}
+	q := sqlc.New(tx)
+	if !remains {
+		if _, err := q.DeleteRecording(ctx, recording.ID); err != nil {
+			return fmt.Errorf("failed to delete the recording: %w", err)
+		}
+		result.Deleted = true
+
+		return l.record(ctx, tx, actor, "recording.deleted", recording, map[string]any{"reason": "missing_files"})
+	}
+	if err := q.DeleteRecordingFiles(ctx, sqlc.DeleteRecordingFilesParams{RecordingID: recording.ID, Ids: missing}); err != nil {
+		return fmt.Errorf("failed to delete the missing recording files: %w", err)
+	}
+	result.PrunedSegments = len(missing)
+	l.logger.InfoContext(ctx, "keeping the recording without segments because another video file remains",
+		domain.InvariantRemainingVideoKept.Attr(), slog.String("recording_id", recording.ID.String()))
+
+	return l.record(ctx, tx, actor, "recording.missing_segments_removed", recording, map[string]any{"segments": result.PrunedSegments})
 }
 
 // gap は、録画の途切れた区間 (recordings.gaps)。

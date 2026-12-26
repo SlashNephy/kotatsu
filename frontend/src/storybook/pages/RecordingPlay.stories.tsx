@@ -37,3 +37,10 @@ export const Default: Story = {
 export const WithoutRule: Story = {
   args: { overrides: recordingsWith({ ...endedRecording, rule: null, ruleName: null }) },
 };
+
+// TS のファイルがなく、変換した MP4 だけの録画。録画の画面へ案内する。
+export const OtherFilesOnly: Story = {
+  args: {
+    overrides: recordingsWith({ ...endedRecording, files: [{ kind: 'OTHER', size: 1_000_000 }] }),
+  },
+};

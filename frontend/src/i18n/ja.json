@@ -1528,6 +1528,8 @@
       "stopped": "途中で中止した録画です"
     },
     "notFound": "録画が見つかりませんでした",
+    "otherFilesOnly": "この録画にはTSのファイルがないので、ここでは再生できません。MP4などの動画は録画の画面の「その他のファイル」から再生できます",
+    "openDetail": "録画の画面を開く",
     "failure": {
       "TUNER_UNAVAILABLE": "チューナーを確保できませんでした",
       "TUNER_SERVER_UNREACHABLE": "チューナーサーバーに接続できませんでした",
@@ -2099,6 +2101,7 @@
       "recordedFrom": "録画を始めた日時",
       "segments": "見つからないファイル",
       "allMissing": "すべて (録画ごと消します)",
+      "allMissingKept": "すべて (MP4などの動画があるので、録画は残します)",
       "someMissing": "{{segments}} 個のうち {{missing}} 個 (見つからない分だけ消します)",
       "protected": "(保護しているので消しません)",
       "select": "{{name}} を選ぶ",
