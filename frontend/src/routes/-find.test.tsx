@@ -120,4 +120,36 @@ describe('FindPage', () => {
       ),
     ).toBeTruthy();
   });
+
+  // サーバーは、終了時刻が未定の番組の endAt に、開始の 1 ミリ秒後を返す。
+  test('終了時刻が未定の番組と視聴予約は、終わりの時刻の代わりに未定と出す', async () => {
+    type Page = { edges: { node: { startAt: string } }[] };
+    const environment = createDemoEnvironment((root) => ({
+      siteSearch: (args: { query: string }) => {
+        const found = (
+          root['siteSearch'] as (args: { query: string }) => {
+            programs: (args: { first: number }) => Page;
+          }
+        )(args);
+        const page = found.programs({ first: 1 });
+        const program = {
+          ...page.edges[0]!.node,
+          endAt: new Date(Date.parse(page.edges[0]!.node.startAt) + 1).toISOString(),
+          endUndecided: true,
+        };
+
+        return {
+          ...found,
+          programs: { ...page, edges: [{ ...page.edges[0]!, node: program }] },
+          watchReservations: { nodes: [{ program }], totalCount: 1 },
+        };
+      },
+    }));
+    await renderRoute(Route, '/find', `/find?q=${encodeURIComponent('こたつ探偵')}`, environment);
+
+    for (const name of ['番組', '視聴予約']) {
+      const section = await screen.findByRole('region', { name });
+      expect(within(section).getByText(/〜/).textContent).toMatch(/ \d{2}:\d{2}〜終了未定/);
+    }
+  });
 });

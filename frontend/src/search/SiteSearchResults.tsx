@@ -107,6 +107,7 @@ const fragment = graphql`
           name
           startAt
           endAt
+          endUndecided
           service {
             name
             logoUrl
@@ -122,6 +123,7 @@ const fragment = graphql`
           name
           startAt
           endAt
+          endUndecided
           watchReserved
           reservation {
             id
@@ -173,7 +175,16 @@ export function SiteSearchResults({
     start: string,
     end: string | null,
     service: { readonly name: string; readonly logoUrl: string | null | undefined },
-  ) => <Broadcast start={start} end={end} service={service} compact={compact} />;
+    endUndecided = false,
+  ) => (
+    <Broadcast
+      start={start}
+      end={end}
+      endUndecided={endUndecided}
+      service={service}
+      compact={compact}
+    />
+  );
 
   const allSections: Section[] = [
     {
@@ -320,7 +331,7 @@ export function SiteSearchResults({
             <Link {...props} to="/find" search={programDetail(program.id)} onClick={onNavigate} />
           )}
           title={<ProgramTitle name={program.name} highlights={highlights} />}
-          meta={broadcast(program.startAt, program.endAt, program.service)}
+          meta={broadcast(program.startAt, program.endAt, program.service, program.endUndecided)}
           badges={null}
         />
       )),
@@ -347,7 +358,7 @@ export function SiteSearchResults({
             <Link {...props} to="/find" search={programDetail(node.id)} onClick={onNavigate} />
           )}
           title={<ProgramTitle name={node.name} highlights={highlights} />}
-          meta={broadcast(node.startAt, node.endAt, node.service)}
+          meta={broadcast(node.startAt, node.endAt, node.service, node.endUndecided)}
           badges={
             node.reservation == null && !node.watchReserved ? null : (
               <>
@@ -406,21 +417,27 @@ export function SiteSearchResults({
 }
 
 // Broadcast は、放送の日時とサービスの行。サービスは、ほかの画面と同じくロゴを添える。end が null なら、開始の日時だけを出す。
+// endUndecided なら、終わりの時刻の代わりに未定と書く。
 function Broadcast({
   start,
   end,
+  endUndecided,
   service,
   compact,
 }: {
   start: string;
   end: string | null;
+  endUndecided: boolean;
   service: { readonly name: string; readonly logoUrl: string | null | undefined };
   compact: boolean;
 }) {
+  const { t } = useTranslation();
+
   return (
     <Text size="xs" c="dimmed" truncate>
       {dateTimeFormat.format(Date.parse(start))}
-      {end !== null && `〜${timeFormat.format(Date.parse(end))}`}
+      {end !== null &&
+        `〜${endUndecided ? t('guide.detail.endUndecided') : timeFormat.format(Date.parse(end))}`}
       <span className={classes.separator} aria-hidden>
         ·
       </span>
