@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -285,6 +287,107 @@ func TestRenameAdvancesSequenceOnCollision(t *testing.T) {
 	for _, name := range []string{"2026-10-10 1100 こたつテスト1 録画 (2).m2ts", "2026-10-10 1100 こたつテスト1 録画 (3).m2ts"} {
 		_, err := os.Stat(filepath.Join(f.dir, name))
 		require.NoError(t, err, name)
+	}
+}
+
+// TestPlanRenamesOfManyRecordings は、ファイルをまとめて読む件数より録画が多くても、録画ごとの計画が、自分のファイルだけから、
+// 録画の新しい順、セグメントの始まりの順に並ぶことを確認する。ファイルのない録画は計画に出さない。
+func TestPlanRenamesOfManyRecordings(t *testing.T) {
+	t.Parallel()
+
+	const recordings = 1205
+	f := newFixture(t)
+	batch := &pgx.Batch{}
+	ids := make([]uuid.UUID, 0, recordings)
+	// want は、録画ごとの、付け直すファイルの元のパスと移る先。録画の新しい順に作る。
+	want := map[uuid.UUID][][2]string{}
+	addFile := func(recordingID uuid.UUID, kind, path string, external bool, at time.Time) {
+		batch.Queue(`INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, external, started_at, ended_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, 2, $6, $7, $7, $7)`, id.New(), recordingID, kind, poolID, path, external, at)
+	}
+	for i := range recordings {
+		recordingID := id.New()
+		ids = append(ids, recordingID)
+		at := f.clock.Now().Add(-time.Duration(i+1) * time.Minute)
+		batch.Queue(`INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+			VALUES ($1, $2, '録画', '', $3, $3, 'completed', $3, $3, $3)`, recordingID, serviceID, at)
+		from := func(n int) string { return fmt.Sprintf("old/%d-%d.m2ts", i, n) }
+		to := func(suffix string) string {
+			return at.Format("2006-01-02 1504") + " こたつテスト1 録画" + suffix
+		}
+		switch i % 5 {
+		case 0: // ファイルのない録画。
+		case 1:
+			addFile(recordingID, "segment", from(1), false, at)
+			want[recordingID] = [][2]string{{from(1), to(".m2ts")}}
+		case 2: // 分かれた録画。始まりと逆の順に書く。
+			for n := 3; n >= 1; n-- {
+				addFile(recordingID, "segment", from(n), false, at.Add(time.Duration(n)*time.Second))
+			}
+			want[recordingID] = [][2]string{{from(1), to(".m2ts")}, {from(2), to(" (2).m2ts")}, {from(3), to(" (3).m2ts")}}
+		case 3: // プールにあった TS をインポートしたファイルは、付け直さない。
+			addFile(recordingID, "segment", from(1), true, at)
+			addFile(recordingID, "segment", from(2), false, at.Add(time.Second))
+			want[recordingID] = [][2]string{{from(2), to(".m2ts")}}
+		case 4: // 変換した MP4 のある録画。
+			addFile(recordingID, "segment", from(1), false, at)
+			addFile(recordingID, "other", fmt.Sprintf("old/%d-1.720p.mp4", i), false, at)
+			want[recordingID] = [][2]string{{from(1), to(".m2ts")}, {fmt.Sprintf("old/%d-1.720p.mp4", i), to(".720p.mp4")}}
+		}
+	}
+	require.NoError(t, f.pool.SendBatch(t.Context(), batch).Close())
+	// 最も古い分かれた録画の移る先を、ほかのファイルでふさぐ。連番を 1 つずつ進める。
+	const collided = recordings - 3
+	require.Equal(t, 2, collided%5)
+	base := strings.TrimSuffix(want[ids[collided]][0][1], ".m2ts")
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, base+".m2ts"), []byte("other"), 0o600))
+	for i := range want[ids[collided]] {
+		want[ids[collided]][i][1] = fmt.Sprintf("%s (%d).m2ts", base, i+2)
+	}
+	// 選ぶ録画は古い順に渡す。
+	some := []uuid.UUID{}
+	for i := recordings - 1; i >= 0; i -= 7 {
+		some = append(some, ids[i])
+	}
+	newestFirst := slices.Clone(some)
+	slices.Reverse(newestFirst)
+
+	tests := []struct {
+		name string
+		ids  []uuid.UUID
+		// targets は、計画を求める録画。新しい順に並ぶ。
+		targets []uuid.UUID
+	}{
+		{name: "すべての録画", ids: nil, targets: ids},
+		{name: "選んだ録画だけ", ids: some, targets: newestFirst},
+		{name: "選んだ録画がない", ids: []uuid.UUID{}, targets: []uuid.UUID{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, tt.ids, time.UTC)
+			require.NoError(t, err)
+			type plan struct {
+				recordingID uuid.UUID
+				files       [][2]string
+			}
+			got := make([]plan, 0, len(plans))
+			for _, p := range plans {
+				files := make([][2]string, 0, len(p.Files))
+				for _, file := range p.Files {
+					files = append(files, [2]string{file.From, file.To})
+				}
+				got = append(got, plan{recordingID: p.RecordingID, files: files})
+			}
+			wantPlans := []plan{}
+			for _, recordingID := range tt.targets {
+				if files, ok := want[recordingID]; ok {
+					wantPlans = append(wantPlans, plan{recordingID: recordingID, files: files})
+				}
+			}
+			assert.Equal(t, wantPlans, got)
+		})
 	}
 }
 
