@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -48,6 +49,8 @@ const (
 	tempSuffix = ".joining"
 	// joinTimeout は、つなぐジョブの時間の上限。数十 GB を読み書きするので、長めにとる。
 	joinTimeout = 2 * time.Hour
+	// joinReadSize は、つなぐときに 1 回で読む大きさの上限。読んでいる途中では取りやめられないので、遅いディスクでもすぐ終えられる大きさにする。
+	joinReadSize = 1 << 20
 	// maxAttempts は、ジョブを試す回数。
 	maxAttempts = 3
 	// finalizeMaxAttempts は、つないだファイルに置き換えるジョブを試す回数。DB はつないだ後の内容で確定しているので、
@@ -418,7 +421,7 @@ func (w *JoinWorker) work(ctx context.Context, conn *pgxpool.Conn, job *river.Jo
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the joined file: %w", err))
 	}
-	result, err := w.join(segments, outPath)
+	result, err := w.join(ctx, segments, outPath)
 	if errors.Is(err, ts.ErrNoOverlap) {
 		// 重なりのパケットが違えば、つなぐと録画が壊れるので、分けたまま残す (設計書 5.4)。
 		logger.WarnContext(ctx, "kept the recording split; the segments do not overlap packet by packet", slog.Any("error", err))
@@ -594,7 +597,8 @@ type joinResult struct {
 
 // join は、segments を順につないで outPath に書く。
 // 前のセグメントと時間が重なるセグメントは、重なりを除いてつなぎ、重ならないものはそのまま後ろにつなぐ。
-func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (*joinResult, error) {
+// ctx が終わったら途中でやめ、ctx.Err() を包んで返す。書きかけの outPath は、呼ぶ側が消す。
+func (w *JoinWorker) join(ctx context.Context, segments []*sqlc.RecordingFile, outPath string) (*joinResult, error) {
 	out, err := os.OpenFile(outPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the joined file: %w", err)
@@ -606,14 +610,14 @@ func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (*join
 	joiner := ts.NewJoiner(out, w.window)
 	result := &joinResult{size: 0, shifts: make([]int64, 0, len(segments)), stamps: make([]*Stamp, 0, len(segments)), joining: nil}
 	for i, segment := range segments {
-		shift, stamp, err := w.appendSegment(joiner, segments, i)
+		shift, stamp, err := w.appendSegment(ctx, joiner, segments, i)
 		if err != nil {
 			return nil, fmt.Errorf("failed to join segment %s: %w", segment.Path, err)
 		}
 		result.shifts = append(result.shifts, shift)
 		result.stamps = append(result.stamps, stamp)
 	}
-	if err := out.Sync(); err != nil {
+	if err := syncWithContext(ctx, out.Sync); err != nil {
 		return nil, fmt.Errorf("failed to sync the joined file: %w", err)
 	}
 	// 閉じるときに更新日時が変わるファイルシステムもあるので、閉じてから確認する。
@@ -630,7 +634,7 @@ func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (*join
 }
 
 // appendSegment は、segments[i] を joiner の後ろにつなぎ、位置の差と、つないだファイルの Stamp を返す。
-func (w *JoinWorker) appendSegment(joiner *ts.Joiner, segments []*sqlc.RecordingFile, i int) (int64, *Stamp, error) {
+func (w *JoinWorker) appendSegment(ctx context.Context, joiner *ts.Joiner, segments []*sqlc.RecordingFile, i int) (int64, *Stamp, error) {
 	segment := segments[i]
 	in, err := w.store.Open(segment.PoolID, segment.Path)
 	if err != nil {
@@ -647,9 +651,43 @@ func (w *JoinWorker) appendSegment(joiner *ts.Joiner, segments []*sqlc.Recording
 	if i > 0 && overlaps(segments[i-1], segment) {
 		appendFile = joiner.AppendOverlapping
 	}
-	shift, err := appendFile(in)
+	shift, err := appendFile(readerWithContext(ctx, in))
 
 	return shift, newStamp(info), err
+}
+
+// readerFunc は、関数を io.Reader として使う。
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// readerWithContext は、r を読む io.Reader を返す。読むたびに ctx を確認し、終わっていれば、読まずに ctx.Err() を返す。
+// 1 回に読むのは joinReadSize までにする。
+// 数十 GB を読む間でも、nekonote が止まるときは読むのをやめる (#3284)。やめないと、ジョブは DB に実行中のまま残り、
+// River が救い出すまでやり直されない。
+func readerWithContext(ctx context.Context, r io.Reader) io.Reader {
+	return readerFunc(func(p []byte) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+
+		return r.Read(p[:min(len(p), joinReadSize)])
+	})
+}
+
+// syncWithContext は、ファイルの sync (os.File.Sync) を呼び、終わるのを待つ。ctx が終わったら、待たずに ctx.Err() を返す。
+// sync は途中でやめられず、書いた量によっては、nekonote が止まるときにジョブを待つ時間より長くかかる (#3284)。
+// sync が終わる前に、呼ぶ側はファイルを閉じて消してよい。ただし、FUSE のように、閉じるか消す操作が sync の終わりを待つ
+// ファイルシステムでは、その操作が sync の終わりまで戻らない。
+func syncWithContext(ctx context.Context, sync func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- sync() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // overlaps は、next が、前のセグメント prev の終わりより前に始まっているかを返す。
