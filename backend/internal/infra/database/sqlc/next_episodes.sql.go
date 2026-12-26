@@ -565,7 +565,7 @@ func (q *Queries) ListRecordedSeriesEpisodesBatch(ctx context.Context, series []
 const listRecordedSeriesFamilyEpisodesBatch = `-- name: ListRecordedSeriesFamilyEpisodesBatch :many
 SELECT k.stem::text AS key_stem, h.name, h.description, h.series_episode
 FROM unnest($1::text[]) AS k(stem)
-JOIN recording_history h ON starts_with(h.series, k.stem) AND h.series <> k.stem
+JOIN recording_history h ON h.series ^@ k.stem AND h.series <> k.stem
 `
 
 type ListRecordedSeriesFamilyEpisodesBatchRow struct {
@@ -577,6 +577,7 @@ type ListRecordedSeriesFamilyEpisodesBatchRow struct {
 
 // シリーズ名が作品名 stems のどれかで始まる (作品名そのものは除く) 録画履歴の、エピソードを読み取る元 (#2023)。
 // 作品名で始まるだけでは同じ作品とは限らないので、呼ぶ側が番組名を読み直して確認する。
+// 前方一致を ^@ で書くのは、ListSeriesFamilyNextProgramsBatch と同じ理由である。
 func (q *Queries) ListRecordedSeriesFamilyEpisodesBatch(ctx context.Context, stems []string) ([]ListRecordedSeriesFamilyEpisodesBatchRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedSeriesFamilyEpisodesBatch, stems)
 	if err != nil {
@@ -603,25 +604,29 @@ func (q *Queries) ListRecordedSeriesFamilyEpisodesBatch(ctx context.Context, ste
 }
 
 const listSeriesFamilyNextProgramsBatch = `-- name: ListSeriesFamilyNextProgramsBatch :many
-SELECT k.stem::text AS key_stem, p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number,
+WITH matched AS MATERIALIZED (
+  SELECT k.stem, p.service_id, p.event_id, p.start_at, p.end_undecided, p.episode_number, p.related_items, p.name
+  FROM (SELECT unnest($3::text[]) AS stem, unnest($4::bigint[]) AS number) AS k
+  JOIN programs p ON p.series ^@ k.stem AND p.series <> k.stem AND p.episode_number IS NOT NULL AND p.episode_number > k.number
+)
+SELECT p.stem::text AS key_stem, p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number,
   p.related_items, p.name, COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
-FROM (SELECT unnest($1::text[]) AS stem, unnest($2::bigint[]) AS number) AS k
-JOIN programs p ON starts_with(p.series, k.stem) AND p.series <> k.stem AND p.episode_number IS NOT NULL AND p.episode_number > k.number
+FROM matched p
 LEFT JOIN (
   -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
   SELECT s.id AS service_id,
     row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
   FROM services s JOIN channel_types ct ON ct.type = s.channel_type
 ) so ON so.service_id = p.service_id
-WHERE p.start_at >= $3 AND p.start_at < $4 AND NOT p.end_undecided
-ORDER BY k.stem, p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
+WHERE p.start_at >= $1 AND p.start_at < $2 AND NOT p.end_undecided
+ORDER BY p.stem, p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 `
 
 type ListSeriesFamilyNextProgramsBatchParams struct {
-	Stems   []string
-	Numbers []int64
 	Since   time.Time
 	Until   time.Time
+	Stems   []string
+	Numbers []int64
 }
 
 type ListSeriesFamilyNextProgramsBatchRow struct {
@@ -639,12 +644,14 @@ type ListSeriesFamilyNextProgramsBatchRow struct {
 // 終了時刻の決まった番組を、放送の早い順に返す (#2023)。番組名にサブタイトルが入り、シリーズ名がエピソードごとに変わる作品のエピソードを探す。
 // 作品名で始まるだけでは同じ作品とは限らないので、呼ぶ側が番組名を読み直して確認する。確認する前に数を絞ると、
 // 作品名で始まる別の番組 (続編や、作品名を含む長い名前の番組) が先に並んだときに、同じ作品のエピソードを落とすので、件数は絞らない。
+// 前方一致は ^@ で書く。starts_with で書くと、作品名ごとに SP-GiST のインデックスで検索できず、番組をすべて読む。
+// MATERIALIZED を外すと、プリペアドステートメントの汎用の計画が期間のインデックスを選び、作品名ごとに期間の番組をすべて読む。
 func (q *Queries) ListSeriesFamilyNextProgramsBatch(ctx context.Context, arg ListSeriesFamilyNextProgramsBatchParams) ([]ListSeriesFamilyNextProgramsBatchRow, error) {
 	rows, err := q.db.Query(ctx, listSeriesFamilyNextProgramsBatch,
-		arg.Stems,
-		arg.Numbers,
 		arg.Since,
 		arg.Until,
+		arg.Stems,
+		arg.Numbers,
 	)
 	if err != nil {
 		return nil, err

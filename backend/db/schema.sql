@@ -738,6 +738,8 @@ CREATE INDEX programs_start_at_idx ON programs (start_at);
 CREATE INDEX programs_service_id_start_at_idx ON programs (service_id, start_at);
 -- 続きの放送 (#1564) を、シリーズ名と放送の時刻で検索する。
 CREATE INDEX programs_series_start_at_idx ON programs (series, start_at) WHERE (episode_number IS NOT NULL);
+-- 作品名で始まるシリーズ名の番組 (#2023) を検索する。B-tree は行ごとに違う作品名の前方一致 (^@) に使えない。
+CREATE INDEX programs_series_prefix_idx ON programs USING spgist (series) WHERE (episode_number IS NOT NULL);
 
 -- EPG の変更の記録 (設計書 3.3)。反映のたびに、変更のあったサービスと時間帯を、通知のバージョンと一緒に残す。
 -- 通知で届くのはバージョンだけなので、受け取った側は、自分が知っているバージョンより後の行を読んで、何が変わったかを知る。
@@ -1434,6 +1436,8 @@ CREATE INDEX recording_history_title_key_service_id_end_at_idx ON recording_hist
 
 -- 前のエピソードを録らない (#1499) 照合で、候補の放送のシリーズ名で履歴を検索する。期間で切らないので、インデックスがなければ全件を読む。
 CREATE INDEX recording_history_series_idx ON recording_history (series);
+-- 作品名で始まるシリーズ名の履歴 (#2023) を検索する。B-tree は行ごとに違う作品名の前方一致 (^@) に使えない。
+CREATE INDEX recording_history_series_prefix_idx ON recording_history USING spgist (series);
 
 -- ドラマの続きの放送 (#1564) で、録画済みのエピソードを TMDB の作品で検索する。
 CREATE INDEX recording_history_tmdb_series_id_idx ON recording_history (tmdb_series_id) WHERE (tmdb_series_id IS NOT NULL);
