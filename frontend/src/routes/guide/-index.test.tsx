@@ -78,6 +78,30 @@ describe('GuidePage', () => {
     expect(windows[0]).toEqual(want);
   });
 
+  test.each([
+    { name: 'ビューがなければ、選ぶ欄を出さない', views: [], url: '/guide', shown: false },
+    { name: 'ビューがあれば、選ぶ欄を出す', views: ['アニメだけ'], url: '/guide', shown: true },
+  ])('$name', async ({ views, url, shown }) => {
+    const environment = createDemoEnvironment({
+      guideViews: () =>
+        views.map((name, i) => ({
+          __typename: 'GuideView',
+          id: `GuideView:${i}`,
+          name,
+          genres: [],
+          excludeGenres: [],
+          minDurationSeconds: null,
+          services: [],
+          hideEmptyServices: false,
+          freeOnly: false,
+        })),
+    });
+    await renderRoute(Route, '/guide/', url, environment);
+
+    expect(await screen.findByRole('button', { name: 'ビューを作成' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: '番組表ビュー' }) !== null).toBe(shown);
+  });
+
   // 番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の予約は、番組表の中にないので、予約から番組を引いて詳細を開く。
   test('番組表にない予約から開くと、予約の番組の詳細を開く', async () => {
     const environment = createDemoEnvironment((root) => ({

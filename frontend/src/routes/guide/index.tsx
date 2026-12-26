@@ -532,26 +532,29 @@ function Guide() {
           />
         )}
         <Group gap="xs" wrap="nowrap" className={classes.end}>
-          <Select
-            size="xs"
-            w={160}
-            aria-label={t('guide.view.label')}
-            // URL のビューが消えていても、「すべての番組」を選び直して外せるよう、URL の値をそのまま使う。
-            value={search.view ?? ''}
-            onChange={(value) =>
-              void navigate({
-                search: (prev) => ({
-                  ...prev,
-                  view: value === '' ? undefined : (value ?? undefined),
-                }),
-              })
-            }
-            data={[
-              { value: '', label: t('guide.view.all') },
-              ...data.guideViews.map((view) => ({ value: view.id, label: view.name })),
-            ]}
-            allowDeselect={false}
-          />
+          {/* ビューがなければ、選べるものが「すべての番組」しかないので、欄を出さない。 */}
+          {(data.guideViews.length > 0 || search.view !== undefined) && (
+            <Select
+              size="xs"
+              w={160}
+              aria-label={t('guide.view.label')}
+              // URL のビューが消えていても、「すべての番組」を選び直して外せるよう、URL の値をそのまま使う。
+              value={search.view ?? ''}
+              onChange={(value) =>
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    view: value === '' ? undefined : (value ?? undefined),
+                  }),
+                })
+              }
+              data={[
+                { value: '', label: t('guide.view.all') },
+                ...data.guideViews.map((view) => ({ value: view.id, label: view.name })),
+              ]}
+              allowDeselect={false}
+            />
+          )}
           <Button
             variant="default"
             size="xs"
