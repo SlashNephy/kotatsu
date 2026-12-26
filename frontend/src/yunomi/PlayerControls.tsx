@@ -37,6 +37,7 @@ import { useTranslation } from 'react-i18next';
 
 import { runCommand, type PlayerCommands, type SimpleCommandId } from './commands';
 import classes from './PlayerControls.module.css';
+import { forgetKeyboardFocus } from './keyboardFocus';
 import { controlsAttribute } from './useControlsVisibility';
 import type { VideoState } from './useVideoState';
 import { maxVolume } from './volume';
@@ -60,12 +61,19 @@ type Props = {
 // 小さなプレイヤー (#1602) では出さない。小さなプレイヤーは、自分の操作を重ねる。
 export function PlayerControls({ visible, seek, start, status, end }: Props) {
   const mini = useWatchMini();
+  const bar = useRef<HTMLDivElement>(null);
+  // 操作バーを隠しても、ボタンのフォーカスは残る。見えないボタンをスペースで押さないようにする (設計書 7.5)。
+  useEffect(() => {
+    if (!visible) {
+      forgetKeyboardFocus(bar.current);
+    }
+  }, [visible]);
   if (mini) {
     return null;
   }
 
   return (
-    <div className={classes.bar} data-visible={visible} {...{ [controlsAttribute]: '' }}>
+    <div ref={bar} className={classes.bar} data-visible={visible} {...{ [controlsAttribute]: '' }}>
       {seek}
       <div className={classes.row}>
         <div className={classes.group}>{start}</div>

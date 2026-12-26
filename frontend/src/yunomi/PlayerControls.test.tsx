@@ -7,14 +7,48 @@ import '../i18n';
 import {
   CommandButton,
   holdDelayMs,
+  PlayerControls,
   PositionStatus,
   SeekStepButtons,
   SettingsButton,
   usePlayerFlash,
 } from './PlayerControls';
+import { usePlayerShortcuts } from './usePlayerShortcuts';
 
 afterEach(() => {
   cleanup();
+});
+
+describe('PlayerControls', () => {
+  test('キーボードでボタンにフォーカスを移しても、操作バーを隠した後のスペースは、再生と一時停止に使う', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const controls = (visible: boolean) => (
+      <MantineProvider env="test">
+        <PlayerControls
+          visible={visible}
+          start={<button type="button">ミュート</button>}
+          status={null}
+          end={null}
+        />
+      </MantineProvider>
+    );
+    const { rerender } = render(controls(true));
+    const button = screen.getByRole('button', { name: 'ミュート' });
+    vi.spyOn(button, 'matches').mockReturnValue(true);
+    act(() => button.focus());
+    fireEvent.keyDown(button, { key: ' ' });
+    expect(togglePlay).not.toHaveBeenCalled();
+
+    rerender(controls(false));
+    fireEvent.keyDown(button, { key: ' ' });
+    expect(togglePlay).toHaveBeenCalledOnce();
+
+    // キーを受けて操作バーを出し直しても、続くスペースの働きは変えない。
+    rerender(controls(true));
+    fireEvent.keyDown(button, { key: ' ' });
+    expect(togglePlay).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('CommandButton', () => {
