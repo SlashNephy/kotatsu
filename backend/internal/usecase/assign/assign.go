@@ -93,12 +93,13 @@ type channelKey struct {
 // 実際のチャンネル種別と重ならず、どの予約ともチューナーを共有しない。
 const blockChannelType = "\x00block"
 
-// demand は、1 本のチューナーを共有する予約のまとまり。同じチャンネルで時間の重なる予約をまとめる。
+// demand は、1 本のチューナーを共有する予約のまとまり。同じチャンネルで時間の重なる予約のうち、
+// 録画が始まった予約はチューナーが同じものを、始まっていない予約は優先度が同じものをまとめる (#3307)。
 type demand struct {
 	channel      channelKey
 	reservations []*Reservation
 	end          time.Time
-	// recording は、録画が始まった予約を含むかどうか。含むなら、その予約のチューナーから動かさない。
+	// recording は、録画が始まった予約の需要かどうか。そうなら、tuner から動かさない。
 	recording bool
 	tuner     int
 	// extension は、一部のみの予定で録り始めた予約を、チューナーに置いたもの。nil でなければ、この需要は、
@@ -175,10 +176,12 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 
 // Assign は、予約をチューナーに割り当てる。同じ入力からは、常に同じ結果を返す。
 //
-//  1. 各予約を、マージンを含めた時間区間に展開し、同じチャンネルで重なる区間を、1 本のチューナーを共有する需要にまとめる。
+//  1. 各予約を、マージンを含めた時間区間に展開し、同じチャンネルで重なる優先度の同じ予約を、1 本のチューナーを共有する需要にまとめる。
+//     優先度の違う予約をまとめると、優先度の低い予約が、まとまった予約の優先度で、より優先度の高い予約に勝つからである (#3307)。
 //  2. 需要を「優先度、開始時刻、予約 ID」の順に並べる。ただし、録画が始まった需要は、そのチューナーに先に置いて動かさない。
 //     一部のみの予定で録り始めた予約は、前の予定の終わりまでを先に置き、その後ろは、自身の優先度の順番で、空いているところまで延ばす (#2300)。
-//     録画が始まった需要に入った、録画が始まっていない予約は、自身の順番で置く (#2300)。
+//     録画が始まっていない予約は、録画が始まった予約とまとめず、自身の順番で置く。録画が始まった予約の手番で置くと、
+//     録り始める前の予約が、優先度の高い予約からチューナーを取り返すからである (#2300)。
 //  3. 先頭から順に、その種別を受信できるチューナーへ割り当てる。候補が複数あるときは、削られる録画時間が最も少ないチューナーを選ぶ。
 //     削られる時間が同じなら、同じチャンネルで区間の重なる予約を置いたチューナーを選び、1 本のチューナーを共有する。
 //     本編を削らずに済むチューナーがあればそれを選び、なければ本編の削られる時間が最も少ないものを選ぶ (一部のみ)。
@@ -205,17 +208,6 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 
 			continue
 		}
-		if d.recording {
-			// 録画が始まっていない予約は、録画が始まった予約と同じ需要にまとまっていても、自身の順番で置く。
-			// 録画が始まった予約の手番で置くと、録り始める前の予約が、優先度の高い予約からチューナーを取り返す (#2300)。
-			waiting := slices.DeleteFunc(slices.Clone(d.reservations), func(r *Reservation) bool { return r.Recording })
-			if len(waiting) > 0 {
-				d.reservations = slices.DeleteFunc(d.reservations, func(r *Reservation) bool { return !r.Recording })
-				for _, next := range group(waiting) {
-					queue = enqueue(queue, next)
-				}
-			}
-		}
 		tuner, lost, ok := choose(d, tuners, byTuner, queue)
 		if !ok {
 			for _, r := range d.reservations {
@@ -226,7 +218,7 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 		}
 		if len(lost) > 0 {
 			// 本編をすべて削られる予約と、残りの予約を分けて、それぞれ需要にまとめ直し、自身の順番で置き直す (#2299)。
-			// 削られる予約は、ほかのチューナーで録れるかもしれず、残りの予約は、削られる予約の優先度を引き継がないようにする。
+			// 削られる予約は、ほかのチューナーで録れるかもしれず、残りの予約は、削られる予約の開始時刻の順番を引き継がないようにする。
 			// どちらも元の需要より小さいので、いずれ置けるか、すべての予約の本編を削られて競合になる。
 			rest := slices.DeleteFunc(slices.Clone(d.reservations), func(r *Reservation) bool { return slices.Contains(lost, r) })
 			for _, next := range append(group(lost), group(rest)...) {
@@ -308,36 +300,49 @@ func seedBlocks(tuners []*Tuner) map[int][]*placed {
 	return byTuner
 }
 
-// group は、同じチャンネルで時間の重なる予約を、需要にまとめる。
+// group は、同じチャンネルで時間の重なる予約を、需要にまとめる。まとめるのは、compareSharing で等しい予約だけにする。
 func group(reservations []*Reservation) []*demand {
 	sorted := slices.Clone(reservations)
 	slices.SortFunc(sorted, func(a, b *Reservation) int {
-		return cmp.Or(
-			cmp.Compare(a.ChannelType, b.ChannelType),
-			cmp.Compare(a.Channel, b.Channel),
-			cmp.Compare(a.Service, b.Service),
-			a.fullStart().Compare(b.fullStart()),
-			slices.Compare(a.ID[:], b.ID[:]),
-		)
+		return cmp.Or(compareSharing(a, b), a.fullStart().Compare(b.fullStart()), slices.Compare(a.ID[:], b.ID[:]))
 	})
 
 	demands := []*demand{}
 	var current *demand
 	for _, r := range sorted {
-		if current != nil && current.channel == r.channel() && r.fullStart().Before(current.end) {
+		if current != nil && compareSharing(current.reservations[0], r) == 0 && r.fullStart().Before(current.end) {
 			current.reservations = append(current.reservations, r)
 			current.end = later(current.end, r.fullEnd())
-		} else {
-			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.fullEnd(), recording: false, tuner: NoTuner, extension: nil}
-			demands = append(demands, current)
+
+			continue
 		}
+		current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.fullEnd(), recording: r.Recording, tuner: NoTuner, extension: nil}
 		if r.Recording {
-			current.recording = true
 			current.tuner = r.Tuner
 		}
+		demands = append(demands, current)
 	}
 
 	return demands
+}
+
+// compareSharing は、時間が重なれば 1 つの需要にまとめる予約どうしを等しいとみなして、予約を並べる。
+// 録画が始まった予約は、同じチャンネルを同じチューナーで録っているものをまとめる。別々のチューナーで始まった録画をまとめると、
+// 片方の録画をもう片方のチューナーに動かしてしまう。始まっていない予約は、同じチャンネルで優先度の同じものをまとめる (#3307)。
+func compareSharing(a, b *Reservation) int {
+	if c := cmp.Or(
+		cmp.Compare(a.ChannelType, b.ChannelType),
+		cmp.Compare(a.Channel, b.Channel),
+		cmp.Compare(a.Service, b.Service),
+		compareBool(a.Recording, b.Recording),
+	); c != 0 {
+		return c
+	}
+	if a.Recording {
+		return cmp.Compare(a.Tuner, b.Tuner)
+	}
+
+	return cmp.Compare(a.Priority, b.Priority)
 }
 
 // choose は、需要を置くチューナーと、そこで本編をすべて削られる予約を返す。置けるチューナーがなければ false を返す。
@@ -440,10 +445,7 @@ func occupied(tuner int, d *demand, byTuner map[int][]*placed, queue []*demand) 
 			continue
 		}
 		for _, r := range other.reservations {
-			// 録画が始まった予約と同じ需要にまとまっている、録画が始まっていない予約は、自身の順番で置くので見ない。
-			if r.Recording {
-				others = append(others, newPlaced(r, 0))
-			}
+			others = append(others, newPlaced(r, 0))
 		}
 	}
 
@@ -629,8 +631,8 @@ func resolveCores(list []*placed) {
 	for i, l := range order {
 		winners := []*placed{}
 		for _, w := range order[:i] {
-			if w.reservation.channel() != l.reservation.channel() && w.start.Before(w.end) && w.hardStart().Before(w.hardEnd()) &&
-				overlap(l.hardStart(), l.hardEnd(), w.hardStart(), w.hardEnd()) > 0 {
+			if overlap(l.hardStart(), l.hardEnd(), w.hardStart(), w.hardEnd()) > 0 && w.start.Before(w.end) && w.hardStart().Before(w.hardEnd()) &&
+				w.reservation.channel() != l.reservation.channel() {
 				winners = append(winners, w)
 			}
 		}

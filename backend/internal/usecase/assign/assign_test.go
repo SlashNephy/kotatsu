@@ -529,6 +529,92 @@ func TestAssignPartialRecording(t *testing.T) {
 	}
 }
 
+// TestAssignKeepsPrioritiesInChain は、同じチャンネルで続く予約の優先度が違うとき、前後の予約の優先度を引き継がずに、
+// それぞれ自身の優先度の順番で置くことを確認する (設計書 4.5 の手順 1、#3307)。チューナーは 1 本。
+func TestAssignKeepsPrioritiesInChain(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ok       = domain.AssignmentStateOK
+		conflict = domain.AssignmentStateConflict
+	)
+	runAssignCases(t, []assignCase{
+		{
+			// 3 は 2 と時間が重ならないので、3 を予約しても 2 は 1 に負けない。
+			name: "a later reservation does not raise the priority of the earlier one",
+			reservations: []*assign.Reservation{
+				program(1, "27", 0, 30),
+				withPriority(program(2, "26", 0, 30), 5),
+				withPriority(program(3, "27", 30, 30), 10),
+			},
+			tuners: grTuners(1),
+			want: []*assign.Assignment{
+				planned(1, conflict, assign.NoTuner, 0, 30, -margin, margin),
+				planned(2, ok, 0, 0, 30, -margin, 0),
+				planned(3, ok, 0, 30, 60, 0, margin),
+			},
+		},
+		{
+			name: "an earlier reservation does not raise the priority of the later one",
+			reservations: []*assign.Reservation{
+				withPriority(program(1, "27", 0, 30), 10),
+				program(2, "27", 30, 30),
+				withPriority(program(3, "26", 30, 30), 5),
+			},
+			tuners: grTuners(1),
+			want: []*assign.Assignment{
+				planned(1, ok, 0, 0, 30, -margin, 0),
+				planned(2, conflict, assign.NoTuner, 30, 60, -margin, margin),
+				planned(3, ok, 0, 30, 60, 0, margin),
+			},
+		},
+		{
+			// 録画が始まる前と同じ予約が競合になる。
+			name: "the result is the same after the earlier one starts recording",
+			reservations: []*assign.Reservation{
+				recordingOn(withPriority(program(1, "27", 0, 30), 10), 0),
+				program(2, "27", 30, 30),
+				withPriority(program(3, "26", 30, 30), 5),
+			},
+			tuners: grTuners(1),
+			want: []*assign.Assignment{
+				planned(1, ok, 0, 0, 30, -margin, 0),
+				planned(2, conflict, assign.NoTuner, 30, 60, -margin, margin),
+				planned(3, ok, 0, 30, 60, 0, margin),
+			},
+		},
+		{
+			// 取り合う予約がなければ、優先度が違っても 1 本のチューナーを共有し、マージンも削らない。
+			name: "reservations with different priorities still share a tuner",
+			reservations: []*assign.Reservation{
+				withPriority(program(1, "27", 0, 30), 10),
+				program(2, "27", 30, 30),
+			},
+			tuners: grTuners(2),
+			want: []*assign.Assignment{
+				planned(1, ok, 0, 0, 30, -margin, margin),
+				planned(2, ok, 0, 30, 60, -margin, margin),
+			},
+		},
+	})
+}
+
+// TestAssignKeepsRecordingsOfSameChannelOnTheirTuners は、同じチャンネルで続く録画が別々のチューナーで始まっていても、
+// どちらも録画しているチューナーから動かさないことを確認する (recording-first、#3307)。
+func TestAssignKeepsRecordingsOfSameChannelOnTheirTuners(t *testing.T) {
+	t.Parallel()
+
+	runAssignCases(t, []assignCase{{
+		name:         string(domain.InvariantRecordingFirst),
+		reservations: []*assign.Reservation{recordingOn(program(1, "27", 0, 30), 0), recordingOn(program(2, "27", 30, 30), 1)},
+		tuners:       grTuners(2),
+		want: []*assign.Assignment{
+			planned(1, domain.AssignmentStateOK, 0, 0, 30, -margin, margin),
+			planned(2, domain.AssignmentStateOK, 1, 30, 60, -margin, margin),
+		},
+	}})
+}
+
 // genInput は、何本かの GR と BS のチューナーと、3 つのチャンネルにまたがる予約を作る。録画が始まった予約も混ぜる。
 func genInput(t *rapid.T) ([]*assign.Reservation, []*assign.Tuner) {
 	tunerCount := rapid.IntRange(0, 3).Draw(t, "tuners")
@@ -540,9 +626,8 @@ func genInput(t *rapid.T) ([]*assign.Reservation, []*assign.Tuner) {
 
 	reservationCount := rapid.IntRange(0, 12).Draw(t, "reservations")
 	reservations := make([]*assign.Reservation, 0, reservationCount)
-	// 録画中のチューナーは、チャンネルごとに 1 本にする。同じチャンネルの録画は 1 本のチューナーを共有するからである。
-	usedTuners := map[int]bool{}
-	recordingTuner := map[string]int{}
+	// recordingChannels は、録画中のチューナーと、録っているチャンネル。
+	recordingChannels := map[int]string{}
 	for i := range reservationCount {
 		channel := rapid.SampledFrom([]string{"27", "26", "BS"}).Draw(t, fmt.Sprintf("channel%d", i))
 		channelType := typeGR
@@ -566,7 +651,7 @@ func genInput(t *rapid.T) ([]*assign.Reservation, []*assign.Tuner) {
 		}
 		// 録画が始まった予約は、受信できる、別のチャンネルの録画に使っていないチューナーで録っていることにする。
 		if rapid.Bool().Draw(t, fmt.Sprintf("recording%d", i)) {
-			startRecording(r, tuners, usedTuners, recordingTuner)
+			startRecording(t, r, tuners, recordingChannels, fmt.Sprintf("tuner%d", i))
 		}
 		// 一部のみの予定で録り始めた予約も混ぜる (#2300)。
 		if minutes := int(r.EndAt.Sub(r.StartAt) / time.Minute); r.Recording && minutes > 1 && rapid.Bool().Draw(t, fmt.Sprintf("partial%d", i)) {
@@ -579,22 +664,20 @@ func genInput(t *rapid.T) ([]*assign.Reservation, []*assign.Tuner) {
 }
 
 // startRecording は、予約 r を、受信できる、別のチャンネルの録画に使っていないチューナーで録っていることにする。
-// 同じチャンネルの録画は 1 本のチューナーを共有するので、同じチャンネルが録っていれば、そのチューナーにする。
-func startRecording(r *assign.Reservation, tuners []*assign.Tuner, usedTuners map[int]bool, recordingTuner map[string]int) {
-	if tuner, ok := recordingTuner[r.Channel]; ok {
-		r.Recording, r.Tuner = true, tuner
-
-		return
-	}
+// 同じチャンネルの録画は、1 本のチューナーを共有することも、別々のチューナーで始まっていることもある (#3307)。
+func startRecording(t *rapid.T, r *assign.Reservation, tuners []*assign.Tuner, recordingChannels map[int]string, label string) {
+	candidates := []int{}
 	for _, tuner := range tuners {
-		if !usedTuners[tuner.Index] && slices.Contains(tuner.Types, r.ChannelType) {
-			r.Recording, r.Tuner = true, tuner.Index
-			usedTuners[tuner.Index] = true
-			recordingTuner[r.Channel] = tuner.Index
-
-			return
+		channel, used := recordingChannels[tuner.Index]
+		if slices.Contains(tuner.Types, r.ChannelType) && (!used || channel == r.Channel) {
+			candidates = append(candidates, tuner.Index)
 		}
 	}
+	if len(candidates) == 0 {
+		return
+	}
+	r.Recording, r.Tuner = true, rapid.SampledFrom(candidates).Draw(t, label)
+	recordingChannels[r.Tuner] = r.Channel
 }
 
 func byID(assignments []*assign.Assignment) map[uuid.UUID]*assign.Assignment {
@@ -621,6 +704,8 @@ func TestAssignProperties(t *testing.T) {
 		{name: string(domain.InvariantOrderIndependent), edcb: false, check: checkOrderIndependent},
 		{name: string(domain.InvariantOrderIndependent) + " on edcb", edcb: true, check: checkOrderIndependent},
 		{name: "planned time and state are consistent", edcb: false, check: checkPlanned},
+		{name: "lower priorities do not affect higher ones", edcb: false, check: checkHigherPriorityFirst},
+		{name: "lower priorities do not affect higher ones on edcb", edcb: true, check: checkHigherPriorityFirst},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -687,6 +772,38 @@ func checkOrderIndependent(t *rapid.T, reservations []*assign.Reservation, tuner
 	if again := byID(assign.Assign(shuffledReservations, shuffledTuners)); !assert.ObjectsAreEqual(got, again) {
 		t.Fatalf("the result depends on the order of the input")
 	}
+}
+
+// checkHigherPriorityFirst は、録画が始まっていない予約を足しても消しても、それより優先度の高い予約の状態、チューナー、録る本編が
+// 変わらないことを確認する (設計書 4.5 の手順 2、#3307)。マージンは、優先度によらず後の録画に譲るので見ない。
+func checkHigherPriorityFirst(t *rapid.T, reservations []*assign.Reservation, tuners []*assign.Tuner, got map[uuid.UUID]*assign.Assignment) {
+	priority := rapid.IntRange(-2, 2).Draw(t, "minPriority")
+	higher := slices.DeleteFunc(slices.Clone(reservations), func(r *assign.Reservation) bool { return r.Priority < priority && !r.Recording })
+	without := byID(assign.Assign(higher, tuners))
+	for _, r := range higher {
+		if r.Priority < priority {
+			continue
+		}
+		a, b := got[r.ID], without[r.ID]
+		aStart, aEnd := recordedCore(r, a)
+		bStart, bEnd := recordedCore(r, b)
+		if a.State != b.State || a.Tuner != b.Tuner || !aStart.Equal(bStart) || !aEnd.Equal(bEnd) {
+			t.Fatalf("reservation %s changes with lower priority ones: %+v, without them: %+v", r.ID, a, b)
+		}
+	}
+}
+
+// recordedCore は、割り当て a で録る本編の始まりと終わりを返す。
+func recordedCore(r *assign.Reservation, a *assign.Assignment) (time.Time, time.Time) {
+	start, end := a.PlannedStart, a.PlannedEnd
+	if start.Before(r.StartAt) {
+		start = r.StartAt
+	}
+	if end.After(r.EndAt) {
+		end = r.EndAt
+	}
+
+	return start, end
 }
 
 // checkPlanned は、予定の時刻が、マージンを含めた区間に収まり、状態と合い、チューナーがそのチャンネルの種別を受信できることを確認する。
