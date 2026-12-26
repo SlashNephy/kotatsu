@@ -86,6 +86,36 @@ func TestOtherCommentsHandler(t *testing.T) {
 	assert.Equal(t, "private, max-age=600", rec.Header().Get("Cache-Control"))
 }
 
+// TestOtherCommentsHandlerOffset は、繰り下げや繰り上げの放送の過去ログを、StTime からの時刻で返すことを確認する。
+// StTime は StOffset だけずらした後の時刻なので、StOffset を重ねて足すと、別の番組のコメントを流してしまう。
+func TestOtherCommentsHandlerOffset(t *testing.T) {
+	t.Parallel()
+
+	for name, offset := range map[string]int{"繰り下げ": 3600, "繰り上げ": -3600} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newCommentsFixture(t, `{"packet":[{"chat":{"date":"1791633601","date_usec":"250000","mail":"184","user_id":"a:y","content":"始まった"}}]}`)
+			recordingID := f.recording(t, grServiceID, recordedFrom(), new(recordedFrom().Add(30*time.Minute)))
+			f.linkOther(t, recordingID, 1)
+			f.setMix(t, true)
+			_, err := f.pool.Exec(t.Context(), `UPDATE anime_episode_broadcasts SET offset_seconds = $1`, offset)
+			require.NoError(t, err)
+
+			rec := httptest.NewRecorder()
+			f.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/media/recordings/"+recordingID.String()+"/"+jikkyoapi.OtherCommentsFileName, nil))
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body othersBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.Len(t, body.Broadcasts, 1, "the broadcast of the recording itself and the unfinished one are excluded")
+			assert.Equal(t, "jk211", body.Broadcasts[0].Channel.ID)
+			require.Len(t, body.Broadcasts[0].Comments, 1)
+			assert.InDelta(t, 1.25, body.Broadcasts[0].Comments[0].Time, 0.001)
+		})
+	}
+}
+
 // TestOtherCommentsHandlerNotApplicable は、混ぜない設定や、1 話に結びつかない録画では、過去ログ API に問い合わせないことを確認する。
 func TestOtherCommentsHandlerNotApplicable(t *testing.T) {
 	t.Parallel()

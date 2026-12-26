@@ -136,7 +136,7 @@ func (m *Matcher) MatchLibrary(ctx context.Context, broadcast *LibraryBroadcast)
 	}
 	t := &target{
 		serviceID: broadcast.ServiceID, eventID: 0, startAt: broadcast.StartAt, endAt: broadcast.EndAt, name: broadcast.Name,
-		series: nil, channelID: channelID, fetchedAfter: broadcast.EndAt, recordingID: uuid.Nil(), library: true,
+		series: nil, channelID: channelID, fetchedAfter: broadcast.EndAt, recordingID: uuid.Nil(), library: true, archived: false,
 	}
 	if err := m.match(ctx, []*target{t}, true, result); err != nil {
 		return nil, err

@@ -1748,7 +1748,7 @@ CREATE TABLE syobocal_programs (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   -- 話数。話数のない放送 (特番など) では空。
   count text NOT NULL,
@@ -1770,7 +1770,7 @@ CREATE TABLE anime_episode_broadcasts (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   episode_count double precision NOT NULL
 );

@@ -371,6 +371,89 @@ func archiveProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64) {
 	require.NoError(t, err)
 }
 
+// TestMatchOffsetProgram は、繰り下げた放送と繰り上げた放送を、StTime と EdTime の放送時間で結びつけることを確認する。
+// db.php が返す StTime と EdTime は、StOffset だけずらした後の時刻なので、StOffset を重ねて足すと、前後の別の作品に結びつく。
+func TestMatchOffsetProgram(t *testing.T) {
+	t.Parallel()
+
+	for name, offset := range map[string]int32{
+		"1 時間の繰り下げ": 3600, "30 分の繰り下げ": 1800, "5 分の繰り下げ": 300, "30 分の繰り上げ": -1800, "90 分の繰り上げ": -5400,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			db, _, client, matcher := newMatchFixture(t)
+			insertProgram(t, db, grService, 4, jst(2, 2, 0), jst(2, 2, 30), genreAnime)
+			insertProgram(t, db, grService, 5, jst(2, 2, 30), jst(2, 3, 0), genreAnime)
+			insertProgram(t, db, grService, 6, jst(2, 3, 0), jst(2, 3, 30), genreAnime)
+			programs := []*syobocal.Program{
+				syobocalProgram(400, 40, grChannel, jst(2, 2, 0), jst(2, 2, 30), "27", "", "", 0),
+				syobocalProgram(500, 50, grChannel, jst(2, 2, 30), jst(2, 3, 0), "26", "", "", 0),
+				syobocalProgram(600, 60, grChannel, jst(2, 3, 0), jst(2, 3, 30), "12", "", "", 0),
+			}
+			for _, program := range programs {
+				program.OffsetSeconds = offset
+			}
+			client.set(programs, false)
+
+			_, err := matcher.MatchHorizon(t.Context())
+			require.NoError(t, err)
+			for start, tid := range map[time.Time]int32{jst(2, 2, 0): 40, jst(2, 2, 30): 50, jst(2, 3, 0): 60} {
+				episodes := episodesOfProgram(t, db, grService, start)
+				if assert.Len(t, episodes, 1, start) {
+					assert.Equal(t, new(tid), episodes[0].TID, start)
+				}
+			}
+		})
+	}
+}
+
+// TestFinalizeArchivedProgram は、結びつきを確定させていない過去の番組も、照合し直して確定させ、録画にも反映することを確認する。
+// 確定させた過去の番組と、照合した記録のない過去の番組は、照合しない。
+func TestFinalizeArchivedProgram(t *testing.T) {
+	t.Parallel()
+
+	db, clk, client, matcher := newMatchFixture(t)
+	recordingID := insertRecording(t, db, grService, jst(2, 0, 0), jst(2, 0, 30), false)
+	for _, eventID := range []int64{1, 2} {
+		archiveProgram(t, db, grService, eventID)
+	}
+	archiveProgram(t, db, bsService, 1)
+	_, err := db.Exec(t.Context(), `DELETE FROM programs`)
+	require.NoError(t, err)
+	// 1 つ目は誤った結びつきを未確定に戻したもの、2 つ目は確定させたもの。BS の番組は、照合した記録がない。
+	_, err = db.Exec(t.Context(), `INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at, finalized_at)
+		VALUES ($1, $2, 1, $2, NULL), ($1, $3, 2, $3, $3)`, grService, jst(2, 0, 0), jst(2, 0, 30))
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO program_anime_episodes (service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, is_first, is_last)
+		VALUES ($1, $2, 0, 'syobocal', 99, 999, 26, 26, false, true)`, grService, jst(2, 0, 0))
+	require.NoError(t, err)
+
+	// 確定させるのは 18 日後なので、同じイベント ID を使い回した番組が、番組表にある。その結びつきは消さない。
+	clk.Set(jst(20, 0, 0))
+	insertProgram(t, db, grService, 1, jst(20, 1, 0), jst(20, 1, 30), genreAnime)
+	_, err = db.Exec(t.Context(), `INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at) VALUES ($1, $2, 1, $2)`,
+		grService, jst(20, 1, 0))
+	require.NoError(t, err)
+	client.takeCalls()
+	result, err := matcher.Finalize(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Finalized)
+	assert.Len(t, client.takeCalls(), 1)
+	assert.NotNil(t, matchOf(t, db, grService, jst(2, 0, 0)).finalized)
+	episodes := episodesOfProgram(t, db, grService, jst(2, 0, 0))
+	require.Len(t, episodes, 1)
+	assert.Equal(t, new(int32(10)), episodes[0].TID)
+	assert.Equal(t, []float64{5}, recordingEpisodes(t, db, recordingID))
+	assert.Empty(t, episodesOfProgram(t, db, grService, jst(2, 0, 30)))
+	assert.False(t, matchOf(t, db, bsService, jst(2, 22, 0)).found)
+	assert.True(t, matchOf(t, db, grService, jst(20, 1, 0)).found, "the link of the program that reuses the event ID is kept")
+
+	result, err = matcher.Finalize(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, result.Programs)
+}
+
 // TestMatchMovedProgram は、放送時間が変わった番組 (設計書 4.6) の、前の放送時間の結びつきを消すことを確認する。
 // 前の放送時間の番組をアーカイブへ移していれば、同じイベント ID でも別の放送なので、その結びつきは残す。
 func TestMatchMovedProgram(t *testing.T) {
@@ -420,7 +503,7 @@ func exists(t *testing.T, db *pgxpool.Pool, query string, args ...any) bool {
 	return found
 }
 
-// TestMatchPrune は、放送が終わって CacheRetention を過ぎた放送時間データと、その前の日の問い合わせの記録を消し、
+// TestMatchPrune は、放送が終わって CacheRetention を過ぎた放送時間データと、始まりが CacheRetention を過ぎた日の問い合わせの記録を消し、
 // 番組表からも過去の番組からもなくなって OrphanGrace を過ぎた結びつきを消すことを確認する。それより新しいものは残す。
 func TestMatchPrune(t *testing.T) {
 	t.Parallel()
@@ -434,7 +517,7 @@ func TestMatchPrune(t *testing.T) {
 			pid, grChannel, end.Add(-30*time.Minute), end)
 		require.NoError(t, err)
 	}
-	expiredDay, keptDay := expired.Add(-24*time.Hour), kept.Add(-24*time.Hour)
+	expiredDay, keptDay := expired, kept
 	for _, day := range []time.Time{expiredDay, keptDay} {
 		_, err := db.Exec(t.Context(), `INSERT INTO syobocal_lookups (channel_id, day_start, fetched_at) VALUES ($1, $2, $2)`,
 			grChannel, day)

@@ -118,13 +118,25 @@ WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.start_at < @range_end AND
 ORDER BY p.service_id, p.start_at;
 
 -- name: ListAnimeProgramsToFinalize :many
--- 放送が終わり、まだアーカイブへ移していない、結びつきを確定させていないアニメと特撮の番組を返す。
-SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat
+-- 放送が終わり、結びつきを確定させていないアニメと特撮の番組を返す。
+-- 過去の番組は、照合した記録があって確定させていないものだけを、新しいものから max_archived 件まで返す。
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, false AS archived
 FROM programs p
 LEFT JOIN program_anime_matches m ON m.service_id = p.service_id AND m.start_at = p.start_at
 WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.end_at <= @now AND NOT p.end_undecided
   AND p.genres @> '[{"lv1": 7}]'::jsonb AND m.finalized_at IS NULL
-ORDER BY p.service_id, p.start_at;
+UNION ALL
+SELECT u.service_id, u.event_id, u.start_at, u.end_at, u.name, u.series_episode, u.series_repeat, true AS archived
+FROM (
+  SELECT a.service_id, a.event_id, a.start_at, a.end_at, a.name, a.series_episode, a.series_repeat
+  FROM program_anime_matches m
+  JOIN program_archives a ON a.service_id = m.service_id AND a.start_at = m.start_at AND a.event_id = m.event_id
+  WHERE m.finalized_at IS NULL AND a.service_id = ANY(@service_ids::bigint[]) AND a.end_at <= @now
+    AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = a.service_id AND p.start_at = a.start_at)
+  ORDER BY a.start_at DESC, a.service_id
+  LIMIT @max_archived
+) u
+ORDER BY service_id, start_at;
 
 -- name: ListSyobocalLookups :many
 SELECT channel_id, day_start, fetched_at FROM syobocal_lookups
@@ -443,15 +455,15 @@ WHERE recording_id = @recording_id ORDER BY position;
 
 -- name: ListOtherAnimeBroadcasts :many
 -- 同じエピソードの、放送が終わった放送を、実況のチャンネルがあるものだけ、古い順に返す (#1361)。
-SELECT b.pid, b.start_at, b.end_at, b.offset_seconds, j.jikkyo_channel_id::integer AS jikkyo_channel_id
+SELECT b.pid, b.start_at, b.end_at, j.jikkyo_channel_id::integer AS jikkyo_channel_id
 FROM anime_episode_broadcasts b
 JOIN (
   SELECT DISTINCT syobocal_channel_id, jikkyo_channel_id FROM anime_channel_definitions
   WHERE syobocal_channel_id IS NOT NULL AND jikkyo_channel_id IS NOT NULL
 ) j ON j.syobocal_channel_id = b.channel_id
 WHERE b.tid = @tid AND b.episode_count = @episode_count
-  AND b.end_at + make_interval(secs => b.offset_seconds) <= @now
-ORDER BY b.start_at + make_interval(secs => b.offset_seconds), b.pid, j.jikkyo_channel_id;
+  AND b.end_at <= @now
+ORDER BY b.start_at, b.pid, j.jikkyo_channel_id;
 
 -- name: ListRecordingsForNicolog :many
 -- NICOLOG のファイルを探す録画 (#1363)。1 話だけに結びつき、CM の区間のある録画を対象にする。見つからなかった録画は、終えて間もない間だけ確認し直す。

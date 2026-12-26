@@ -66,10 +66,10 @@ type Program struct {
 	PID       int32
 	TID       int32
 	ChannelID int32
-	// StartAt と EndAt は、StTime と EdTime。StOffset はまだ足していない。
+	// StartAt と EndAt は、StTime と EdTime。StOffset だけずらした後の、実際の放送の時刻。
 	StartAt time.Time
 	EndAt   time.Time
-	// OffsetSeconds は、StOffset (秒)。実際の放送は、StartAt と EndAt をこれだけずらしたもの。
+	// OffsetSeconds は、StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。StartAt と EndAt には、すでに入っている。
 	OffsetSeconds int32
 	// Count は、話数 (Count)。話数のない放送 (特番など) では空。
 	Count string
