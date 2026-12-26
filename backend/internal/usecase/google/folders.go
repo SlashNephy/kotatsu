@@ -249,6 +249,7 @@ func (s *Service) adminClient(ctx context.Context, db sqlc.DBTX) (*googledrive.C
 	if s.admin == nil {
 		s.admin = &DriveTokens{
 			service: s, db: db, mu: sync.Mutex{}, row: nil, folders: nil, checkedAt: time.Time{}, token: nil, tokenFor: nil, expiry: time.Time{},
+			refreshing: nil,
 		}
 		s.tokens = append(s.tokens, s.admin)
 	}
