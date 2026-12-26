@@ -48,8 +48,7 @@ afterEach(() => {
 
 const startAt = '2026-11-11T00:00:00+09:00';
 
-// 画面はプレイヤー (VodPlayer) をまるごと描くので、上限を既定の 5 秒より長くする。手元では 1 秒かからない。
-describe('timeshift PlayPage', { timeout: 15_000 }, () => {
+describe('timeshift PlayPage', () => {
   test('右の枠に、録画の再生にある番組表の見出しを出さない', async () => {
     const environment = createDemoEnvironment({
       timeshiftProgram: () => ({

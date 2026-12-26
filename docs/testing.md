@@ -227,7 +227,7 @@ MPEG-2のデコーダ（`frontend/vendor/mpeg2-decoder`）は、配信するWebA
 
 - 合計をジョブの要約に、HTMLの報告を成果物に残します。生成物、テスト、Storybook、デモは数えません。
 - 下限は設けず、値で失敗にはしません。
-- 計測で遅くなるので、計測するときだけ、テストの時間の上限を20秒にします。
+- 計測で遅くなるので、計測するときは、テストの時間の上限を20秒にします。`mise run check`でも、上限を20秒にして流します。
 - `@vitest/coverage-v8`は、Vite+が同梱するvitestと同じバージョンでないとVite+が止めるので、Renovateでは上げず、vite-plusを上げるときに手で合わせます。
 
 Goのテストも、CIの`test`（latest）ではカバレッジを計測して流します（`mise run //backend:test:coverage`）。
