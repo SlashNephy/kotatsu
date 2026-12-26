@@ -1,23 +1,11 @@
-import {
-  Alert,
-  Button,
-  Card,
-  Code,
-  CopyButton,
-  Group,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from '@mantine/core';
-import { Check, Copy } from 'lucide-react';
+import { Alert, Button, Card, Code, Group, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { ApiTokensCreateMutation } from './__generated__/ApiTokensCreateMutation.graphql';
 import type { ApiTokensDeleteMutation } from './__generated__/ApiTokensDeleteMutation.graphql';
-import { zonedFormat } from '../futon';
+import { CopyField, zonedFormat } from '../futon';
 import { mutate } from './mutate';
 import type { useReauthGate } from './useReauthGate';
 
@@ -95,26 +83,17 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
           <Alert color="teal" role="status" withCloseButton onClose={() => setIssued(null)}>
             <Stack gap={4}>
               <Text size="sm">{t('settings.account.apiTokenIssued')}</Text>
-              <Group gap="xs" wrap="nowrap">
+              <CopyField
+                value={issued.token}
+                copyLabel={t('settings.account.copy')}
+                copiedLabel={t('settings.account.copied')}
+                icon
+                button={{ size: 'compact-sm', flex: 'none' }}
+              >
                 <Code miw={0} style={{ overflowWrap: 'anywhere' }}>
                   {issued.token}
                 </Code>
-                <CopyButton value={issued.token}>
-                  {({ copied, copy }) => (
-                    <Button
-                      size="compact-sm"
-                      variant="default"
-                      flex="none"
-                      leftSection={
-                        copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />
-                      }
-                      onClick={copy}
-                    >
-                      {copied ? t('settings.account.copied') : t('settings.account.copy')}
-                    </Button>
-                  )}
-                </CopyButton>
-              </Group>
+              </CopyField>
             </Stack>
           </Alert>
         )}

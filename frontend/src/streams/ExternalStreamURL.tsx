@@ -1,11 +1,11 @@
-import { Alert, Button, CopyButton, Group, Stack, Text, TextInput } from '@mantine/core';
-import { Check, Copy, ExternalLink } from 'lucide-react';
+import { Alert, Button, Group, Stack, Text, TextInput } from '@mantine/core';
+import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
 import type { ExternalStreamURLMutation } from './__generated__/ExternalStreamURLMutation.graphql';
-import { zonedFormat } from '../futon';
+import { CopyField, zonedFormat } from '../futon';
 
 const timeFormat = zonedFormat({
   month: 'numeric',
@@ -93,7 +93,13 @@ export function ExternalStreamURLResult({ issued, error }: ResultProps) {
               until: timeFormat.format(Date.parse(issued.expiresAt)),
             })}
           </Text>
-          <Group gap="xs" wrap="nowrap">
+          <CopyField
+            value={issued.url}
+            copyLabel={t('streamURL.copy')}
+            copiedLabel={t('streamURL.copied')}
+            icon
+            button={{ size: 'xs' }}
+          >
             <TextInput
               value={issued.url}
               readOnly
@@ -101,21 +107,7 @@ export function ExternalStreamURLResult({ issued, error }: ResultProps) {
               size="xs"
               aria-label={t('streamURL.label')}
             />
-            <CopyButton value={issued.url}>
-              {({ copied, copy }) => (
-                <Button
-                  size="xs"
-                  variant="default"
-                  leftSection={
-                    copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />
-                  }
-                  onClick={copy}
-                >
-                  {copied ? t('streamURL.copied') : t('streamURL.copy')}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
+          </CopyField>
         </>
       )}
     </Stack>

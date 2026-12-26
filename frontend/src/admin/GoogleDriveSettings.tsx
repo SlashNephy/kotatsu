@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   Code,
-  CopyButton,
   Group,
   PasswordInput,
   Stack,
@@ -13,7 +12,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { zonedFormat } from '../futon';
+import { CopyField, zonedFormat } from '../futon';
 import { GoogleDriveFolders, type SelectedFolder } from './GoogleDriveFolders';
 import { IssueLink, issueUrls } from './IssueLink';
 import { Section } from './Section';
@@ -218,16 +217,14 @@ function GoogleAppForm({
           <Text size="xs" c="dimmed">
             {t('admin.googleDrive.redirectUri')}
           </Text>
-          <Group gap="xs" wrap="nowrap">
+          <CopyField
+            value={integration.redirectUri}
+            copyLabel={t('settings.account.copy')}
+            copiedLabel={t('settings.account.copied')}
+            button={{ size: 'compact-xs' }}
+          >
             <Code style={{ overflowWrap: 'anywhere' }}>{integration.redirectUri}</Code>
-            <CopyButton value={integration.redirectUri}>
-              {({ copied, copy }) => (
-                <Button size="compact-xs" variant="default" onClick={copy}>
-                  {copied ? t('settings.account.copied') : t('settings.account.copy')}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
+          </CopyField>
         </Stack>
         <Group align="flex-end" wrap="wrap">
           <TextInput

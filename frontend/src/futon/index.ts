@@ -11,6 +11,7 @@ export {
 } from './ErrorBoundary';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
+export { CopyField } from './CopyField';
 export { CredentialTextInput } from './CredentialTextInput';
 export { DataTable } from './DataTable';
 export { VirtualTableBody } from './VirtualTableBody';
