@@ -992,14 +992,15 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     />
   );
 
-  // overlays は、全画面と別のウィンドウで、映像に重ねる切断の通知とデータ放送のリモコン (#435)。
-  // 切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
-  const overlays = overlaid && (
+  // overlays は、映像の外の通知が見えないときに、映像に重ねるもの。全画面と別のウィンドウでは、切断の通知と
+  // データ放送のリモコンを重ね (#435)、切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
+  // 並べた画面 (#2925) の枚は、映像の外に通知を出さないので、いつも切断の通知を重ねる。
+  const overlays = (
     <>
-      {disconnection === null && relay.notice !== null && (
+      {overlaid && disconnection === null && relay.notice !== null && (
         <EventRelayOverlay relay={relay} notice={relay.notice} />
       )}
-      {disconnection !== null && (
+      {(overlaid || tile !== null) && disconnection !== null && (
         <PlayerAlert
           title={t('live.disconnected')}
           action={{ label: t('live.reconnectNow'), onClick: reconnectNow }}
@@ -1007,7 +1008,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           <DisconnectionReason disconnection={disconnection} />
         </PlayerAlert>
       )}
-      {dataBroadcastEnabled && (
+      {overlaid && dataBroadcastEnabled && (
         <DataBroadcastRemoteOverlay
           state={dataBroadcast.state}
           receiving={dataBroadcast.receiving}
@@ -1218,7 +1219,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       </Stack>
     </Modal>
   );
-  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー) だけを描く。
+  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー、切断の通知) だけを描く。
   // 番組の情報、番組表、局の一覧は出さない。枚を並べる場所を、映像に使うためである。
   if (tile !== null) {
     return (
@@ -1315,13 +1316,18 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             />
             {relay.notice !== null && <EventRelayAlert relay={relay} notice={relay.notice} />}
             {disconnection !== null && (
-              <Alert color="amber" role="alert" title={t('live.disconnected')}>
-                <Stack gap="xs" align="flex-start">
-                  <DisconnectionReason disconnection={disconnection} />
-                  <Button size="compact-sm" variant="light" color="amber" onClick={reconnectNow}>
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
+                  <Stack gap={4} miw={0}>
+                    <Text size="sm" fw={700}>
+                      {t('live.disconnected')}
+                    </Text>
+                    <DisconnectionReason disconnection={disconnection} />
+                  </Stack>
+                  <Button size="xs" variant="default" flex="none" onClick={reconnectNow}>
                     {t('live.reconnectNow')}
                   </Button>
-                </Stack>
+                </Group>
               </Alert>
             )}
             {program !== null && (

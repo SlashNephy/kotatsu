@@ -122,7 +122,7 @@ const (
 	matchChangesInterval = time.Minute
 	// matchHorizonInterval は、これから 1 週間に放送される番組を照合し直す間隔 (付録 A)。
 	matchHorizonInterval = 6 * time.Hour
-	// finalizeInterval は、放送が終わった番組の結びつきを確定させる間隔 (付録 A)。アーカイブへ移すまでの猶予 (24 時間) の間に、何度も機会がある。
+	// finalizeInterval は、放送が終わった番組の結びつきを確定させる間隔 (付録 A)。確定させる前にアーカイブへ移した番組も、少しずつ確定させる。
 	finalizeInterval = time.Hour
 	// collectBroadcastsInterval は、録画に結びついた作品の、ほかの放送を取得する間隔 (付録 A)。
 	collectBroadcastsInterval = time.Hour

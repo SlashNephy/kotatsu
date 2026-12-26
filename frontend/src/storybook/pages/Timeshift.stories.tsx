@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { screen, userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { GraphQLRequestError } from '../../relay/requestError';
@@ -48,12 +48,19 @@ const withPrograms = (list: () => object[]) => (root: DemoRoot) => ({
   },
 });
 
-// promoteLast は、いちばん新しい番組 (一覧のいちばん上) の「録画に残す」を押す。
-const promoteLast: Story['play'] = async ({ canvas }) => {
+// openPromote は、いちばん新しい番組 (一覧のいちばん上) の「録画に残す」を押して、確認のダイアログを開く。
+const openPromote: Story['play'] = async ({ canvas }) => {
   const [first] = await canvas.findAllByRole('button', { name: '録画に残す' });
   if (first !== undefined) {
     await userEvent.click(first);
   }
+};
+
+// promoteLast は、ダイアログの「録画に残す」まで押す。
+const promoteLast: Story['play'] = async (context) => {
+  await openPromote(context);
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(await within(dialog).findByRole('button', { name: '録画に残す' }));
 };
 
 // signedOut は、番組の一覧の読み込みを、ログインしていないときの拒否 (HTTP 401) で失敗させる。
@@ -76,6 +83,12 @@ export const Programs: Story = { args: { overrides: withPrograms(programs) } };
 // 視聴者ロールのユーザー (予約を作れない) のとき。「録画に残す」を出さない。
 export const AsViewer: Story = {
   args: { overrides: merge(withPrograms(programs), asViewer('VIEWER')) },
+};
+
+// 放送中の番組の「録画に残す」を押したとき。
+export const ConfirmPromote: Story = {
+  args: { overrides: withPrograms(programs) },
+  play: openPromote,
 };
 
 // 放送中の番組を昇格して、番組予約を作ったとき。

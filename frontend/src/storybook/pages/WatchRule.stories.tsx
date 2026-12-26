@@ -5,6 +5,7 @@ import type { DemoRoot } from '../../demo';
 import { GraphQLRequestError } from '../../relay/environment';
 import { call } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { chooseInMenu } from '../menu';
 
 // 視聴ルールの編集 (/rules/watch/$watchRuleId) の画面 (#2056)。デモの最初の状態には視聴ルールがないので、
 // Story を開く前に 1 つ作り (WatchRule:1)、それを開く。新しい視聴ルール、見つからないとき、保存と削除の結果も並べる。
@@ -45,15 +46,9 @@ const rejecting = (error: () => unknown) => (op: { name: string }) => {
 
 const body = within(document.body);
 
-// clickDelete は、視聴ルールを消すボタンを押す。時間帯の行を消すボタン (アイコンだけで、名前が同じ「削除」) は押さない。
-async function clickDelete(canvas: { findAllByRole: typeof body.findAllByRole }) {
-  const buttons = await canvas.findAllByRole('button', { name: '削除' });
-  const button = buttons.find((candidate) => candidate.textContent?.trim() === '削除');
-  if (button === undefined) {
-    throw new Error('the story could not find the delete button');
-  }
-  await userEvent.click(button);
-}
+// clickDelete は、操作のメニューから、ルールの削除を選ぶ。
+const clickDelete = (canvas: Parameters<typeof chooseInMenu>[0]) =>
+  chooseInMenu(canvas, /の操作$/, '削除');
 
 export const Default: Story = {};
 
