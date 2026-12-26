@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -23,7 +24,11 @@ const (
 	// streamChunkSize と streamInterval で、TS を流す速さを決める (おおよそ 6.5 MB/s)。
 	streamChunkSize = 188 * 348
 	streamInterval  = 10 * time.Millisecond
-	versionString   = "3.9.0-faketuner"
+	// cutOpenDelay と cutDelay は、CutPreviousOnNextOpen で、前のストリームを止めてから新しいストリームの応答を返すまでの時間と、
+	// 応答を返してから前のストリームを切るまでの時間。どちらも、受け手が前のデータを読み終え、応答を受け取るのに十分な長さにする。
+	cutOpenDelay  = 500 * time.Millisecond
+	cutDelay      = time.Second
+	versionString = "3.9.0-faketuner"
 )
 
 // TunerConfig はチューナーの設定。
@@ -56,6 +61,8 @@ type Server struct {
 	programs    map[int64]*Program
 	tuners      []*tunerState
 	subscribers map[chan *Event]struct{}
+	// cutPrevious は、CutPreviousOnNextOpen を呼んだサービスの ID ごとの、前のストリームを切ったら閉じるチャネル。
+	cutPrevious map[int64]chan struct{}
 	// logs は、/api/log で返す、受けたリクエストの最後の maxLogLines 行 (Mirakurun と同じ形)。
 	logs []string
 }
@@ -76,6 +83,10 @@ type streamUser struct {
 	user *TunerUser
 	// kick は、チューナーを奪われた利用者のストリームを止める。
 	kick context.CancelFunc
+	// serviceID は、受け取っているサービスの ID。
+	serviceID int64
+	// stalled なら、接続を切らずに、データだけを流さない。
+	stalled atomic.Bool
 }
 
 // New は Server を作る。
@@ -95,6 +106,7 @@ func New(opts *Options) *Server {
 		programs:    map[int64]*Program{},
 		tuners:      make([]*tunerState, 0, len(opts.Tuners)),
 		subscribers: map[chan *Event]struct{}{},
+		cutPrevious: map[int64]chan struct{}{},
 		logs:        []string{},
 	}
 	// 呼び出し側が持つ値を書き換えないよう、複製して持つ。
@@ -152,6 +164,18 @@ func (s *Server) SetTuners(configs []*TunerConfig) {
 	for _, tuner := range s.tunersLocked() {
 		s.publishLocked("tuner", "update", tuner)
 	}
+}
+
+// CutPreviousOnNextOpen は、次にサービス id のストリームを開いたときに、それまで流していた同じサービスのストリームを、データを流さずに
+// 接続だけを保った状態にし、新しいストリームの応答を返した後で切る。優先度を変えて開き直した直後に、前のストリームが次のデータを届けずに
+// 切れる場面を作る (#3282)。返すチャネルは、前のストリームを切ったら閉じる。1 度だけ効く。
+func (s *Server) CutPreviousOnNextOpen(id int64) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cut := make(chan struct{})
+	s.cutPrevious[id] = cut
+
+	return cut
 }
 
 // SetServiceMissing は、サービスを、サービスの一覧 (/api/services) から外すか、戻す。
@@ -331,6 +355,37 @@ func (s *Server) Tuners() []*Tuner {
 	defer s.mu.Unlock()
 
 	return s.tunersLocked()
+}
+
+// stallPrevious は、CutPreviousOnNextOpen を呼んであれば、user のほかに同じサービスを受け取っているストリームを止め、それを切る関数を返す。
+// 呼んでいないか、ほかのストリームがなければ nil を返す。
+func (s *Server) stallPrevious(user *streamUser) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cut := s.cutPrevious[user.serviceID]
+	if cut == nil {
+		return nil
+	}
+	previous := []*streamUser{}
+	for _, tuner := range s.tuners {
+		for _, u := range tuner.users {
+			if u != user && u.serviceID == user.serviceID {
+				u.stalled.Store(true)
+				previous = append(previous, u)
+			}
+		}
+	}
+	if len(previous) == 0 {
+		return nil
+	}
+	delete(s.cutPrevious, user.serviceID)
+
+	return func() {
+		for _, u := range previous {
+			u.kick()
+		}
+		close(cut)
+	}
 }
 
 func (s *Server) updateProgram(id int64, update func(p *Program)) error {
@@ -615,7 +670,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id int64) {
 	defer kick()
 	user := &streamUser{
 		user: &TunerUser{ID: r.RemoteAddr, Priority: priority, Agent: r.UserAgent()},
-		kick: kick,
+		kick: kick, serviceID: id, stalled: atomic.Bool{},
 	}
 	release, err := s.acquire(id, user)
 	if errors.Is(err, errServiceNotFound) {
@@ -629,6 +684,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 	defer release()
+
+	if cut := s.stallPrevious(user); cut != nil {
+		time.Sleep(cutOpenDelay)
+		time.AfterFunc(cutDelay, cut)
+	}
 
 	w.Header().Set("Content-Type", "video/MP2T")
 	// Mirakurun と同じく、/api/tuners の利用者の ID を返す (#1467)。
@@ -645,6 +705,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id int64) {
 			// 接続が切れたか、チューナーを奪われた。
 			return
 		case <-ticker.C:
+		}
+		if user.stalled.Load() {
+			continue
 		}
 
 		end := min(offset+streamChunkSize, len(data))
