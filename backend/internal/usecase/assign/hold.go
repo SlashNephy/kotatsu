@@ -48,16 +48,14 @@ func seedHolds(reservations []*Reservation, tuners []*Tuner, byTuner map[int][]*
 // gaps は、区間 [start, end) から、重なりをまとめて並べた区間の並び spans を除いて残る区間を、前から順に返す。
 func gaps(start, end time.Time, spans []span) []span {
 	rest := []span{}
-	for start.Before(end) {
-		kept, ok := gapFrom(start, end, spans)
-		if ok {
-			rest = append(rest, kept)
+	for _, s := range spans {
+		if until := earlier(s.start, end); start.Before(until) {
+			rest = append(rest, span{start: start, end: until})
 		}
-		next := slices.IndexFunc(spans, func(s span) bool { return s.end.After(kept.end) })
-		if next < 0 || !spans[next].start.Before(end) {
-			break
-		}
-		start = spans[next].end
+		start = later(start, s.end)
+	}
+	if start.Before(end) {
+		rest = append(rest, span{start: start, end: end})
 	}
 
 	return rest
