@@ -96,7 +96,7 @@ func (f *fixture) newRecorderIn(t *testing.T, dir string, pool *pgxpool.Pool, tu
 	recorder := recording.NewRecorder(pool, f.clock, tuner, kago.New(map[string]string{poolID: dir}, freeSpace).WithDataDir(dataRootOf(dir)), defaults, tokyo,
 		logger, &recording.RecorderOptions{
 			TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond, ReleaseAfter: 0, Peers: peers,
-			DatabaseTimeout: databaseTimeoutFor(f, pool), PersistentErrorRetry: f.persistentErrorRetry,
+			DatabaseTimeout: databaseTimeoutFor(f, pool), PersistentErrorRetry: f.persistentErrorRetry, SyncFile: f.syncFile,
 		})
 
 	return recorder, dir
@@ -111,6 +111,10 @@ func databaseTimeoutFor(f *fixture, pool *pgxpool.Pool) time.Duration {
 
 	return time.Second
 }
+
+// noSync は、ファイルをディスクに書き終えるのを待たない。混んだディスクの fsync は数秒かかり、開き直すたびに待つと、
+// 録画の動きと関係なく waitTimeout を過ぎてしまう。
+func noSync(*os.File) error { return nil }
 
 // dataRootOf は、プールのディレクトリ dir の Recorder が使う、データディレクトリを返す。t.TempDir の隣に置く。
 func dataRootOf(dir string) string {
@@ -273,6 +277,51 @@ func wait(t *testing.T, done <-chan error) error {
 // plannedStart は、予約した番組の、マージンを含めた録画の予定の開始。
 func plannedStart() time.Time {
 	return programStart().Add(-domain.DefaultMarginSeconds * time.Second)
+}
+
+// TestRecorderSyncsClosedFiles は、セグメントを閉じるとき、すべて書き込んだ後の録画ファイルとインデックスを、ディスクに書き終えるまで
+// 待つことを確認する (設計書 5.2)。ほかのテストは、待たないもの (noSync) に差し替えている。
+func TestRecorderSyncsClosedFiles(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("../../../testdata/ts/test.ts")
+	require.NoError(t, err)
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	var mu sync.Mutex
+	// synced は、ディスクに書き終えるのを待ったファイルの名前と、そのときの大きさ。
+	synced := map[string]int64{}
+	f.syncFile = func(file *os.File) error {
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		synced[filepath.Base(file.Name())] = info.Size()
+
+		return nil
+	}
+	stream := newDrainedStream(data)
+	recorder, dir := f.newRecorder(t, stream, nil)
+	_, done := f.session(t, recorder, reservationID)
+	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	select {
+	case <-stream.drained:
+	case <-time.After(waitTimeout):
+		require.FailNow(t, "the recorder did not read the stream")
+	}
+	f.clock.Advance(programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second).Sub(f.clock.Now()))
+	require.NoError(t, wait(t, done))
+
+	files := f.files(t, reservationID)
+	require.Len(t, files, 1)
+	index, err := os.Stat(filepath.Join(dataRootOf(dir), files[0].id.String(), kago.IndexFileName))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int64{
+		filepath.Base(files[0].path) + kago.PartSuffix: int64(len(data)),
+		kago.IndexFileName: index.Size(),
+	}, synced)
 }
 
 // TestRecorderRecordsUntilPlannedEnd は、予定の開始にストリームを開き、予定の終わりまで、録画ファイルとインデックスを書くことを確認する (設計書 5.1、5.2、5.3)。
@@ -2158,7 +2207,7 @@ func TestRecorderUsesPoolSettings(t *testing.T) {
 			require.NoError(t, err)
 			store := kago.New(map[string]string{"a": t.TempDir(), "b": t.TempDir()}, func(string) (uint64, error) { return 1 << 40, nil })
 			recorder := recording.NewRecorder(f.pool, f.clock, onceStream{data: data}, store, nil, tokyo, slog.New(slog.DiscardHandler),
-				&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond})
+				&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond, SyncFile: noSync})
 			_, done := f.session(t, recorder, reservationID)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 			require.Eventually(t, func() bool {
@@ -2228,7 +2277,7 @@ func TestRecorderSkipsUnwritablePool(t *testing.T) {
 			require.NoError(t, err)
 			logs := newMessageRecorder()
 			recorder := recording.NewRecorder(f.pool, f.clock, onceStream{data: data}, store, nil, tokyo, slog.New(logs),
-				&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond})
+				&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond, SyncFile: noSync})
 			_, done := f.session(t, recorder, reservationID)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 			if tt.wantPool != "" {
@@ -2294,7 +2343,7 @@ func TestRecorderKeepsStorageFailureReason(t *testing.T) {
 	store := kago.New(map[string]string{poolID: unwritable}, func(string) (uint64, error) { return 1 << 40, nil })
 	stream := &silentReopen{data: data, reopening: make(chan struct{}), release: make(chan struct{})}
 	recorder := recording.NewRecorder(f.pool, f.clock, stream, store, nil, time.UTC, slog.New(slog.DiscardHandler),
-		&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond})
+		&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond, SyncFile: noSync})
 	_, done := f.session(t, recorder, reservationID)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 

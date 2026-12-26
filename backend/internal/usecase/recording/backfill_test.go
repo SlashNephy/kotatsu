@@ -35,7 +35,7 @@ func (f *fixture) newRecorderWithTimeshift(t *testing.T, tuner recording.StreamO
 	store := kago.New(map[string]string{poolID: dir}, func(string) (uint64, error) { return 1 << 40, nil }).
 		WithDataDir(t.TempDir()).WithTimeshiftDir(timeshiftDir)
 	recorder := recording.NewRecorder(f.pool, f.clock, tuner, store, nil, tokyo, slog.New(slog.DiscardHandler), &recording.RecorderOptions{
-		TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond, ReleaseAfter: 0, Peers: nil, DatabaseTimeout: 0,
+		TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond, ReleaseAfter: 0, Peers: nil, DatabaseTimeout: 0, SyncFile: noSync,
 	})
 
 	return recorder, &timeshiftStore{store: store, dir: timeshiftDir}
