@@ -527,7 +527,6 @@
       "addPasskey": "Register a passkey",
       "passkeyUnavailable": "Passkeys cannot be used on this page. Open it over HTTPS or localhost.",
       "rename": "Rename",
-      "save": "Save",
       "delete": "Delete",
       "apiTokens": "API tokens",
       "apiTokensDescription": "Tokens for using the EPGStation-compatible read-only API from external apps. A token can read the guide and recordings with the permissions of the user who issued it.",
@@ -595,7 +594,8 @@
       "revokeFeedTitle": "Revoke URL",
       "revokeFeedConfirm": "The URL for {{name}} will be revoked. Apps that use this URL can no longer load it.",
       "revokeOthersTitle": "Log out other devices",
-      "dataBroadcastStorageConfirm": "Data that data broadcasting programs have saved on this device will be deleted. This cannot be undone."
+      "dataBroadcastStorageConfirm": "Data that data broadcasting programs have saved on this device will be deleted. This cannot be undone.",
+      "renamePasskeyTitle": "Rename passkey"
     },
     "password": {
       "title": "Change password",
@@ -2933,14 +2933,14 @@
         "libraryNameHelp": "Shown in URLs and the library list. It must not match a storage pool or another library",
         "from": "Folder: {{name}}",
         "rename": "Rename",
-        "save": "Save",
         "renamed": "Renamed the library",
         "problem": {
           "format": "Use up to 63 lowercase letters, digits, - and _, starting with a letter or a digit",
           "taken": "Another library has this name"
         },
         "removeTitle": "Remove folder",
-        "removeConfirm": "{{name}} will be removed from the library. The files in Google Drive will not be deleted."
+        "removeConfirm": "{{name}} will be removed from the library. The files in Google Drive will not be deleted.",
+        "renameTitle": "Rename library"
       },
       "disconnectConfirm": "Google Drive will be disconnected. The selected folders will also be removed and will no longer be available in the library.",
       "deleteAppConfirm": "The registered client will be deleted. Google Drive will also be disconnected and the selected folders removed."

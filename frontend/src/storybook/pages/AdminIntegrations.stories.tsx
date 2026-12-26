@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { asViewer, call, merge, minutesAgo } from '../conditions';
@@ -325,7 +325,7 @@ export const GoogleFolderRenameTaken: Story = {
   args: { overrides: connected() },
   play: async ({ canvas }) => {
     await chooseInMenu(canvas, 'animeの操作', '名前を変更');
-    const input = await canvas.findByRole('textbox', { name: 'ライブラリの名前' });
+    const input = await within(document.body).findByRole('textbox', { name: 'ライブラリの名前' });
     await userEvent.clear(input);
     await userEvent.type(input, 'movies');
   },

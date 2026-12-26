@@ -35,6 +35,7 @@ import {
   PageBreadcrumbs,
   CardTitle,
   MoreMenu,
+  NameDialog,
   clearActionNotice,
   notifyActionFailed,
   useConfirm,
@@ -482,7 +483,10 @@ function Passkeys({
 }: SectionProps & { passkeys: readonly PasskeyItem[] }) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  // renaming は、名前を変えるパスキー。閉じる動きの間も名前を出しておけるよう、閉じても残す。
+  const [renaming, setRenaming] = useState<PasskeyItem | null>(null);
+  const [renamingOpened, setRenamingOpened] = useState(false);
+  const [saving, setSaving] = useState(false);
   const { confirm, modal } = useConfirm();
   const available = passkeyAvailable();
 
@@ -497,6 +501,25 @@ function Passkeys({
         `,
         { id },
       );
+      onChanged();
+    }, fail);
+
+  const rename = (id: string, newName: string) =>
+    run(async () => {
+      setSaving(true);
+      await mutate<securityRenamePasskeyMutation>(
+        environment,
+        graphql`
+          mutation securityRenamePasskeyMutation($id: ID!, $name: String!) {
+            renamePasskey(id: $id, name: $name) {
+              id
+              name
+            }
+          }
+        `,
+        { id, name: newName },
+      ).finally(() => setSaving(false));
+      setRenamingOpened(false);
       onChanged();
     }, fail);
 
@@ -518,6 +541,16 @@ function Passkeys({
   return (
     <Card withBorder>
       {modal}
+      <NameDialog
+        opened={renamingOpened}
+        title={t('settings.account.renamePasskeyTitle')}
+        label={t('settings.account.passkeyName')}
+        submitLabel={t('settings.account.rename')}
+        initialName={renaming?.name ?? ''}
+        saving={saving}
+        onClose={() => setRenamingOpened(false)}
+        onSubmit={(newName) => renaming !== null && rename(renaming.id, newName)}
+      />
       <Stack gap="xs">
         <CardTitle icon={ScanFace}>{t('settings.account.passkeys')}</CardTitle>
         {available ? (
@@ -543,88 +576,46 @@ function Passkeys({
         )}
         {passkeys.map((passkey) => (
           <Group key={passkey.id} justify="space-between" wrap="nowrap">
-            {editing?.id === passkey.id ? (
-              <TextInput
-                size="xs"
-                miw={0}
-                flex={1}
-                aria-label={t('settings.account.passkeyName')}
-                value={editing.name}
-                onChange={(event) =>
-                  setEditing({ id: passkey.id, name: event.currentTarget.value })
-                }
-              />
-            ) : (
-              <Stack gap={0} miw={0} flex={1}>
-                <Text size="sm" truncate>
-                  {passkey.name}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {t('settings.account.passkeyTimes', {
-                    created: dateTimeFormat.format(Date.parse(passkey.createdAt)),
-                    lastUsed:
-                      passkey.lastUsedAt == null
-                        ? '-'
-                        : dateTimeFormat.format(Date.parse(passkey.lastUsedAt)),
-                  })}
-                </Text>
-              </Stack>
-            )}
+            <Stack gap={0} miw={0} flex={1}>
+              <Text size="sm" truncate>
+                {passkey.name}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {t('settings.account.passkeyTimes', {
+                  created: dateTimeFormat.format(Date.parse(passkey.createdAt)),
+                  lastUsed:
+                    passkey.lastUsedAt == null
+                      ? '-'
+                      : dateTimeFormat.format(Date.parse(passkey.lastUsedAt)),
+                })}
+              </Text>
+            </Stack>
             <Group gap="xs" wrap="nowrap" flex="none">
-              {editing?.id === passkey.id ? (
-                <Button
-                  size="compact-sm"
-                  disabled={editing.name.trim() === ''}
+              <MoreMenu name={passkey.name}>
+                <Menu.Item
+                  leftSection={<Pencil size={16} aria-hidden />}
+                  onClick={() => {
+                    setRenaming(passkey);
+                    setRenamingOpened(true);
+                  }}
+                >
+                  {t('settings.account.rename')}
+                </Menu.Item>
+                <Menu.Item
+                  color="red"
+                  leftSection={<Trash2 size={16} aria-hidden />}
                   onClick={() =>
-                    run(async () => {
-                      await mutate<securityRenamePasskeyMutation>(
-                        environment,
-                        graphql`
-                          mutation securityRenamePasskeyMutation($id: ID!, $name: String!) {
-                            renamePasskey(id: $id, name: $name) {
-                              id
-                              name
-                            }
-                          }
-                        `,
-                        { id: passkey.id, name: editing.name.trim() },
-                      );
-                      setEditing(null);
-                      onChanged();
-                    }, fail)
+                    confirm({
+                      title: t('settings.account.deletePasskeyTitle'),
+                      message: t('settings.account.deletePasskeyConfirm', { name: passkey.name }),
+                      confirmLabel: t('settings.account.delete'),
+                      onConfirm: () => remove(passkey.id),
+                    })
                   }
                 >
-                  {t('settings.account.save')}
-                </Button>
-              ) : null}
-              {editing?.id === passkey.id ? (
-                <Button size="compact-sm" variant="subtle" onClick={() => setEditing(null)}>
-                  {t('settings.password.cancel')}
-                </Button>
-              ) : (
-                <MoreMenu name={passkey.name}>
-                  <Menu.Item
-                    leftSection={<Pencil size={16} aria-hidden />}
-                    onClick={() => setEditing({ id: passkey.id, name: passkey.name })}
-                  >
-                    {t('settings.account.rename')}
-                  </Menu.Item>
-                  <Menu.Item
-                    color="red"
-                    leftSection={<Trash2 size={16} aria-hidden />}
-                    onClick={() =>
-                      confirm({
-                        title: t('settings.account.deletePasskeyTitle'),
-                        message: t('settings.account.deletePasskeyConfirm', { name: passkey.name }),
-                        confirmLabel: t('settings.account.delete'),
-                        onConfirm: () => remove(passkey.id),
-                      })
-                    }
-                  >
-                    {t('settings.account.delete')}
-                  </Menu.Item>
-                </MoreMenu>
-              )}
+                  {t('settings.account.delete')}
+                </Menu.Item>
+              </MoreMenu>
             </Group>
           </Group>
         ))}

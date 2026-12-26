@@ -6,6 +6,7 @@ export { CardTitle } from './CardTitle';
 export { StartLoading } from './StartLoading';
 export { SubTitle } from './SubTitle';
 export { ConfirmModal } from './ConfirmModal';
+export { NameDialog } from './NameDialog';
 export { useConfirm } from './useConfirm';
 export { EmptyState } from './EmptyState';
 export {

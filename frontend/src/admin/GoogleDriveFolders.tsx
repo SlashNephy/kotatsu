@@ -1,4 +1,4 @@
-import { EmptyState, MoreMenu, useConfirm, SubTitle } from '../futon';
+import { EmptyState, MoreMenu, NameDialog, useConfirm, SubTitle } from '../futon';
 import {
   Anchor,
   Breadcrumbs,
@@ -11,7 +11,7 @@ import {
   Menu,
 } from '@mantine/core';
 import { Folder, Pencil, FolderMinus, FolderPlus } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
@@ -89,7 +89,7 @@ export function GoogleDriveFolders({
         <Stack gap={6}>
           {folders.map((folder) => (
             <FolderRow
-              key={`${folder.id}/${folder.libraryName}`}
+              key={folder.id}
               folder={folder}
               busy={busy}
               taken={folders
@@ -129,74 +129,49 @@ function FolderRow({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(folder.libraryName);
-  const problem = libraryNameProblem(name.trim(), taken);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    onRename(name.trim(), () => setEditing(false));
-  };
+  const [renaming, setRenaming] = useState(false);
 
   return (
     <Group justify="space-between" wrap="nowrap" align="flex-start">
       <Group gap={6} wrap="nowrap" align="flex-start">
         <Folder size={16} aria-hidden style={{ marginTop: 4 }} />
-        {editing ? (
-          <form onSubmit={submit}>
-            <Group gap="xs" wrap="nowrap">
-              <TextInput
-                size="xs"
-                aria-label={t('admin.googleDrive.folders.libraryName')}
-                value={name}
-                maxLength={63}
-                error={
-                  problem === null ? undefined : t(`admin.googleDrive.folders.problem.${problem}`)
-                }
-                onChange={(event) => setName(event.currentTarget.value)}
-              />
-              <Button type="submit" size="compact-xs" disabled={busy || problem !== null}>
-                {t('admin.googleDrive.folders.save')}
-              </Button>
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                onClick={() => {
-                  setName(folder.libraryName);
-                  setEditing(false);
-                }}
-              >
-                {t('admin.googleDrive.folders.cancel')}
-              </Button>
-            </Group>
-          </form>
-        ) : (
-          <Stack gap={0}>
-            <Text size="sm" fw={500}>
-              {folder.libraryName}
-            </Text>
-            <Text size="xs" c="dimmed" style={{ wordBreak: 'break-all' }}>
-              {t('admin.googleDrive.folders.from', { name: folder.name })}
-            </Text>
-          </Stack>
-        )}
+        <Stack gap={0}>
+          <Text size="sm" fw={500}>
+            {folder.libraryName}
+          </Text>
+          <Text size="xs" c="dimmed" style={{ wordBreak: 'break-all' }}>
+            {t('admin.googleDrive.folders.from', { name: folder.name })}
+          </Text>
+        </Stack>
       </Group>
-      {!editing && (
-        <MoreMenu name={folder.libraryName} disabled={busy}>
-          <Menu.Item
-            leftSection={<Pencil size={16} aria-hidden />}
-            onClick={() => setEditing(true)}
-          >
-            {t('admin.googleDrive.folders.rename')}
-          </Menu.Item>
-          <Menu.Item
-            color="red"
-            leftSection={<FolderMinus size={16} aria-hidden />}
-            onClick={onRemove}
-          >
-            {t('admin.googleDrive.folders.remove')}
-          </Menu.Item>
-        </MoreMenu>
-      )}
+      <MoreMenu name={folder.libraryName} disabled={busy}>
+        <Menu.Item leftSection={<Pencil size={16} aria-hidden />} onClick={() => setRenaming(true)}>
+          {t('admin.googleDrive.folders.rename')}
+        </Menu.Item>
+        <Menu.Item
+          color="red"
+          leftSection={<FolderMinus size={16} aria-hidden />}
+          onClick={onRemove}
+        >
+          {t('admin.googleDrive.folders.remove')}
+        </Menu.Item>
+      </MoreMenu>
+      <NameDialog
+        opened={renaming}
+        title={t('admin.googleDrive.folders.renameTitle')}
+        label={t('admin.googleDrive.folders.libraryName')}
+        submitLabel={t('admin.googleDrive.folders.rename')}
+        initialName={folder.libraryName}
+        maxLength={63}
+        saving={busy}
+        validate={(name) => {
+          const problem = libraryNameProblem(name, taken);
+
+          return problem === null ? null : t(`admin.googleDrive.folders.problem.${problem}`);
+        }}
+        onClose={() => setRenaming(false)}
+        onSubmit={(name) => onRename(name, () => setRenaming(false))}
+      />
     </Group>
   );
 }
