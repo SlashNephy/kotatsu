@@ -126,9 +126,9 @@ function GuidePage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('guide.title')}</Title>
-      {/* ビューを外したら、エラーの表示を消して読み直す。 */}
+      {/* ビューを外したら、エラーの表示を消して読み直す。key で作り直すと、ビューを変えるたびに、見ていた時刻を失う。 */}
       <ErrorBoundary
-        key={view ?? ''}
+        resetKey={view}
         fallback={(error) =>
           isUnauthenticated(error) ? (
             <Alert color="amber">
@@ -608,6 +608,7 @@ function Guide() {
                   )
                 : undefined
             }
+            columnsKey={`${type}:${view ?? ''}`}
             scrollKey={scrollKey}
             scrollProgram={keepTime ? undefined : focused?.id}
             scrollTime={

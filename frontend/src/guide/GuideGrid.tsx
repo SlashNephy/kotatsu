@@ -1,7 +1,15 @@
 import { ActionIcon, Anchor, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { BellRing, CalendarRange, CircleDot } from 'lucide-react';
 
 import classes from './GuideGrid.module.css';
@@ -74,6 +82,9 @@ type Props = {
   now: number;
   // receivedUntil は、番組表が届いている時刻。これより後は、まだ届いていないと案内する。省くと、案内しない。
   receivedUntil?: number;
+  // columnsKey は、カラムの選び方 (種別と番組表ビュー) を表す値。変えると、見ていた時刻を上端に保つよう、スクロールの位置を合わせ直す。
+  // 番組を読み直しただけでは変えない。
+  columnsKey?: string;
   // scrollKey を変えると、日付が同じでも、scrollTime へスクロールし直す。
   scrollKey?: number;
   // scrollProgram は、scrollTime へスクロールするときに、横にも見えるようにする番組の ID。その番組のカラムを左端に寄せる。
@@ -103,6 +114,7 @@ export function GuideGrid({
   columns,
   now,
   receivedUntil,
+  columnsKey,
   scrollKey,
   scrollProgram,
   scrollTime,
@@ -144,10 +156,10 @@ export function GuideGrid({
       ),
     [day, columns, layouts, minuteHeight],
   );
-  // windowRef は、最新の目盛り。番組を読み直しても、スクロールの位置は動かさないので、効果の依存には入れない。
+  // windowRef は、画面に出している目盛り。番組を読み直しても、スクロールの位置は動かさないので、効果の依存には入れない。
+  // 描いている途中の目盛りを前のスクロールの位置と組み合わせないよう、画面に反映した後で、下の effect で変える。
   const windowRef = useRef(window);
-  windowRef.current = window;
-  // topOffset は、スクロールの上端の時刻の、その日の始まりからの経過時間。日付を変えたときに、同じ時間帯を出すのに使う。
+  // topOffset は、スクロールの上端の時刻の、その日の始まりからの経過時間。日付、種別、番組表ビューを変えたときに、同じ時間帯を出すのに使う。
   const topOffset = useRef<number | null>(null);
 
   // TanStack Virtual の useVirtualizer は React Compiler が最適化できないので、このコンポーネントは最適化の対象から外れる (#2626)。
@@ -193,9 +205,34 @@ export function GuideGrid({
     };
   }, []);
 
+  // keepTopTime は、それまで見ていた時間帯 (その日の始まりからの経過時間) を、今の目盛りでも上端に出す。
+  // 目盛りは、出す番組によって伸び方が違うので、位置ではなく時刻で合わせる。
+  const keepTopTime = useEffectEvent(() => {
+    const element = scroller.current;
+    const shown = windowRef.current;
+    if (element === null || topOffset.current === null) {
+      return;
+    }
+    // スクロールのイベントが届く前に切り替わることがあるので、控えた時刻ではなく、今の位置から読む。
+    // ただし、新しい番組表が短いと、ブラウザが位置を下端に縮めているので、そのときは控えた時刻を使う。
+    // scrollTop は小数を持ち、高さは整数に丸めた値なので、下端かどうかは 1px の差を許して判定する。
+    const noted = timeToY(shown, shown.from + topOffset.current);
+    const clamped =
+      noted > element.scrollTop &&
+      element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
+    const offset = clamped ? topOffset.current : yToTime(shown, element.scrollTop) - shown.from;
+    element.scrollTop = timeToY(window, window.from + offset);
+    topOffset.current = offset;
+    windowRef.current = window;
+  });
+  // 種別や番組表ビューを変えたときに合わせる。日付や scrollKey も同時に変えたら、scrollTime を優先するよう、下の effect より先に置く。
+  // useEffect では、合わせる前にスクロールのイベントが届き、新しい目盛りと前の位置の組から、見ていた時刻を誤って読むことがある。
+  useLayoutEffect(() => {
+    keepTopTime();
+  }, [columnsKey]);
+
   // 最初と、日付や scrollKey を変えたときに、scrollTime が上の方に来るようにスクロールする。
-  // scrollTime がなければ、それまで見ていた時間帯 (その日の始まりからの経過時間) を、新しい日でも上端に出す。
-  // 目盛りは日によって伸び方が違うので、位置ではなく時刻で合わせる。
+  // scrollTime がなければ、それまで見ていた時間帯を、新しい日でも上端に出す。
   // scrollToTarget は、今の scrollTime と番組とカラムで、スクロールの位置を決める。
   // 日付や scrollKey を変えたときだけ動かすので、effect の依存に入れずに、最新の値を読む (#2626)。
   const scrollToTarget = useEffectEvent(() => {
@@ -217,13 +254,26 @@ export function GuideGrid({
       if (index >= 0) {
         element.scrollLeft = index * columnWidth;
       }
-    } else if (topOffset.current !== null) {
-      element.scrollTop = timeToY(window, window.from + topOffset.current);
+    } else {
+      keepTopTime();
     }
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     scrollToTarget();
   }, [day.from, scrollKey]);
+  // 目盛りが変わったときと、上の effect でスクロールしたときに、上端の時刻を控え直す。
+  // スクロールのイベントを待つと、動いた先の番組のない画面を 1 度出すことがあるので、描く範囲もここで合わせる。
+  useLayoutEffect(() => {
+    windowRef.current = window;
+    const element = scroller.current;
+    if (element !== null) {
+      const { scrollTop: top, clientHeight: height } = element;
+      topOffset.current = yToTime(window, top) - window.from;
+      setViewport((shown) =>
+        shown.top === top && shown.height === height ? shown : { top, height },
+      );
+    }
+  }, [window, columnsKey, day.from, scrollKey]);
 
   const visibleFrom = yToTime(window, viewport.top - overscanPixels);
   const visibleTo = yToTime(window, viewport.top + viewport.height + overscanPixels);
