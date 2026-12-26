@@ -839,6 +839,41 @@ describe('finishBackgroundSave (#2837)', () => {
   });
 });
 
+describe('countOfflineRecordings', () => {
+  const put = async (id: string, name: string, content: string) =>
+    (await recordings.getDirectoryHandle(id, { create: true })).put(name, content);
+
+  test('端末に何もなければ、どちらも 0 件にする', async () => {
+    expect(await store.countOfflineRecordings()).toEqual({ saved: 0, saving: 0 });
+  });
+
+  test('保存し終えたものと、保存している途中のものを分けて数え、書きかけの残りは数えない', async () => {
+    await put('saved', 'meta.json', metaOf('saved'));
+    // 止まったが、続きから保存できるもの。
+    await put('rec-1', 'pending.json', pendingOf(10));
+    // ほかのタブが保存している途中のもの。
+    await put('other-tab', 'video.m2ts', 'ab');
+    locks.held.add('kotatsu-offline-recording:other-tab');
+    await put('leftover', 'video.m2ts', 'ab');
+
+    expect(await store.countOfflineRecordings()).toEqual({ saved: 1, saving: 2 });
+  });
+
+  test('このタブで保存し始めたばかりで、まだ端末に何も書いていないものも数える', async () => {
+    const saving = store.saveRecording(source);
+
+    expect(await store.countOfflineRecordings()).toEqual({ saved: 0, saving: 1 });
+    await saving;
+    expect(await store.countOfflineRecordings()).toEqual({ saved: 1, saving: 0 });
+  });
+
+  test('端末の保存先を読めなければ、このタブで保存しているものだけを数える', async () => {
+    Object.assign(navigator.storage, { getDirectory: () => Promise.reject(notFound()) });
+
+    expect(await store.countOfflineRecordings()).toEqual({ saved: 0, saving: 0 });
+  });
+});
+
 describe('removeAllOfflineRecordings (#2837)', () => {
   test('保存し終えたものも、続きから保存する途中のものも消す', async () => {
     (await recordings.getDirectoryHandle('rec-2', { create: true })).put(
