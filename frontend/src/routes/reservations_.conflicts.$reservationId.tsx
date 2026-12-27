@@ -3,7 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
 import { Suspense, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation } from 'react-relay';
+import { graphql, useMutation, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { DataChannel } from '../changes/dataChanges';
@@ -61,6 +61,9 @@ const dateTimeFormat = zonedFormat({
   minute: '2-digit',
   hourCycle: 'h23',
 });
+
+// staleOpacity は、試算や読み直しを待つ間に出したままにする、前の結果の濃さ。
+const staleOpacity = 0.6;
 
 // ConflictPage は、競合している予約を並べ、優先する予約を選んだときと予約を無効にしたときの割り当てを、保存する前に試算する画面
 // (#2568、設計書 4.5)。
@@ -132,9 +135,13 @@ function entryOf({ reservation, trial, ...entry }: Entry, preferred: boolean): C
 
 function Conflict({ reservationId }: { reservationId: string }) {
   const { t } = useTranslation();
+  const environment = useRelayEnvironment();
   const [drafts, setDrafts] = useState<Drafts>({});
   // 下書きを変えたら試算を読み直す。読み直す間は、前の試算を出したままにする。
-  const [pending, startTransition] = useTransition();
+  const [calculating, startTrial] = useTransition();
+  // reloading は、保存した後の割り当てを読み直しているかどうか。
+  const [reloading, startReload] = useTransition();
+  const pending = calculating || reloading;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -275,7 +282,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
   // 試算を読み込んでいる間も入力できるので、前の描画の下書きではなく、最新の下書きに重ねる。
   const update = (change: (prev: Drafts) => Drafts) => {
     setSaved(false);
-    startTransition(() => setDrafts(change));
+    startTrial(() => setDrafts(change));
   };
 
   const save = async () => {
@@ -313,9 +320,16 @@ function Conflict({ reservationId }: { reservationId: string }) {
           });
         });
       }
+      // 下書きのない割り当ては、保存する前に読んだものが残っている。保存した後の結果として出さないよう、無効にして読み直しを待たせる。
+      environment.commitUpdate((store) => {
+        store
+          .getRoot()
+          .getLinkedRecord('reservationConflict', { reservation: reservationId, changes: [] })
+          ?.invalidateRecord();
+      });
       setSaved(true);
       notifyActionDone(t('reservations.conflict.saved'));
-      startTransition(() => {
+      startReload(() => {
         setDrafts({});
         setSaveCount((n) => n + 1);
       });
@@ -343,12 +357,13 @@ function Conflict({ reservationId }: { reservationId: string }) {
 
   return (
     <Stack gap="md">
-      <Stack gap="md" style={{ opacity: pending ? 0.6 : 1 }}>
+      <Stack gap="md" style={{ opacity: pending ? staleOpacity : 1 }}>
         <ConflictSummary entries={entries} tuners={tuners} />
         <ConflictEntries
           entries={entries}
           tuners={tuners}
-          readOnly={readOnly || saving}
+          readOnly={readOnly}
+          locked={saving || reloading}
           onPrefer={(id) => update((prev) => withPreferred(prev, ranked, id))}
           onEnabled={(id, enabled) => update((prev) => withDisabled(prev, id, !enabled))}
         />
@@ -359,6 +374,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
           variant="light"
           icon={<TriangleAlert size={16} aria-hidden />}
           title={t('reservations.conflict.worsened')}
+          style={{ opacity: pending ? staleOpacity : 1 }}
         >
           <Stack gap={2}>
             {conflict.worsened.map((w) => (
@@ -391,10 +407,16 @@ function Conflict({ reservationId }: { reservationId: string }) {
             </Button>
           </Group>
           {/* ボタンの下に出し、値を変えたときにボタンが動かないようにする。 */}
-          {dirty && (
-            <Text size="sm" c="dimmed">
-              {t('reservations.conflict.trialHint')}
+          {calculating ? (
+            <Text size="sm" c="dimmed" role="status">
+              {t('reservations.conflict.calculating')}
             </Text>
+          ) : (
+            dirty && (
+              <Text size="sm" c="dimmed">
+                {t('reservations.conflict.trialHint')}
+              </Text>
+            )
           )}
           {saveError && (
             <Text size="sm" c="red" role="alert">
