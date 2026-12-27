@@ -1,3 +1,4 @@
+import { Tv } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
@@ -77,6 +78,7 @@ export function IptvFeed({ feed, enabled, onChanged, run, fail, environment }: P
 
   return (
     <FeedCard
+      icon={Tv}
       title={t('settings.account.iptvFeed')}
       description={t('settings.account.iptvFeedDescription')}
       issuedMessage={t('settings.account.iptvFeedIssued')}

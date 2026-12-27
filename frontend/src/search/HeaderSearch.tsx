@@ -119,6 +119,7 @@ export function HeaderSearch() {
             style={{
               maxHeight: 'min(60vh, 480px)',
               overflowY: 'auto',
+              overscrollBehavior: 'contain',
               marginTop: 'var(--mantine-spacing-xs)',
               opacity: deferred === query ? 1 : 0.6,
             }}

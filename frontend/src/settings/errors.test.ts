@@ -22,7 +22,7 @@ describe('settingsErrorMessage', () => {
     {
       name: '理由のない入力の誤り',
       error: mutationError('BAD_USER_INPUT'),
-      want: '入力した内容を受け付けられませんでした。値を確認してください',
+      want: '入力した内容を受け付けられませんでした。値を確認してください。',
     },
     {
       name: '管理者でない',
@@ -37,12 +37,12 @@ describe('settingsErrorMessage', () => {
     {
       name: '認証の API のエラー',
       error: new AuthError(401, 'INVALID_SECOND_FACTOR', undefined, undefined),
-      want: 'コードが違います',
+      want: 'コードが違います。確認して、もう一度入力してください',
     },
     {
       name: '知らないエラー',
       error: mutationError('INTERNAL'),
-      want: 'うまくいきませんでした。時間をおいてやり直してください',
+      want: 'うまくいきませんでした。時間をおいてやり直してください。',
     },
   ])('$name', ({ error, want }) => {
     expect(settingsErrorMessage(i18next.t, error)).toBe(want);
