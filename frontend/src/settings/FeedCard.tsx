@@ -1,8 +1,8 @@
-import { Alert, Button, Card, Code, CopyButton, Group, Stack, Text } from '@mantine/core';
-import { Check, Copy, Plus, RefreshCw, Ban, type LucideIcon } from 'lucide-react';
+import { Alert, Button, Card, Code, Group, Stack, Text } from '@mantine/core';
+import { Plus, RefreshCw, Ban, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { zonedFormat, CardTitle, useConfirm } from '../futon';
+import { CopyField, zonedFormat, CardTitle, useConfirm } from '../futon';
 
 const dateTimeFormat = zonedFormat({
   year: 'numeric',
@@ -81,30 +81,16 @@ export function FeedCard({
                       {label}
                     </Text>
                   )}
-                  <Group gap="xs" wrap="nowrap">
+                  <CopyField
+                    value={url}
+                    copyLabel={t('settings.account.copy')}
+                    copiedLabel={t('settings.account.copied')}
+                    button={{ size: 'compact-sm', flex: 'none' }}
+                  >
                     <Code miw={0} style={{ overflowWrap: 'anywhere' }}>
                       {url}
                     </Code>
-                    <CopyButton value={url}>
-                      {({ copied, copy }) => (
-                        <Button
-                          size="compact-sm"
-                          variant="default"
-                          flex="none"
-                          leftSection={
-                            copied ? (
-                              <Check size={14} aria-hidden />
-                            ) : (
-                              <Copy size={14} aria-hidden />
-                            )
-                          }
-                          onClick={copy}
-                        >
-                          {copied ? t('settings.account.copied') : t('settings.account.copy')}
-                        </Button>
-                      )}
-                    </CopyButton>
-                  </Group>
+                  </CopyField>
                 </Stack>
               ))}
             </Stack>

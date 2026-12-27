@@ -8,6 +8,9 @@
     "version": "Kotatsu {{version}}",
     "cancel": "キャンセル"
   },
+  "clipboard": {
+    "failed": "コピーできませんでした。表示されている文字を手で選んでコピーしてください。"
+  },
   "colorScheme": {
     "label": "テーマ",
     "auto": "システムと同期",
