@@ -157,8 +157,6 @@ export type AutoCaptionsControl = {
   onGenerate: (() => void) | null;
   // requesting は、生成を頼んで返事を待っている間。
   requesting: boolean;
-  // failed は、生成を頼めなかったか。
-  failed: boolean;
 };
 
 // AutoCaptionsMenuItem は、三点のメニューに足す、字幕の自動生成の項目。生成したことがあれば、生成し直す項目にする。

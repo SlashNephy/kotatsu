@@ -1,4 +1,4 @@
-import { Alert, Anchor, Menu, Text } from '@mantine/core';
+import { Menu, Text } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { HardDriveDownload, Play, Trash2 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
@@ -6,9 +6,16 @@ import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
-import { rememberReturnTo } from '../../auth/returnTo';
-import { ErrorBoundary, PageLoader, ProgramTitle, formatBytes, PageBreadcrumbs } from '../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import {
+  ErrorBoundary,
+  PageLoader,
+  ProgramTitle,
+  formatBytes,
+  PageBreadcrumbs,
+  clearActionNotice,
+  notifyActionFailed,
+} from '../../futon';
+import { graphQLErrorDetails } from '../../relay/environment';
 import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
@@ -39,6 +46,7 @@ import {
 } from '../../library/library';
 import type { libraryPlayFileQuery } from './__generated__/libraryPlayFileQuery.graphql';
 import { VodPlayer } from '../../yunomi/VodPlayer';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 // noGaps は、ライブラリのファイルの途切れた区間。ファイル 1 本を流すので、録画のセグメントの間のような区間はない。
 const noGaps: readonly { from: string; to: string }[] = [];
@@ -108,29 +116,24 @@ function PlayWatch({
       {/* 同じルートのまま別のファイルへ移ったときは、前のファイルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${library}:${path}`}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              graphQLErrorDetails(error).code === 'NOT_FOUND'
                 ? t('library.fileNotFound')
                 : graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
                   ? t('library.unsupported')
-                  : graphQLErrorDetails(error).code === 'CONFLICT'
-                    ? t('library.busy')
-                    : t('viewer.error')}
-            </Alert>
-          )
-        }
+                  : undefined
+            }
+            message={
+              // ほかの端末の処理が終われば読めるので、再試行を置く。
+              graphQLErrorDetails(error).code === 'CONFLICT' ? t('library.busy') : t('viewer.error')
+            }
+            rememberReturn
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player key={`${library}:${path}`} library={library} path={path} start={start} />
@@ -286,7 +289,6 @@ function Player({
       }
     `,
   );
-  const [captionsError, setCaptionsError] = useState(false);
   // シークのインデックスを作り終えるまで、読み直して、シークできる所と長さを伸ばす (設計書 5.8)。
   const environment = useRelayEnvironment();
   // 書いている途中のファイルは、インデックスを作らないので、読み直さない (設計書 5.8)。
@@ -483,126 +485,134 @@ function Player({
           onGenerate:
             viewer.role === 'VIEWER'
               ? null
-              : () =>
+              : () => {
+                  clearActionNotice();
                   generateCaptions({
                     variables: { id: file.id },
-                    onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
-                    onError: () => setCaptionsError(true),
-                  }),
+                    onCompleted: (_response, errors) => {
+                      if ((errors ?? []).length > 0) {
+                        notifyActionFailed(t('recordings.actionError'));
+                      }
+                    },
+                    onError: () => notifyActionFailed(t('recordings.actionError')),
+                  });
+                },
           requesting: generatingCaptions,
-          failed: captionsError,
         };
 
   return (
-    <VodPlayer
-      source={{
-        kind: 'RECORDING',
-        target: file.id,
-        program: { id: file.id, name: program?.name ?? file.name },
-        title: program === null ? file.name : <ProgramTitle name={program.name} />,
-        serviceName,
-        serviceLogoUrl: broadcast?.service?.logoUrl ?? null,
-        guide,
-        time:
-          program?.startAt != null && program.endAt != null
-            ? { startAt: program.startAt, endAt: program.endAt }
-            : null,
-        description:
-          program === null ? null : { text: program.description, extended: program.extended },
-        descriptionHeader,
-        autoCaptionsControl,
-        menuItems,
-        // 録画と同じく、代表画像を OS のメディアの表示に出す。作り終えるまでは null で、読み直したら替わる。
-        artwork: file.thumbnailUrl ?? null,
-        previewUrl: file.previewUrl ?? null,
-        // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。
-        transcoding,
-        videoFormat: toVideoFormat(file.videoFormat),
-        // 終わりが伸びないので、デコードが追いつかずにほかの画面で下げた段階の上限は引き継がない (#1513)。録画を終えた録画と同じ。
-        inheritCap: false,
-        streamUrl: file.streamUrl,
-        // kyusu は、インデックスの I フレームが 1 つもない間は、プレイリストを作れずに 503 を返す。インデックスができ始めるまで読まない。
-        hlsUrl: indexing && file.index.durationSeconds == null ? null : file.hlsUrl,
-        audios: file.audios.length === 0 ? null : file.audios,
-        duration,
-        seekLimit: limit,
-        opening,
-        initialSeek: start === undefined ? null : initialPosition,
-        initial: initialPosition,
-        // シークできる所 (インデックスのできた所) より先へは移らない。インデックスを作っている途中は、長さが見込みなので、
-        // 途中で切れたかを見分けない。
-        clampSeek: (seconds) => clampSeek(seconds, file.index),
-        // 録画と同じく、終わりの直前からは読まない。CM の区間が終わりまで続くと、CM を飛ばした先が終わりになる (#1576)。
-        restartFrom: (seconds) =>
-          file.index.complete ? playableStart(seconds, duration) : seconds,
-        endKnown: !indexing,
-        growing: false,
-        clockAt,
-        // bands は、インデックスをまだ作っている所。シークできないので帯で示す。
-        bands:
-          indexing && duration > limit
-            ? [{ from: limit, to: duration, label: t('library.indexing') }]
-            : [],
-        // cmSections は、CM とみなした区間 (設計書 5.8)。まだ見分けていなければ空。
-        cmSections: cmPositions,
-        jikkyo:
-          channelId === null
-            ? null
-            : {
-                // 過去ログは、時間帯が分かったら、インデックスを作り終える前でも読む。作っている途中は、終わりがインデックスの長さまで
-                // 伸びうるので、作り終えたら再取得して、足りなかったコメントを足す (設計書 5.8)。
-                url: file.index.complete || spanKnown ? file.jikkyoCommentsUrl : null,
-                live: null,
-                others: null,
-                nicolog: null,
-                growing: !file.index.complete,
-                recordedFrom,
-                gaps: noGaps,
-              },
-        autoCaptions,
-        // ライブラリのファイルは、ほかの端末から操作させない。
-        remote: false,
-        // データ放送は、HD の映像なら、映像と同じ位置から読んで出す (#2270)。
-        dataBroadcast: true,
-        topBitrate: null,
-        streamInfo: {
-          average: null,
-          transport:
-            file.quality == null
+    <>
+      {offline.removeModal}
+      <VodPlayer
+        source={{
+          kind: 'RECORDING',
+          target: file.id,
+          program: { id: file.id, name: program?.name ?? file.name },
+          title: program === null ? file.name : <ProgramTitle name={program.name} />,
+          serviceName,
+          serviceLogoUrl: broadcast?.service?.logoUrl ?? null,
+          guide,
+          time:
+            program?.startAt != null && program.endAt != null
+              ? { startAt: program.startAt, endAt: program.endAt }
+              : null,
+          description:
+            program === null ? null : { text: program.description, extended: program.extended },
+          descriptionHeader,
+          autoCaptionsControl,
+          menuItems,
+          // 録画と同じく、代表画像を OS のメディアの表示に出す。作り終えるまでは null で、読み直したら替わる。
+          artwork: file.thumbnailUrl ?? null,
+          previewUrl: file.previewUrl ?? null,
+          // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。
+          transcoding,
+          videoFormat: toVideoFormat(file.videoFormat),
+          // 終わりが伸びないので、デコードが追いつかずにほかの画面で下げた段階の上限は引き継がない (#1513)。録画を終えた録画と同じ。
+          inheritCap: false,
+          streamUrl: file.streamUrl,
+          // kyusu は、インデックスの I フレームが 1 つもない間は、プレイリストを作れずに 503 を返す。インデックスができ始めるまで読まない。
+          hlsUrl: indexing && file.index.durationSeconds == null ? null : file.hlsUrl,
+          audios: file.audios.length === 0 ? null : file.audios,
+          duration,
+          seekLimit: limit,
+          opening,
+          initialSeek: start === undefined ? null : initialPosition,
+          initial: initialPosition,
+          // シークできる所 (インデックスのできた所) より先へは移らない。インデックスを作っている途中は、長さが見込みなので、
+          // 途中で切れたかを見分けない。
+          clampSeek: (seconds) => clampSeek(seconds, file.index),
+          // 録画と同じく、終わりの直前からは読まない。CM の区間が終わりまで続くと、CM を飛ばした先が終わりになる (#1576)。
+          restartFrom: (seconds) =>
+            file.index.complete ? playableStart(seconds, duration) : seconds,
+          endKnown: !indexing,
+          growing: false,
+          clockAt,
+          // bands は、インデックスをまだ作っている所。シークできないので帯で示す。
+          bands:
+            indexing && duration > limit
+              ? [{ from: limit, to: duration, label: t('library.indexing') }]
+              : [],
+          // cmSections は、CM とみなした区間 (設計書 5.8)。まだ見分けていなければ空。
+          cmSections: cmPositions,
+          jikkyo:
+            channelId === null
               ? null
               : {
-                  dropped: Number(file.quality.drops),
-                  errors: Number(file.quality.errors),
-                  scrambled: Number(file.quality.scrambled),
+                  // 過去ログは、時間帯が分かったら、インデックスを作り終える前でも読む。作っている途中は、終わりがインデックスの長さまで
+                  // 伸びうるので、作り終えたら再取得して、足りなかったコメントを足す (設計書 5.8)。
+                  url: file.index.complete || spanKnown ? file.jikkyoCommentsUrl : null,
+                  live: null,
+                  others: null,
+                  nicolog: null,
+                  growing: !file.index.complete,
+                  recordedFrom,
+                  gaps: noGaps,
                 },
-        },
-        recordingId: null,
-        // キャプチャに撮ったファイルを添え、一覧から撮った場面を開けるようにする (#2931)。
-        libraryFile: file.id,
-        // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
-        stop: backToFolder,
-      }}
-    >
-      {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}
-      {(api) => (
-        <>
-          <LibraryPlaybackTracker
-            fileId={file.id}
-            media={api.media}
-            currentPosition={api.currentPosition}
-            playing={!api.paused}
-            clockAt={clockAt}
-          />
-          {/* 小さなプレイヤーのまま同じファイルの別の場面を開いたら、その場面へ移る (#2931、録画と同じ。#2393)。 */}
-          <StartSeek
-            start={start}
-            seek={(seconds) =>
-              api.seek(file.index.complete ? playableStart(seconds, duration) : seconds)
-            }
-          />
-        </>
-      )}
-    </VodPlayer>
+          autoCaptions,
+          // ライブラリのファイルは、ほかの端末から操作させない。
+          remote: false,
+          // データ放送は、HD の映像なら、映像と同じ位置から読んで出す (#2270)。
+          dataBroadcast: true,
+          topBitrate: null,
+          streamInfo: {
+            average: null,
+            transport:
+              file.quality == null
+                ? null
+                : {
+                    dropped: Number(file.quality.drops),
+                    errors: Number(file.quality.errors),
+                    scrambled: Number(file.quality.scrambled),
+                  },
+          },
+          recordingId: null,
+          // キャプチャに撮ったファイルを添え、一覧から撮った場面を開けるようにする (#2931)。
+          libraryFile: file.id,
+          // スリープタイマーと「再生を停止」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
+          stop: backToFolder,
+        }}
+      >
+        {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}
+        {(api) => (
+          <>
+            <LibraryPlaybackTracker
+              fileId={file.id}
+              media={api.media}
+              currentPosition={api.currentPosition}
+              playing={!api.paused}
+              clockAt={clockAt}
+            />
+            {/* 小さなプレイヤーのまま同じファイルの別の場面を開いたら、その場面へ移る (#2931、録画と同じ。#2393)。 */}
+            <StartSeek
+              start={start}
+              seek={(seconds) =>
+                api.seek(file.index.complete ? playableStart(seconds, duration) : seconds)
+              }
+            />
+          </>
+        )}
+      </VodPlayer>
+    </>
   );
 }
 
