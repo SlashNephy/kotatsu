@@ -16,9 +16,9 @@ const screens = [
     name: 'ファイルの見つからない録画',
     Component: MissingRecordings,
     mutation: 'MissingRecordingsCleanUpMutation',
-    search: '探す',
-    run: /をDBから消す$/,
-    confirm: '消す',
+    search: '録画を検索',
+    run: /をDBから削除$/,
+    confirm: '削除',
     found: (ids: string[]) => ({
       missingRecordings: ids.map((id) => ({
         recording: {
@@ -37,9 +37,9 @@ const screens = [
     name: 'ファイル名の付け直し',
     Component: RecordingRenames,
     mutation: 'RecordingRenamesMutation',
-    search: '付け直す録画を探す',
-    run: /件を付け直す$/,
-    confirm: '付け直す',
+    search: '変更する録画を検索',
+    run: /件の名前を変更$/,
+    confirm: '名前を変更',
     found: (ids: string[]) => ({
       recordingRenames: ids.map((id) => ({
         recording: { id, name: `録画${id}` },
@@ -92,7 +92,7 @@ async function open({ Component, mutation, search, run, confirm, found, done }: 
       await click(button(run));
       await click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }));
     },
-    toggle: (id: string) => click(screen.getByRole('checkbox', { name: `録画${id} を選ぶ` })),
+    toggle: (id: string) => click(screen.getByRole('checkbox', { name: `録画${id} を選択` })),
     checkboxes: () =>
       screen
         .getAllByRole<HTMLInputElement>('checkbox', { hidden: true })
