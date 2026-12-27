@@ -9,7 +9,7 @@ import { generatePrograms } from '../demo/epg';
 import { createEventHub } from '../demo/events';
 import { createExecutor } from '../demo/executor';
 
-import { createDemoEnvironment, renderRoute } from '../test/route';
+import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../test/route';
 import { Route } from './reservations';
 
 // Checkbox と Menu は動きを変えずに、描いた回数だけを数えられるようにする。予約の行を描き直したかを確認するのに使う。
@@ -438,5 +438,42 @@ describe('予約の一覧', () => {
     await waitFor(() =>
       expect(screen.queryAllByRole('button', { name: '予約の操作' }).length).toBeLessThan(before),
     );
+  });
+});
+
+describe('視聴予約の一覧', () => {
+  // サーバーは、終了時刻が未定の番組の endAt に、開始の 1 ミリ秒後を返す。
+  test('終了時刻が未定の番組は、終わりの時刻の代わりに未定と出す', async () => {
+    const environment = createTestEnvironment((request) =>
+      request.name === 'WatchReservationListQuery'
+        ? {
+            data: {
+              watchReservations: [
+                {
+                  notifyAt: '2026-12-31T11:55:00Z',
+                  program: {
+                    id: 'Program:1',
+                    name: '炭火の匠',
+                    startAt: '2026-12-31T12:00:00Z',
+                    endAt: '2026-12-31T12:00:00.001Z',
+                    endUndecided: true,
+                    watchReserved: true,
+                    service: {
+                      id: 'Service:1',
+                      name: 'こたつテスト1',
+                      logoUrl: null,
+                      channelType: { type: 'GR', id: 'ChannelType:GR' },
+                    },
+                  },
+                },
+              ],
+            },
+          }
+        : undefined,
+    );
+    await renderRoute(Route, '/reservations', '/reservations?watch=true', environment);
+    await screen.findByText('炭火の匠');
+
+    expect(screen.getByText(/〜/).textContent).toMatch(/ \d{2}:\d{2} 〜 終了未定$/);
   });
 });
