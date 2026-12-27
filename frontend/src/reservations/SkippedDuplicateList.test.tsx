@@ -215,7 +215,7 @@ describe('ロールごとの予約の操作', () => {
   test('視聴者には、サーバーが拒否する予約のボタンも、手動で予約する案内も出さない', async () => {
     await renderAs('VIEWER');
 
-    expect(screen.queryByRole('button', { name: '予約する' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '夜のニュースを録画予約' })).toBeNull();
     expect(screen.queryByText(/手動で予約できます/)).toBeNull();
     expect(screen.getByText(/録り直したい番組の予約は、管理者かメンバーが作ります$/)).toBeDefined();
   });
@@ -224,7 +224,7 @@ describe('ロールごとの予約の操作', () => {
     const reserved = await renderAs(role);
 
     expect(screen.getByText(/手動で予約できます/)).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '予約する' }));
+    fireEvent.click(screen.getByRole('button', { name: '夜のニュースを録画予約' }));
 
     await waitFor(() => expect(reserved).toEqual(['Program:1']));
   });
