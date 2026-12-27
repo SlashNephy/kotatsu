@@ -72,7 +72,7 @@ func stalledDatabase(ctx context.Context, s *stack) error {
 	}
 
 	// DB に届かない mikan は、ほかの mikan がいるかを確認できず、引き継ぎを待たずに止まる。続きを録り始めるまでの間は途切れる。
-	return s.waitForEnd(ctx, rec, []string{"partial"}, 2)
+	return s.waitForEnd(ctx, rec, []string{statePartial}, 2)
 }
 
 // stallProxy は、PostgreSQL への接続をプロキシし、接続を切らずに通信だけを止められる。止めたときにつながっていた接続は、

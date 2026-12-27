@@ -593,11 +593,20 @@ func TestTimeshiftRecorderReopensWhenPriorityChangesWhileWaiting(t *testing.T) {
 			e := newRecorderEnv(t)
 			tuner := newFakeTuner(e.clk, true)
 			tuner.down.Store(tt.down)
-			session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, tt.from))
+			logs := &countingHandler{}
+			recorder := timeshift.NewRecorder(e.pool, e.clk, tuner, e.store, slog.New(logs), &timeshift.RecorderOptions{
+				ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil, SpliceTimeout: 0,
+			})
+			session(t, recorder, e.assignWithPriority(t, false, tt.from))
 			// 2 回続けて失敗させ、次に待つ間隔を 20 秒まで延ばしておく。
 			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 1 }, waitTimeout, time.Millisecond)
 			e.clk.Advance(5 * time.Second)
-			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+			// 開いた直後に優先度を変えると、録画がストリームの切断を処理する前に見張りが変化に気づき、間隔を待たずに開き直すことがある。
+			// 見張りが止まった後に出るログを待ってから変える。
+			require.Eventually(t, func() bool {
+				return logs.count("failed to open the service stream; retrying")+logs.count("the timeshift stream was interrupted; reconnecting") == 2
+			}, waitTimeout, time.Millisecond)
+			require.Len(t, tuner.openTimes(), 2)
 
 			e.setPriority(t, tt.to)
 

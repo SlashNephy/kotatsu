@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, Stack, Title } from '@mantine/core';
+import { Button, Group, Stack, Title } from '@mantine/core';
 import { LayoutGrid, Tv } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useState } from 'react';
@@ -16,11 +16,11 @@ import {
   useDocumentTitle,
   useWakeAt,
 } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
 import type { liveServicesQuery } from './__generated__/liveServicesQuery.graphql';
 import { NowPlayingGrid } from '../../guide/NowPlayingGrid';
 import { NowPlayingTabs } from '../../guide/NowPlayingTabs';
 import { nowPlayingTabs, useNowPlayingTabs } from '../../guide/useNowPlayingTabs';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/live/')({
   component: LivePage,
@@ -51,19 +51,7 @@ function LivePage() {
           {t('live.multi.open')}
         </Button>
       </Group>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Services range={range} onExpire={refresh} />
         </Suspense>

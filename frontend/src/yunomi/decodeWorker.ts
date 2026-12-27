@@ -45,6 +45,7 @@ import { decodeStreamEndpoint } from './route';
 import { assembleFilm, type FieldFrame, FieldSampler, TelecineDetector } from './telecine';
 import { type TsPes, TsDemuxer } from './tsDemux';
 import type { VideoDecoderName } from './videoDecoder';
+import { VsyncGate } from './vsyncGate';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -237,6 +238,7 @@ const audioSelection: { pid: number | null; dualMono: DualMonoChannel } = {
 };
 const clock = new DecodeClock();
 const pacer = new FieldPacer();
+const vsyncs = new VsyncGate(onVsync);
 let visible = true;
 let presented = 0;
 // helping は、デコードを手伝っている worker の数 (decodeHelpers.ts)。
@@ -323,7 +325,7 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
       }
       break;
     case 'vsync':
-      onVsync(message.time);
+      vsyncs.push(message.time);
       break;
     case 'visible':
       setVisible(message.visible);
@@ -1440,6 +1442,8 @@ function usesUpscaler(target: Engine): boolean {
 
 function setVisible(next: boolean): void {
   visible = next;
+  // 見え方が変わる前の切り替わりを、変わった後の状態で処理しない。
+  vsyncs.clear();
   const current = loading;
   if (current === null || engine === null) {
     return;

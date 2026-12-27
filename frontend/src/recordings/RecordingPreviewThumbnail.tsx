@@ -16,13 +16,13 @@ type Props = {
   watchFrame?: (FramePosition & { url: string }) | null;
   // progress は、どこまで見たかの割合 (0〜1)。見ていなければ null。
   progress: number | null;
-  // recording は、録画中かどうか。録画中なら、左上に録画中と重ね、下端のバーは progress を録った割合として赤で示す。
+  // recording は、録画中かどうか。録画中なら、左下に録画中と重ね、下端のバーは progress を録った割合として赤で示す。
   recording?: boolean;
 };
 
 // RecordingPreviewThumbnail は、録画の 16:9 のサムネイル。マウスを乗せている間はプレビュー画像のフレームを順に見せ、
 // 再生したことがあれば、どこまで見たかを下端のバーで示す。ホームと録画の一覧のカード、録画の詳細で使う。
-// 録画中と渡されれば、左上に録画中と重ね、下端のバーで録った割合を示す。
+// 録画中と渡されれば、左下に録画中と重ね、下端のバーで録った割合を示す。
 export function RecordingPreviewThumbnail({
   thumbnailUrl,
   previewUrl,
@@ -68,8 +68,8 @@ export function RecordingPreviewThumbnail({
         <Group
           gap={6}
           pos="absolute"
-          top={8}
-          left={8}
+          bottom={8}
+          left={6}
           px={8}
           py={2}
           wrap="nowrap"
