@@ -39,7 +39,7 @@ function environmentWithEight(clear: () => void = () => undefined) {
 }
 
 function removeButtons() {
-  return screen.queryAllByRole('button', { name: /を続きから見るから外す$/ });
+  return screen.queryAllByRole('button', { name: /を「続きから見る」から削除$/ });
 }
 
 describe('続きから見るの録画のカード (#1074)', () => {

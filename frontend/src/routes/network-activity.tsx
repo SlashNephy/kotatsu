@@ -10,6 +10,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { ChartColumn, Info, Activity } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +23,8 @@ import {
   PageLoader,
   useDocumentTitle,
   zonedFormat,
+  CardTitle,
+  EmptyState,
 } from '../futon';
 import { useDataChanges } from '../changes/DataChanges';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -32,6 +35,7 @@ import type {
   networkActivityQuery$data,
 } from './__generated__/networkActivityQuery.graphql';
 import type { networkActivityMutation } from './__generated__/networkActivityMutation.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/network-activity')({
   staticData: { settingsNav: true },
@@ -98,7 +102,7 @@ function NetworkActivityPage() {
       <Text c="dimmed" size="sm">
         {t('networkActivity.description')}
       </Text>
-      <ErrorBoundary fallback={() => <Alert color="red">{t('viewer.error')}</Alert>}>
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <NetworkActivityContent />
         </Suspense>
@@ -190,9 +194,9 @@ function NetworkActivityContent() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
+          <CardTitle icon={ChartColumn}>
             {t('networkActivity.totalsTitle', { days: activity.retentionDays })}
-          </Title>
+          </CardTitle>
           <SimpleGrid cols={3}>
             <Total label={t('networkActivity.totalCount')} value={String(activity.totalCount)} />
             <Total
@@ -209,9 +213,7 @@ function NetworkActivityContent() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('networkActivity.notesTitle')}
-          </Title>
+          <CardTitle icon={Info}>{t('networkActivity.notesTitle')}</CardTitle>
           <List size="sm" spacing={4}>
             <List.Item>{t('networkActivity.noteLocal')}</List.Item>
             {activity.enabledAt != null && (
@@ -229,9 +231,11 @@ function NetworkActivityContent() {
       </Card>
 
       {activity.enabled && activity.entries.length === 0 && (
-        <Text c="dimmed" size="sm">
-          {t('networkActivity.empty')}
-        </Text>
+        <EmptyState
+          icon={Activity}
+          title={t('networkActivity.empty')}
+          hint={t('networkActivity.emptyHint')}
+        />
       )}
 
       {groupByDay(activity.entries).map(([day, entries]) => (
@@ -289,7 +293,7 @@ function EntryRow({ entry }: { entry: Entry }) {
       <Stack gap={4}>
         <Group gap="xs" wrap="wrap">
           <Text size="xs" c="dimmed">
-            {hourFormat.format(hour)}〜{hourFormat.format(until)}
+            {t('range', { from: hourFormat.format(hour), to: hourFormat.format(until) })}
           </Text>
           <Badge size="xs" variant="light" tt="none">
             {t(`networkActivity.categories.${purposeCategories[purpose]}`)}

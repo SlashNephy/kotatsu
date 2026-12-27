@@ -1,6 +1,15 @@
-import { Alert, Box, Button, Group, Progress, Stack, Text } from '@mantine/core';
+import {
+  Box,
+  Group,
+  Progress,
+  Stack,
+  Text,
+  type InputWrapperProps,
+  SimpleGrid,
+} from '@mantine/core';
+import { Camera, HardDrive } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -11,7 +20,7 @@ import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { useAutoSave } from '../../settings/useAutoSave';
-import { formatBytes } from '../../futon';
+import { EmptyState, formatBytes, useConfirm } from '../../futon';
 import classes from './storage.module.css';
 import { mutate } from '../../settings/mutate';
 import { MissingRecordings } from '../../admin/MissingRecordings';
@@ -69,7 +78,7 @@ function StorageSettings() {
     {},
     { fetchKey: `${adminChanges}`, fetchPolicy: 'store-and-network' },
   );
-  // 「読み直す」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
+  // 「再読み込み」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
   const { refresh, state: refreshState } = useRefresh<storageQuery>(query, {}, data);
   const { save } = useAutoSave();
   const { pools } = data.systemStatus;
@@ -79,11 +88,9 @@ function StorageSettings() {
       {/* 空き容量は保存しなくても変わるので、読み直せるようにする。 */}
       <RefreshButton refresh={refresh} state={refreshState} />
 
-      <Section title={t('admin.system.pools')}>
+      <Section icon={HardDrive} title={t('admin.system.pools')}>
         {pools.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.system.noPools')}
-          </Text>
+          <EmptyState icon={HardDrive} title={t('admin.system.noPools')} />
         ) : (
           pools.map((pool) => (
             <PoolEditor
@@ -112,10 +119,9 @@ function StorageSettings() {
         )}
       </Section>
 
-      <Section title={t('admin.storage.captures')}>
+      <Section icon={Camera} title={t('admin.storage.captures')}>
         <AutoSaveNumberInput
           size="xs"
-          w={320}
           label={t('admin.storage.captureMinFree')}
           description={t('admin.storage.captureMinFreeDescription')}
           min={0}
@@ -192,6 +198,13 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   );
 }
 
+const fieldOrder: InputWrapperProps['inputWrapperOrder'] = [
+  'label',
+  'input',
+  'description',
+  'error',
+];
+
 // PoolEditor は、保存先プールの優先順位と容量の閾値を変える。閾値は GB で入力する。
 // どちらも、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
 // 次の確認 (数分ごと) で古い録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
@@ -211,12 +224,11 @@ function PoolEditor({
   onSave: (input: StoragePoolInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  // confirming は、確認してから保存する閾値 (バイト)。base は、確認を出したときの、保存してある閾値。
-  const [confirming, setConfirming] = useState<{ minFreeBytes: number; base: number } | null>(null);
-  // 確認の間にほかの管理者が閾値を変えたら、欄は変わった値になるので、確認も取り下げる。
-  if (confirming !== null && confirming.base !== pool.minFreeBytes) {
-    setConfirming(null);
-  }
+  const { confirm, dismiss, modal } = useConfirm();
+  // 確認の間にほかの管理者が閾値を変えたら、欄は変わった値になるので、前に入れた値の確認は取り下げる。
+  useEffect(() => {
+    dismiss();
+  }, [pool.minFreeBytes, dismiss]);
   // resetKey を変えると、閾値の欄を作り直し、保存してある値に戻す。確認してやめたときに使う。
   const [resetKey, setResetKey] = useState(0);
   const saveMinFree = (gb: number) => {
@@ -227,17 +239,23 @@ function PoolEditor({
       minFreeBytes > pool.minFreeBytes &&
       minFreeBytes > pool.freeBytes
     ) {
-      setConfirming({ minFreeBytes, base: pool.minFreeBytes });
+      confirm({
+        title: t('admin.system.poolMinFreeConfirmTitle'),
+        message: t('admin.system.poolMinFreeConfirm', { free: formatBytes(minFreeBytes) }),
+        confirmLabel: t('admin.system.poolMinFreeConfirmSave'),
+        onConfirm: () => void onSave({ minFreeBytes }),
+        onCancel: () => setResetKey((key) => key + 1),
+      });
 
       return Promise.resolve(false);
     }
-    setConfirming(null);
 
     return onSave({ minFreeBytes });
   };
 
   return (
     <Stack gap={4} data-pool={pool.id}>
+      {modal}
       <Group gap="xs">
         <Text fw={700}>{pool.id}</Text>
         <Text size="xs" c="dimmed">
@@ -252,10 +270,11 @@ function PoolEditor({
       {pool.freeBytes != null && pool.totalBytes != null && pool.totalBytes > 0 && (
         <PoolUsage free={pool.freeBytes} total={pool.totalBytes} minFree={pool.minFreeBytes} />
       )}
-      <Group gap="xs" align="flex-start">
+      {/* 説明の行の数が違っても欄の高さがそろうよう、説明は欄の下に出す。 */}
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         <AutoSaveNumberInput
           size="xs"
-          w={240}
+          inputWrapperOrder={fieldOrder}
           label={t('admin.system.poolPriority')}
           description={t('admin.system.poolPriorityDescription')}
           min={-1000}
@@ -267,48 +286,15 @@ function PoolEditor({
         <AutoSaveNumberInput
           key={resetKey}
           size="xs"
-          w={320}
+          inputWrapperOrder={fieldOrder}
           label={t('admin.system.poolMinFree')}
           description={t('admin.system.poolMinFreeDescription')}
           min={0}
           decimalScale={1}
           value={pool.minFreeBytes / bytesPerGB}
           onSave={saveMinFree}
-          // 保存してある値に戻しただけでは onSave が呼ばれないので、書き換えたときに取り下げる。
-          onEdit={() => setConfirming(null)}
         />
-      </Group>
-      {confirming !== null && (
-        <Alert color="red" role="alert">
-          <Stack gap="xs">
-            <Text size="sm">
-              {t('admin.system.poolMinFreeConfirm', { free: formatBytes(confirming.minFreeBytes) })}
-            </Text>
-            <Group gap="xs">
-              <Button
-                size="compact-sm"
-                color="red"
-                onClick={() => {
-                  setConfirming(null);
-                  void onSave({ minFreeBytes: confirming.minFreeBytes });
-                }}
-              >
-                {t('admin.system.poolMinFreeConfirmSave')}
-              </Button>
-              <Button
-                size="compact-sm"
-                variant="subtle"
-                onClick={() => {
-                  setConfirming(null);
-                  setResetKey((key) => key + 1);
-                }}
-              >
-                {t('admin.system.poolMinFreeConfirmCancel')}
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      )}
+      </SimpleGrid>
     </Stack>
   );
 }

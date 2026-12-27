@@ -19,6 +19,7 @@ import {
 import { ErrorBoundary, PageLoader, parseUrlText, useDocumentTitle, useUrlText } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type { aboutQuery } from './__generated__/aboutQuery.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 type AboutSearch = {
   // q は、ライセンスの一覧を絞り込む語 (#2146)。
@@ -59,7 +60,11 @@ function AboutPage() {
   return (
     <Stack gap="lg" maw={960}>
       <Title order={2}>{t('about.title')}</Title>
-      <ErrorBoundary fallback={() => <Alert color="red">{t('about.loadFailed')}</Alert>}>
+      <ErrorBoundary
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('about.loadFailed')} />
+        )}
+      >
         <Suspense fallback={<PageLoader />}>
           <AboutContent />
         </Suspense>

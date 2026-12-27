@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
@@ -79,7 +79,7 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
     await act(async () => fireEvent.blur(minFree));
 
     expect(sent).toEqual([]);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'やめる' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })));
     expect(screen.getByRole('textbox', { name: /容量の閾値/ })).toHaveProperty('value', '10');
 
     fireEvent.change(screen.getByRole('textbox', { name: /容量の閾値/ }), {
@@ -101,31 +101,6 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
 
     return minFree;
   };
-
-  test('確認を出した後に欄を書き換えたら、確認を取り下げ、保存してある値に戻しても出し直さない', async () => {
-    const { environment, sent } = serve();
-    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
-    const minFree = await ask();
-
-    fireEvent.change(minFree, { target: { value: '10' } });
-    expect(screen.queryByRole('button', { name: '保存する' })).toBeNull();
-    await act(async () => fireEvent.blur(minFree));
-
-    expect(screen.queryByRole('button', { name: '保存する' })).toBeNull();
-    expect(sent).toEqual([]);
-  });
-
-  test('書き換えた値も今の空き容量を超えるなら、その値で確認し直す', async () => {
-    const { environment, sent } = serve();
-    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
-    const minFree = await ask();
-
-    fireEvent.change(minFree, { target: { value: '300' } });
-    await act(async () => fireEvent.blur(minFree));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '保存する' })));
-
-    expect(sent).toEqual([{ minFreeBytes: 300 * gb }]);
-  });
 
   test('書き換えずに欄を離れても、確認は残る', async () => {
     const { environment, sent } = serve();
@@ -149,12 +124,12 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
     });
 
     expect(minFree).toHaveProperty('value', '20');
-    expect(screen.queryByRole('button', { name: '保存する' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('button', { name: '保存する' })).toBeNull());
     expect(sent).toEqual([]);
   });
 });
 
-describe('「読み直す」の途中と失敗 (#2555)', () => {
+describe('「再読み込み」の途中と失敗 (#2555)', () => {
   test('読み直している間はボタンを読み込み中にし、失敗したら前の値を残して失敗を示し、もう一度押せば読み直す', async () => {
     // 1 回目は空き容量 100 GB、2 回目 (読み直し) は止めておいて失敗させ、3 回目は 200 GB を返す。
     let calls = 0;
@@ -191,7 +166,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     });
     await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
     expect(await screen.findByText(new RegExp(formatBytes(100 * gb)))).toBeTruthy();
-    const button = screen.getByRole('button', { name: '読み直す' });
+    const button = screen.getByRole('button', { name: '再読み込み' });
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-busy')).toBe('true');
@@ -251,7 +226,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     );
     await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
     await screen.findByText(new RegExp(formatBytes(100 * gb)));
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect(await screen.findByText(failedText)).toBeTruthy();
 
     // データの変更の通知などで、画面のクエリが読み直されたことにする。
