@@ -4,6 +4,7 @@ import '@fontsource/m-plus-rounded-1c/500.css';
 import '@fontsource/m-plus-rounded-1c/700.css';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
+import './futon/fallbackFont.css';
 import './futon/global.css';
 import './i18n';
 

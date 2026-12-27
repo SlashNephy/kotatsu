@@ -1,4 +1,4 @@
-import { Group, Loader, NumberInput } from '@mantine/core';
+import { NumberInput, SimpleGrid, Skeleton } from '@mantine/core';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
@@ -23,7 +23,7 @@ type Props = {
 // 既定値を読む間は、ここだけを待たせ、まわりのフォームの入力を失わないようにする。
 export function MarginFields(props: Props) {
   return (
-    <Suspense fallback={<Loader size="xs" />}>
+    <Suspense fallback={<Skeleton h={84} />}>
       <Fields {...props} />
     </Suspense>
   );
@@ -64,7 +64,6 @@ function Fields({ start, end, onChange, disabled = false, rule }: Props) {
             : t('margins.description', { seconds: fallback })
         }
         placeholder={t('margins.placeholder', { seconds: fallback })}
-        maw={240}
         value={value ?? ''}
         onChange={(next) => set(typeof next === 'number' ? next : null)}
         min={0}
@@ -78,13 +77,13 @@ function Fields({ start, end, onChange, disabled = false, rule }: Props) {
   };
 
   return (
-    <Group align="flex-start" gap="md">
+    <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="md">
       {field(t('margins.start'), start, defaults.startMarginSeconds, rule?.start, (value) =>
         onChange({ start: value, end }),
       )}
       {field(t('margins.end'), end, defaults.endMarginSeconds, rule?.end, (value) =>
         onChange({ start, end: value }),
       )}
-    </Group>
+    </SimpleGrid>
   );
 }

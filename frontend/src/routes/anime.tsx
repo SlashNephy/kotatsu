@@ -1,5 +1,4 @@
 import {
-  Alert,
   Anchor,
   Checkbox,
   Group,
@@ -8,7 +7,6 @@ import {
   SegmentedControl,
   Select,
   Stack,
-  Text,
   Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -28,7 +26,7 @@ import {
 } from '../anime/status';
 import { useStreamingServices, streamingServices } from '../anime/streaming';
 import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
-import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/anime')({
   // 既定の値 (見てる、絞り込まない) は、URL に載せない。
@@ -60,15 +58,12 @@ function AnimePage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('anime.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('anime.description')}{' '}
-        <Anchor
-          size="sm"
-          renderRoot={(props) => <Link {...props} to="/reservations" search={{ wishlist: true }} />}
-        >
-          {t('anime.openWishlist')}
-        </Anchor>
-      </Text>
+      <Anchor
+        size="sm"
+        renderRoot={(props) => <Link {...props} to="/reservations" search={{ wishlist: true }} />}
+      >
+        {t('anime.openWishlist')}
+      </Anchor>
       <Group gap="sm" align="flex-end">
         <SegmentedControl
           size="xs"
@@ -152,17 +147,9 @@ function AnimePage() {
         />
       </Group>
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('anime.loadError')}</Alert>
-          )
-        }
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('anime.loadError')} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <AnimeLibrary filters={filters} streaming={streaming} />

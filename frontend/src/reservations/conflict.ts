@@ -29,6 +29,47 @@ export function withDisabled(drafts: Drafts, id: string, disabled: boolean): Dra
   return replace(drafts, id, disabled ? { ...rest, disabled: true } : rest);
 }
 
+// Ranked は、優先度を比較する予約 1 件。saved は、保存してある優先度。
+export type Ranked = { readonly id: string; readonly saved: number; readonly recording: boolean };
+
+// minPriority と maxPriority は、予約の優先度の範囲 (設計書 4.7)。
+const minPriority = -10;
+const maxPriority = 10;
+
+// withPreferred は、予約 id の優先度を、entries のほかの予約のどれよりも高くした下書きを返す (設計書 4.5)。
+// 既に最も高ければ、drafts をそのまま返す。ほかの予約が上限にあるときは、その予約の順を保ったまま、要る分だけ下げる。
+// 録画中の予約はチューナーを譲らず、無効にした予約は割り当てないので、どちらとも比較しない。
+export function withPreferred(drafts: Drafts, entries: readonly Ranked[], id: string): Drafts {
+  const target = entries.find((entry) => entry.id === id);
+  if (target === undefined) {
+    return drafts;
+  }
+  const priorityOf = (entry: Ranked) => drafts[entry.id]?.priority ?? entry.saved;
+  const rivals = entries.filter(
+    (entry) => entry.id !== id && !entry.recording && drafts[entry.id]?.disabled !== true,
+  );
+  const highest = Math.max(...rivals.map(priorityOf));
+  if (priorityOf(target) > highest) {
+    return drafts;
+  }
+
+  let next = withPriority(drafts, id, Math.min(highest + 1, maxPriority), target.saved);
+  // 上限の予約があれば、優先度の高い順に 1 つ下の空きへ詰める。空きに収まったら、それより低い予約は変えない。
+  let limit = maxPriority - 1;
+  for (const priority of [...new Set(rivals.map(priorityOf))].sort((a, b) => b - a)) {
+    const lowered = Math.max(Math.min(priority, limit), minPriority);
+    limit = lowered - 1;
+    if (lowered === priority) {
+      continue;
+    }
+    for (const rival of rivals.filter((entry) => priorityOf(entry) === priority)) {
+      next = withPriority(next, rival.id, lowered, rival.saved);
+    }
+  }
+
+  return next;
+}
+
 function replace(drafts: Drafts, id: string, draft: Draft): Drafts {
   const { [id]: _, ...others } = drafts;
 
@@ -72,15 +113,13 @@ export function axisOf(spans: readonly Span[]): Span | null {
   };
 }
 
-// ticksOf は、axis の中の区切りの時刻を返す。区切りが多すぎないよう、1 時間までの区間では 15 分ごと、4 時間までは 30 分ごと、
-// それより長い区間では 1 時間ごとにする。
+// tickSteps は、時間軸の区切りの間隔の候補。
+const tickSteps = [quarter, 2 * quarter, 4 * quarter, 12 * quarter, 24 * quarter];
+
+// ticksOf は、axis の中の区切りの時刻を返す。狭い画面でも時刻の文字が重ならないよう、6 つまでに分かれる間隔にする。
 export function ticksOf(axis: Span): number[] {
-  const step =
-    axis.end - axis.start > 4 * 3_600_000
-      ? 3_600_000
-      : axis.end - axis.start > 3_600_000
-        ? 30 * 60_000
-        : quarter;
+  const length = axis.end - axis.start;
+  const step = tickSteps.find((candidate) => length / candidate <= 6) ?? 96 * quarter;
   const ticks: number[] = [];
   for (let t = Math.ceil(axis.start / step) * step; t <= axis.end; t += step) {
     ticks.push(t);
@@ -111,33 +150,23 @@ export function cutParts(full: Span, planned: Span): Span[] {
   return parts.filter((p) => p.end > p.start);
 }
 
-// stackRows は、同じ行 (チューナー) に置く区間を重ならないよう縦にずらし、区間ごとの位置の番号と、位置の数を返す。
-// 同じチャンネルで 1 本のチューナーを共有する予約は、時間が重なっても同じチューナーに置かれる。
-export function stackRows(spans: readonly Span[]): { rows: number[]; count: number } {
-  const order = spans
-    .map((_, i) => i)
-    .sort((a, b) => (spans[a]?.start ?? 0) - (spans[b]?.start ?? 0));
-  const ends: number[] = [];
-  const rows: number[] = spans.map(() => 0);
-  for (const i of order) {
-    const span = spans[i];
-    if (span === undefined) {
-      continue;
+// overlapPeak は、target の中で spans が最も多く重なる時間帯と、そこで重なる区間の番号を返す。同じ数なら、早い時間帯を返す。
+export function overlapPeak(
+  target: Span,
+  spans: readonly Span[],
+): { span: Span; members: number[] } {
+  const inside = spans
+    .flatMap((span) => [span.start, span.end])
+    .filter((time) => time > target.start && time < target.end);
+  const edges = [...new Set([target.start, ...inside, target.end])].sort((a, b) => a - b);
+  let peak: { span: Span; members: number[] } = { span: target, members: [] };
+  for (const [i, start] of edges.slice(0, -1).entries()) {
+    const end = edges[i + 1] ?? target.end;
+    const members = spans.flatMap((span, n) => (span.start < end && start < span.end ? [n] : []));
+    if (members.length > peak.members.length) {
+      peak = { span: { start, end }, members };
     }
-    let row = ends.findIndex((end) => end <= span.start);
-    if (row === -1) {
-      row = ends.length;
-      ends.push(span.end);
-    } else {
-      ends[row] = span.end;
-    }
-    rows[i] = row;
   }
 
-  return { rows, count: Math.max(ends.length, 1) };
-}
-
-// severity は、割り当ての状態の悪さ。録画が欠ける見込みが大きいほど大きい。
-export function severity(state: string): number {
-  return state === 'CONFLICT' ? 2 : state === 'PARTIAL' ? 1 : 0;
+  return peak;
 }

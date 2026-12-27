@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Card, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Card, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { CopyCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -7,11 +7,19 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, ProgramTitle, zonedFormat } from '../futon';
+import {
+  EmptyState,
+  ProgramTitle,
+  zonedFormat,
+  clearActionNotice,
+  notifyActionFailed,
+  DateText,
+} from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import type { SkippedDuplicateListQuery } from './__generated__/SkippedDuplicateListQuery.graphql';
 import type { SkippedDuplicateListReserveMutation } from './__generated__/SkippedDuplicateListReserveMutation.graphql';
+import { ReserveButton } from './ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -91,18 +99,17 @@ export function SkippedDuplicateList() {
       }
     }
   `);
-  const [failed, setFailed] = useState(false);
   const [reservingId, setReservingId] = useState<string | null>(null);
 
   const onReserve = (programId: string) => {
-    setFailed(false);
+    clearActionNotice();
     setReservingId(programId);
     reserve({
       variables: { program: programId },
       onCompleted: (_, errors) => {
         setReservingId(null);
         if (errors != null && errors.length > 0) {
-          setFailed(true);
+          notifyActionFailed(t('reservations.skipped.reserveError'));
 
           return;
         }
@@ -111,7 +118,7 @@ export function SkippedDuplicateList() {
       },
       onError: () => {
         setReservingId(null);
-        setFailed(true);
+        notifyActionFailed(t('reservations.skipped.reserveError'));
       },
     });
   };
@@ -121,11 +128,6 @@ export function SkippedDuplicateList() {
       <Text size="xs" c="dimmed">
         {t('reservations.skipped.description')}
       </Text>
-      {failed && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(false)}>
-          {t('reservations.skipped.reserveError')}
-        </Alert>
-      )}
       {data.skippedDuplicates.length === 0 ? (
         <EmptyState icon={CopyCheck} title={t('reservations.skipped.empty')} />
       ) : (
@@ -186,12 +188,12 @@ export function SkippedDuplicateList() {
                       </Anchor>
                     </Text>
                     <Group gap="xs">
-                      <Text size="xs" c="dimmed">
+                      <DateText range>
                         {t('range', {
                           from: dateTimeFormat.format(start),
                           to: timeFormat.format(Date.parse(program.endAt)),
                         })}
-                      </Text>
+                      </DateText>
                       <Text size="xs">
                         <ServiceLabel
                           name={program.service.name}
@@ -256,16 +258,12 @@ export function SkippedDuplicateList() {
                       ))}
                     </Group>
                   </Stack>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    flex="none"
+                  <ReserveButton
+                    name={program.name}
                     loading={reserving && reservingId === program.id}
                     disabled={reserving && reservingId !== program.id}
                     onClick={() => onReserve(program.id)}
-                  >
-                    {t('reservations.skipped.reserve')}
-                  </Button>
+                  />
                 </Group>
               </Card>
             );

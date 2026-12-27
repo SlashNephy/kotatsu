@@ -99,7 +99,7 @@ describe('FindPage', () => {
     expect(
       (
         screen.getByRole('textbox', {
-          name: '番組、録画、ライブラリ、予約、ルールを探す',
+          name: '番組、録画、ライブラリ、予約、ルールを検索',
         }) as HTMLInputElement
       ).value,
     ).toBe('こたつ探偵');

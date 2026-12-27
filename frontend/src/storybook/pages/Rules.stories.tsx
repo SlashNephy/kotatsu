@@ -4,6 +4,7 @@ import { userEvent, within } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { GraphQLRequestError } from '../../relay/environment';
 import { asViewer, call, merge, withStorage } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, holdAll, PageStory } from '../PageStory';
 
 // ルールの一覧 (/rules) の画面 (#2056)。ルールの状態 (無効、有効期間の外)、グループの見出しと操作、探す語と絞り込み、
@@ -82,8 +83,8 @@ async function openGroupMenu(canvasElement: HTMLElement, name: string) {
 // startSelecting は、選ぶのを始め、表示中のルールをすべて選ぶ。
 async function startSelecting(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
-  await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
-  await userEvent.click(canvas.getByRole('button', { name: /^表示中の\d+件を選ぶ$/ }));
+  await userEvent.click(await canvas.findByRole('button', { name: '選択' }));
+  await userEvent.click(canvas.getByRole('button', { name: /^表示中の\d+件を選択$/ }));
 }
 
 export const Default: Story = {};
@@ -165,7 +166,7 @@ export const GroupRenameInvalid: Story = {
   args: { overrides: withGroups },
   play: async ({ canvasElement }) => {
     await openGroupMenu(canvasElement, 'アニメ');
-    await userEvent.click(await body.findByRole('menuitem', { name: '名前を変える' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: '名前を変更' }));
     const name = await body.findByRole('textbox', { name: 'グループの名前' });
     await userEvent.clear(name);
     await userEvent.type(name, 'ドラマ{Enter}');
@@ -177,7 +178,7 @@ export const GroupRenameError: Story = {
   args: { overrides: merge(withGroups, () => ({ renameRuleGroup: failing() })) },
   play: async ({ canvasElement }) => {
     await openGroupMenu(canvasElement, 'アニメ');
-    await userEvent.click(await body.findByRole('menuitem', { name: '名前を変える' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: '名前を変更' }));
     await userEvent.type(await body.findByRole('textbox', { name: 'グループの名前' }), '2{Enter}');
   },
 };
@@ -196,14 +197,14 @@ export const GroupReorderError: Story = {
   args: { overrides: merge(withGroups, () => ({ reorderRuleGroups: failing() })) },
   play: async ({ canvasElement }) => {
     await openGroupMenu(canvasElement, 'アニメ');
-    await userEvent.click(await body.findByRole('menuitem', { name: '下へ移す' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: '下へ移動' }));
   },
 };
 
 // 空のグループを作るダイアログ。
 export const CreateGroup: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'グループを作る' }));
+    await chooseInMenu(canvas, 'ルールの操作', 'グループを作成');
   },
 };
 
@@ -211,7 +212,7 @@ export const CreateGroup: Story = {
 export const CreateGroupInvalid: Story = {
   args: { overrides: withGroups },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'グループを作る' }));
+    await chooseInMenu(canvas, 'ルールの操作', 'グループを作成');
     await userEvent.type(
       await body.findByRole('textbox', { name: 'グループの名前' }),
       'アニメ{Enter}',
@@ -219,7 +220,7 @@ export const CreateGroupInvalid: Story = {
   },
 };
 
-// まとめて操作するルールを選んでいるとき。表示中のルールをすべて選んだので、選ぶボタンは「外す」になる。
+// まとめて操作するルールを選んでいるとき。表示中のルールをすべて選んだので、選ぶボタンは「表示中の選択を解除」になる。
 export const Selecting: Story = {
   args: { overrides: withGroups },
   play: async ({ canvasElement }) => startSelecting(canvasElement),
@@ -230,7 +231,7 @@ export const BulkResult: Story = {
   args: { overrides: { setRulesEnabled: () => ({ processed: 1, skipped: 1 }) } },
   play: async ({ canvasElement, canvas }) => {
     await startSelecting(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: /^選んだ\d+件を無効にする$/ }));
+    await userEvent.click(canvas.getByRole('button', { name: /^選択した\d+件を無効にする$/ }));
   },
 };
 
@@ -239,7 +240,7 @@ export const BulkError: Story = {
   args: { overrides: { setRulesEnabled: failing() } },
   play: async ({ canvasElement, canvas }) => {
     await startSelecting(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: /^選んだ\d+件を有効にする$/ }));
+    await userEvent.click(canvas.getByRole('button', { name: /^選択した\d+件を有効にする$/ }));
   },
 };
 
@@ -247,7 +248,7 @@ export const BulkError: Story = {
 export const BulkDeleteConfirm: Story = {
   play: async ({ canvasElement, canvas }) => {
     await startSelecting(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: /^選んだ\d+件を削除$/ }));
+    await userEvent.click(canvas.getByRole('button', { name: /^選択した\d+件を削除$/ }));
   },
 };
 
@@ -256,8 +257,8 @@ export const MoveToNewGroup: Story = {
   args: { overrides: withGroups },
   play: async ({ canvasElement, canvas }) => {
     await startSelecting(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: /^選んだ\d+件をグループへ移す$/ }));
-    await userEvent.click(await body.findByRole('combobox', { name: '移す先' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^選択した\d+件をグループへ移動$/ }));
+    await userEvent.click(await body.findByRole('combobox', { name: '移動先' }));
     await userEvent.click(await body.findByRole('option', { name: '新しいグループ…' }));
   },
 };
@@ -267,8 +268,8 @@ export const MoveNewGroupInvalid: Story = {
   args: { overrides: withGroups },
   play: async ({ canvasElement, canvas }) => {
     await startSelecting(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: /^選んだ\d+件をグループへ移す$/ }));
-    await userEvent.click(await body.findByRole('combobox', { name: '移す先' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^選択した\d+件をグループへ移動$/ }));
+    await userEvent.click(await body.findByRole('combobox', { name: '移動先' }));
     await userEvent.click(await body.findByRole('option', { name: '新しいグループ…' }));
     await userEvent.type(
       await body.findByRole('textbox', { name: '新しいグループの名前' }),
