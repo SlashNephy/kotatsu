@@ -80,6 +80,15 @@ func newOIDCFixture(t *testing.T, autoCreate auth.OIDCAutoCreate) *oidcFixture {
 func (f *oidcFixture) login(t *testing.T, change func(t *testing.T, f *oidcFixture, token *string, callback *auth.OIDCCallback)) (*auth.LoginResult, error) {
 	t.Helper()
 
+	return f.loginWith(t, f.db, change)
+}
+
+// loginWith は login と同じくログインし、完了させるときだけ db を使う。
+func (f *oidcFixture) loginWith(
+	t *testing.T, db auth.Database, change func(t *testing.T, f *oidcFixture, token *string, callback *auth.OIDCCallback),
+) (*auth.LoginResult, error) {
+	t.Helper()
+
 	login, err := f.oidc.Begin(t.Context(), f.db, f.client)
 	require.NoError(t, err)
 	redirect, err := f.idp.Authorize(login.AuthorizationURL)
@@ -93,7 +102,7 @@ func (f *oidcFixture) login(t *testing.T, change func(t *testing.T, f *oidcFixtu
 		change(t, f, &token, callback)
 	}
 
-	return f.oidc.Complete(t.Context(), f.db, token, callback, f.client)
+	return f.oidc.Complete(t.Context(), db, token, callback, f.client)
 }
 
 func (f *oidcFixture) count(t *testing.T, query string, args ...any) int {
