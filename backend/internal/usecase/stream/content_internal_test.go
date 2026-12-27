@@ -404,6 +404,56 @@ func TestRecordingSnapshot(t *testing.T) {
 		})
 	}
 
+	t.Run("何も書かれないまま消えたセグメントの後ろも読む", func(t *testing.T) {
+		t.Parallel()
+
+		first, _ := testSegment(t, 0, origin, true)
+		second, _ := testSegment(t, framesPerSegment, origin.Add(time.Minute), true)
+		vanished := func() *segment {
+			seg, _ := testSegment(t, 0, origin, false)
+			seg.opener = missing
+
+			return seg
+		}
+		segments := []*segment{vanished(), first, vanished(), second}
+		r := &Recording{streamer: newStreamer(nil, 0), timeline: nil, InProgress: true, segments: segments, skip: 0}
+		c, err := r.Snapshot(t.Context())
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = c.Close() })
+		got, err := io.ReadAll(c)
+		require.NoError(t, err)
+		assert.Equal(t, []int{0, 1, 2, 3, 4, 5, 6, 7}, tagsOf(got))
+	})
+
+	// 引き継ぎで、前の mikan がまだ書いている間に、次のセグメントが 3 つ目の I フレームから重なる。
+	overlaps := []struct {
+		name    string
+		written int
+		want    []int
+	}{
+		{name: "重なる位置まで書いていなければ、次のセグメントをつながない", written: 1, want: []int{0}},
+		{name: "重なる位置まで書いていれば、そこで切って次のセグメントをつなぐ", written: 3, want: []int{0, 1, 2, 3, 4, 5}},
+	}
+	for _, tt := range overlaps {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, data1 := testSegment(t, 0, origin, true)
+			second, data2 := testSegment(t, 2, origin.Add(time.Second), true)
+			growing(first)
+			written(first, data1, tt.written*packet)
+			growing(second)
+			written(second, data2, len(data2))
+			r := &Recording{streamer: newStreamer(nil, 0), timeline: nil, InProgress: true, segments: []*segment{first, second}, skip: 0}
+			c, err := r.Snapshot(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = c.Close() })
+			got, err := io.ReadAll(c)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, tagsOf(got))
+		})
+	}
+
 	t.Run("書いたはずのファイルがなければ、エラーを返す", func(t *testing.T) {
 		t.Parallel()
 

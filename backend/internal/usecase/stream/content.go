@@ -60,11 +60,11 @@ func (r *Recording) Content(ctx context.Context) (*Content, error) {
 func (r *Recording) Snapshot(ctx context.Context) (*Content, error) {
 	pieces, _ := plan(r.segments, 0)
 	c := &Content{parts: make([]*contentPart, 0, len(pieces)*2), size: 0, offset: 0}
-	for i, p := range withoutUnstarted(pieces) {
-		settled, err := c.add(ctx, r.streamer, p, i > 0)
+	for _, p := range withoutUnstarted(pieces) {
+		settled, err := c.add(ctx, r.streamer, p, len(c.parts) > 0)
 		if errors.Is(err, os.ErrNotExist) && p.segment.size <= 0 && len(p.segment.index) == 0 {
-			// 何も書かれなかったセグメントのファイルは、mikan が閉じるときに消す。
-			break
+			// 何も書かれなかったセグメントのファイルは、mikan が閉じるときに消す。その後のセグメントから読む。
+			continue
 		}
 		if err != nil {
 			_ = c.Close()

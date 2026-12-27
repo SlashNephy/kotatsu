@@ -533,6 +533,13 @@ func TestRecordingHandlerServesRangesInProgress(t *testing.T) {
 		}
 	}
 
+	// 開始位置を指定した要求には、Range があっても、その位置から流す。録画中の録画は、Range があっても保存させない。
+	started, header := f.requestRange(t, http.MethodHead, path+"?start=0", "bytes=0-15")
+	assert.Equal(t, http.StatusOK, started.status)
+	assert.Equal(t, "0.000", header.Get(streamapi.StartHeader))
+	download, _ := f.requestRange(t, http.MethodGet, path+downloadQuery, "bytes=0-15")
+	assert.Equal(t, http.StatusConflict, download.status)
+
 	// ファイルが伸びたら、前の末尾の続きを読める。
 	require.NoError(t, os.WriteFile(file, data, 0o600))
 	rest, _ := f.requestRange(t, http.MethodGet, path, fmt.Sprintf("bytes=%d-", total))
