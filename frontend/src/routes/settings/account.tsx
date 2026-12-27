@@ -1,4 +1,5 @@
 import {
+  Menu,
   Alert,
   Anchor,
   Button,
@@ -10,6 +11,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { SlidersHorizontal, Clapperboard, Unlink } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,15 +24,19 @@ import {
 } from '../../animeRecords/destinations';
 import { useRecordOnDevice } from '../../animeRecords/recordOnDevice';
 import { useDataChanges } from '../../changes/DataChanges';
-import { DramaRecords } from '../../drama/DramaRecords';
+import { DramaRecords, FirstDramaRecords } from '../../drama/DramaRecords';
 import {
   ErrorBoundary,
   PageLoader,
+  StartLoading,
   useDocumentTitle,
   zonedFormat,
   PageBreadcrumbs,
+  CardTitle,
+  MoreMenu,
+  useConfirm,
+  SubTitle,
 } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { useSaveNotice } from '../../settings/saveNotice';
@@ -43,6 +49,7 @@ import type {
   AnimeRecordSettingsInput,
   accountSettingsMutation,
 } from './__generated__/accountSettingsMutation.graphql';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type AccountSearch = {
   // connected は、記録先と連携して戻ってきたときの記録先 (#927)。simkl は、見たドラマの記録先 (#1649)。
@@ -97,29 +104,19 @@ function AccountPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.account.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
-        <Suspense fallback={<PageLoader />}>
+      {/* スピナーを 2 つ並べないよう、アニメとドラマをまとめて待つ。 */}
+      <Suspense fallback={<PageLoader />}>
+        <StartLoading>
+          <FirstDramaRecords />
+        </StartLoading>
+        <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
           <AnimeRecords />
-        </Suspense>
-      </ErrorBoundary>
-      {/* ドラマの記録 (#1649) を読めなくても、アニメの記録の設定は出し続ける。 */}
-      <ErrorBoundary fallback={() => <Alert color="amber">{t('viewer.error')}</Alert>}>
-        <Suspense fallback={<PageLoader />}>
+        </ErrorBoundary>
+        {/* ドラマの記録 (#1649) を読めなくても、アニメの記録の設定は出し続ける。 */}
+        <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
           <DramaRecordsSection />
-        </Suspense>
-      </ErrorBoundary>
+        </ErrorBoundary>
+      </Suspense>
     </Stack>
   );
 }
@@ -161,6 +158,7 @@ const query = graphql`
 
 function AnimeRecords() {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const environment = useRelayEnvironment();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -252,6 +250,7 @@ function AnimeRecords() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Text size="sm" c="dimmed">
         {t('animeRecords.description')}
       </Text>
@@ -270,11 +269,6 @@ function AnimeRecords() {
           {t(`animeRecords.callbackErrors.${callbackError}`)}
         </Alert>
       )}
-      {search.connected !== undefined && search.connected !== 'simkl' && (
-        <Alert color="teal" role="status" withCloseButton onClose={clearSearch}>
-          {t('animeRecords.connected', { name: destinationNames[search.connected] })}
-        </Alert>
-      )}
       {settings.destinations.map((status) => {
         const name: AnimeRecordDestinationName =
           status.destination === 'ANNICT' ? 'annict' : 'anilist';
@@ -283,19 +277,26 @@ function AnimeRecords() {
           <Card key={status.destination} withBorder>
             <Stack gap="xs">
               <Group justify="space-between" wrap="wrap">
-                <Title order={3} size="h5">
-                  {destinationNames[name]}
-                </Title>
+                <CardTitle icon={Clapperboard}>{destinationNames[name]}</CardTitle>
                 {status.connection != null ? (
-                  <Button
-                    variant="default"
-                    size="xs"
-                    color="red"
-                    disabled={running}
-                    onClick={() => disconnect(name)}
-                  >
-                    {t('animeRecords.disconnect')}
-                  </Button>
+                  <MoreMenu name={destinationNames[name]} disabled={running}>
+                    <Menu.Item
+                      color="red"
+                      leftSection={<Unlink size={16} aria-hidden />}
+                      onClick={() =>
+                        confirm({
+                          title: t('animeRecords.disconnect'),
+                          message: t('animeRecords.disconnectConfirm', {
+                            name: destinationNames[name],
+                          }),
+                          confirmLabel: t('animeRecords.disconnect'),
+                          onConfirm: () => disconnect(name),
+                        })
+                      }
+                    >
+                      {t('animeRecords.disconnect')}
+                    </Menu.Item>
+                  </MoreMenu>
                 ) : (
                   <Button
                     size="xs"
@@ -306,6 +307,11 @@ function AnimeRecords() {
                   </Button>
                 )}
               </Group>
+              {search.connected === name && (
+                <Alert color="teal" role="status" withCloseButton onClose={clearSearch}>
+                  {t('animeRecords.connected', { name: destinationNames[name] })}
+                </Alert>
+              )}
               {status.connection != null ? (
                 <Text size="sm">
                   {t('animeRecords.connectedAs', {
@@ -423,9 +429,7 @@ function RecordSettings({
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('animeRecords.settingsTitle')}
-        </Title>
+        <CardTitle icon={SlidersHorizontal}>{t('animeRecords.settingsTitle')}</CardTitle>
         <AutoSaveNumberInput
           label={t('animeRecords.threshold')}
           description={t('animeRecords.thresholdHelp')}
@@ -433,13 +437,10 @@ function RecordSettings({
           max={100}
           allowDecimal={false}
           suffix="%"
-          styles={{ wrapper: { maxWidth: 240 } }}
           value={initial.thresholdPercent}
           onSave={(thresholdPercent) => change({ thresholdPercent })}
         />
-        <Text size="sm" fw={500}>
-          {t('animeRecords.statusTitle')}
-        </Text>
+        <SubTitle>{t('animeRecords.statusTitle')}</SubTitle>
         <Checkbox
           label={t('animeRecords.watchingOnFirst')}
           checked={input.watchingOnFirst}
@@ -457,9 +458,7 @@ function RecordSettings({
           onChange={(event) => void change({ watchedOnLast: event.currentTarget.checked })}
         />
         {/* 見たいリストの作品の放送を、視聴予約で通知する (#1234)。 */}
-        <Text size="sm" fw={500}>
-          {t('animeRecords.notifyTitle')}
-        </Text>
+        <SubTitle>{t('animeRecords.notifyTitle')}</SubTitle>
         <Checkbox
           label={t('animeRecords.notifyWishlist')}
           description={t('animeRecords.notifyWishlistHelp')}

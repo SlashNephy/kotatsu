@@ -353,7 +353,7 @@ func (q *Queries) ListOtherAnimeBroadcasts(ctx context.Context, recordingID uuid
 	}
 	for _, row := range rows {
 		broadcasts = append(broadcasts, &domain.OtherAnimeBroadcast{
-			PID: row.Pid, StartAt: row.StartAt, EndAt: row.EndAt, OffsetSeconds: row.OffsetSeconds, JikkyoChannelID: row.JikkyoChannelID,
+			PID: row.Pid, StartAt: row.StartAt, EndAt: row.EndAt, JikkyoChannelID: row.JikkyoChannelID,
 		})
 	}
 

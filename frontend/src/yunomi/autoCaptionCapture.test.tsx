@@ -16,7 +16,7 @@ const measure = (text: string, fontSize: number) => length(text) * fontSize;
 
 describe('autoCaptionLayout', () => {
   test('枠の幅に収まらない文は、文字の単位で折り返す', () => {
-    // 文字は 10px。帯の幅の上限は 86% の 860px で、文に使える幅は 860 - 左右の余白 14 - マーク 28.95 - 間 6 = 811.05px。
+    // 文字は 10px。帯の幅の上限は 86% の 860px で、文に使える幅は 860 - 左右の余白 14 - マーク 22 - 間 6 = 818px。
     const layout = autoCaptionLayout(
       { badge: '自動生成', text: 'あ'.repeat(100) },
       { width: 1000, height: 600, fontSize: 10, scale: 1 },
@@ -39,11 +39,11 @@ describe('autoCaptionLayout', () => {
   test('サロゲートペアの文字と、肌の色を付けた絵文字を分けずに数える', () => {
     const layout = autoCaptionLayout(
       { badge: '', text: '𠮷👋🏽'.repeat(3) },
-      { width: 70, height: 600, fontSize: 10, scale: 1 },
+      { width: 60, height: 600, fontSize: 10, scale: 1 },
       measure,
     );
 
-    // 帯の幅の上限は 60.2px で、文に使える幅は 60.2 - 左右の余白 14 - 空のマーク 6.95 - 間 6 = 33.25px の 3 文字。
+    // 帯の幅の上限は 51.6px で、文に使える幅は 51.6 - 左右の余白 14 - 空のマーク 0 - 間 6 = 31.6px の 3 文字。
     expect(layout.lines).toEqual(['𠮷👋🏽𠮷', '👋🏽𠮷👋🏽']);
   });
 
@@ -55,13 +55,13 @@ describe('autoCaptionLayout', () => {
       measure,
     );
 
-    // マークは 11px の文字で、幅は 22 + 左右の余白 9.9 + 枠 4、高さは 15.95 + 上下の余白 2.2 + 枠 4。
-    expect(layout.badge.width).toBeCloseTo(35.9);
-    expect(layout.badge.height).toBeCloseTo(22.15);
+    // マークは 11px の文字で、幅は 2 文字の 22、高さは 1 行の 15.95。
+    expect(layout.badge.width).toBeCloseTo(22);
+    expect(layout.badge.height).toBeCloseTo(15.95);
     // 帯の幅は、左右の余白 28 + マーク + 間 12 + 文 100。高さは、上下の余白 14 + 1 行 29。
-    expect(layout.box.width).toBeCloseTo(175.9);
+    expect(layout.box.width).toBeCloseTo(162);
     expect(layout.box.height).toBeCloseTo(43);
-    expect(layout.box.x).toBeCloseTo((1920 - 175.9) / 2);
+    expect(layout.box.x).toBeCloseTo((1920 - 162) / 2);
     expect(layout.box.y).toBeCloseTo(1080 - 96 - 43);
   });
 });

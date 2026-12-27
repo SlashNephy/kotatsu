@@ -115,13 +115,13 @@ export const NoProgram: Story = {
   },
 };
 
-// openMoreActions は、番組名の横の「そのほかの操作」のメニューを開く。番組の詳細、外部プレイヤー、タイムシフトの項目の出し分けを見る。
+// openMoreActions は、番組名の横の「視聴のほかの操作」のメニューを開く。番組の詳細、外部プレイヤー、タイムシフトの項目の出し分けを見る。
 const openMoreActions: Story['play'] = async ({ canvas }) => {
-  await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
+  await userEvent.click(await canvas.findByRole('button', { name: '視聴のほかの操作' }));
   await within(document.body).findByRole('menu');
 };
 
-// そのほかの操作のメニュー (番組の詳細と外部プレイヤーの項目)。
+// 視聴のほかの操作のメニュー (番組の詳細と外部プレイヤーの項目)。
 export const MoreActions: Story = { play: openMoreActions };
 
 // 番組がないときのメニュー (番組の詳細の項目を出さない)。

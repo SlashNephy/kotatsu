@@ -383,6 +383,76 @@ func TestRemoveDoesNotFollowSymlinksOutOfThePool(t *testing.T) {
 	}
 }
 
+// TestRemoveKeepsLinkedDirectories は、録画のあったディレクトリがプールの中を指すシンボリックリンクなら、リンクを消さないことを確認する (#3281)。
+// リンクの先に残った録画を、リンクを通したパスで開けなくなるため。
+func TestRemoveKeepsLinkedDirectories(t *testing.T) {
+	t.Parallel()
+
+	const target, link = "disk2", "link"
+	tests := []struct {
+		name string
+		// link は、target を指すリンク。files は、置く録画ファイル。そのうち最初のものを消す。
+		link  string
+		files []string
+		// wantGone は、消えるディレクトリ。
+		wantGone string
+	}{
+		{name: "リンクの先にほかの録画が残る", link: link, files: []string{"link/a.m2ts", "link/b.m2ts"}},
+		{name: "リンクの先が空になる", link: link, files: []string{"link/a.m2ts"}},
+		{name: "リンクの下のディレクトリが空になる", link: link, files: []string{"link/sub/a.m2ts", "link/b.m2ts"}, wantGone: "link/sub"},
+		{name: "リンクがディレクトリの中にある", link: "GR/link", files: []string{"GR/link/a.m2ts"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mount := t.TempDir()
+			linkDirectory(t, mount, target, tt.link)
+			for _, file := range tt.files {
+				require.NoError(t, os.MkdirAll(filepath.Join(mount, filepath.Dir(file)), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(mount, file), []byte("recording"), 0o600))
+			}
+			store := kago.New(map[string]string{poolMain: mount}, nil)
+
+			require.NoError(t, store.Remove(poolMain, tt.files[0], uuid.Nil()))
+
+			assert.NoFileExists(t, filepath.Join(mount, tt.files[0]))
+			assertLinkedDirectory(t, mount, target, tt.link)
+			for _, file := range tt.files[1:] {
+				assert.FileExists(t, filepath.Join(mount, file))
+			}
+			if tt.wantGone != "" {
+				assert.NoDirExists(t, filepath.Join(mount, tt.wantGone))
+			}
+		})
+	}
+}
+
+// linkDirectory は、プール mount の中に、ディレクトリ target と、それを指す相対パスのシンボリックリンク link を作る。
+func linkDirectory(t *testing.T, mount, target, link string) {
+	t.Helper()
+
+	require.NoError(t, os.Mkdir(filepath.Join(mount, target), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(mount, filepath.Dir(link)), 0o755))
+	rel, err := filepath.Rel(filepath.Dir(link), target)
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(rel, filepath.Join(mount, link)))
+}
+
+// assertLinkedDirectory は、プール mount の中の link が、ディレクトリ target を指すシンボリックリンクのままであることを確認する。
+func assertLinkedDirectory(t *testing.T, mount, target, link string) {
+	t.Helper()
+
+	info, err := os.Lstat(filepath.Join(mount, link))
+	require.NoError(t, err)
+	assert.Equal(t, os.ModeSymlink, info.Mode().Type())
+	want, err := os.Stat(filepath.Join(mount, target))
+	require.NoError(t, err)
+	got, err := os.Stat(filepath.Join(mount, link))
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(want, got))
+}
+
 // TestCheckRemovable は、Remove で消せないファイルを、消す前に見分けることを確認する。
 func TestCheckRemovable(t *testing.T) {
 	t.Parallel()
