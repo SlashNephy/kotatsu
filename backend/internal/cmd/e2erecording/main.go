@@ -81,8 +81,6 @@ const (
 	// stateCompleted と stateCompletedWithErrors は、録画を終えたと見なす状態。
 	stateCompleted           = "completed"
 	stateCompletedWithErrors = "completed_with_errors"
-	// statePartial は、一部だけ録れた状態。
-	statePartial = "partial"
 	// stepTimeout は、1 つの段階が済むのを待つ時間の上限。
 	stepTimeout = time.Minute
 	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。担当の行を書くのは予定の開始の 2 分前からなので、
