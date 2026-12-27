@@ -27,7 +27,7 @@ const environment = () =>
 
 describe('同じルールで録った録画の一覧', () => {
   test.each<{ name: string; search: RecordingListSearch | undefined }>([
-    { name: '絞り込んだ一覧から開いた', search: { rule: 'Rule:1', order: 'oldest' } },
+    { name: '絞り込んだ一覧から開いた', search: { rule: 'Rule:1', from: '2026-11-01' } },
     { name: '一覧から開いていない', search: undefined },
   ])('$name 再生からほかの録画へ移っても、元の一覧のクエリを保つ (#2146)', async ({ search }) => {
     const { router } = await renderWithRouter(
