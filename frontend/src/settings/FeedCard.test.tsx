@@ -1,5 +1,6 @@
 import { MantineProvider } from '@mantine/core';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { CalendarDays } from 'lucide-react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import '../i18n';
@@ -14,6 +15,7 @@ function renderCard(urls: string[]) {
   render(
     <MantineProvider env="test">
       <FeedCard
+        icon={CalendarDays}
         title="予約のカレンダー"
         description="説明"
         issuedMessage="発行しました"

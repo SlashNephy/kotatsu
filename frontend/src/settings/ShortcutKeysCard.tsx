@@ -1,16 +1,6 @@
-import {
-  Button,
-  Card,
-  CloseButton,
-  Group,
-  Kbd,
-  Select,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core';
-import { DataTable } from '../futon';
+import { Button, Card, CloseButton, Group, Kbd, Select, Stack, Table, Text } from '@mantine/core';
+import { Keyboard } from 'lucide-react';
+import { DataTable, CardTitle } from '../futon';
 import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,7 +24,7 @@ import { assignKey, eventKey, keysFor, removeKey, useKeymap } from '../yunomi/sh
 import { keyLabels, splitKey } from '../yunomi/ShortcutsHelp';
 
 // ShortcutKeysCard は、プレイヤーのキーの割り当てを変える設定 (#810、設計書 7.5)。端末をまたいで同期する (#1862)。
-// 「キーを足す」を押してから押したキーを、その操作に足す。ほかの操作に割り当てていたキーは、そちらから外す。
+// 「キーを追加」を押してから押したキーを、その操作に足す。ほかの操作に割り当てていたキーは、そちらから外す。
 // 割り当てを変えたら、ほかの設定と同じ形式で通知する (#1740)。
 export function ShortcutKeysCard() {
   const { t } = useTranslation();
@@ -134,9 +124,7 @@ export function ShortcutKeysCard() {
     <Card withBorder>
       <Stack gap="sm">
         <Group gap={6}>
-          <Title order={3} size="h5">
-            {t('settings.shortcutKeys.title')}
-          </Title>
+          <CardTitle icon={Keyboard}>{t('settings.shortcutKeys.title')}</CardTitle>
           {/* 割り当ては端末をまたいで同期する (#1862)。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
           <SyncedMark />
         </Group>
@@ -230,7 +218,6 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
           <Select
             size="xs"
@@ -251,7 +238,6 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
         </Group>
         <Group>

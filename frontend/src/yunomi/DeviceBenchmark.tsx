@@ -1,6 +1,7 @@
 import type { DeinterlaceStats } from '@mpeg2toh264/yadif';
-import { Alert, Button, Card, Modal, Progress, Stack, Table, Text, Title } from '@mantine/core';
-import { CopyField, DataTable } from '../futon';
+import { Gauge } from 'lucide-react';
+import { Alert, Button, Card, Modal, Progress, Stack, Table, Text } from '@mantine/core';
+import { CopyField, DataTable, CardTitle } from '../futon';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -99,7 +100,7 @@ function rendererName(): string | null {
   return name;
 }
 
-// DeviceBenchmark は、「この端末で試す」のカード (#1771、設計書 7.5)。
+// DeviceBenchmark は、「この端末の性能を計測」のカード (#1771、設計書 7.5)。
 // 合成の映像を、経路ごとに短く再生してフレームが間に合うかを計測し、結果のテーブルと、報告に貼れるテキストを出す。
 export function DeviceBenchmark() {
   const { t } = useTranslation();
@@ -266,9 +267,7 @@ export function DeviceBenchmark() {
   return (
     <Card withBorder>
       <Stack gap="xs" align="flex-start">
-        <Title order={3} size="h5">
-          {t('settings.account.benchmark.title')}
-        </Title>
+        <CardTitle icon={Gauge}>{t('settings.account.benchmark.title')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('settings.account.benchmark.help')}
         </Text>
@@ -285,6 +284,8 @@ export function DeviceBenchmark() {
           opened={progress !== null}
           onClose={() => abort.current?.abort()}
           closeOnClickOutside={false}
+          // 閉じると計測を中止するので、× は出さず、中止のボタンだけにする。
+          withCloseButton={false}
           title={t('settings.account.benchmark.title')}
           size="lg"
         >

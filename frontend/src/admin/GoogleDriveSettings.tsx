@@ -1,6 +1,6 @@
 import {
+  Menu,
   Alert,
-  Badge,
   Button,
   Code,
   Group,
@@ -9,10 +9,12 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { HardDrive, Unlink, Link2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { CopyField, zonedFormat } from '../futon';
+import { CopyField, MoreMenu, zonedFormat, useConfirm, SubTitle } from '../futon';
+import { canSaveClientApp } from './clientApp';
 import { GoogleDriveFolders, type SelectedFolder } from './GoogleDriveFolders';
 import { IssueLink, issueUrls } from './IssueLink';
 import { Section } from './Section';
@@ -88,11 +90,13 @@ export function GoogleDriveSettings({
   onRemoveFolder: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const drive = integration.drive ?? null;
   const revokedAt = drive?.revokedAt ?? null;
 
   return (
-    <Section title={t('admin.googleDrive.title')}>
+    <Section icon={HardDrive} title={t('admin.googleDrive.title')}>
+      {modal}
       <Stack gap="md">
         <Text size="sm" c="dimmed">
           {t('admin.googleDrive.help')}
@@ -137,18 +141,8 @@ export function GoogleDriveSettings({
                   })}
             </Text>
             <Group gap="xs">
-              {drive !== null && (
-                <Button
-                  variant="default"
-                  size="xs"
-                  color="red"
-                  disabled={busy}
-                  onClick={onDisconnect}
-                >
-                  {t('admin.googleDrive.disconnect')}
-                </Button>
-              )}
               <Button
+                leftSection={<Link2 size={14} aria-hidden />}
                 size="xs"
                 variant={drive !== null && revokedAt === null ? 'default' : 'filled'}
                 disabled={busy || !integration.configured}
@@ -156,6 +150,24 @@ export function GoogleDriveSettings({
               >
                 {drive === null ? t('admin.googleDrive.connect') : t('admin.googleDrive.reconnect')}
               </Button>
+              {drive !== null && (
+                <MoreMenu name={t('admin.googleDrive.title')} disabled={busy}>
+                  <Menu.Item
+                    color="red"
+                    leftSection={<Unlink size={16} aria-hidden />}
+                    onClick={() =>
+                      confirm({
+                        title: t('admin.googleDrive.disconnect'),
+                        message: t('admin.googleDrive.disconnectConfirm'),
+                        confirmLabel: t('admin.googleDrive.disconnect'),
+                        onConfirm: onDisconnect,
+                      })
+                    }
+                  >
+                    {t('admin.googleDrive.disconnect')}
+                  </Menu.Item>
+                </MoreMenu>
+              )}
             </Group>
           </Group>
         </Stack>
@@ -188,30 +200,38 @@ function GoogleAppForm({
   const { t } = useTranslation();
   const [clientId, setClientId] = useState(integration.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const changed = clientId.trim() !== (integration.clientId ?? '') || clientSecret !== '';
+  const savable = canSaveClientApp(integration, clientId, clientSecret);
+  const { confirm, modal } = useConfirm();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave(
-      clientSecret === ''
-        ? { clientId: clientId.trim() }
-        : { clientId: clientId.trim(), clientSecret },
-      () => setClientSecret(''),
-    );
+    if (!savable || busy) {
+      return;
+    }
+    const save = () =>
+      onSave(
+        clientSecret === ''
+          ? { clientId: clientId.trim() }
+          : { clientId: clientId.trim(), clientSecret },
+        () => setClientSecret(''),
+      );
+    if (clientId.trim() !== '') {
+      save();
+
+      return;
+    }
+    confirm({
+      title: t('admin.integrations.deleteAppTitle'),
+      message: t('admin.googleDrive.deleteAppConfirm'),
+      confirmLabel: t('admin.integrations.deleteApp'),
+      onConfirm: save,
+    });
   };
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {t('admin.googleDrive.clientId')}
-          </Text>
-          <Badge size="sm" variant="light" color={integration.configured ? 'teal' : 'gray'}>
-            {integration.configured
-              ? t('admin.googleDrive.configured')
-              : t('admin.googleDrive.notConfigured')}
-          </Badge>
-        </Group>
+        <SubTitle>{t('admin.googleDrive.clientId')}</SubTitle>
         <IssueLink name="Google Cloud" href={issueUrls.googleClient} />
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
@@ -233,7 +253,7 @@ function GoogleAppForm({
             value={clientId}
             onChange={(event) => setClientId(event.currentTarget.value)}
             autoComplete="off"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
           <PasswordInput
             size="sm"
@@ -242,9 +262,9 @@ function GoogleAppForm({
             value={clientSecret}
             onChange={(event) => setClientSecret(event.currentTarget.value)}
             autoComplete="new-password"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
-          <Button type="submit" size="compact-sm" disabled={!changed || busy}>
+          <Button type="submit" size="compact-sm" disabled={!savable || busy}>
             {t('admin.integrations.register')}
           </Button>
         </Group>

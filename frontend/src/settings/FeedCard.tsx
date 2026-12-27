@@ -1,7 +1,8 @@
-import { Alert, Button, Card, Code, Group, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Card, Code, Group, Stack, Text } from '@mantine/core';
+import { Plus, RefreshCw, Ban, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { CopyField, zonedFormat } from '../futon';
+import { CopyField, zonedFormat, CardTitle, useConfirm } from '../futon';
 
 const dateTimeFormat = zonedFormat({
   year: 'numeric',
@@ -24,6 +25,7 @@ export type IssuedUrl = {
 };
 
 type Props = {
+  icon: LucideIcon;
   title: string;
   description: string;
   // issuedMessage は、発行した直後に URL と一緒に出す説明。
@@ -44,6 +46,7 @@ type Props = {
 // FeedCard は、Cookie を送れないアプリに配信する URL (設計書 9.8) の発行、発行し直し、取り消しのカード。
 // 予約の iCalendar (#1255) と、ライブ視聴の M3U と番組表の XMLTV (#1324) で使う。URL は、発行した直後にだけ出す。
 export function FeedCard({
+  icon,
   title,
   description,
   issuedMessage,
@@ -57,14 +60,14 @@ export function FeedCard({
   onRevoke,
 }: Props) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {title}
-        </Title>
-        <Text size="xs" c="dimmed">
+        <CardTitle icon={icon}>{title}</CardTitle>
+        <Text size="sm" c="dimmed">
           {description}
         </Text>
         {issued !== null && (
@@ -82,7 +85,6 @@ export function FeedCard({
                     value={url}
                     copyLabel={t('settings.account.copy')}
                     copiedLabel={t('settings.account.copied')}
-                    icon
                     button={{ size: 'compact-sm', flex: 'none' }}
                   >
                     <Code miw={0} style={{ overflowWrap: 'anywhere' }}>
@@ -114,12 +116,31 @@ export function FeedCard({
         )}
         <Group gap="xs">
           {disabledMessage === undefined && (
-            <Button size="compact-sm" onClick={onCreate}>
+            <Button
+              leftSection={
+                feed == null ? <Plus size={12} aria-hidden /> : <RefreshCw size={12} aria-hidden />
+              }
+              size="compact-sm"
+              onClick={onCreate}
+            >
               {feed == null ? createLabel : t('settings.account.recreateFeed')}
             </Button>
           )}
           {feed != null && (
-            <Button size="compact-sm" variant="default" color="red" onClick={onRevoke}>
+            <Button
+              leftSection={<Ban size={12} aria-hidden />}
+              size="compact-sm"
+              variant="default"
+              color="red"
+              onClick={() =>
+                confirm({
+                  title: t('settings.account.revokeFeedTitle'),
+                  message: t('settings.account.revokeFeedConfirm', { name: title }),
+                  confirmLabel: t('settings.account.revokeFeed'),
+                  onConfirm: onRevoke,
+                })
+              }
+            >
               {t('settings.account.revokeFeed')}
             </Button>
           )}

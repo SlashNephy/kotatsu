@@ -14,7 +14,6 @@ const meta = {
     value: url,
     copyLabel: 'コピー',
     copiedLabel: 'コピーしました',
-    icon: true,
     children: <Code>{url}</Code>,
   },
 } satisfies Meta<typeof CopyField>;
@@ -40,5 +39,5 @@ export const Failed: Story = {
 // 値を画面に出していない所で、コピーできなかったとき。
 export const FailedWithValue: Story = {
   ...Failed,
-  args: { icon: false, children: undefined, showValueOnFailure: true },
+  args: { children: undefined, showValueOnFailure: true },
 };

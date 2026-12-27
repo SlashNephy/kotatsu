@@ -9,8 +9,6 @@ type Props = {
   value: string;
   copyLabel: string;
   copiedLabel: string;
-  // icon は、ボタンの先頭にアイコンを付けるかどうか。
-  icon?: boolean;
   button?: ButtonProps;
   // showValueOnFailure は、コピーできなかったときに、値も出すかどうか。値のすべてを画面に出していない所で使う。
   showValueOnFailure?: boolean;
@@ -29,7 +27,6 @@ function Field({
   value,
   copyLabel,
   copiedLabel,
-  icon = false,
   button,
   showValueOnFailure = false,
   children,
@@ -37,11 +34,11 @@ function Field({
   const { t } = useTranslation();
   const clipboard = useClipboard({ timeout: 1000 });
   const Icon = clipboard.copied ? Check : Copy;
-  const iconSize = String(button?.size).startsWith('compact-') ? 12 : 14;
+  const iconSize = button?.size === undefined ? 16 : button.size === 'compact-xs' ? 12 : 14;
   const copyButton = (
     <Button
       variant="default"
-      leftSection={icon && <Icon size={iconSize} aria-hidden />}
+      leftSection={<Icon size={iconSize} aria-hidden />}
       {...button}
       onClick={() => clipboard.copy(value)}
     >

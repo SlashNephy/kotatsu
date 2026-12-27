@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"slices"
 )
 
-// maxProbeBytes は、映像の形式を読むのにバッファするエレメンタリーストリームの長さの上限。
-// 最初の I フレームの前には、シーケンスヘッダーか SPS が来るので、これだけあれば足りる。
-const maxProbeBytes = 512 << 10
+// maxVideoHeaderBytes は、シーケンスヘッダーか SPS の先頭から、映像の形式を読めるまでにバッファする長さの上限。
+// どちらもふつうは 1 KB に満たないので、これだけバッファしても終わらなければ、壊れているとみなす。
+const maxVideoHeaderBytes = 64 << 10
 
 // VideoFormat は、映像のシーケンスヘッダーか SPS から読んだ映像の形式 (#1310)。
 type VideoFormat struct {
@@ -39,56 +38,126 @@ var errBitstreamEnd = errors.New("unexpected end of the bitstream")
 // maxPOCCycle は、H.264 の num_ref_frames_in_pic_order_cnt_cycle の上限。
 const maxPOCCycle = 255
 
-// videoFormatProbe は、映像のエレメンタリーストリームの先頭をバッファし、映像の形式を読む。
+// videoFormatProbe は、映像のエレメンタリーストリームからシーケンスヘッダーか SPS を探し、映像の形式を読む。
+// 録画は GOP の途中からも始まるので、最初のシーケンスヘッダーか SPS が来るまで、長さの上限を設けずに探す。
 type videoFormatProbe struct {
-	codec  videoCodec
-	buf    []byte
+	codec videoCodec
+	// started は、PES の始まりを見たかどうか。PES の途中からは読まない。
+	started bool
+	// inHeader は、buf がシーケンスヘッダーか SPS の start code で始まるかどうか。
+	// false なら探している途中で、buf には、パケットの境界をまたぐ start code を見つけるのに要る末尾だけを残す。
+	inHeader bool
+	buf      []byte
+	// format は、読んだ映像の形式。まだ読んでいなければ nil。
 	format *VideoFormat
-	done   bool
 }
 
 func newVideoFormatProbe(codec videoCodec) *videoFormatProbe {
-	return &videoFormatProbe{codec: codec, buf: make([]byte, 0, 64<<10), format: nil, done: false}
+	return &videoFormatProbe{codec: codec, started: false, inHeader: false, buf: make([]byte, 0, 1<<10), format: nil}
 }
 
-// feed は、映像のパケットのペイロードを足す。PES の始まりなら、ヘッダーを除く。
-// 形式を読めるか、上限までバッファしたら、それ以上はバッファしない。
+// reset は、バッファした映像を破棄し、次の PES の始まりから探し直す。パケットが欠けたときに呼ぶ。
+// 欠けた所の前後をつなぐと、途中で切れた SPS と後の映像を 1 つの SPS として読み、誤った形式を記録するためである。
+func (p *videoFormatProbe) reset() {
+	p.started, p.inHeader, p.buf = false, false, p.buf[:0]
+}
+
+// feed は、映像のパケットのペイロードを足し、形式を読めたら format に入れる。PES の始まりなら、ヘッダーを除く。
 func (p *videoFormatProbe) feed(pkt *packet) {
-	if p.done {
-		return
-	}
 	payload := pkt.payload
 	if pkt.payloadUnitStart {
 		es, _, ok := parsePESHeader(payload)
 		if !ok {
+			p.reset()
+
 			return
 		}
 		payload = es
-	} else if len(p.buf) == 0 {
-		// PES の途中からは読まない。
+		p.started = true
+	} else if !p.started {
 		return
 	}
-	// 前にバッファした末尾の 2 バイトと合わせて、新しい start code が届いたときだけ読み直す。
-	// パケットのたびにバッファした全体を読み直すと、映像の先頭を読むのに時間がかかる。
-	tail := p.buf[max(len(p.buf)-2, 0):]
 	p.buf = append(p.buf, payload...)
-	if !bytes.Contains(append(slices.Clone(tail), payload...), []byte{0, 0, 1}) {
-		if len(p.buf) >= maxProbeBytes {
-			p.done, p.buf = true, nil
+	for {
+		if !p.inHeader {
+			i := indexVideoHeader(p.codec, p.buf)
+			if i < 0 {
+				p.discard(max(len(p.buf)-3, 0))
+
+				return
+			}
+			p.discard(i)
+			p.inHeader = true
 		}
+		end := videoHeaderEnd(p.codec, p.buf)
+		if end < 0 && len(p.buf) < maxVideoHeaderBytes {
+			return
+		}
+		if end >= 0 {
+			if format, ok := parseVideoFormat(p.codec, p.buf[:end]); ok {
+				p.format, p.buf = format, nil
 
-		return
+				return
+			}
+		}
+		// 壊れているか、パケットが欠けて続きがないので、次のシーケンスヘッダーか SPS を探す。
+		p.discard(3)
+		p.inHeader = false
 	}
-	if format, ok := parseVideoFormat(p.codec, p.buf); ok {
-		p.format, p.done = format, true
-		p.buf = nil
+}
 
-		return
+// discard は、バッファの先頭の n バイトを破棄する。
+func (p *videoFormatProbe) discard(n int) {
+	p.buf = p.buf[:copy(p.buf, p.buf[n:])]
+}
+
+// isVideoHeader は、start code の次のバイト b が、MPEG-2 のシーケンスヘッダーか、H.264 と HEVC の SPS を表すかどうかを返す。
+func isVideoHeader(codec videoCodec, b byte) bool {
+	switch codec {
+	case codecMPEG2:
+		return b == sequenceHeaderCode
+	case codecH264:
+		return b&0x1F == h264NALSPS
+	case codecHEVC:
+		return b>>1&0x3F == hevcNALSPS
+	default:
+		return false
 	}
-	if len(p.buf) >= maxProbeBytes {
-		p.done = true
-		p.buf = nil
+}
+
+// indexVideoHeader は、es の中の最初のシーケンスヘッダーか SPS の、start code の位置を返す。なければ -1 を返す。
+// 録画中のパケットごとに呼ぶので、メモリを割り当てない。
+func indexVideoHeader(codec videoCodec, es []byte) int {
+	for i := 0; ; i += 3 {
+		j := bytes.Index(es[i:], []byte{0, 0, 1})
+		if j < 0 || i+j+3 >= len(es) {
+			return -1
+		}
+		i += j
+		if isVideoHeader(codec, es[i+3]) {
+			return i
+		}
 	}
+}
+
+// videoHeaderEnd は、シーケンスヘッダーか SPS で始まる es のうち、映像の形式を読むのに要る長さを返す。まだ揃っていなければ -1 を返す。
+// 揃っているのに形式を読めなければ、それより後ろをバッファしても読めない。
+func videoHeaderEnd(codec videoCodec, es []byte) int {
+	next := bytes.Index(es[3:], []byte{0, 0, 1})
+	if next < 0 {
+		return -1
+	}
+	// SPS は、次の start code で終わる。
+	end := 3 + next + 3
+	if codec == codecMPEG2 {
+		// sequence_extension は sequence_header のすぐ後に続く (ISO/IEC 13818-2 6.2.2)。start code の値と、読むのに要る 2 バイトまでを含める。
+		end += 3
+	}
+	if end > len(es) {
+		return -1
+	}
+
+	return end
 }
 
 // parseVideoFormat は、エレメンタリーストリーム es から、符号化方式 codec の映像の形式を読む。
@@ -98,9 +167,9 @@ func parseVideoFormat(codec videoCodec, es []byte) (*VideoFormat, bool) {
 	case codecMPEG2:
 		return parseMPEG2Format(es)
 	case codecH264:
-		return parseNALFormat(es, func(header byte) bool { return header&0x1F == 7 }, 1, parseH264SPS)
+		return parseNALFormat(codec, es, 1, parseH264SPS)
 	case codecHEVC:
-		return parseNALFormat(es, func(header byte) bool { return header>>1&0x3F == 33 }, 2, parseHEVCSPS)
+		return parseNALFormat(codec, es, 2, parseHEVCSPS)
 	default:
 		return nil, false
 	}
@@ -141,7 +210,7 @@ func parseMPEG2Format(es []byte) (*VideoFormat, bool) {
 		}
 		body := es[pos+1:]
 		switch es[pos] {
-		case 0xB3:
+		case sequenceHeaderCode:
 			if len(body) < 4 {
 				return nil, false
 			}
@@ -162,12 +231,12 @@ func parseMPEG2Format(es []byte) (*VideoFormat, bool) {
 	return nil, false
 }
 
-// parseNALFormat は、NAL ユニットのうち isSPS に当てはまるものを、headerLen バイトのヘッダーを除いて parse で読む。
+// parseNALFormat は、符号化方式 codec の SPS の NAL ユニットを、headerLen バイトのヘッダーを除いて parse で読む。
 // SPS が start code の後で途切れていれば、まだ揃っていないとして false を返す。
-func parseNALFormat(es []byte, isSPS func(byte) bool, headerLen int, parse func([]byte) (*VideoFormat, error)) (*VideoFormat, bool) {
+func parseNALFormat(codec videoCodec, es []byte, headerLen int, parse func([]byte) (*VideoFormat, error)) (*VideoFormat, bool) {
 	positions := startCodes(es)
 	for i, pos := range positions {
-		if pos >= len(es) || !isSPS(es[pos]) {
+		if pos >= len(es) || !isVideoHeader(codec, es[pos]) {
 			continue
 		}
 		// 次の start code までを SPS とする。次がなければ、まだ届いていない。

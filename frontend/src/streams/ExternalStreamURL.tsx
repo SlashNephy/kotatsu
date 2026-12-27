@@ -97,7 +97,6 @@ export function ExternalStreamURLResult({ issued, error }: ResultProps) {
             value={issued.url}
             copyLabel={t('streamURL.copy')}
             copiedLabel={t('streamURL.copied')}
-            icon
             button={{ size: 'xs' }}
           >
             <TextInput

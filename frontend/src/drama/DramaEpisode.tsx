@@ -1,14 +1,6 @@
-import {
-  Anchor,
-  Badge,
-  Button,
-  Group,
-  Image,
-  Popover,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { MoreMenu, notifyActionDone } from '../futon';
+import { ExternalLink, Pencil } from 'lucide-react';
+import { Badge, Button, Group, Image, Menu, Modal, Stack, Text, TextInput } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -124,6 +116,7 @@ export function DramaEpisode({
   canOverride: boolean;
 }) {
   const { t } = useTranslation();
+  const [overriding, setOverriding] = useState(false);
   if (episode == null) {
     return null;
   }
@@ -140,31 +133,54 @@ export function DramaEpisode({
 
   return (
     <Stack gap="xs" data-testid="drama-episode">
-      <Stack gap={2}>
-        <Group gap="xs" wrap="wrap">
-          <Text size="sm" fw={700}>
-            {name}
-          </Text>
-          {episode.seriesSource === 'OVERRIDE' && (
-            <Badge size="sm" variant="light" color="gray">
-              {t('drama.overridden')}
-            </Badge>
-          )}
-          {canOverride && (
-            <DramaOverrideButton
-              label={t('drama.override.button')}
-              programName={programName}
-              resettable={episode.seriesSource === 'OVERRIDE'}
-            />
-          )}
-        </Group>
-        {(label !== null || episodeName !== null) && (
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+        <Stack gap={2} miw={0}>
           <Group gap="xs" wrap="wrap">
-            {label !== null && <Text size="sm">{label}</Text>}
-            {episodeName !== null && <Text size="sm">{`「${episodeName}」`}</Text>}
+            <Text size="sm" fw={700}>
+              {name}
+            </Text>
+            {episode.seriesSource === 'OVERRIDE' && (
+              <Badge size="sm" variant="light" color="gray">
+                {t('drama.overridden')}
+              </Badge>
+            )}
           </Group>
+          {(label !== null || episodeName !== null) && (
+            <Group gap="xs" wrap="wrap">
+              {label !== null && <Text size="sm">{label}</Text>}
+              {episodeName !== null && <Text size="sm">{`「${episodeName}」`}</Text>}
+            </Group>
+          )}
+        </Stack>
+        <MoreMenu name={name}>
+          <Menu.Item
+            component="a"
+            href={episode.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            leftSection={<ExternalLink size={16} aria-hidden />}
+          >
+            {t('drama.tmdb')}
+          </Menu.Item>
+          {canOverride && (
+            <Menu.Item
+              leftSection={<Pencil size={16} aria-hidden />}
+              onClick={() => setOverriding(true)}
+            >
+              {t('drama.override.button')}
+            </Menu.Item>
+          )}
+        </MoreMenu>
+        {canOverride && (
+          <DramaOverrideDialog
+            title={t('drama.override.button')}
+            opened={overriding}
+            programName={programName}
+            resettable={episode.seriesSource === 'OVERRIDE'}
+            onClose={() => setOverriding(false)}
+          />
         )}
-      </Stack>
+      </Group>
       {episode.watched !== undefined && (
         // 読み直して、状態やエピソードが変わったら、手元の状態を作り直す。
         <DramaWatch
@@ -172,11 +188,6 @@ export function DramaEpisode({
           episode={episode}
         />
       )}
-      <Group gap="sm" wrap="wrap">
-        <Anchor size="sm" href={episode.url} target="_blank" rel="noopener noreferrer">
-          {t('drama.tmdb')}
-        </Anchor>
-      </Group>
     </Stack>
   );
 }
@@ -208,16 +219,24 @@ export function isDramaMatchTarget(program: {
 // 検索で見つからなかったのか、結びつけないと決めたのかは分からないので、決めたことを消す操作をいつも置く。
 export function DramaUnlinked({ programName }: { programName: string }) {
   const { t } = useTranslation();
+  const [deciding, setDeciding] = useState(false);
 
   return (
-    <Group gap="xs" wrap="wrap" data-testid="drama-unlinked">
+    <Group justify="space-between" wrap="nowrap" gap="xs" data-testid="drama-unlinked">
       <Text size="sm" c="dimmed">
         {t('drama.unlinked')}
       </Text>
-      <DramaOverrideButton
-        label={t('drama.override.decide')}
+      <MoreMenu name={programName}>
+        <Menu.Item leftSection={<Pencil size={16} aria-hidden />} onClick={() => setDeciding(true)}>
+          {t('drama.override.decide')}
+        </Menu.Item>
+      </MoreMenu>
+      <DramaOverrideDialog
+        title={t('drama.override.decide')}
+        opened={deciding}
         programName={programName}
         resettable
+        onClose={() => setDeciding(false)}
       />
     </Group>
   );
@@ -262,26 +281,36 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
   );
 }
 
-// DramaOverrideButton は、管理者が、番組名から読んだ作品名の TMDB の作品を決める操作 (#1651)。label は、押すと入力欄を開くボタンの文言。
-// resettable なら、決めたことを消して検索に戻す操作も置く。直すと、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
-function DramaOverrideButton({
-  label,
+// DramaOverrideDialog は、管理者が、番組名から読んだ作品名の TMDB の作品を決めるダイアログ (#1651)。title は、開いたメニューの項目と同じ文言。
+// 決めると、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
+// resettable なら、決めたことを消して検索に戻す操作も置く。
+function DramaOverrideDialog({
+  title,
+  opened,
   programName,
   resettable,
+  onClose,
 }: {
-  label: string;
+  title: string;
+  opened: boolean;
   programName: string;
   resettable: boolean;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
-  const [opened, setOpened] = useState(false);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const seriesId = parseTMDBSeriesId(value);
+  const close = () => {
+    setValue('');
+    setError(null);
+    onClose();
+  };
   const save = async (input: { tmdbSeriesId?: number; exclude?: boolean; reset?: boolean }) => {
     setBusy(true);
+    setError(null);
     try {
       await mutate<DramaEpisodeOverrideMutation>(
         environment,
@@ -294,78 +323,54 @@ function DramaOverrideButton({
         `,
         { input: { programName, ...input } },
       );
-      setMessage({ ok: true, text: t('drama.override.saved') });
-      setValue('');
+      close();
+      notifyActionDone(t('drama.override.saved'));
     } catch (caught) {
-      setMessage({ ok: false, text: settingsErrorMessage(t, caught) });
+      setError(settingsErrorMessage(t, caught));
     } finally {
       setBusy(false);
     }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (seriesId !== null) {
+    if (seriesId !== null && !busy) {
       void save({ tmdbSeriesId: seriesId });
     }
   };
 
   return (
-    <Popover opened={opened} onChange={setOpened} width={320} position="bottom-start" withArrow>
-      <Popover.Target>
-        <Button size="compact-xs" variant="subtle" onClick={() => setOpened((o) => !o)}>
-          {label}
-        </Button>
-      </Popover.Target>
-      <Popover.Dropdown>
-        <form onSubmit={submit}>
-          <Stack gap="xs">
-            <Text size="xs" c="dimmed">
-              {t('drama.override.help')}
+    <Modal opened={opened} onClose={close} title={title}>
+      <form onSubmit={submit}>
+        <Stack>
+          <Text size="sm">{t('drama.override.help')}</Text>
+          <TextInput
+            label={t('drama.override.series')}
+            placeholder="https://www.themoviedb.org/tv/123"
+            data-autofocus
+            value={value}
+            onChange={(event) => setValue(event.currentTarget.value)}
+            error={value !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
+          />
+          {error !== null && (
+            <Text size="sm" c="red" role="alert">
+              {error}
             </Text>
-            <TextInput
-              size="xs"
-              label={t('drama.override.series')}
-              placeholder="https://www.themoviedb.org/tv/123"
-              value={value}
-              onChange={(event) => setValue(event.currentTarget.value)}
-              error={value !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
-            />
-            <Group gap="xs">
-              <Button size="compact-xs" type="submit" disabled={busy || seriesId === null}>
-                {t('drama.override.save')}
+          )}
+          <Group justify="flex-end">
+            {resettable && (
+              <Button variant="default" disabled={busy} onClick={() => void save({ reset: true })}>
+                {t('drama.override.reset')}
               </Button>
-              <Button
-                size="compact-xs"
-                variant="light"
-                color="red"
-                disabled={busy}
-                onClick={() => void save({ exclude: true })}
-              >
-                {t('drama.override.exclude')}
-              </Button>
-              {resettable && (
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  disabled={busy}
-                  onClick={() => void save({ reset: true })}
-                >
-                  {t('drama.override.reset')}
-                </Button>
-              )}
-            </Group>
-            {message !== null && (
-              <Text
-                size="xs"
-                c={message.ok ? 'teal' : 'red'}
-                role={message.ok ? 'status' : 'alert'}
-              >
-                {message.text}
-              </Text>
             )}
-          </Stack>
-        </form>
-      </Popover.Dropdown>
-    </Popover>
+            <Button variant="default" disabled={busy} onClick={() => void save({ exclude: true })}>
+              {t('drama.override.exclude')}
+            </Button>
+            <Button type="submit" disabled={busy || seriesId === null}>
+              {t('drama.override.save')}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
   );
 }
