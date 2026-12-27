@@ -40,9 +40,9 @@ const (
 	stateRecording = "recording"
 	// maxAttempts は、字幕を生成するジョブを試す回数の上限。
 	maxAttempts = 3
-	// timeout は、字幕を生成するジョブの時間の上限。CPU だけで動かすと、録画の尺の 3 割ほどかかる (#1682 の計測、8 スレッド)。
+	// JobTimeout は、字幕を生成するジョブの時間の上限。ライブラリのファイルの字幕を生成するジョブ (filelib) でも使う。CPU だけで動かすと、録画の尺の 3 割ほどかかる (#1682 の計測、8 スレッド)。
 	// 長い録画 (映画や特番) と、遅い CPU や少ないスレッドのために、録画の変換 (#1253) と同じく長くとる。
-	timeout = 6 * time.Hour
+	JobTimeout = 6 * time.Hour
 	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。
@@ -228,7 +228,7 @@ func NewWorker(
 }
 
 func (w *Worker) Timeout(*river.Job[Args]) time.Duration {
-	return timeout
+	return JobTimeout
 }
 
 // segment は、字幕を作るセグメントのファイル。
@@ -268,9 +268,9 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(w.workDir, "kotatsu-captions-")
+	dir, err := MakeWorkDir(ctx, w.workDir, w.clock, w.logger)
 	if err != nil {
-		return fmt.Errorf("failed to create a working directory: %w", err)
+		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
