@@ -1,4 +1,4 @@
-import { Alert, Anchor, Group, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Group, Stack, Text, Title, Box } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { CalendarX2 } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -23,9 +23,10 @@ import { useExtendedHours } from '../../guide/hourNotation';
 import { broadcastDay, dateOf } from '../../guide/layout';
 import { ProgramDetail } from '../../guide/ProgramDetail';
 import { ServiceLabel } from '../../guide/ServiceLabel';
-import { isUnauthenticated } from '../../relay/environment';
 import type { channelServiceIdGuideQuery } from './__generated__/channelServiceIdGuideQuery.graphql';
 import { readableParams } from '../../futon/readableId';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
+import pageClasses from '../../guide/GuidePage.module.css';
 
 type ChannelSearch = {
   // program は、詳細を開いている番組の ID。
@@ -54,7 +55,7 @@ function ChannelGuidePage() {
   const { serviceId } = Route.useParams();
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.page}>
       <PageBreadcrumbs
         items={[
           { label: t('nav.guide'), renderRoot: (props) => <Link {...props} to="/guide" /> },
@@ -64,17 +65,7 @@ function ChannelGuidePage() {
       {/* 同じルートのまま別のチャンネルへ移ったときは、前のチャンネルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
+        fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
       >
         <Suspense fallback={<PageLoader />}>
           <ChannelGuide />
@@ -180,38 +171,40 @@ function ChannelGuide() {
       {columns.every((column) => column.programs.length === 0) ? (
         <EmptyState icon={CalendarX2} title={t('guide.empty')} hint={t('guide.emptyHint')} />
       ) : (
-        <GuideGrid
-          window={today}
-          columns={columns}
-          // 今日のカラムだけがいまの時刻を含むので、線は引かない。
-          now={0}
-          scrollTime={now}
-          extendedHours={extendedHours}
-          // 日付の見出しを押すと、その日の番組表を開く。
-          renderHeader={(column) => {
-            const day = columns.find((candidate) => candidate.id === column.id);
+        <Box className={pageClasses.grid}>
+          <GuideGrid
+            window={today}
+            columns={columns}
+            // 今日のカラムだけがいまの時刻を含むので、線は引かない。
+            now={0}
+            scrollTime={now}
+            extendedHours={extendedHours}
+            // 日付の見出しを押すと、その日の番組表を開く。
+            renderHeader={(column) => {
+              const day = columns.find((candidate) => candidate.id === column.id);
 
-            return (
-              <Anchor
-                size="sm"
-                fw={700}
-                c="inherit"
-                underline="hover"
-                renderRoot={(props) => (
-                  <Link
-                    {...props}
-                    to="/guide"
-                    search={{ date: dateOf(day?.from ?? today.from), type }}
-                  />
-                )}
-                style={{ display: 'block', lineHeight: '36px', paddingInline: 6 }}
-              >
-                {column.name}
-              </Anchor>
-            );
-          }}
-          onSelect={(program) => void navigate({ search: { program } })}
-        />
+              return (
+                <Anchor
+                  size="sm"
+                  fw={700}
+                  c="inherit"
+                  underline="hover"
+                  renderRoot={(props) => (
+                    <Link
+                      {...props}
+                      to="/guide"
+                      search={{ date: dateOf(day?.from ?? today.from), type }}
+                    />
+                  )}
+                  style={{ display: 'block', lineHeight: '36px', paddingInline: 6 }}
+                >
+                  {column.name}
+                </Anchor>
+              );
+            }}
+            onSelect={(program) => void navigate({ search: { program } })}
+          />
+        </Box>
       )}
       <ProgramDetail programId={search.program} onClose={() => void navigate({ search: {} })} />
     </>

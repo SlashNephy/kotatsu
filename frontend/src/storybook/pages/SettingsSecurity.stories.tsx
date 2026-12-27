@@ -4,6 +4,7 @@ import { userEvent } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { call, replaceProperty } from '../conditions';
 import { failing, holdAll, PageStory } from '../PageStory';
+import { chooseInMenu } from '../menu';
 
 // セキュリティの設定 (/settings/security) の画面 (#2056)。認証アプリ、パスキー、API トークン、予約のカレンダー、IPTV の配信、
 // OIDC の紐付けの、それぞれの状態と操作の途中を並べる。
@@ -123,10 +124,7 @@ export const Passkeys: Story = { args: { overrides: { ...base, passkeys: () => p
 export const PasskeyRenaming: Story = {
   args: { overrides: { ...base, passkeys: () => passkeys } },
   play: async ({ canvas }) => {
-    const [rename] = await canvas.findAllByRole('button', { name: '名前を変更' });
-    if (rename !== undefined) {
-      await userEvent.click(rename);
-    }
+    await chooseInMenu(canvas, /の操作$/, '名前を変更');
   },
 };
 

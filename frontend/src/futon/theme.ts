@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import {
+  Anchor,
   Autocomplete,
   createTheme,
   defaultVariantColorsResolver,
@@ -105,8 +106,9 @@ export const theme = createTheme({
   // Mantine の既定は default なので、Anchor のリンクの上でも矢印のままになる。
   cursorType: 'pointer',
   // 本文と見出しは、同梱した丸ゴシック体にする。本文の M PLUS Rounded 1c は、数字の幅が揃うので、日時の桁も揃う。
+  // Kotatsu Fallback は、本文のフォントが届くまで代わりに描くフォント (fallbackFont.css)。
   fontFamily:
-    '"M PLUS Rounded 1c", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif',
+    '"M PLUS Rounded 1c", "Kotatsu Fallback", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif',
   headings: { fontWeight: '700' },
   // ボタンなどの文字の太さ。同梱するフォントは 400、500、700 だけで、Mantine の既定の 600 はブラウザが 700 で描くので、描く太さと同じ 700 にする。
   fontWeights: { medium: '700' },
@@ -118,6 +120,8 @@ export const theme = createTheme({
   // パスワードの欄 (PasswordInput) と、ワンタイムパスワードの欄 (PinInput) は除く。
   // ログインのユーザー名は、CredentialTextInput で描いて、この既定を外す。
   components: {
+    // 縦に並べたとき、文字の右の空きまで押せるようにならないよう、文字の幅にとどめる。
+    Anchor: Anchor.extend({ styles: { root: { width: 'fit-content', maxWidth: '100%' } } }),
     // ポップオーバー (メニュー、選択肢の一覧を含む) は、押した部品が画面の外に出たと判定しても隠さない (#1663)。
     // 開き直すと、閉じたときの位置で一度描き、画面の右へはみ出す。スマートフォンのブラウザはレイアウトの幅を広げるので、
     // ヘッダーの部品が画面の外に出たと判定して隠す。隠すと幅 0 で位置を計り直して、またはみ出す。これを繰り返し、2 回目からは開かない。

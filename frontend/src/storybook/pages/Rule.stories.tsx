@@ -5,6 +5,7 @@ import type { DemoRoot } from '../../demo';
 import { GraphQLRequestError } from '../../relay/environment';
 import { asViewer, call, merge } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { chooseInMenu } from '../menu';
 
 // ルールの編集 (/rules/$ruleId) の画面 (#2056)。新しいルールと既存のルール、条件の入力欄 (src/conditions) の出し分け、
 // プレビューの状態、保存と削除の結果、ほかの端末での変更を、Story ごとに並べる。
@@ -123,15 +124,9 @@ function withGroup(root: DemoRoot) {
 
 const body = within(document.body);
 
-// clickDelete は、ルールを消すボタンを押す。時間帯の行を消すボタン (アイコンだけで、名前が同じ「削除」) は押さない。
-async function clickDelete(canvas: { findAllByRole: typeof body.findAllByRole }) {
-  const buttons = await canvas.findAllByRole('button', { name: '削除' });
-  const button = buttons.find((candidate) => candidate.textContent?.trim() === '削除');
-  if (button === undefined) {
-    throw new Error('the story could not find the delete button');
-  }
-  await userEvent.click(button);
-}
+// clickDelete は、操作のメニューから、ルールの削除を選ぶ。
+const clickDelete = (canvas: Parameters<typeof chooseInMenu>[0]) =>
+  chooseInMenu(canvas, /の操作$/, '削除');
 
 export const Default: Story = {};
 

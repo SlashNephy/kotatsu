@@ -52,7 +52,32 @@ func (r *Resolver) updateBackupSettings(ctx context.Context, input model.BackupS
 		return nil, err
 	}
 	update := &backup.SettingsUpdate{Recipients: input.Recipients, IntervalHours: input.IntervalHours, Generations: input.Generations}
-	err = backup.UpdateSettings(ctx, r.db, r.recorder, actor, r.clock.Now(), update)
+
+	return r.changedBackupStatus(ctx, backup.UpdateSettings(ctx, r.db, r.recorder, actor, r.clock.Now(), update))
+}
+
+// addBackupRecipient は、暗号化する公開鍵に recipient を足す。
+func (r *Resolver) addBackupRecipient(ctx context.Context, recipient string) (*model.BackupStatus, error) {
+	_, actor, err := r.administratorActor(ctx, onlyAdminsBackup)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.changedBackupStatus(ctx, backup.AddRecipient(ctx, r.db, r.recorder, actor, r.clock.Now(), recipient))
+}
+
+// removeBackupRecipient は、暗号化する公開鍵から recipient を消す。
+func (r *Resolver) removeBackupRecipient(ctx context.Context, recipient string) (*model.BackupStatus, error) {
+	_, actor, err := r.administratorActor(ctx, onlyAdminsBackup)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.changedBackupStatus(ctx, backup.RemoveRecipient(ctx, r.db, r.recorder, actor, r.clock.Now(), recipient))
+}
+
+// changedBackupStatus は、設定を変えた結果 err から、変えた後の設定か、呼び出し元に返すエラーを作る。
+func (r *Resolver) changedBackupStatus(ctx context.Context, err error) (*model.BackupStatus, error) {
 	if errors.Is(err, backup.ErrInvalidSettings) {
 		return nil, NewError(CodeBadUserInput, err.Error())
 	}

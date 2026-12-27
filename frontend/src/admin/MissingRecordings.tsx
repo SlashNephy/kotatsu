@@ -1,20 +1,10 @@
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Group,
-  Modal,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Button, Card, Checkbox, Group, Modal, Stack, Table, Text } from '@mantine/core';
+import { FileQuestionMark } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth, DataTable } from '../futon';
+import { EmptyState, ProgramTitle, toHalfWidth, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   MissingRecordingsQuery,
@@ -140,9 +130,7 @@ export function MissingRecordings() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.missing.title')}
-          </Title>
+          <CardTitle icon={FileQuestionMark}>{t('admin.missing.title')}</CardTitle>
           <Button size="xs" variant="default" loading={searching} onClick={() => void search()}>
             {t('admin.missing.search')}
           </Button>
@@ -156,9 +144,7 @@ export function MissingRecordings() {
           </Alert>
         )}
         {found !== null && found.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('admin.missing.none')}
-          </Text>
+          <EmptyState icon={FileQuestionMark} title={t('admin.missing.none')} />
         )}
         {found !== null && found.length > 0 && (
           <>

@@ -1,4 +1,6 @@
-import { Card, Stack, Switch, Title } from '@mantine/core';
+import { Card, Stack, Switch } from '@mantine/core';
+import { Snowflake } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useTranslation } from 'react-i18next';
 
 import { useDeviceSave } from '../settings/useAutoSave';
@@ -13,9 +15,7 @@ export function SeasonalEffectsSettings() {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('settings.seasonalEffects.title')}
-        </Title>
+        <CardTitle icon={Snowflake}>{t('settings.seasonalEffects.title')}</CardTitle>
         <Switch
           checked={enabled}
           onChange={(event) => deviceSave(setEnabled)(event.currentTarget.checked)}
