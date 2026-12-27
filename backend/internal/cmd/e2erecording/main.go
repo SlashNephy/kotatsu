@@ -33,6 +33,8 @@
 //     書き終えて残る (設計書 5.2)。
 //   - cut-while-splicing: タイムシフトで録っているサービスに録画が加わり、優先度を上げて開き直した直後に、前のストリームが次のデータを
 //     届けずに切れる。録画もタイムシフトも切らずに、新しいストリームで録り続ける (設計書 5.7、#3282)。
+//   - relay-overtime: 予定の終わりから 1 時間を過ぎて延長している録画の番組が、臨時のサブチャンネルへリレーする。neko がリレー先の番組の
+//     予約を作り、続きを録る (設計書 4.6)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -119,7 +121,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,cut-while-splicing",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,cut-while-splicing,relay-overtime",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -184,46 +186,29 @@ func runAll(ctx context.Context, logger *slog.Logger, opts *options) error {
 
 // scenarioOf は、名前 name の場面を返す。
 func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
-	switch name {
-	case "unreadable-settings":
-		return unreadableSettings, true
-	case "outdated-mikan":
-		return outdatedMikan, true
-	case "crashed-mikan":
-		return crashedMikan, true
-	case "database-error-at-end":
-		return databaseErrorAtEnd, true
-	case "handover-before-start":
-		return handoverBeforeStart, true
-	case "vanished-program":
-		return vanishedProgram, true
-	case "replaced-program":
-		return replacedProgram, true
-	case "replaced-from-start":
-		return replacedFromStart, true
-	case "cancelled-after-start":
-		return cancelledAfterStart, true
-	case "stop-recording":
-		return stopRecording, true
-	case "stop-without-mikan":
-		return stopWithoutMikan, true
-	case "time-reservation-links":
-		return timeReservationLinks, true
-	case "yield-tuner":
-		return yieldTuner, true
-	case "cut-stream":
-		return cutStream, true
-	case "cut-while-splicing":
-		return cutWhileSplicing, true
-	case "lost-commit":
-		return lostCommit, true
-	case "handover-overtime":
-		return handoverOvertime, true
-	case "stalled-database":
-		return stalledDatabase, true
-	default:
-		return nil, false
-	}
+	scenario, ok := map[string]func(ctx context.Context, s *stack) error{
+		"unreadable-settings":    unreadableSettings,
+		"outdated-mikan":         outdatedMikan,
+		"crashed-mikan":          crashedMikan,
+		"database-error-at-end":  databaseErrorAtEnd,
+		"handover-before-start":  handoverBeforeStart,
+		"vanished-program":       vanishedProgram,
+		"replaced-program":       replacedProgram,
+		"replaced-from-start":    replacedFromStart,
+		"cancelled-after-start":  cancelledAfterStart,
+		"stop-recording":         stopRecording,
+		"stop-without-mikan":     stopWithoutMikan,
+		"time-reservation-links": timeReservationLinks,
+		"yield-tuner":            yieldTuner,
+		"cut-stream":             cutStream,
+		"cut-while-splicing":     cutWhileSplicing,
+		"lost-commit":            lostCommit,
+		"handover-overtime":      handoverOvertime,
+		"relay-overtime":         relayOvertime,
+		"stalled-database":       stalledDatabase,
+	}[name]
+
+	return scenario, ok
 }
 
 // unreadableSettings は、引き継いだ mikan がセグメントを作る前に録画設定を読めなくても、録画を失敗にせず、続きを録ることを確認する。
