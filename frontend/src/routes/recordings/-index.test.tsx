@@ -5,7 +5,15 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createDemoEnvironment, renderRoute } from '../../test/route';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
+import { RecordingCard } from '../../recordings/RecordingCard';
 import { Route } from './index';
+
+// RecordingCard は動きを変えずに、描いた回数だけを数えられるようにする。
+vi.mock(import('../../recordings/RecordingCard'), async (importOriginal) => {
+  const original = await importOriginal();
+
+  return { ...original, RecordingCard: vi.fn(original.RecordingCard) };
+});
 
 afterEach(() => {
   cleanup();
@@ -198,6 +206,25 @@ describe('RecordingsPage', () => {
     expect(last().getAttribute('aria-label')).toBe(switched);
   });
 
+  test('録画を選んだり外したりしても、一覧のカードを描き直さない', async () => {
+    await renderRoute(Route, '/recordings/', '/recordings', createDemoEnvironment());
+    fireEvent.click(await screen.findByRole('button', { name: '選択' }));
+    const boxes = await screen.findAllByRole('checkbox');
+    expect(boxes.length).toBeGreaterThan(1);
+    const box = boxes.find((element) => element.getAttribute('aria-disabled') === 'false')!;
+    vi.mocked(RecordingCard).mockClear();
+    const drawn = () => vi.mocked(RecordingCard).mock.calls.map(([{ recording }]) => recording.id);
+
+    fireEvent.click(box);
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: '選択した1件を削除' })).toBeTruthy();
+    expect(drawn()).toEqual([]);
+
+    fireEvent.click(box);
+    expect(box.getAttribute('aria-checked')).toBe('false');
+    expect(drawn()).toEqual([]);
+  });
+
   test('まとめての削除に失敗したら、読み込みではなく、削除の失敗として伝える', async () => {
     const environment = createDemoEnvironment({
       deleteRecordings: () => {
@@ -220,5 +247,41 @@ describe('RecordingsPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('削除できませんでした');
+  });
+
+  test('まとめての削除が成功した後、次の削除が失敗したら、前の成功の表示を消す', async () => {
+    let calls = 0;
+    const environment = createDemoEnvironment((root) => ({
+      deleteRecordings: (args: { ids: string[] }) => {
+        if (++calls > 1) {
+          throw new Error('failed');
+        }
+
+        return (root.deleteRecordings as (args: { ids: string[] }) => unknown)(args);
+      },
+    }));
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const removeFirst = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: '選択' }));
+      // デモの録画は時刻で変わるので、番組名ではなく、選べる最初の録画を選ぶ。
+      const box = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          '[data-watched-card] [role=checkbox][aria-disabled=false]',
+        );
+        expect(found).not.toBeNull();
+
+        return found!;
+      });
+      fireEvent.click(box);
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を削除' }));
+      const dialog = await screen.findByRole('dialog', { name: '録画の削除' });
+      await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: '削除' })));
+    };
+    await removeFirst();
+    await screen.findByText('1件の録画を削除しました');
+
+    await removeFirst();
+    await screen.findByText('削除できませんでした。時間をおいてやり直してください。');
+    expect(screen.queryByText('1件の録画を削除しました')).toBeNull();
   });
 });

@@ -23,6 +23,7 @@ export { InfoPopover } from './InfoPopover';
 export { InfoField, InfoSwitch } from './InfoField';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
+export { CopyField } from './CopyField';
 export { CredentialTextInput } from './CredentialTextInput';
 export { DataTable } from './DataTable';
 export { VirtualTableBody } from './VirtualTableBody';

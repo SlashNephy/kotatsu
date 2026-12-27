@@ -28,8 +28,8 @@ async function run<T>(executor: Executor, query: string, variables = {}): Promis
 
 // setup は、デモのルール (こたつ探偵、縁側の午後) に、ルールを 1 つ足し、グループ「アニメ」と「空のグループ」を作った環境を作る。
 // こたつ探偵と終わったアニメはアニメに入れ、縁側の午後はどのグループにも入れない。
-// role を VIEWER にすると、視聴者ロールのユーザーとして開く。
-async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN') {
+// role を VIEWER にすると、視聴者ロールのユーザーとして開く。failing に名前を入れた操作は失敗させる。
+async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN', failing: ReadonlySet<string> = new Set()) {
   const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
   const { createRuleGroup: anime } = await run<{ createRuleGroup: { id: string } }>(
     executor,
@@ -57,6 +57,9 @@ async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN') {
   );
   const environment = new Environment({
     network: Network.create(async (request, variables) => {
+      if (failing.has(request.name)) {
+        throw new Error('network error');
+      }
       const result = (await executor.execute(
         documentText(request),
         variables,
@@ -212,6 +215,59 @@ describe('ルールの一覧のグループ (#1493)', () => {
     );
     expect(await groupsOf()).toEqual({ こたつ探偵: null, 縁側の午後: null, 終わったアニメ: null });
   });
+
+  // groupOperations は、「アニメ」のグループの操作のメニューの項目と、項目を選んだ後の手順と、成功した後の並び。
+  const groupOperations = [
+    {
+      item: '下へ移動',
+      confirm: null,
+      expected: ['空のグループ', 'アニメ', 'その他'],
+    },
+    {
+      item: '名前を変更',
+      confirm: async () => {
+        const dialog = await screen.findByRole('dialog', { name: 'グループの名前を変更' });
+        fireEvent.change(within(dialog).getByRole('textbox', { name: 'グループの名前' }), {
+          target: { value: '深夜アニメ' },
+        });
+        fireEvent.click(within(dialog).getByRole('button', { name: '名前を変更' }));
+      },
+      expected: ['深夜アニメ', '空のグループ', 'その他'],
+    },
+    {
+      item: 'グループを削除',
+      confirm: async () => {
+        const dialog = await screen.findByRole('dialog', { name: 'グループの削除' });
+        fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
+      },
+      expected: ['空のグループ', 'その他'],
+    },
+  ];
+
+  test.each(groupOperations)(
+    'グループの並べ替えが失敗した後、「$item」が成功したら、失敗の表示を消す',
+    async ({ item, confirm, expected }) => {
+      const failing = new Set(['RuleGroupHeaderReorderMutation']);
+      const { environment } = await setup('ADMIN', failing);
+      await renderRoute(Route, '/rules/', '/rules', environment);
+      await waitFor(() => expect(layout()).toHaveLength(3));
+      const choose = async (name: string) => {
+        fireEvent.click(screen.getByRole('button', { name: 'アニメの操作' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name }));
+      };
+      await act(async () => choose('下へ移動'));
+      expect(await screen.findByRole('alert')).toBeDefined();
+
+      failing.clear();
+      await act(async () => {
+        await choose(item);
+        await confirm?.();
+      });
+      await waitFor(() => expect(layout().map(([name]) => name)).toEqual(expected));
+      // 通知は、消える動きを終えてから外れる。
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    },
+  );
 
   test('作ったグループは、「その他」の前の、グループの最後に空の見出しで出る', async () => {
     const { environment } = await setup();
