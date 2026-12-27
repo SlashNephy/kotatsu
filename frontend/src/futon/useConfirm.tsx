@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { ConfirmModal } from './ConfirmModal';
 
@@ -34,10 +34,10 @@ export function useConfirm(): {
     action?.();
   };
 
-  const dismiss = useCallback(() => {
+  const dismiss = () => {
     settled.current = true;
     setOpened(false);
-  }, []);
+  };
 
   return {
     dismiss,
