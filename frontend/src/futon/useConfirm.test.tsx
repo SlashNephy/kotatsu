@@ -1,5 +1,6 @@
 import { Button, MantineProvider } from '@mantine/core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createRef, useImperativeHandle } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
@@ -11,8 +12,10 @@ afterEach(cleanup);
 function setup() {
   const onConfirm = vi.fn<() => void>();
   const onCancel = vi.fn<() => void>();
+  const ref = createRef<() => void>();
   function Target() {
-    const { confirm, modal } = useConfirm();
+    const { confirm, dismiss, modal } = useConfirm();
+    useImperativeHandle(ref, () => dismiss, [dismiss]);
 
     return (
       <>
@@ -41,7 +44,7 @@ function setup() {
   fireEvent.click(screen.getByRole('button', { name: '開く' }));
   const dialog = within(screen.getByRole('dialog', { name: 'トークンを取り消す' }));
 
-  return { onConfirm, onCancel, dialog };
+  return { onConfirm, onCancel, dialog, dismiss: () => ref.current?.() };
 }
 
 describe('useConfirm', () => {
@@ -68,6 +71,21 @@ describe('useConfirm', () => {
     });
 
     expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  // 閉じる動きの間はボタンが残るので、閉じ始めた後に押されることもある。
+  test('dismiss で閉じると、続けて押しても、行いもやめもしない', () => {
+    const { onConfirm, onCancel, dialog, dismiss } = setup();
+    const button = dialog.getByRole('button', { name: '取り消す' });
+
+    act(() => {
+      dismiss();
+      button.click();
+    });
+
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   test('一度行った後も、開き直せばもう一度行える', () => {

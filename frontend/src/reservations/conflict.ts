@@ -29,6 +29,25 @@ export function withDisabled(drafts: Drafts, id: string, disabled: boolean): Dra
   return replace(drafts, id, disabled ? { ...rest, disabled: true } : rest);
 }
 
+// withoutPriorities は、予約 ids の優先度の変更を外した下書きを返す。一部だけ保存できたときに、保存できた変更を外すのに使う。
+export function withoutPriorities(drafts: Drafts, ids: readonly string[]): Drafts {
+  return ids.reduce((rest, id) => {
+    const { priority: _, saved: __, ...others } = rest[id] ?? {};
+
+    return replace(rest, id, others);
+  }, drafts);
+}
+
+// withoutDrafts は、予約 ids への変更をすべて外した下書きを返す。
+export function withoutDrafts(drafts: Drafts, ids: readonly string[]): Drafts {
+  return ids.reduce((rest, id) => replace(rest, id, {}), drafts);
+}
+
+// hasDrafts は、まだ保存していない変更があるかどうかを返す。
+export function hasDrafts(drafts: Drafts): boolean {
+  return Object.keys(drafts).length > 0;
+}
+
 // Ranked は、優先度を比較する予約 1 件。saved は、保存してある優先度。
 export type Ranked = { readonly id: string; readonly saved: number; readonly recording: boolean };
 

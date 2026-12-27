@@ -38,11 +38,18 @@ func startTenban(t *testing.T) (string, *pgxpool.Pool) {
 func startTenbanWithEnv(t *testing.T, extra map[string]string) (string, *pgxpool.Pool) {
 	t.Helper()
 
+	return startTenbanWithLogger(t, slog.New(slog.DiscardHandler), extra)
+}
+
+// startTenbanWithLogger は、startTenbanWithEnv と同じく tenban を動かし、ログを logger に書かせる。
+func startTenbanWithLogger(t *testing.T, logger *slog.Logger, extra map[string]string) (string, *pgxpool.Pool) {
+	t.Helper()
+
 	dbConfig := databasetest.New(t)
 	env := testEnv()
 	env["KOTATSU_DATABASE_URL"] = dbConfig.URL.Value()
 	maps.Copy(env, extra)
-	opts := cli.DefaultOptions(slog.New(slog.DiscardHandler))
+	opts := cli.DefaultOptions(logger)
 	opts.LookupEnv = func(key string) (string, bool) {
 		v, ok := env[key]
 

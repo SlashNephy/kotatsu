@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<512c9e185ab66f433422af0a0923ad35>>
- * @relayHash 896722de6e13caaa5a81cdab48fbd56e
+ * @generated SignedSource<<ee8924a927028142688676bbd465f8db>>
+ * @relayHash 67cb14cff6ac0b5e74edbec3dd078bfd
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 07e297d329f43f1423d3b0dd925280b810f652f8e00f0937403c7d772a473d5e
+// @relayRequestID a3c8c62117231b7bfc472e5e84c42e53198b4451f9fb78cc2cc12598fad61cb0
 
 import { ConcreteRequest } from 'relay-runtime';
+export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type retentionQuery$variables = Record<PropertyKey, never>;
 export type retentionQuery$data = {
   readonly systemSettings: {
@@ -22,6 +23,9 @@ export type retentionQuery$data = {
     readonly updatedAt: string | null | undefined;
     readonly watchProgressRetentionDays: number;
   };
+  readonly viewer: {
+    readonly role: Role;
+  };
 };
 export type retentionQuery = {
   response: retentionQuery$data;
@@ -29,75 +33,94 @@ export type retentionQuery = {
 };
 
 const node: ConcreteRequest = (function(){
-var v0 = [
-  {
-    "alias": null,
-    "args": null,
-    "concreteType": "SystemSettings",
-    "kind": "LinkedField",
-    "name": "systemSettings",
-    "plural": false,
-    "selections": [
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "archiveRetentionDays",
-        "storageKey": null
-      },
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "notificationRetentionDays",
-        "storageKey": null
-      },
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "watchProgressRetentionDays",
-        "storageKey": null
-      },
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "networkActivityRetentionDays",
-        "storageKey": null
-      },
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "auditRetentionDays",
-        "storageKey": null
-      },
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "auditClientInfoRetentionDays",
-        "storageKey": null
-      },
-      {
-        "alias": null,
-        "args": null,
-        "kind": "ScalarField",
-        "name": "updatedAt",
-        "storageKey": null
-      }
-    ],
-    "storageKey": null
-  }
-];
+var v0 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "role",
+  "storageKey": null
+},
+v1 = {
+  "alias": null,
+  "args": null,
+  "concreteType": "SystemSettings",
+  "kind": "LinkedField",
+  "name": "systemSettings",
+  "plural": false,
+  "selections": [
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "archiveRetentionDays",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "notificationRetentionDays",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "watchProgressRetentionDays",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "networkActivityRetentionDays",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "auditRetentionDays",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "auditClientInfoRetentionDays",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "updatedAt",
+      "storageKey": null
+    }
+  ],
+  "storageKey": null
+};
 return {
   "fragment": {
     "argumentDefinitions": [],
     "kind": "Fragment",
     "metadata": null,
     "name": "retentionQuery",
-    "selections": (v0/*:: as any*/),
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "User",
+        "kind": "LinkedField",
+        "name": "viewer",
+        "plural": false,
+        "selections": [
+          (v0/*:: as any*/)
+        ],
+        "storageKey": null
+      },
+      (v1/*:: as any*/)
+    ],
     "type": "Query",
     "abstractKey": null
   },
@@ -106,10 +129,31 @@ return {
     "argumentDefinitions": [],
     "kind": "Operation",
     "name": "retentionQuery",
-    "selections": (v0/*:: as any*/)
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "User",
+        "kind": "LinkedField",
+        "name": "viewer",
+        "plural": false,
+        "selections": [
+          (v0/*:: as any*/),
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "id",
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
+      },
+      (v1/*:: as any*/)
+    ]
   },
   "params": {
-    "id": "07e297d329f43f1423d3b0dd925280b810f652f8e00f0937403c7d772a473d5e",
+    "id": "a3c8c62117231b7bfc472e5e84c42e53198b4451f9fb78cc2cc12598fad61cb0",
     "metadata": {},
     "name": "retentionQuery",
     "operationKind": "query",
@@ -118,6 +162,6 @@ return {
 };
 })();
 
-(node as any).hash = "2a9c9d701f809197076f60343fc998ae";
+(node as any).hash = "4c4059e7ebc4d765536155f80b0b4ef6";
 
 export default node;
