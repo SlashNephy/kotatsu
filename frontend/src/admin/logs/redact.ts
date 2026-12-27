@@ -269,12 +269,36 @@ function redactCards(text: string): string {
   return text.replace(plainCardPattern, (whole) => (isCardNumber(whole) ? marks.card : whole));
 }
 
-// 12. IPv6 (:: を含む短い形と 8 組の形。%ゾーンを含めて)。C++ の名前 (a::b) と見分けるため、数字を含むときだけマスクする。
+// 12. IPv6 (:: を含む短い形と 8 組の形。末尾に IPv4 のアドレスを埋め込んだ形と、%ゾーンも含めて)。
+// 角括弧のない「アドレス:ポート」では、ポートを当てる範囲から外して残す。:: を含む形の後ろの 4 桁までの数字は、
+// アドレスの最後の組と区別できないので、アドレスに含める (::1:5172 は全体をマスクする)。
+// 後ろのポートとコロンは先読みで取り出し、アドレスかどうかの判定 (isIPv6) に渡す。
 const hex = '[0-9A-Fa-f]{1,4}';
+const embeddedIPv4 = String.raw`\d{1,3}(?:\.\d{1,3}){3}`;
 const ipv6Pattern = new RegExp(
-  String.raw`(?<![0-9A-Za-z:.])(?:(?:${hex}:){7}${hex}|(?:${hex}(?::${hex})*)?::(?:${hex}(?::${hex})*)?(?::\d{1,3}(?:\.\d{1,3}){3})?)(?:%[0-9A-Za-z._-]+)?(?![0-9A-Za-z:])`,
+  String.raw`(?<![0-9A-Za-z:.])(?:(?:${hex}:){6}(?:${embeddedIPv4}|${hex}:${hex})|(?:${hex}(?::${hex})*)?::(?:(?:${hex}:)*(?:${embeddedIPv4}|${hex}))?)(?:%[0-9A-Za-z._-]+)?(?=(:\d{1,5}:?|:)?(?![0-9A-Za-z:]))`,
   'g',
 );
+
+// isIPv6 は、ipv6Pattern に一致したものを、アドレスとみなすかどうかを返す。tail は、直後に続くポートとコロン。
+function isIPv6(address: string, tail = ''): boolean {
+  // C++ の名前 (a::b) と見分けるため、数字を含むものに限る。
+  if (!/\d/.test(address)) {
+    return false;
+  }
+  // 数字だけの並び (ID をコロンでつないだものなど) は、後ろに 5 桁のポートが続くときだけアドレスとみなす。
+  if (tail !== '' && /^\d+(?::\d+){7}$/.test(address)) {
+    return /\d{5}/.test(tail);
+  }
+
+  // 「ab::c1: メッセージ」のように、英字で始まる 2 つの組を :: でつないだ形の後ろがコロンだけなら、プログラムの名前とみなして残す。
+  // リンクローカル (fe80::/10) とユニークローカル (fc00::/7) の始まりなら、アドレスとみなす。
+  return (
+    tail !== ':' ||
+    !/^[a-f][0-9a-f]*::[a-f][0-9a-f]*$/i.test(address) ||
+    /^f(?:[cd][0-9a-f]|e[89ab])[0-9a-f]:/i.test(address)
+  );
+}
 
 // 13. IPv4。ポートと CIDR の長さは、当てる範囲の外なので残る。
 // 英字＋/ の直後 (Chrome/131.0.0.0 のような製品のバージョン) と、直後に -英字 が続くもの (カーネルのバージョン) は除く。
@@ -406,7 +430,9 @@ export function redact(text: string, { secrets, hosts }: RedactOptions): string 
   );
   text = redactEmails(text);
   text = redactCards(text);
-  text = text.replace(ipv6Pattern, (address) => (/\d/.test(address) ? marks.ip : address));
+  text = text.replace(ipv6Pattern, (address, tail?: string) =>
+    isIPv6(address, tail) ? marks.ip : address,
+  );
   text = text.replace(ipv4Pattern, marks.ip);
   text = text.replace(urlHostPattern, (whole, scheme: string, host: string) =>
     isPublicHost(host) ? whole : `${scheme}${marks.host}`,

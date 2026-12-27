@@ -22,7 +22,8 @@ export function IssueDialog({
 }) {
   const { t } = useTranslation();
   const [fields, setFields] = useState(initial);
-  const [copied, setCopied] = useState(false);
+  // copyResult は、最後に「コピー」を押した結果。押していないか、書き終えていなければ null。
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
   const { url, trimmed } = fitURL(fields);
   const set = (key: keyof IssueFields) => (event: { currentTarget: { value: string } }) =>
     setFields({ ...fields, [key]: event.currentTarget.value });
@@ -34,9 +35,15 @@ export function IssueDialog({
     environment: fields.environment,
   });
 
+  // クリップボードを使えない (HTTP で開いているなど) か、ブラウザに拒否されたら、失敗を画面に示す。
   const copy = async () => {
-    await navigator.clipboard.writeText(report);
-    setCopied(true);
+    setCopyResult(null);
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopyResult('copied');
+    } catch {
+      setCopyResult('failed');
+    }
   };
   const download = () =>
     saveBlob(
@@ -87,16 +94,25 @@ export function IssueDialog({
             <Text size="sm">{t('admin.logs.issue.trimmed', { count: trimmed })}</Text>
           </Alert>
         )}
+        {copyResult === 'failed' && (
+          <Alert color="red" role="alert" p="xs">
+            <Text size="sm">{t('admin.logs.issue.copyFailed')}</Text>
+          </Alert>
+        )}
         <Group justify="space-between">
           <Group gap="xs">
             <Button
               leftSection={
-                copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />
+                copyResult === 'copied' ? (
+                  <Check size={16} aria-hidden />
+                ) : (
+                  <Copy size={16} aria-hidden />
+                )
               }
               variant="default"
               onClick={() => void copy()}
             >
-              {copied ? t('admin.logs.issue.copied') : t('admin.logs.issue.copy')}
+              {copyResult === 'copied' ? t('admin.logs.issue.copied') : t('admin.logs.issue.copy')}
             </Button>
             <Button
               leftSection={<Download size={16} aria-hidden />}

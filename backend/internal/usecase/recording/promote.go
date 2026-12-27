@@ -312,7 +312,7 @@ func (r *Recorder) promoteRun(
 		return nil, reason, err
 	}
 	copyErr := run.Write(ctx, io.MultiWriter(writeErrorWriter{w: seg.buffer}, seg.analyzer))
-	closeErrs := seg.syncAndClose(ctx, logger)
+	closeErrs := r.syncAndClose(ctx, logger, seg)
 	if err := errors.Join(append(closeErrs, copyErr)...); err != nil {
 		r.removeBackfilled(logger, seg)
 

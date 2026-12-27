@@ -14,7 +14,7 @@ import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
-import { renderRoute } from '../../test/route';
+import { createDemoEnvironment, renderRoute } from '../../test/route';
 import { Route } from './integrations';
 
 beforeEach(() => {
@@ -156,5 +156,61 @@ describe('実況のソースの切り替え (#2340)', () => {
 
     // 3 件目の保存に失敗したら NICOLOG は有効に戻るので、2 件目で NICOLOG を外さない。
     expect(second.sources).toEqual(['NICOLOG']);
+  });
+});
+
+describe('Webhook で送る種類の切り替え', () => {
+  test('前の保存が終わった後に続けて切り替えても、前の切り替えを元に戻さない', async () => {
+    const webhook = {
+      id: 'V2ViaG9vazox',
+      name: '通知',
+      url: 'https://example.com/hook',
+      format: 'JSON',
+      kinds: ['RECORDING_FAILED'],
+      enabled: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const saves: { kinds: string[]; succeed: () => void }[] = [];
+    const environment = createDemoEnvironment({
+      webhooks: () => [{ ...webhook }],
+      updateWebhook: ({ input }: { input: { kinds: string[] } }) =>
+        new Promise((resolve) => {
+          saves.push({
+            kinds: input.kinds,
+            succeed: () => {
+              Object.assign(webhook, input);
+              resolve({ ...webhook });
+            },
+          });
+        }),
+    });
+    await renderRoute(Route, '/admin/integrations', '/admin/integrations', environment);
+    fireEvent.click(await screen.findByRole('button', { name: '編集' }));
+    // kindBox は、Webhook を変える欄にある、種類 value のチェックを返す。画面の下の、作る欄のチェックより先に並ぶ。
+    const kindBox = (value: string) =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .find((box) => box.value === value) as HTMLInputElement;
+
+    fireEvent.click(kindBox('RECORDING_STARTED'));
+    fireEvent.click(kindBox('RECORDING_COMPLETED'));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    act(() => saves[0]!.succeed());
+    // 2 件目を送ったときには、1 件目の応答が画面に届いている。
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(kindBox('RECORDING_COMPLETED').checked).toBe(true);
+    fireEvent.click(kindBox('RESERVATION_CONFLICT'));
+    act(() => saves[1]!.succeed());
+    await waitFor(() => expect(saves).toHaveLength(3));
+
+    expect(new Set(saves[2]!.kinds)).toEqual(
+      new Set([
+        'RECORDING_FAILED',
+        'RECORDING_STARTED',
+        'RECORDING_COMPLETED',
+        'RESERVATION_CONFLICT',
+      ]),
+    );
   });
 });

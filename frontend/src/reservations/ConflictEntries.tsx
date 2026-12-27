@@ -64,16 +64,19 @@ export type ConflictTuner = {
 
 // ConflictEntries は、競合している一群の予約を、試算の結果ごとのカードに分けて並べ、優先する予約と無効にする予約を選ばせる
 // (#2568、設計書 4.5)。カードが分かれても重なりを見比べられるよう、放送時間の図は同じ時間軸にそろえる。
+// readOnly なら操作のボタンを出さない。locked なら、ボタンを出したまま押せなくする。
 export function ConflictEntries({
   entries,
   tuners,
   readOnly,
+  locked,
   onPrefer,
   onEnabled,
 }: {
   entries: readonly ConflictEntry[];
   tuners: readonly ConflictTuner[];
   readOnly: boolean;
+  locked: boolean;
   onPrefer: (id: string) => void;
   onEnabled: (id: string, enabled: boolean) => void;
 }) {
@@ -112,6 +115,7 @@ export function ConflictEntries({
                 axis={axis}
                 entry={entry}
                 readOnly={readOnly}
+                locked={locked}
                 takeFocus={() => {
                   const focus =
                     moving.current?.id === entry.id && moving.current.from !== placeOf(entry);
@@ -188,6 +192,7 @@ function EntryRow({
   axis,
   entry,
   readOnly,
+  locked,
   takeFocus,
   onPrefer,
   onEnabled,
@@ -195,6 +200,7 @@ function EntryRow({
   axis: Span;
   entry: ConflictEntry;
   readOnly: boolean;
+  locked: boolean;
   takeFocus: () => boolean;
   onPrefer: () => void;
   onEnabled: (enabled: boolean) => void;
@@ -260,14 +266,14 @@ function EntryRow({
       <div className={classes.actions}>
         {entry.recording && <RecordingStateBadge state="RECORDING" />}
         {preferable && (
-          <Button size="xs" aria-describedby={nameId} onClick={onPrefer}>
+          <Button size="xs" aria-describedby={nameId} disabled={locked} onClick={onPrefer}>
             {t('reservations.conflict.prefer')}
           </Button>
         )}
         {!readOnly &&
           !entry.recording &&
           (preferable ? (
-            <MoreMenu name={nameOf(t('reservations.untitled'), entry.name)}>
+            <MoreMenu name={nameOf(t('reservations.untitled'), entry.name)} disabled={locked}>
               <Menu.Item
                 leftSection={<CircleSlash size={14} aria-hidden />}
                 onClick={() => onEnabled(false)}
@@ -280,6 +286,7 @@ function EntryRow({
               size="xs"
               variant="default"
               aria-describedby={nameId}
+              disabled={locked}
               onClick={() => onEnabled(group === 'disabled')}
             >
               {group === 'disabled' ? t('reservations.enable') : t('reservations.disable')}
