@@ -103,7 +103,11 @@ export function IssueDialog({
           <Group gap="xs">
             <Button
               leftSection={
-                copyResult === 'copied' ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />
+                copyResult === 'copied' ? (
+                  <Check size={16} aria-hidden />
+                ) : (
+                  <Copy size={16} aria-hidden />
+                )
               }
               variant="default"
               onClick={() => void copy()}
