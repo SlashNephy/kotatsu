@@ -4,19 +4,19 @@ import {
   Button,
   Card,
   Group,
-  Modal,
   Progress,
   Select,
   Stack,
   Text,
-  Title,
+  Menu,
 } from '@mantine/core';
+import { Captions, Download, Trash2 } from 'lucide-react';
 import { startTransition, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { formatBytes, zonedFormat } from '../futon';
+import { formatBytes, zonedFormat, CardTitle, MoreMenu, ConfirmModal, SubTitle } from '../futon';
 import { captionModelsAnchor } from '../recordings/AutoCaptions';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../settings/errors';
@@ -145,10 +145,8 @@ export function CaptionModels() {
   return (
     <Card withBorder id={captionModelsAnchor}>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('admin.captionModels.title')}
-        </Title>
-        <Text size="xs" c="dimmed">
+        <CardTitle icon={Captions}>{t('admin.captionModels.title')}</CardTitle>
+        <Text size="sm" c="dimmed">
           {t('admin.captionModels.description')}
         </Text>
         {data.captionModels.map((slot) => (
@@ -218,12 +216,13 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
   return (
     <Stack gap={6} data-caption-model={kind}>
       <Group gap="xs">
-        <Text size="sm" fw={700}>
-          {t(`admin.captionModels.kinds.${textKind}`)}
-        </Text>
-        <Badge size="sm" variant="light" color={stateColor(slot.state)}>
-          {t(`admin.captionModels.states.${slot.state as 'NOT_PLACED'}`)}
-        </Badge>
+        <SubTitle>{t(`admin.captionModels.kinds.${textKind}`)}</SubTitle>
+        {/* 配置済みのときは、下の文でモデルの名前と日時を示すので、バッジを重ねない。 */}
+        {slot.state !== 'PLACED' && (
+          <Badge size="sm" variant="light" color={stateColor(slot.state)}>
+            {t(`admin.captionModels.states.${slot.state as 'NOT_PLACED'}`)}
+          </Badge>
+        )}
       </Group>
       <Text size="xs" c="dimmed">
         {t(`admin.captionModels.kindHelp.${textKind}`)}
@@ -294,41 +293,38 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
             {t('admin.captionModels.cancel')}
           </Button>
         ) : (
-          <Button size="xs" loading={busy} disabled={selected === null} onClick={download}>
+          <Button
+            leftSection={<Download size={14} aria-hidden />}
+            size="xs"
+            loading={busy}
+            disabled={selected === null}
+            onClick={download}
+          >
             {installed == null
               ? t('admin.captionModels.download')
               : t('admin.captionModels.replace')}
           </Button>
         )}
         {installed != null && !isDownloading && (
-          <Button
-            size="xs"
-            variant="default"
-            color="red"
-            disabled={busy}
-            onClick={() => setConfirming(true)}
-          >
-            {t('admin.captionModels.delete')}
-          </Button>
+          <MoreMenu name={t(`admin.captionModels.kinds.${textKind}`)} disabled={busy}>
+            <Menu.Item
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={() => setConfirming(true)}
+            >
+              {t('admin.captionModels.delete')}
+            </Menu.Item>
+          </MoreMenu>
         )}
       </Group>
-      <Modal
+      <ConfirmModal
         opened={confirming}
-        onClose={() => setConfirming(false)}
         title={t('admin.captionModels.deleteTitle')}
-      >
-        <Stack gap="sm">
-          <Text size="sm">{t(`admin.captionModels.deleteConfirm.${textKind}`)}</Text>
-          <Group justify="flex-end" gap="xs">
-            <Button size="xs" variant="default" onClick={() => setConfirming(false)}>
-              {t('admin.captionModels.keep')}
-            </Button>
-            <Button size="xs" color="red" onClick={remove}>
-              {t('admin.captionModels.delete')}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+        message={t(`admin.captionModels.deleteConfirm.${textKind}`)}
+        confirmLabel={t('admin.captionModels.delete')}
+        onConfirm={remove}
+        onClose={() => setConfirming(false)}
+      />
     </Stack>
   );
 }
@@ -338,7 +334,7 @@ function stateColor(state: Slot['state']): string {
     case 'PLACED':
       return 'teal';
     case 'DOWNLOADING':
-      return 'blue';
+      return 'mikan';
     case 'FAILED':
       return 'red';
     default:

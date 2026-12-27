@@ -1316,6 +1316,10 @@ CREATE INDEX recordings_recorded_from_id_idx ON recordings (recorded_from DESC, 
 CREATE INDEX recordings_rule_id_idx ON recordings (rule_id) WHERE rule_id IS NOT NULL;
 -- 番組表で、番組の録画があるかをまとめて引く (#1278)。
 CREATE INDEX recordings_service_id_event_id_idx ON recordings (service_id, event_id);
+-- 録画中の録画を探すのと、状態ごとに録画を数えるのに使う。
+CREATE INDEX recordings_state_idx ON recordings (state);
+-- 失敗の理由ごとに録画を数えるのと、「中止」の状態を足す前のバイナリが失敗 (cancelled) にした録画を探すのに使う。
+CREATE INDEX recordings_failure_reason_idx ON recordings (failure_reason) WHERE failure_reason IS NOT NULL;
 
 -- 録画のタグ (設計書 8.2)。名前は、前後の空白を落として重ならないようにする。
 CREATE TABLE tags (
@@ -1744,7 +1748,7 @@ CREATE TABLE syobocal_programs (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   -- 話数。話数のない放送 (特番など) では空。
   count text NOT NULL,
@@ -1766,7 +1770,7 @@ CREATE TABLE anime_episode_broadcasts (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   episode_count double precision NOT NULL
 );

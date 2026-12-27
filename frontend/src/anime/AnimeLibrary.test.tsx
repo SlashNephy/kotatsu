@@ -327,7 +327,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     // カードにはリンクのバッジを並べない。
     expect(screen.queryByRole('link', { name: 'Annictで見てる' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'こたつの作品のメニュー' }));
+    fireEvent.click(screen.getByRole('button', { name: 'こたつの作品の操作' }));
 
     expect(
       (await screen.findByRole('menuitem', { name: 'Annictで見てる' })).getAttribute('href'),

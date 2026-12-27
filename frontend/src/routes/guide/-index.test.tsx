@@ -26,7 +26,9 @@ describe('GuidePage', () => {
         weekday: 'short',
       }).format(Date.now() - 4 * 60 * 60_000);
       expect(await screen.findByText(today)).toBeTruthy();
-      expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください')).toBeNull();
+      expect(
+        screen.queryByText('読み込めませんでした。時間をおいてやり直してください。'),
+      ).toBeNull();
     },
   );
 
@@ -76,6 +78,30 @@ describe('GuidePage', () => {
     );
 
     expect(windows[0]).toEqual(want);
+  });
+
+  test.each([
+    { name: 'ビューがなければ、選ぶ欄を出さない', views: [], url: '/guide', shown: false },
+    { name: 'ビューがあれば、選ぶ欄を出す', views: ['アニメだけ'], url: '/guide', shown: true },
+  ])('$name', async ({ views, url, shown }) => {
+    const environment = createDemoEnvironment({
+      guideViews: () =>
+        views.map((name, i) => ({
+          __typename: 'GuideView',
+          id: `GuideView:${i}`,
+          name,
+          genres: [],
+          excludeGenres: [],
+          minDurationSeconds: null,
+          services: [],
+          hideEmptyServices: false,
+          freeOnly: false,
+        })),
+    });
+    await renderRoute(Route, '/guide/', url, environment);
+
+    expect(await screen.findByRole('button', { name: 'ビューを作成' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: '番組表ビュー' }) !== null).toBe(shown);
   });
 
   test('過去の日の年を打ち直す途中では移らず、保持期間の中の日付になったら移る', async () => {
