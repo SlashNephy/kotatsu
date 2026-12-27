@@ -270,19 +270,31 @@ function AutoSaveConflictModal({
   );
 }
 
-// useNumberRangeMessage は、数の欄の値が範囲から外れているときに出す理由を作る関数を返す。
-export function useNumberRangeMessage() {
-  const { t } = useTranslation();
+type NumberRange = {
+  min: number | undefined;
+  max: number | undefined;
+  integer: boolean;
+};
 
-  return ({
-    min,
-    max,
-    integer,
-  }: {
-    min: number | undefined;
-    max: number | undefined;
-    integer: boolean;
-  }) => {
+// numberProblem は、数の欄の値が保存できないなら、何が誤りかを返す。保存できるなら null を返す。
+function numberProblem(draft: number | string, { min, max, integer }: NumberRange) {
+  if (typeof draft !== 'number' || !Number.isFinite(draft)) {
+    return 'notNumber';
+  }
+  if (integer && !Number.isInteger(draft)) {
+    return 'notInteger';
+  }
+  if (min !== undefined && draft < min) {
+    return 'tooSmall';
+  }
+
+  return max !== undefined && draft > max ? 'tooLarge' : null;
+}
+
+// useNumberError は、数の欄の値が保存できないなら、何が誤りかと直し方を書いた文を返す関数を返す。保存できるなら null を返す。
+export function useNumberError() {
+  const { t } = useTranslation();
+  const fix = ({ min, max, integer }: NumberRange) => {
     const kind = integer ? 'integer' : 'number';
     if (min !== undefined && max !== undefined) {
       return t(`settings.autosave.${kind}Range`, { min, max });
@@ -295,6 +307,17 @@ export function useNumberRangeMessage() {
     }
 
     return t(`settings.autosave.${kind}`);
+  };
+
+  return (draft: number | string, range: NumberRange) => {
+    const problem = numberProblem(draft, range);
+
+    return problem === null
+      ? null
+      : t('settings.autosave.invalid', {
+          problem: t(`settings.autosave.${problem}`),
+          fix: fix(range),
+        });
   };
 }
 
@@ -335,7 +358,7 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
     ...props
   } = allProps;
   const { t } = useTranslation();
-  const rangeMessage = useNumberRangeMessage();
+  const numberError = useNumberError();
   const field = useAutoSaveField<number | null, number | string>({
     value,
     toDraft: (saved) => saved ?? '',
@@ -344,15 +367,10 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
         return nullable === true ? { value: null } : { error: t('settings.autosave.required') };
       }
       const number = typeof draft === 'number' ? draft : Number.NaN;
-      const outOfRange =
-        !Number.isFinite(number) ||
-        (allowDecimal === false && !Number.isInteger(number)) ||
-        (min !== undefined && number < min) ||
-        (max !== undefined && number > max);
-      if (outOfRange) {
-        return { error: rangeMessage({ min, max, integer: allowDecimal === false }) };
-      }
-      const invalid = validate?.(number) ?? null;
+      const invalid =
+        numberError(number, { min, max, integer: allowDecimal === false }) ??
+        validate?.(number) ??
+        null;
 
       return invalid === null ? { value: number } : { error: invalid };
     },
@@ -444,24 +462,41 @@ export function AutoSaveTextInput({
 // useAutoSavedValue は、切り替えと選ぶ項目を、変えたらすぐ保存するための値を持つ (#1740)。
 // 変えた値は、保存して読み直した値が届くまで出す。保存できなかったら、変える前の値 (保存してある値) に戻す。
 // 保存してある値が変わったら (保存した、ほかの端末や管理者が変えた)、変えた値を破棄して、保存してある値を出す。
+// ただし、続けて変えたときに、前の保存を読み直した値が届いても、後から変えた値を残す。破棄すると、一覧をまるごと
+// 置き換える項目では、次に変えたときに、画面に出ている古い一覧から値を作り、後から変えた分を元に戻してしまう。
 export function useAutoSavedValue<V>(
   saved: V,
   onSave: (value: V) => Promise<boolean>,
   equals: (a: V, b: V) => boolean = Object.is,
 ): [V, (value: V) => void] {
-  const [pending, setPending] = useState<{ value: V; base: V } | null>(null);
-  if (pending !== null && !equals(pending.base, saved)) {
-    setPending(null);
+  // pending は、最後に保存に渡した値 sent と、いま届いている保存してある値 base。
+  const [pending, setPending] = useState<{ sent: { value: V }; base: V } | null>(null);
+  // inFlight は、保存に渡し、まだ終わっていない保存の数。
+  const [inFlight, setInFlight] = useState(0);
+  // history は、続けて保存に渡した値。届いた値が、自分の保存を読み直したものかを見分ける。
+  const [history, setHistory] = useState<readonly V[]>([]);
+  if (pending !== null) {
+    if (inFlight === 0 && equals(pending.sent.value, saved)) {
+      // 最後に送った値が届いた。この後に届く値は、ほかで変わった値として出す。
+      setPending(null);
+    } else if (!equals(pending.base, saved)) {
+      const mine = history.some((value) => equals(value, saved));
+      setPending(mine ? { ...pending, base: saved } : null);
+    }
   }
-  const current = pending !== null && equals(pending.base, saved) ? pending.value : saved;
+  const current = pending !== null ? pending.sent.value : saved;
 
   const change = (value: V) => {
-    const next = { value, base: saved };
-    setPending(next);
+    const sent = { value };
+    // 保存が終わっていても、最後に送った値が届くまで (pending が残っている間) は、前の保存を読み直した値が届きうる。
+    setHistory(inFlight > 0 || pending !== null ? [...history, value] : [value]);
+    setPending({ sent, base: saved });
+    setInFlight((count) => count + 1);
     void onSave(value).then((ok) => {
+      setInFlight((count) => count - 1);
       if (!ok) {
         // 後から別の値に変えていれば、そちらを残す。
-        setPending((p) => (p === next ? null : p));
+        setPending((p) => (p?.sent === sent ? null : p));
       }
     });
   };

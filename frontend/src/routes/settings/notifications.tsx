@@ -1,4 +1,4 @@
-import { Alert, Anchor, Card, Group, Stack, Switch, Table, Text, Title } from '@mantine/core';
+import { Card, Group, Stack, Switch, Table, Text, Title } from '@mantine/core';
 import { notifySaveFailed, useSaveNotice } from '../../settings/saveNotice';
 import { useAutoSave } from '../../settings/useAutoSave';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -26,13 +26,13 @@ import {
   subscribe,
 } from '../../notifications/push';
 import { adminKinds, notificationKinds } from '../../notifications/kinds';
-import { isUnauthenticated } from '../../relay/environment';
 import { useDataChanges } from '../../changes/DataChanges';
 import { WatchReminderSettings } from '../../watch/WatchReminderSettings';
 import type { notificationsPreferenceMutation } from './__generated__/notificationsPreferenceMutation.graphql';
 import type { notificationsSettingsQuery } from './__generated__/notificationsSettingsQuery.graphql';
 import type { notificationsSubscribeMutation } from './__generated__/notificationsSubscribeMutation.graphql';
 import type { notificationsUnsubscribeMutation } from './__generated__/notificationsUnsubscribeMutation.graphql';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/settings/notifications')({
   staticData: { narrow: true, settingsNav: true },
@@ -58,19 +58,7 @@ function NotificationSettingsPage() {
         ]}
       />
       <Title order={2}>{t('notifications.settingsTitle')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Settings />
         </Suspense>

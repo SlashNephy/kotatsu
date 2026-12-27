@@ -15,3 +15,14 @@ export function watchProgress(savedMs: number | null, duration: number): number 
 
   return Math.min(Math.max(seconds / duration, 0), 1);
 }
+
+// recordedRatio は、録画中の録画の、予定の長さ (startAt から endAt) のうち、now までに過ぎた割合 (0〜1)。
+export function recordedRatio(startAt: string, endAt: string, now: number): number {
+  const start = Date.parse(startAt);
+  const length = Date.parse(endAt) - start;
+  if (!(length > 0)) {
+    return 0;
+  }
+
+  return Math.min(Math.max((now - start) / length, 0), 1);
+}

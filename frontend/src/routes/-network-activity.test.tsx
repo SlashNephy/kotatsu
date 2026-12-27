@@ -15,9 +15,9 @@ describe('NetworkActivityPage', () => {
     );
     await renderRoute(Route, '/network-activity', '/network-activity', environment);
 
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      '読み込めませんでした。時間をおいてやり直してください',
-    );
+    const alert = within(await screen.findByRole('alert'));
+    expect(alert.getByText('読み込めませんでした。時間をおいてやり直してください。')).toBeTruthy();
+    expect(alert.getByRole('button', { name: '再試行' })).toBeTruthy();
   });
 
   test('設定のメニューへ戻るパンくずを置き、設定の一覧が左に出る広い画面では隠す', async () => {

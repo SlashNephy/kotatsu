@@ -92,6 +92,8 @@ type waitOutcome struct {
 	// tuner は、ストリームを受信しているチューナー (#1467)。見つけられなければ nil。
 	tuner     *usedTuner
 	startedAt time.Time
+	// openedAt は、ストリームを開いた時刻。
+	openedAt time.Time
 	// reopen は、ストリームが切れたので、開き直すこと。
 	reopen bool
 	// done は、録画を終えたか、止められたこと。err は、そのときに record が返すもの。
@@ -100,13 +102,13 @@ type waitOutcome struct {
 }
 
 // waitBeforeWriting は、遅れた番組を待つときは、放送中になるまで書かずに待つ (#1046)。待った後は、バッファした直近の分から書く。
-// 待たないときは、stream をそのまま、今の時刻から書く。created は、録画の書いたものがあるセグメントの数。
+// 待たないときは、stream をそのまま、開いた時刻 openedAt から書く。created は、録画の書いたものがあるセグメントの数。
 func (r *Recorder) waitBeforeWriting(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, tracker *endTracker, result *sessionResult,
-	stream io.ReadCloser, created int,
+	stream io.ReadCloser, openedAt time.Time, created int,
 ) waitOutcome {
-	outcome := waitOutcome{stream: stream, tuner: nil, startedAt: r.clock.Now(), reopen: false, done: false, err: nil}
-	if !tracker.mustWait(created, outcome.startedAt) {
+	outcome := waitOutcome{stream: stream, tuner: nil, openedAt: openedAt, startedAt: openedAt, reopen: false, done: false, err: nil}
+	if !tracker.mustWait(created, r.clock.Now()) {
 		return outcome
 	}
 	buffered, end, err := r.waitForBroadcast(ctx, logger, tracker, stream)
