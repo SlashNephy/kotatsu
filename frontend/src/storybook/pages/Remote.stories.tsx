@@ -93,7 +93,7 @@ export const LiveDataBroadcast: Story = {
   },
 };
 
-// データ放送が、決定と矢印のボタンしか受け付けないとき (色と数字のボタンは押せない)。数字のボタンを開く。
+// データ放送が、決定と矢印のボタンしか受け付けないとき (色と数字のボタンは押せない)。
 export const LiveDataBroadcastBasicKeys: Story = {
   args: {
     overrides: {
@@ -101,9 +101,6 @@ export const LiveDataBroadcastBasicKeys: Story = {
         player('Player:1', desktop, { ...liveState, dataBroadcast: true, keyGroups: ['basic'] }),
       ],
     },
-  },
-  play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '数字' }));
   },
 };
 
@@ -158,7 +155,7 @@ export const OpenRecording: Story = {
   args: { overrides: { players: () => [player('Player:1', desktop, liveState)] } },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('radio', { name: '録画' }));
-    await userEvent.click(await canvas.findByRole('button', { name: '探す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '録画を検索' }));
   },
 };
 
@@ -173,10 +170,10 @@ export const OpenRecordingNoMatch: Story = {
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('radio', { name: '録画' }));
     await userEvent.type(
-      await canvas.findByRole('textbox', { name: '番組名で録画を探す' }),
+      await canvas.findByRole('textbox', { name: '番組名で録画を検索' }),
       '該当なし',
     );
-    await userEvent.click(await canvas.findByRole('button', { name: '探す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '録画を検索' }));
   },
 };
 
@@ -187,6 +184,6 @@ export const OpenRecordingFailed: Story = {
   },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('radio', { name: '録画' }));
-    await userEvent.click(await canvas.findByRole('button', { name: '探す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '録画を検索' }));
   },
 };

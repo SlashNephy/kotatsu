@@ -161,12 +161,13 @@ func installedOf(kind Kind, record *sqlc.CaptionModel, dataDir string) (*Install
 }
 
 // lastJobs は、種類ごとに、最後に入れたダウンロードのジョブのうち、終えていないものと失敗したものを返す。
-// 取りやめた (画面から取り消した) ジョブと、終えたジョブは返さない。River のテーブルは sqlc のスキーマにないので、直接読む。
+// 取りやめた (画面から取り消した) ジョブと、終えたジョブは返さない。止めて試した回数に数えなかったジョブは、同じ試行の番号で
+// やり直すので、今の試行を始める前に書いた進み具合も返さない。River のテーブルは sqlc のスキーマにないので、直接読む。
 func lastJobs(ctx context.Context, db sqlc.DBTX) (map[Kind]*Download, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT ON (j.args->>'kind') j.id, j.args, j.state::text, j.attempted_at,
 			j.metadata ? 'cancel_attempted_at', p.ratio, p.remaining_ms, p.updated_at
 		FROM river_job j
-		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt
+		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt AND p.updated_at >= j.attempted_at
 		WHERE j.kind = $1
 		ORDER BY j.args->>'kind', j.id DESC`, new(DownloadArgs).Kind())
 	if err != nil {

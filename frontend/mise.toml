@@ -135,6 +135,7 @@ depends = ["relay"]
 run = "pnpm exec storybook build --quiet"
 
 # 長い文字列の Story を開き、部品がはみ出さず、中の要素が重ならないことを検査する (#2967)。
+# play の関数を持つ Story もすべて開き、play を最後まで実行できることを検査する。
 # Chromium は、e2e と同じものを使う。
 [tasks."storybook:layout"]
 depends = ["storybook"]

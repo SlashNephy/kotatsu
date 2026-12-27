@@ -1,4 +1,6 @@
-import { Card, Group, Stack, Text, Title } from '@mantine/core';
+import { Card, Group, Stack, Text, SimpleGrid } from '@mantine/core';
+import { ListChecks, Power, SlidersHorizontal, Video, Workflow } from 'lucide-react';
+import { CardTitle } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -150,15 +152,12 @@ function RecordingSettings() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.recordingDefaults')}
-          </Title>
-          <Text size="xs" c="dimmed">
+          <CardTitle icon={Video}>{t('admin.settings.recordingDefaults')}</CardTitle>
+          <Text size="sm" c="dimmed">
             {t('admin.settings.recordingDefaultsNote')}
           </Text>
           <AutoSaveSelect
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.pool')}
             description={t('admin.settings.poolHelp')}
             data={[
@@ -177,10 +176,9 @@ function RecordingSettings() {
             error={template.error}
           />
           {template.conflictModal}
-          <Group gap="xs" align="flex-start">
+          <SimpleGrid cols={2} spacing="xs">
             <AutoSaveNumberInput
               size="xs"
-              w={180}
               label={t('admin.settings.startMargin')}
               min={0}
               max={3600}
@@ -190,7 +188,6 @@ function RecordingSettings() {
             />
             <AutoSaveNumberInput
               size="xs"
-              w={180}
               label={t('admin.settings.endMargin')}
               min={0}
               max={3600}
@@ -198,10 +195,9 @@ function RecordingSettings() {
               value={defaults.endMarginSeconds}
               onSave={(endMarginSeconds) => saveDefaults({ endMarginSeconds })}
             />
-          </Group>
+          </SimpleGrid>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.priority')}
             description={t('admin.settings.priorityHelp')}
             min={-10}
@@ -228,7 +224,6 @@ function RecordingSettings() {
             size="sm"
             label={t('admin.settings.cmDetector')}
             description={t('admin.settings.cmDetectorHelp')}
-            styles={{ wrapper: { maxWidth: 360 } }}
             data={[
               { value: 'FFMPEG', label: t('admin.settings.cmDetectorFfmpeg') },
               { value: 'LOGO', label: t('admin.settings.cmDetectorLogo') },
@@ -256,7 +251,6 @@ function RecordingSettings() {
             size="sm"
             label={t('rules.transcode')}
             description={t('admin.settings.transcodeHelp')}
-            styles={{ wrapper: { maxWidth: 360 } }}
             data={transcodeOptions(t, transcodePresets)}
             value={optionOfPreset(defaults.transcodePreset ?? noTranscode)}
             onSave={(value) => saveDefaults({ transcodePreset: presetOfOption(value) })}
@@ -265,7 +259,6 @@ function RecordingSettings() {
             size="sm"
             label={t('rules.transcodeFrameRate')}
             description={t('admin.settings.transcodeFrameRateHelp')}
-            styles={{ wrapper: { maxWidth: 360 } }}
             data={frameRateOptions(t)}
             value={defaults.transcodeFrameRate}
             onSave={(transcodeFrameRate) => saveDefaults({ transcodeFrameRate })}
@@ -275,10 +268,8 @@ function RecordingSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.ruleDefaults')}
-          </Title>
-          <Text size="xs" c="dimmed">
+          <CardTitle icon={SlidersHorizontal}>{t('admin.settings.ruleDefaults')}</CardTitle>
+          <Text size="sm" c="dimmed">
             {t('admin.settings.ruleDefaultsNote')}
           </Text>
           <Group gap="xs" align="flex-end">
@@ -328,12 +319,9 @@ function RecordingSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.ruleMatching')}
-          </Title>
+          <CardTitle icon={ListChecks}>{t('admin.settings.ruleMatching')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.historyMaxDrops')}
             description={t('admin.settings.historyMaxDropsHelp')}
             min={0}
@@ -349,9 +337,7 @@ function RecordingSettings() {
       {/* 録画の後処理の負荷 (#1869)。ルールや予約では変えない、nekonote の全体の設定。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.postProcessing')}
-          </Title>
+          <CardTitle icon={Workflow}>{t('admin.settings.postProcessing')}</CardTitle>
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.thumbnailPreviews')}
@@ -362,7 +348,6 @@ function RecordingSettings() {
           {/* 0 なら、CPU の数から決める。 */}
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.captionThreads')}
             description={t('admin.settings.captionThreadsHelp')}
             min={0}
@@ -383,9 +368,7 @@ function RecordingSettings() {
       {/* Windows と macOS の all の構成で、OS のスリープを扱うかどうか (#1522、#1869)。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.power')}
-          </Title>
+          <CardTitle icon={Power}>{t('admin.settings.power')}</CardTitle>
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.sleepControl')}

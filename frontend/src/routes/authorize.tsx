@@ -171,7 +171,7 @@ function Consent({ query }: { query: string }) {
       </Stack>
       <Text size="sm">{t('oauth.description', { name: authorization.clientName })}</Text>
       {/* どのアプリへの同意かは、本人確認の前にも出しておく。 */}
-      <SudoGate methods={methods} returnTo={currentPath()}>
+      <SudoGate methods={methods} returnTo={currentPath()} framed={false}>
         <Stack gap="xs">
           {authorization.scopes.map((scope) => {
             const allowed = authorization.allowedScopes.includes(scope);
