@@ -31,6 +31,8 @@
 //     延長せずに予定の終わりでチューナーを譲り、後ろの予約を始まりから録る (設計書 5.1)。
 //   - cut-stream: 録画中にチューナーサーバーがストリームを切る。すぐに開き直して次のセグメントに続きを録り、どちらのセグメントも、
 //     書き終えて残る (設計書 5.2)。
+//   - cut-while-splicing: タイムシフトで録っているサービスに録画が加わり、優先度を上げて開き直した直後に、前のストリームが次のデータを
+//     届けずに切れる。録画もタイムシフトも切らずに、新しいストリームで録り続ける (設計書 5.7、#3282)。
 //   - relay-overtime: 予定の終わりから 1 時間を過ぎて延長している録画の番組が、臨時のサブチャンネルへリレーする。neko がリレー先の番組の
 //     予約を作り、続きを録る (設計書 4.6)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
@@ -119,7 +121,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,relay-overtime",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,cut-while-splicing,relay-overtime",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -172,8 +174,10 @@ func runAll(ctx context.Context, logger *slog.Logger, opts *options) error {
 		logger.InfoContext(ctx, "the scenario passed")
 		// 録画は大きいので、通った場面の録画は消し、後の場面が保存先の空きを見込めるようにする。ログは残す。
 		// 終わりの未定な番組の録画は、予定の終わりまでの分 (1 時間で約 11GB) の空きを見込む。
-		if err := os.RemoveAll(filepath.Join(env.dir, "recordings")); err != nil {
-			return fmt.Errorf("%s: failed to remove the recordings: %w", name, err)
+		for _, sub := range []string{"recordings", "timeshift"} {
+			if err := os.RemoveAll(filepath.Join(env.dir, sub)); err != nil {
+				return fmt.Errorf("%s: failed to remove the recordings: %w", name, err)
+			}
 		}
 	}
 
@@ -211,6 +215,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return yieldTuner, true
 	case "cut-stream":
 		return cutStream, true
+	case "cut-while-splicing":
+		return cutWhileSplicing, true
 	case "lost-commit":
 		return lostCommit, true
 	case "handover-overtime":
@@ -943,6 +949,8 @@ type stack struct {
 	// fake は、tuner のモックのチューナーサーバー。場面が EPG を変えるのに使う。
 	fake      *faketuner.Server
 	processes []*process
+	// environ は、場面が kotatsu のプロセスに足す環境変数。
+	environ []string
 }
 
 func newStack(ctx context.Context, logger *slog.Logger, opts *options, name string, ts []byte) (*stack, error) {
@@ -971,6 +979,7 @@ func newStack(ctx context.Context, logger *slog.Logger, opts *options, name stri
 
 	return &stack{
 		logger: logger, opts: opts, dir: dir, root: root, url: dbURL, pool: pool, tuner: tuner, fake: fake, processes: []*process{},
+		environ: []string{},
 	}, nil
 }
 
@@ -1039,7 +1048,7 @@ func (s *stack) migrate(ctx context.Context, binary string) error {
 
 // env は、kotatsu のプロセスに渡す環境変数を返す。mikan は、同じプールとデータディレクトリを共有する。
 func (s *stack) env(listen string) []string {
-	return append(os.Environ(),
+	environ := append(os.Environ(),
 		"KOTATSU_DATABASE_URL="+s.url,
 		"KOTATSU_AUTH_SECRET_KEY=kotatsu-e2e-only-secret-key-do-not-use",
 		"KOTATSU_TUNER_URL="+s.tuner.URL+"/",
@@ -1048,6 +1057,8 @@ func (s *stack) env(listen string) []string {
 		"KOTATSU_SERVER_LISTEN="+listen,
 		"KOTATSU_METRICS_LISTEN=127.0.0.1:0",
 	)
+
+	return append(environ, s.environ...)
 }
 
 // process は、kotatsu のロールのプロセス。
