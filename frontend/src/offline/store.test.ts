@@ -2,8 +2,9 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { broadcastExtendedFontUrl, broadcastFontUrl } from '../yunomi/broadcastFont';
-import { finishBackgroundSave } from './backgroundFinish';
+import { finishBackgroundSave, settleBackgroundFetch } from './backgroundFinish';
 import type { OfflineMeta } from './offline';
+import { backgroundFetchId, lockName, saveChannelName, type SaveMessage } from './pending';
 import type { SaveSource } from './store';
 
 type Store = typeof import('./store');
@@ -13,10 +14,12 @@ function notFound(): DOMException {
 }
 
 // FakeFile と FakeDirectory は、テストのためのメモリの上の OPFS。ハンドルは名前でなく実体を指し、
-// 消したディレクトリのハンドルからは読み書きできない。
+// 消したディレクトリのハンドルからは読み書きできない。Chromium と同じく、書いている途中のファイルと、それを含むディレクトリは消せない。
 class FakeFile {
   readonly kind = 'file';
   content = '';
+  // writers は、閉じていない createWritable の数。
+  writers = 0;
 
   constructor(private readonly parent: FakeDirectory) {}
 
@@ -27,6 +30,10 @@ class FakeFile {
     const text = this.content;
 
     return { text: async () => text, size: text.length };
+  }
+
+  writing(): boolean {
+    return this.writers > 0;
   }
 
   // createWritable は、OPFS と同じく、閉じるまで書いた内容を反映しない。keepExistingData なら、今の内容から書き始め、seek で位置を移せる。
@@ -41,7 +48,16 @@ class FakeFile {
       buffer = buffer.slice(0, position) + text + buffer.slice(position + text.length);
       position += text.length;
     };
+    this.writers += 1;
+    let open = true;
+    const release = () => {
+      if (open) {
+        open = false;
+        this.writers -= 1;
+      }
+    };
     const commit = () => {
+      release();
       if (this.parent.removed) {
         throw notFound();
       }
@@ -50,6 +66,7 @@ class FakeFile {
     const stream = new WritableStream<Uint8Array>({
       write: (chunk) => put(decoder.decode(chunk)),
       close: commit,
+      abort: release,
     });
 
     return Object.assign(stream, {
@@ -59,7 +76,7 @@ class FakeFile {
         position = offset;
       },
       close: async () => commit(),
-      abort: async () => {},
+      abort: async () => release(),
     });
   }
 }
@@ -114,10 +131,17 @@ class FakeDirectory {
     if (child === undefined) {
       throw notFound();
     }
+    if (child.writing()) {
+      throw new DOMException('the entry is being written', 'NoModificationAllowedError');
+    }
     if (child instanceof FakeDirectory) {
       child.markRemoved();
     }
     this.children.delete(name);
+  }
+
+  writing(): boolean {
+    return [...this.children.values()].some((child) => child.writing());
   }
 
   async *entries(): AsyncGenerator<[string, FakeDirectory | FakeFile]> {
@@ -141,14 +165,14 @@ class FakeDirectory {
   }
 }
 
-// FakeLocks は、Web Locks のうち、保存が使う ifAvailable の要求だけを扱う。held に名前を入れると、ほかのタブが持っているとみなす。
+// FakeLocks は、Web Locks のうち、保存が使うものだけを扱う。held に名前を入れると、ほかのタブが持っているとみなす。
 class FakeLocks {
   readonly held = new Set<string>();
 
   async request<T>(
     name: string,
     optionsOrCallback:
-      | { ifAvailable?: boolean }
+      | { ifAvailable?: boolean; signal?: AbortSignal }
       | ((lock: { name: string } | null) => Promise<T> | T),
     maybeCallback?: (lock: { name: string } | null) => Promise<T> | T,
   ): Promise<T> {
@@ -158,15 +182,11 @@ class FakeLocks {
       if (options.ifAvailable) {
         return callback(null);
       }
-      // ifAvailable でなければ、放されるまで待つ。
-      await vi.waitFor(
-        () => {
-          if (this.held.has(name)) {
-            throw new Error('still held');
-          }
-        },
-        { timeout: 1000, interval: 5 },
-      );
+      // ifAvailable でなければ、放されるか、signal で打ち切られるまで待つ。
+      while (this.held.has(name)) {
+        options.signal?.throwIfAborted();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
     }
     this.held.add(name);
     try {
@@ -174,6 +194,10 @@ class FakeLocks {
     } finally {
       this.held.delete(name);
     }
+  }
+
+  async query() {
+    return { held: [...this.held].map((name) => ({ name })), pending: [] };
   }
 }
 
@@ -285,6 +309,18 @@ describe('saveRecording', () => {
     expect(result.current.states.has('rec-1')).toBe(false);
   });
 
+  test('ほかのタブが同じ録画を保存し終えていれば、消して読み直さずに保存できたと返す', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('video.m2ts', 'abc');
+    directory.put('meta.json', metaOf('rec-1'));
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 503 })));
+
+    expect(await store.saveRecording(source)).toEqual({ kind: 'saved', size: 3 });
+
+    expect(store.savedOfflineRecordings().map((meta) => meta.id)).toEqual(['rec-1']);
+    expect(store.isSaving('rec-1')).toBe(false);
+  });
+
   test('映像を読めなければ、失敗を返し、書きかけのファイルを消す', async () => {
     const { result } = renderHook(() => store.useOfflineRecordings());
 
@@ -349,6 +385,15 @@ describe('saveRecording', () => {
     expect(store.savedOfflineRecordings()).toEqual([]);
     expect(recordings.children.has('rec-1')).toBe(false);
   });
+});
+
+test('ファイルの欠けた録画も、一覧から消せる', async () => {
+  const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+  directory.put('meta.json', metaOf('rec-1'));
+
+  await store.removeOfflineRecording('rec-1');
+
+  expect(recordings.children.has('rec-1')).toBe(false);
 });
 
 describe('refreshOfflineRecordings', () => {
@@ -815,26 +860,40 @@ describe('finishBackgroundSave (#2837)', () => {
   });
 
   test.each([
-    ['映像を受け取れなかった', [record(streamUrl, new Response('', { status: 500 }))], true],
-    ['保存の途中の記録がない', [record(streamUrl, new Response('abc'))], false],
-  ])('%s なら、ディレクトリを消して失敗を返す', async (_, records, withPending) => {
+    {
+      name: '映像を受け取れなかった',
+      response: new Response('', { status: 500 }),
+      pending: JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
+      kind: 'failed',
+    },
+    {
+      name: '保存の途中の記録が壊れている',
+      response: new Response('abc'),
+      pending: '{',
+      kind: 'failed',
+    },
+    // 書き始める前に、保存を取りやめた。
+    {
+      name: '保存の途中の記録がない',
+      response: new Response('abc'),
+      pending: null,
+      kind: 'canceled',
+    },
+  ])('$name なら、ディレクトリを消して $kind を返す', async (tt) => {
     const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
-    if (withPending) {
-      directory.put(
-        'pending.json',
-        JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
-      );
+    if (tt.pending !== null) {
+      directory.put('pending.json', tt.pending);
     }
 
     const message = await finishBackgroundSave(
       recordings as unknown as FileSystemDirectoryHandle,
       'rec-1',
-      records,
+      [record(streamUrl, tt.response)],
       base,
       new Date(),
     );
 
-    expect(message).toEqual({ kind: 'failed', id: 'rec-1' });
+    expect(message).toEqual({ kind: tt.kind, id: 'rec-1' });
     expect(recordings.children.has('rec-1')).toBe(false);
   });
 });
@@ -870,4 +929,1058 @@ test('保存の永続化の答えが返らなくても (Firefox が尋ねてい�
   Object.assign(navigator.storage, { persist: () => new Promise<boolean>(() => {}) });
 
   expect(await store.saveRecording(source)).toEqual({ kind: 'saved', size: 3 });
+});
+
+// FakeFetch は、ブラウザが受け取っている録画 rec-1 (Background Fetch の登録)。url は頼んだ映像の URL、body は受け取った映像。
+class FakeFetch extends EventTarget {
+  // settled は、最後に受け取り終えた登録。
+  static settled: FakeFetch | null = null;
+  downloaded = 0;
+  result = '';
+  body: BodyInit = 'abc';
+  status = 200;
+
+  constructor(
+    private readonly registrations: Map<string, FakeFetch>,
+    readonly url = streamUrl,
+    readonly id = backgroundFetchId('rec-1'),
+  ) {
+    super();
+    // ブラウザは、同じ ID で重ねて登録させない。
+    if (registrations.has(this.id)) {
+      throw new TypeError('There already is a registration for the given id.');
+    }
+    registrations.set(this.id, this);
+  }
+
+  // settle は、受け取りを終える。Chromium は、Service Worker が書き始める前に、登録を返さなくなる。
+  settle() {
+    this.registrations.delete(this.id);
+    FakeFetch.settled = this;
+    this.result = 'success';
+    this.dispatchEvent(new Event('progress'));
+  }
+
+  // abort は、受け取りを止める。受け取り終えた後は、同じ ID の新しい受け取りがあっても、何もせずに false を返す。
+  async abort() {
+    if (this.registrations.get(this.id) !== this) {
+      return false;
+    }
+    this.registrations.delete(this.id);
+    this.result = 'failure';
+    this.dispatchEvent(new Event('progress'));
+
+    return true;
+  }
+
+  async matchAll() {
+    return [
+      {
+        request: { url: new URL(this.url, location.href).href },
+        responseReady: Promise.resolve(new Response(this.body, { status: this.status })),
+      },
+    ];
+  }
+}
+
+// FakeChannel は、同じ名前のほかの BroadcastChannel に、delay ミリ秒後に届ける。実際のブラウザと同じく、postMessage が返る前には
+// 届かず、届くまでに閉じたものには届かない。
+class FakeChannel {
+  static readonly open = new Set<FakeChannel>();
+  static delay = 0;
+  // muted は、届けない BroadcastChannel の名前。
+  static muted: string | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(readonly name: string) {
+    FakeChannel.open.add(this);
+  }
+
+  postMessage(data: unknown) {
+    if (this.name === FakeChannel.muted) {
+      return;
+    }
+    for (const channel of FakeChannel.open) {
+      if (channel !== this && channel.name === this.name) {
+        setTimeout(() => {
+          if (FakeChannel.open.has(channel)) {
+            channel.onmessage?.({ data });
+          }
+        }, FakeChannel.delay);
+      }
+    }
+  }
+
+  close() {
+    FakeChannel.open.delete(this);
+  }
+
+  static reset() {
+    FakeChannel.open.clear();
+    FakeChannel.delay = 0;
+    FakeChannel.muted = null;
+  }
+}
+
+// openTab は、同じ端末で開いたほかのタブの store を返す。
+async function openTab(): Promise<Store> {
+  vi.resetModules();
+
+  return import('./store');
+}
+
+// stubTimeout は、AbortSignal.timeout を vi の時計で進める。
+function stubTimeout() {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+
+    return controller.signal;
+  });
+}
+
+describe('ブラウザが受け取り終えた後の保存', () => {
+  const lock = lockName('rec-1');
+  let registrations: Map<string, FakeFetch>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stubTimeout();
+    registrations = new Map();
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+    vi.stubGlobal('BackgroundFetchManager', class {});
+    // Node の Request は、相対 URL を受け取らない。
+    vi.stubGlobal(
+      'Request',
+      class {
+        constructor(readonly url: string) {}
+      },
+    );
+    stubBackgroundFetch(locks);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    FakeChannel.reset();
+  });
+
+  // stubBackgroundFetch は、Background Fetch の使えるブラウザの navigator にする。
+  function stubBackgroundFetch(available: FakeLocks | undefined) {
+    stubNavigator(available);
+    const backgroundFetch = {
+      fetch: async (id: string, [request]: { url: string }[]) =>
+        new FakeFetch(registrations, request!.url, id),
+      get: async (id: string) => registrations.get(id),
+      getIds: async () => [...registrations.keys()],
+    };
+    Object.assign(navigator, {
+      serviceWorker: { getRegistration: async () => ({ active: {}, backgroundFetch }) },
+    });
+  }
+
+  // fetching は、ブラウザが今受け取っている登録を返す。
+  const fetching = () => registrations.get(backgroundFetchId('rec-1'))!;
+
+  // download は、録画 rec-1 の保存を始め、ブラウザが受け取り終えたところまで進める。result は、保存の結果が返るまで null。
+  async function download() {
+    const saving: { result: unknown } = { result: null };
+    void store.saveRecording(source).then((result) => {
+      saving.result = result;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    fetching().settle();
+
+    return saving;
+  }
+
+  // settle は、Service Worker に、受け取り fetched の終わり方 type を伝える。
+  const settle = (type: string, fetched: FakeFetch) =>
+    settleBackgroundFetch(
+      { type, registration: fetched as unknown as BackgroundFetchRegistration },
+      location.href,
+    );
+
+  // track は、保存を始め、結果が返ったら result に入れる。
+  function track(tab: Store) {
+    const saving: { result: unknown } = { result: null };
+    void tab.saveRecording(source).then((result) => {
+      saving.result = result;
+    });
+
+    return saving;
+  }
+
+  // work は、Service Worker に、最後に受け取り終えた録画を書かせる。1 秒に 1 バイトずつ、seconds 秒かけて書く。
+  // notify が false なら、結果をページに通知しない。
+  function work(seconds: number, { notify = true } = {}) {
+    const worker: { message: SaveMessage | null } = { message: null };
+    FakeChannel.muted = notify ? null : saveChannelName;
+    let sent = 0;
+    FakeFetch.settled!.body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent === seconds) {
+          controller.close();
+
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        sent += 1;
+        controller.enqueue(new Uint8Array([97]));
+      },
+    });
+    void settle('backgroundfetchsuccess', FakeFetch.settled!).then((message) => {
+      worker.message = message;
+    });
+
+    return worker;
+  }
+
+  test.each([
+    { name: '通知を受け取れば', notify: true },
+    { name: '通知を受け取れなくても', notify: false },
+  ])('Service Worker が書いている間は失敗とせず、$name、保存し終えたら結果を返す', async (tt) => {
+    const saving = await download();
+    work(60, { notify: tt.notify });
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(saving.result).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 60 });
+  });
+
+  test('Service Worker が書き始めるまでに間があっても、失敗とせずに待つ', async () => {
+    const saving = await download();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toBeNull();
+
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('Service Worker が書き始めないままなら、失敗を返し、途中の記録を消す', async () => {
+    const saving = await download();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(saving.result).toEqual({ kind: 'error', reason: 'failed' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('通知を受け取れないまま Service Worker がディレクトリを消していれば、待たずに失敗を返す', async () => {
+    const saving = await download();
+    await recordings.removeEntry('rec-1');
+
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    expect(saving.result).toEqual({ kind: 'error', reason: 'failed' });
+  });
+
+  test('Web Locks のないブラウザでは、書いている途中かを見分けられないので、登録が消えたら結果を決める', async () => {
+    stubBackgroundFetch(undefined);
+    const saving = await download();
+
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    expect(saving.result).toEqual({ kind: 'error', reason: 'failed' });
+  });
+
+  test('Service Worker が書き始める前に、ほかのタブが一覧を読み直しても、途中の記録を消さない', async () => {
+    const saving = await download();
+    const other = await openTab();
+
+    await other.refreshOfflineRecordings();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('Service Worker が書き始めないまま残った途中の記録は、一覧を読み直したタブが、後で消す', async () => {
+    await download();
+    const other = await openTab();
+    // 保存を始めたタブは閉じ、ほかのタブだけが残る。閉じたタブのタイマーが残ると、そのタブが消してしまう。
+    FakeChannel.open.clear();
+    vi.clearAllTimers();
+
+    await other.refreshOfflineRecordings();
+    expect(recordings.children.has('rec-1')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('Service Worker が書き始める前に、ほかのタブで同じ録画を保存しようとしても、受け取ったものを失わない', async () => {
+    const saving = await download();
+    const other = await openTab();
+
+    expect(await other.saveRecording(source)).toEqual({ kind: 'error', reason: 'busy' });
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('字幕のフォントを読む間にタブを読み直しても、すぐに保存し直せる', async () => {
+    let fontRequested = false;
+    fetchFont = () => {
+      fontRequested = true;
+
+      return new Promise(() => {});
+    };
+    void store.saveRecording(source);
+    await vi.waitFor(() => expect(fontRequested).toBe(true));
+    // 読み直したページは、前のページのロックが空いた後に、一覧を読み直してから保存する。
+    locks.held.clear();
+    fetchFont = () => Promise.resolve(new Response('font'));
+    const reloaded = await openTab();
+    await reloaded.refreshOfflineRecordings();
+    const saving = track(reloaded);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(saving.result).toBeNull();
+    fetching().settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  describe('Service Worker が書いている途中でブラウザが終了した後', () => {
+    let reopened: Store;
+
+    beforeEach(async () => {
+      const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+      directory.put('video.m2ts', '');
+      directory.put(
+        'pending.json',
+        JSON.stringify({
+          ...JSON.parse(pendingOf(null)),
+          mode: 'background',
+          startedAt: new Date().toISOString(),
+        }),
+      );
+      reopened = await openTab();
+    });
+
+    test('一覧を読み直したら、書きかけの残りをすぐに消す', async () => {
+      await reopened.refreshOfflineRecordings();
+
+      expect(recordings.children.has('rec-1')).toBe(false);
+    });
+
+    test('待たずに、同じ録画を保存し直せる', async () => {
+      const saving = track(reopened);
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(saving.result).toBeNull();
+      fetching().settle();
+      work(3);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+    });
+  });
+
+  test('保存を始めるまでの間に、ほかのタブが同じ録画の受け取りを始めたら、消さずにその進み具合を追う', async () => {
+    let other!: FakeFetch;
+    // このタブが、受け取りの登録がないことを確認してから、ロックを取るまでの間に、ほかのタブが受け取りを始める。
+    const request = locks.request.bind(locks);
+    vi.spyOn(locks, 'request').mockImplementationOnce(async (...args) => {
+      const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+      directory.put(
+        'pending.json',
+        JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
+      );
+      other = new FakeFetch(registrations);
+
+      return request(...args);
+    });
+    const saving: { result: unknown } = { result: null };
+    void store.saveRecording(source).then((result) => {
+      saving.result = result;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(registrations.get(other.id)).toBe(other);
+    other.settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('通知を受け取れず、結果を確認している間に Service Worker が書き終えても、失敗と取り違えない', async () => {
+    const saving = await download();
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    // 途中の記録を読むために開くところで、Service Worker が書き終える。
+    const hook = async (name: string) => {
+      if (name !== 'pending.json') {
+        directory.onOpen = hook;
+
+        return;
+      }
+      const { saveId } = JSON.parse((directory.children.get('pending.json') as FakeFile).content)
+        .meta as OfflineMeta;
+      directory.put('video.m2ts', 'abc');
+      directory.put('meta.json', JSON.stringify({ ...JSON.parse(metaOf('rec-1')), saveId }));
+      await directory.removeEntry('pending.json');
+    };
+    directory.onOpen = hook;
+
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('Service Worker が書いている途中で中止したら、書き終えるのを待たずに止め、何も残さない', async () => {
+    const saving = await download();
+    const worker = work(60);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(worker.message).toMatchObject({ kind: 'canceled', id: 'rec-1' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('Service Worker が書き始める前に中止したら、後で書き始めても、何も残さない', async () => {
+    const saving = await download();
+
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    const worker = work(3);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // 失敗と通知すると、同じ保存を追っているほかのタブが、保存できなかったと出す。
+    expect(worker.message).toMatchObject({ kind: 'canceled', id: 'rec-1' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('中止の処理を待つ間に Service Worker が書き終えたら、保存し終えた録画を消し、中止を返す', async () => {
+    const saving = await download();
+    let abort = () => {};
+    vi.spyOn(FakeFetch.settled!, 'abort').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          abort = () => resolve(false);
+        }),
+    );
+
+    store.cancelSave('rec-1');
+    work(1);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect((await recordings.getDirectoryHandle('rec-1')).children.has('meta.json')).toBe(true);
+    abort();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('Service Worker が書いている途中ですべて消したら、書き終えるのを待たずに止め、何も残さない', async () => {
+    await download();
+    work(60);
+    await vi.advanceTimersByTimeAsync(1_500);
+    const other = await openTab();
+    let removed = false;
+
+    void other.removeAllOfflineRecordings().then(() => {
+      removed = true;
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(removed).toBe(true);
+    expect([...recordings.children.keys()]).toEqual([]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect([...recordings.children.keys()]).toEqual([]);
+  });
+
+  test('保存の情報を書いている間にすべて消しても、何も残さない', async () => {
+    await download();
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    const other = await openTab();
+    // 情報 (meta.json) を書くために開くところまで、Service Worker を進めてから消す。
+    const removing: Promise<void>[] = [];
+    const hook = (name: string) => {
+      if (name === 'meta.json') {
+        removing.push(other.removeAllOfflineRecordings());
+      } else {
+        directory.onOpen = hook;
+      }
+    };
+    directory.onOpen = hook;
+    work(1);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    await Promise.all(removing);
+
+    expect(removing).toHaveLength(1);
+    expect([...recordings.children.keys()]).toEqual([]);
+  });
+
+  const startedAt = async () =>
+    JSON.parse(
+      await (
+        await (
+          await (await recordings.getDirectoryHandle('rec-1')).getFileHandle('pending.json')
+        ).getFile()
+      ).text(),
+    ).startedAt as string;
+
+  test.each([
+    { name: '一覧を読み直しても', act: (tab: Store) => tab.refreshOfflineRecordings() },
+    { name: '同じ録画を保存しようとしても', act: (tab: Store) => tab.saveRecording(source) },
+  ])(
+    '受け取りを頼む前に保存を拾おうとしたタブが、受け取り終えた後に$name、受け取ったものを失わない',
+    async (tt) => {
+      const release: (() => void)[] = [];
+      fetchFont = () =>
+        new Promise((resolve) => {
+          release.push(() => resolve(new Response('font')));
+        });
+      const saving = track(store);
+      await vi.advanceTimersByTimeAsync(10);
+      const other = await openTab();
+      expect(await other.resumeUnfinishedSaves()).toEqual([]);
+      for (const resolve of release) {
+        resolve();
+      }
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      fetching().settle();
+      await tt.act(other);
+      work(3);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+    },
+  );
+
+  test('受け取っている途中に登録を読めないことがあっても、受け取り終えたとみなさず、受け取ったものを失わない', async () => {
+    const saving = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+    const other = await openTab();
+    vi.spyOn(registrations, 'get').mockImplementationOnce(() => {
+      throw new DOMException('failed', 'InvalidStateError');
+    });
+    await other.refreshOfflineRecordings();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    fetching().settle();
+    await other.refreshOfflineRecordings();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('ほかのタブの受け取りを追い始める前に中止したら、中止を返す', async () => {
+    track(await openTab());
+    await vi.advanceTimersByTimeAsync(10);
+
+    const fetched = fetching();
+    const saving = track(store);
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(registrations.size).toBe(0);
+    await settle('backgroundfetchabort', fetched);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(store.isSaving('rec-1')).toBe(false);
+  });
+
+  test('受け取りを頼み終えて、追い始めるまでの間に中止したら、受け取りを止める', async () => {
+    const request = locks.request.bind(locks);
+    vi.spyOn(locks, 'request').mockImplementationOnce(async (...args) => {
+      const started = await request(...args);
+      store.cancelSave('rec-1');
+
+      return started;
+    });
+
+    track(store);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(registrations.size).toBe(0);
+  });
+
+  test('中止した保存の、遅れて終わった確認が、保存し直した録画を消さない', async () => {
+    const saving = await download();
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    // 結果の確認を、途中の記録を開くところで止めておく。
+    let release = () => {};
+    const hook = (name: string) => {
+      if (name !== 'pending.json') {
+        directory.onOpen = hook;
+
+        return;
+      }
+
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    directory.onOpen = hook;
+    await vi.advanceTimersByTimeAsync(2_100);
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(saving.result).toEqual({ kind: 'canceled' });
+
+    const again = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    fetching().settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(again.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('中止した保存の、遅れて終わった中止の処理が、保存し直して終えた録画を消さない', async () => {
+    const saving = await download();
+    // 受け取りを止める呼び出しが返る前に、Service Worker が、取りやめたと通知する。
+    let release = () => {};
+    vi.spyOn(FakeFetch.prototype, 'abort').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(false);
+        }),
+    );
+    store.cancelSave('rec-1');
+    await recordings.removeEntry('rec-1');
+    await settle('backgroundfetchabort', FakeFetch.settled!);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(saving.result).toEqual({ kind: 'canceled' });
+
+    const again = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+    fetching().settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(again.result).toEqual({ kind: 'saved', size: 3 });
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(recordings.children.has('rec-1')).toBe(true);
+  });
+
+  test('中止した保存を消すのを待つ間に、ほかのタブが保存し直したら、新しい保存は消さない', async () => {
+    const saving = await download();
+    // 受け取りを止める呼び出しが返る前に、ほかのタブがすべて消し、保存し直す。
+    let release = () => {};
+    vi.spyOn(FakeFetch.prototype, 'abort').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(false);
+        }),
+    );
+    store.cancelSave('rec-1');
+    await recordings.removeEntry('rec-1');
+    const again = track(await openTab());
+    await vi.advanceTimersByTimeAsync(10);
+    const current = await startedAt();
+
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(await startedAt()).toBe(current);
+    fetching().settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(again.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test.each([
+    { name: '受け取っている途中なら', wait: 5_000, finishes: false },
+    { name: '次の確認までに保存し終えていれば', wait: 0, finishes: true },
+  ])(
+    '中止の通知が届かないまま、ほかのタブが保存し直して$name、中止を返し、新しい保存は消さない',
+    async ({ wait, finishes }) => {
+      const saving = track(store);
+      await vi.advanceTimersByTimeAsync(10);
+      const old = fetching();
+      await store.removeAllOfflineRecordings();
+      const again = track(await openTab());
+      await vi.advanceTimersByTimeAsync(10);
+      // Service Worker が中止を片付けても、通知は届かない。
+      FakeChannel.muted = saveChannelName;
+      await settle('backgroundfetchabort', old);
+
+      await vi.advanceTimersByTimeAsync(wait);
+      if (!finishes) {
+        expect(saving.result).toEqual({ kind: 'canceled' });
+      }
+      fetching().settle();
+      work(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(saving.result).toEqual({ kind: 'canceled' });
+      expect(again.result).toEqual({ kind: 'saved', size: 1 });
+      expect(recordings.children.has('rec-1')).toBe(true);
+    },
+  );
+
+  test.each(['backgroundfetchabort', 'backgroundfetchsuccess', 'backgroundfetchfail'])(
+    '前の受け取りの %s が遅れて届いても、保存し直した録画を消さず、その保存の結果にしない',
+    async (type) => {
+      track(store);
+      await vi.advanceTimersByTimeAsync(10);
+      const old = fetching();
+      await store.removeAllOfflineRecordings();
+      const again = track(await openTab());
+      await vi.advanceTimersByTimeAsync(10);
+      const current = await startedAt();
+
+      await settle(type, old);
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(await startedAt()).toBe(current);
+      expect(again.result).toBeNull();
+    },
+  );
+
+  test.each(['backgroundfetchabort', 'backgroundfetchsuccess'])(
+    '前の受け取りの %s が遅れて届いても、保存し終えた録画を消さない',
+    async (type) => {
+      const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+      directory.put('video.m2ts', 'abc');
+      directory.put('meta.json', metaOf('rec-1'));
+
+      await settle(type, new FakeFetch(registrations));
+
+      expect(directory.children.has('meta.json')).toBe(true);
+      expect(recordings.children.has('rec-1')).toBe(true);
+    },
+  );
+
+  test.each(['backgroundfetchabort', 'backgroundfetchsuccess', 'backgroundfetchfail'])(
+    '前の受け取りの %s が、保存し直した受け取りを終えてから書き始めるまでの間に届いても、新しい保存を続ける',
+    async (type) => {
+      track(store);
+      await vi.advanceTimersByTimeAsync(10);
+      const old = fetching();
+      old.body = 'old recording';
+      await store.removeAllOfflineRecordings();
+      const again = track(await openTab());
+      await vi.advanceTimersByTimeAsync(10);
+      fetching().settle();
+
+      await settle(type, old);
+      work(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(again.result).toEqual({ kind: 'saved', size: 1 });
+      expect(recordings.children.has('rec-1')).toBe(true);
+    },
+  );
+
+  test('すべて消した通知が、ほかのタブで保存し直して終えた後に届いても、新しい録画を消さない', async () => {
+    const saving = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+    const other = await openTab();
+    FakeChannel.delay = 1_500;
+    await other.removeAllOfflineRecordings();
+    const again = track(other);
+    await vi.advanceTimersByTimeAsync(10);
+    fetching().settle();
+    work(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(again.result).toEqual({ kind: 'saved', size: 1 });
+    expect(recordings.children.has('rec-1')).toBe(true);
+  });
+
+  test('中止している間に Service Worker が書くのに失敗し、ほかのタブが保存し直して終えても、新しい録画を消さない', async () => {
+    const saving = await download();
+    const old = FakeFetch.settled!;
+    let release = () => {};
+    vi.spyOn(old, 'abort').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(false);
+        }),
+    );
+    store.cancelSave('rec-1');
+    old.status = 500;
+    await settle('backgroundfetchfail', old);
+    const again = track(await openTab());
+    await vi.advanceTimersByTimeAsync(10);
+    fetching().settle();
+    work(1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(again.result).toEqual({ kind: 'saved', size: 1 });
+
+    release();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(true);
+  });
+
+  // 更新した後も、開いているタブがすべて閉じるまで、前のバージョンの Service Worker が有効である。登録の ID から録画の ID を読み、
+  // 受け取ったものの URL が途中の記録の URL と同じものを書く。
+  test('前のバージョンの Service Worker も書けるように、受け取りを頼む', async () => {
+    track(store);
+    await vi.advanceTimersByTimeAsync(10);
+
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    const pending = await (await (await directory.getFileHandle('pending.json')).getFile()).text();
+    expect([...registrations.keys()]).toEqual(['kotatsu-offline:rec-1']);
+    expect(fetching().url).toBe(JSON.parse(pending).streamUrl);
+  });
+
+  test('途中の記録のない受け取りが残っていれば、止めてから保存し直す', async () => {
+    const orphan = new FakeFetch(registrations);
+
+    const saving = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(orphan.result).toBe('failure');
+    fetching().settle();
+    work(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 1 });
+  });
+
+  // legacyDownload は、保存ごとの ID を付けていなかったバージョンが始めた受け取りを置く。
+  async function legacyDownload() {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    const background = JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' });
+    directory.put('pending.json', background);
+
+    return new FakeFetch(registrations);
+  }
+
+  test.each([
+    {
+      name: '一覧から拾って',
+      act: async () => (await store.resumeUnfinishedSaves())[0]!.saving,
+    },
+    { name: 'もう一度保存しようとして', act: () => store.saveRecording(source) },
+  ])('前のバージョンが始めた受け取りを、$name、重ねて始めずに保存し終える', async (tt) => {
+    const fetched = await legacyDownload();
+    const saving: { result: unknown } = { result: null };
+    void tt.act().then((result) => {
+      saving.result = result;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect([...registrations.values()]).toEqual([fetched]);
+
+    fetched.settle();
+    await store.refreshOfflineRecordings();
+    work(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 1 });
+    expect(store.savedOfflineRecordings().map((meta) => meta.id)).toEqual(['rec-1']);
+  });
+
+  test('前のバージョンが始めた受け取りを、書き始める前に中止したら、何も残さない', async () => {
+    const fetched = await legacyDownload();
+    const saving = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+    fetched.settle();
+
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('前のバージョンが保存し終えた録画は、後の保存の遅れた中止では消さず、一覧から消せる', async () => {
+    const saving = await download();
+    await recordings.removeEntry('rec-1');
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('video.m2ts', 'abc');
+    directory.put('meta.json', metaOf('rec-1'));
+
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(store.savedOfflineRecordings().map((meta) => meta.id)).toEqual(['rec-1']);
+
+    await store.removeOfflineRecording('rec-1');
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('保存を始めるまでの間に、Service Worker が同じ録画を保存し終えたら、消さずに保存できたと返す', async () => {
+    const request = locks.request.bind(locks);
+    vi.spyOn(locks, 'request').mockImplementationOnce(async (...args) => {
+      const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+      directory.put('video.m2ts', 'abc');
+      directory.put('meta.json', metaOf('rec-1'));
+
+      return request(...args);
+    });
+
+    const saving = track(store);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+    expect(registrations.size).toBe(0);
+  });
+
+  test('続きから保存しようと待っている間に、ほかのタブがブラウザに受け取らせ始めたら、続きを書かない', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    locks.held.add(lock);
+    const [save] = await store.resumeUnfinishedSaves();
+    const background = JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' });
+    directory.put('pending.json', background);
+    new FakeFetch(registrations);
+    locks.held.delete(lock);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(await save!.saving).toEqual({ kind: 'running' });
+    expect(directory.children.has('video.m2ts')).toBe(false);
+  });
+
+  test('古い一覧から端末の録画を消しても、ほかのタブが保存し直している途中のものは消さない', async () => {
+    const again = track(await openTab());
+    await vi.advanceTimersByTimeAsync(10);
+
+    await store.removeOfflineRecording('rec-1');
+    fetching().settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(again.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('ロックを放さない保存があっても、すべて消す操作は待ち続けない', async () => {
+    await download();
+    locks.held.add(lock);
+    const other = await openTab();
+    let removed = false;
+
+    void other.removeAllOfflineRecordings().then(() => {
+      removed = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(removed).toBe(true);
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+});
+
+test('ほかのタブが受け取って書いている録画も、すべて消した後に保存し終えたことにしない', async () => {
+  // 保存は字幕のフォントを読むところで止めておく。
+  const release: (() => void)[] = [];
+  fetchFont = () =>
+    new Promise((resolve) => {
+      release.push(() => resolve(new Response('font')));
+    });
+  const saving = store.saveRecording(source);
+  await vi.waitFor(() => expect(release).toHaveLength(2));
+  // 途中の記録だけを消せたところ (映像のファイルが開いていると、ディレクトリは消せない) から、保存を続けさせる。
+  await (await recordings.getDirectoryHandle('rec-1')).removeEntry('pending.json');
+  for (const resolve of release) {
+    resolve();
+  }
+
+  expect(await saving).toEqual({ kind: 'canceled' });
+  expect(recordings.children.has('rec-1')).toBe(false);
+});
+
+describe('ほかのタブが受け取って書いている間に、すべて消す', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+    stubTimeout();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    FakeChannel.reset();
+  });
+
+  // stubSlowStream は、応答を返すまでに wait 秒かかり、1 秒に 1 バイトずつ、10 バイトを返す配信にする。
+  // failAt を渡すと、そのバイト数を返したところで回線が切れる。中止されたら、どこでも例外になる。
+  function stubSlowStream(wait: number, failAt = Number.POSITIVE_INFINITY) {
+    const second = (signal: AbortSignal, seconds: number) =>
+      new Promise<void>((resolve, reject) => {
+        signal.throwIfAborted();
+        setTimeout(resolve, seconds * 1000);
+        signal.addEventListener('abort', () => reject(signal.reason as Error));
+      });
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (input !== streamUrl) {
+        return fetchFont(init);
+      }
+      const signal = init.signal!;
+      await second(signal, wait);
+      let sent = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            if (sent === failAt) {
+              throw new TypeError('network error');
+            }
+            if (sent === 10) {
+              controller.close();
+
+              return;
+            }
+            await second(signal, 1);
+            sent += 1;
+            controller.enqueue(new Uint8Array([97]));
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      return new Response(body, { headers: { 'Content-Length': '10' } });
+    });
+  }
+
+  test.each([
+    { name: '応答を待っている', wait: 3 },
+    { name: '映像を受け取っている', wait: 0 },
+  ])('$name 保存を、受け取り終えるのを待たずに止め、何も残さない', async (tt) => {
+    stubSlowStream(tt.wait);
+    let result: unknown = null;
+    void store.saveRecording(source).then((saved) => {
+      result = saved;
+    });
+    await vi.advanceTimersByTimeAsync(1_500);
+    const other = await openTab();
+    let removed = false;
+
+    void other.removeAllOfflineRecordings().then(() => {
+      removed = true;
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(removed).toBe(true);
+    expect(result).toEqual({ kind: 'canceled' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([...recordings.children.keys()]).toEqual([]);
+  });
+
+  test('途中の記録を消された後に回線が切れたら、続きから保存できると返さずに、中止にする', async () => {
+    stubSlowStream(0, 3);
+    let result: unknown = null;
+    void store.saveRecording(source).then((saved) => {
+      result = saved;
+    });
+    await vi.advanceTimersByTimeAsync(1_500);
+    await (await recordings.getDirectoryHandle('rec-1')).removeEntry('pending.json');
+
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(result).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
 });
