@@ -1,13 +1,11 @@
-import { Alert, Anchor } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
-import { rememberReturnTo } from '../../../auth/returnTo';
 import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
+import { graphQLErrorDetails } from '../../../relay/environment';
 import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
 import { toVideoFormat } from '../../../yunomi/route';
 import {
@@ -20,6 +18,7 @@ import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
 import { readableParams } from '../../../futon/readableId';
+import { LoadErrorAlert } from '../../../relay/LoadErrorAlert';
 
 // PlaySearch は、再生の画面の URL のクエリ。program は、再生する番組の始まりの時刻 (RFC 3339)。t は、再生を始める位置 (番組の始まりからの放送の秒)。
 type PlaySearch = { program: string; t?: number };
@@ -91,26 +90,16 @@ function PlayWatch({
       {/* 同じルートのまま別のサービスや番組へ移ったときは、前の番組のエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${serviceId}:${program}`}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                // 共有された URL をログインしていない端末で開いても、ログインの後に同じ位置から再生する。
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('timeshift.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              graphQLErrorDetails(error).code === 'NOT_FOUND' ? t('timeshift.notFound') : undefined
+            }
+            rememberReturn
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player
@@ -277,7 +266,7 @@ function Player({
         // タイムシフトの再生は、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
         streamInfo: { average: null },
         recordingId: null,
-        // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、上の「ライブ視聴に戻る」と同じ画面へ移る (#1426)。
+        // スリープタイマーと「再生を停止」のキーは、プレイヤーを閉じて、上の「ライブ視聴に戻る」と同じ画面へ移る (#1426)。
         stop: () => void navigate({ to: '/play/live/$serviceId', params: { serviceId } }),
       }}
     />

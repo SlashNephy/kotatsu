@@ -1,4 +1,4 @@
-// 録画の一覧 (設計書 10.3) の、絞り込みと並び順を URL のクエリに持つ (#2146)。
+// 録画の一覧 (設計書 10.3) の、絞り込みを URL のクエリに持つ (#2146)。
 // 詳細から戻ったときや、共有やブックマークで開き直したときに、同じ一覧を出す。既定の値は載せない。
 
 import { useLocation } from '@tanstack/react-router';
@@ -37,8 +37,6 @@ export type RecordingListSearch = {
   // from と to は、放送日の期間 (YYYY-MM-DD)。両端を含む。
   from?: string;
   to?: string;
-  // order は、並び順。既定 (新しい順) は載せない。
-  order?: 'oldest';
 };
 
 // parseRecordingListSearch は、URL のクエリを読む。知らない値と、既定の値は破棄する。
@@ -72,7 +70,6 @@ export function parseRecordingListSearch(search: Record<string, unknown>): Recor
     ...(genres.length > 0 ? { genres } : {}),
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
-    ...(search['order'] === 'oldest' ? { order: 'oldest' as const } : {}),
   };
 }
 
@@ -195,14 +192,13 @@ export function formFromSearch(search: RecordingListSearch): RecordingFilterForm
   };
 }
 
-// searchFromForm は、フォームの入力をクエリにする。ルールと並び順は、フォームの外なので、今のクエリから引き継ぐ。
+// searchFromForm は、フォームの入力をクエリにする。ルールは、フォームの外なので、今のクエリから引き継ぐ。
 export function searchFromForm(
   form: RecordingFilterForm,
   current: RecordingListSearch,
 ): RecordingListSearch {
   return parseRecordingListSearch({
     rule: current.rule,
-    order: current.order,
     keywords: form.keywords,
     keywordMatch: form.keywordMatch,
     excludeKeywords: form.excludeKeywords,
