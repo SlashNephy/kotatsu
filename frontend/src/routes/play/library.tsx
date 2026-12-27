@@ -35,6 +35,7 @@ import type { PlayerMedia } from '../../yunomi/playerMedia';
 import { playableStart } from '../../yunomi/reconnect';
 import { parseStartSeconds } from '../../yunomi/shareUrl';
 import { useLibraryPositionSaver } from '../../yunomi/useWatchPositionSaver';
+import { PlayerFallback } from '../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../yunomi/WatchHost';
 import { WatchPage } from '../../yunomi/WatchLayout';
 import {
@@ -117,22 +118,26 @@ function PlayWatch({
       <ErrorBoundary
         resetKey={`${library}:${path}`}
         fallback={(error, retry) => (
-          <LoadErrorAlert
-            error={error}
-            retry={retry}
-            reason={
-              graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('library.fileNotFound')
-                : graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
-                  ? t('library.unsupported')
-                  : undefined
-            }
-            message={
-              // ほかの端末の処理が終われば読めるので、再試行を置く。
-              graphQLErrorDetails(error).code === 'CONFLICT' ? t('library.busy') : t('viewer.error')
-            }
-            rememberReturn
-          />
+          <PlayerFallback>
+            <LoadErrorAlert
+              error={error}
+              retry={retry}
+              reason={
+                graphQLErrorDetails(error).code === 'NOT_FOUND'
+                  ? t('library.fileNotFound')
+                  : graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
+                    ? t('library.unsupported')
+                    : undefined
+              }
+              message={
+                // ほかの端末の処理が終われば読めるので、再試行を置く。
+                graphQLErrorDetails(error).code === 'CONFLICT'
+                  ? t('library.busy')
+                  : t('viewer.error')
+              }
+              rememberReturn
+            />
+          </PlayerFallback>
         )}
       >
         <Suspense fallback={<PageLoader />}>
