@@ -208,7 +208,7 @@ describe('RecordingsPage', () => {
 
   test('録画を選んだり外したりしても、一覧のカードを描き直さない', async () => {
     await renderRoute(Route, '/recordings/', '/recordings', createDemoEnvironment());
-    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    fireEvent.click(await screen.findByRole('button', { name: '選択' }));
     const boxes = await screen.findAllByRole('checkbox');
     expect(boxes.length).toBeGreaterThan(1);
     const box = boxes.find((element) => element.getAttribute('aria-disabled') === 'false')!;
@@ -217,7 +217,7 @@ describe('RecordingsPage', () => {
 
     fireEvent.click(box);
     expect(box.getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: '選んだ1件を削除' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '選択した1件を削除' })).toBeTruthy();
     expect(drawn()).toEqual([]);
 
     fireEvent.click(box);
