@@ -27,7 +27,8 @@ const (
 	// maxSequence は、同じ名前のファイルがあるときに付ける連番の上限。
 	maxSequence = 10_000
 	// maxRemovalAttempts は、作るか読む間にディレクトリが消えたときに、やり直しも含めて試す回数の上限。
-	// Windows では、やり直すたびに待つ時間を 1 ミリ秒ずつ延ばすので、合わせて 0.4 秒ほど待つ。
+	// 待つ時間は、やり直すたびに 0.1 ミリ秒ずつ延ばすので、合わせて 0.04 秒ほど待つ。Windows で消えかけのディレクトリを待つときは、
+	// 1 ミリ秒ずつ延ばし、合わせて 0.4 秒ほど待つ。
 	maxRemovalAttempts = 30
 	// fallbackName は、整えた結果が空になったときの名前。
 	fallbackName = "untitled"
@@ -344,13 +345,14 @@ func (s *Store) mkdirAll(poolID, dir string) error {
 // retryCreate は、attempt 回目にディレクトリかファイルを作れなかったエラー err が、入れるディレクトリが消えたためかもしれず、
 // 作り直すかどうかを返す。Windows では、消えかけのディレクトリの中に作ると、アクセスを拒否されたエラーになるので、少し待ってから作り直す。
 // macOS では、消えたディレクトリの中に作ると、引数が正しくないエラー (EINVAL) になることがあるので、見つからないときと同じく作り直す。
+// どの場合も、やり直すたびに待つ時間を延ばす。間を空けずにやり直すと、ほかの処理が作っては消すのと重なり続け、上限に達することがある。
 func retryCreate(err error, attempt int) bool {
 	switch {
 	case attempt >= maxRemovalAttempts:
 		return false
-	case errors.Is(err, os.ErrExist), errors.Is(err, os.ErrNotExist):
-		return true
-	case runtime.GOOS == "darwin" && errors.Is(err, syscall.EINVAL):
+	case errors.Is(err, os.ErrExist), errors.Is(err, os.ErrNotExist), runtime.GOOS == "darwin" && errors.Is(err, syscall.EINVAL):
+		time.Sleep(time.Duration(attempt-1) * 100 * time.Microsecond)
+
 		return true
 	default:
 		return waitForRemoval(err, attempt)
