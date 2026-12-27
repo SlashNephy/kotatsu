@@ -239,7 +239,8 @@ export function NotificationList({
             size="xs"
             variant="default"
             loading={markingAll}
-            onClick={() =>
+            onClick={() => {
+              setError(false);
               markAll({
                 variables: {},
                 onCompleted: () => {
@@ -249,8 +250,8 @@ export function NotificationList({
                   setMarkedCount((n) => n + 1);
                 },
                 onError: () => setError(true),
-              })
-            }
+              });
+            }}
           >
             {t('notifications.markRest')}
           </Button>

@@ -18,7 +18,7 @@ const (
 	videoPID = 0x0111
 	// captionPID は、合成した TS の字幕 (component_tag 0x30) の PID。
 	captionPID = 0x0130
-	// tdtPID は、TDT の PID。
+	// tdtPID は、TDT と TOT の PID。
 	tdtPID = 0x0014
 )
 
@@ -93,14 +93,27 @@ func (s *Stream) PCR(base uint64) *Stream {
 
 // TDT は、放送の現在の時刻が at の TDT を足す。at は日本標準時で渡す。
 func (s *Stream) TDT(at time.Time) *Stream {
+	s.section(tdtPID, append([]byte{0x70, 0x70, 0x05}, jstTime(at)...))
+
+	return s
+}
+
+// TOT は、放送の現在の時刻が at の、CRC を付けた TOT を足す。at は日本標準時で渡す。記述子は入れない。
+func (s *Stream) TOT(at time.Time) *Stream {
+	sec := append([]byte{0x73, 0x70, 0x0B}, jstTime(at)...)
+	sec = append(sec, 0xF0, 0x00)
+	s.section(tdtPID, binary.BigEndian.AppendUint32(sec, crcMPEG(sec)))
+
+	return s
+}
+
+// jstTime は、JST_time (MJD の 16 ビットと、時、分、秒の BCD の 24 ビット) の符号化を返す。
+func jstTime(at time.Time) []byte {
 	bcd := func(v int) byte { return byte((v/10<<4 | v%10) & 0xFF) }
 	// MJD 40587 は 1970-01-01。
 	days := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60)
-	sec := []byte{0x70, 0x70, 0x05}
-	sec = binary.BigEndian.AppendUint16(sec, uint16((days+40587)&0xFFFF))
-	s.section(tdtPID, append(sec, bcd(at.Hour()), bcd(at.Minute()), bcd(at.Second())))
 
-	return s
+	return append(binary.BigEndian.AppendUint16(nil, uint16((days+40587)&0xFFFF)), bcd(at.Hour()), bcd(at.Minute()), bcd(at.Second()))
 }
 
 // Management は、PTS が pts の、日本語の 1 言語のグループ A の字幕管理を足す。
@@ -132,6 +145,15 @@ func dataUnit(parameter byte, body []byte) []byte {
 	unit = append(unit, 0x1F, parameter, byte(len(body)>>16&0xFF), byte(len(body)>>8&0xFF), byte(len(body)&0xFF))
 
 	return append(unit, body...)
+}
+
+// Interrupt は、ここでパケットが欠けたことにする。この後のパケットの continuity_counter は、どの PID でも続かなくなる。
+func (s *Stream) Interrupt() *Stream {
+	for pid := range s.cc {
+		s.cc[pid] += 5
+	}
+
+	return s
 }
 
 // Bytes は、足したパケットをつないで返す。

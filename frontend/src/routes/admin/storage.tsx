@@ -9,7 +9,7 @@ import {
 } from '@mantine/core';
 import { Camera, HardDrive } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -208,6 +208,7 @@ const fieldOrder: InputWrapperProps['inputWrapperOrder'] = [
 // PoolEditor は、保存先プールの優先順位と容量の閾値を変える。閾値は GB で入力する。
 // どちらも、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
 // 次の確認 (数分ごと) で古い録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
+// 確認は、欄の値と食い違わないよう、欄を書き換えるか、保存してある閾値がほかで変わったら取り下げる。
 function PoolEditor({
   pool,
   onSave,
@@ -223,7 +224,11 @@ function PoolEditor({
   onSave: (input: StoragePoolInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  const { confirm, modal } = useConfirm();
+  const { confirm, dismiss, modal } = useConfirm();
+  // 確認の間にほかの管理者が閾値を変えたら、欄は変わった値になるので、前に入れた値の確認は取り下げる。
+  useEffect(() => {
+    dismiss();
+  }, [pool.minFreeBytes, dismiss]);
   // resetKey を変えると、閾値の欄を作り直し、保存してある値に戻す。確認してやめたときに使う。
   const [resetKey, setResetKey] = useState(0);
   const saveMinFree = (gb: number) => {

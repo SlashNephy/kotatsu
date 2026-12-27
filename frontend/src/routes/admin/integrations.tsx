@@ -6,7 +6,6 @@ import {
   Card,
   Checkbox,
   Code,
-  CopyButton,
   Group,
   PasswordInput,
   Select,
@@ -23,8 +22,6 @@ import {
   Drama,
   Trash2,
   Pencil,
-  Check,
-  Copy,
   MessageSquareText,
   type LucideIcon,
   Bot,
@@ -46,7 +43,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, CardTitle, MoreMenu, useConfirm, SubTitle } from '../../futon';
+import { CopyField, EmptyState, CardTitle, MoreMenu, useConfirm, SubTitle } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -1353,24 +1350,14 @@ function RecordAppForm({
           <Text size="xs" c="dimmed">
             {t('admin.animeRecords.redirectUri')}
           </Text>
-          <Group gap="xs" wrap="nowrap">
+          <CopyField
+            value={app.redirectUri}
+            copyLabel={t('settings.account.copy')}
+            copiedLabel={t('settings.account.copied')}
+            button={{ size: 'compact-xs' }}
+          >
             <Code style={{ overflowWrap: 'anywhere' }}>{app.redirectUri}</Code>
-            <CopyButton value={app.redirectUri}>
-              {({ copied, copy }) => (
-                <Button
-                  leftSection={
-                    copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />
-                  }
-                  size="compact-xs"
-                  flex="none"
-                  variant="default"
-                  onClick={copy}
-                >
-                  {copied ? t('settings.account.copied') : t('settings.account.copy')}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
+          </CopyField>
         </Stack>
         <Group align="flex-end" wrap="wrap">
           <TextInput

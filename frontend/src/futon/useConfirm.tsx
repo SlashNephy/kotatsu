@@ -13,7 +13,12 @@ type Confirmation = {
 
 // useConfirm は、confirm に渡した操作を、確認のダイアログで確定してから行う。modal は、呼ぶ側の要素の中に置く。
 // 先にダイアログを閉じてから行うので、再認証のダイアログが上に重ならない。
-export function useConfirm(): { confirm: (confirmation: Confirmation) => void; modal: ReactNode } {
+// dismiss は、確認している値が古くなったときなどに、答えを待たずにダイアログを閉じる。onConfirm も onCancel も呼ばない。
+export function useConfirm(): {
+  confirm: (confirmation: Confirmation) => void;
+  dismiss: () => void;
+  modal: ReactNode;
+} {
   const [opened, setOpened] = useState(false);
   // 閉じる動きの間も文を残すため、閉じても消さない。
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -29,7 +34,13 @@ export function useConfirm(): { confirm: (confirmation: Confirmation) => void; m
     action?.();
   };
 
+  const dismiss = () => {
+    settled.current = true;
+    setOpened(false);
+  };
+
   return {
+    dismiss,
     confirm: (next) => {
       settled.current = false;
       setConfirmation(next);

@@ -55,6 +55,7 @@ import {
   SettingsButton,
   VolumeControl,
 } from './PlayerControls';
+import { PlayerFallback } from './PlayerFallback';
 import {
   QualitySelect,
   qualityHintMessage,
@@ -833,8 +834,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   } satisfies PlayerSnapshot;
   // タブの題名、OS のメディア操作、ほかの端末に、プレイヤーの状態を通知する。ほかの端末には、映像が出てから通知する。
   const playerEvents = usePlayerPresence(player, commands, media === null ? null : player);
-  usePlayerEvent(playerEvents, 'programChanged', ({ previous }) => {
-    if (sleep.choice === 'programEnd' && previous !== null) {
+  // 番組名だけが変わったとき (延長戦の表記が足されたときなど) は、同じ番組の途中なので止めない。
+  usePlayerEvent(playerEvents, 'programChanged', ({ previous, current }) => {
+    if (sleep.choice === 'programEnd' && previous !== null && previous.id !== current?.id) {
       sleep.fire();
     }
   });
@@ -855,7 +857,11 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   );
 
   if (service === null) {
-    return <Alert color="amber">{t('live.notFound')}</Alert>;
+    return (
+      <PlayerFallback>
+        <Alert color="amber">{t('live.notFound')}</Alert>
+      </PlayerFallback>
+    );
   }
   // resumeBehind は、バッファの配信が切れたら、通知を出さずに今の位置から読み直す (#1083)。続けて切れるなら、ライブに戻る。
   // 映像の要素が復号に失敗して止まったなら、壊れた所を飛び越えて読み直す。
