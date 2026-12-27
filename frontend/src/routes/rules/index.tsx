@@ -260,6 +260,10 @@ function Rules() {
       }
     }
   `);
+  // start は、操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
+  const start = () => {
+    clearActionNotice();
+  };
   const toggle = (id: string) =>
     setSelected((current) => {
       const next = new Set(current);
@@ -288,7 +292,8 @@ function Rules() {
     setMoving(false);
     notifyActionFailed(t('reservations.toggleError'));
   };
-  const moveMany = () =>
+  const moveMany = () => {
+    start();
     setManyGroup({
       variables: { ids: targets, groupId: moveTo },
       // 一覧の見出しは、ルールごとに読み直さずに、その場で移す。
@@ -307,7 +312,9 @@ function Rules() {
         errors != null && errors.length > 0 ? failed() : finish('moved', response.setRulesGroup),
       onError: failed,
     });
-  const setEnabledMany = (enabled: boolean) =>
+  };
+  const setEnabledMany = (enabled: boolean) => {
+    start();
     setManyEnabled({
       variables: { ids: targets, enabled },
       // 一覧の有効と無効の表示は、ルールごとに読み直さずに、その場で変える。
@@ -322,7 +329,9 @@ function Rules() {
           : finish(enabled ? 'enabled' : 'disabled', response.setRulesEnabled),
       onError: failed,
     });
-  const removeMany = () =>
+  };
+  const removeMany = () => {
+    start();
     deleteMany({
       variables: { ids: targets },
       // 消したルールを、一覧から外す。
@@ -338,6 +347,7 @@ function Rules() {
         errors != null && errors.length > 0 ? failed() : finish('deleted', response.deleteRules),
       onError: failed,
     });
+  };
 
   // renderRule は、一覧のルール 1 件を描く。
   const renderRule = (rule: (typeof visible)[number]) => (
@@ -443,7 +453,7 @@ function Rules() {
             aria-label={t('rules.enabled')}
             checked={rule.enabled}
             onChange={(e) => {
-              clearActionNotice();
+              start();
               commit({
                 variables: { id: rule.id, enabled: e.currentTarget.checked },
                 onCompleted: (_response, errors) => {
@@ -713,6 +723,7 @@ function Rules() {
                 onToggle={() => toggleSection(key)}
                 groups={data.ruleGroups}
                 canEdit={canEdit}
+                onStart={start}
                 onError={() => notifyActionFailed(t('reservations.toggleError'))}
               />
             )}

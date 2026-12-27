@@ -434,14 +434,19 @@ function Reservations({
     next: string | null;
   } | null>('more', null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState(false);
+  // failedKey は、続きの読み込みに失敗したときの filterKey。絞り込みを変えたら、前の失敗を出し続けないよう破棄する。
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  if (failedKey !== null && failedKey !== filterKey) {
+    setFailedKey(null);
+  }
   // reloads は、一覧を読み直した回数。続きを読み込む間に読み直したら、読み込んだ続きを破棄する。
   const reloads = useRef(0);
   // reload は、一覧を読み直す。時刻予約を作ったり時刻を変えたりすると、並びと割り当てが変わる。
-  // 読み込んだ続きは、読み直しで並びが変わるので破棄する。
+  // 読み込んだ続きは、読み直しで並びが変わるので破棄する。続きの読み込みの失敗も消す。
   const reload = () => {
     reloads.current++;
     setMore(null);
+    setFailedKey(null);
     startTransition(() => setFetchKey((key) => key + 1));
   };
   const extra = more?.key === filterKey ? more : null;
@@ -462,7 +467,7 @@ function Reservations({
   const loadMore = async () => {
     const reloaded = reloads.current;
     setLoadingMore(true);
-    setMoreError(false);
+    setFailedKey(null);
     // try の中に条件式や finally を書くと、React Compiler がこのコンポーネントの最適化を諦め、予約を選ぶたびにすべての行を描き直す。
     let page: reservationsQuery$data | undefined;
     try {
@@ -472,7 +477,9 @@ function Reservations({
         after: next,
       }).toPromise();
     } catch {
-      setMoreError(true);
+      if (reloaded === reloads.current) {
+        setFailedKey(filterKey);
+      }
     }
     setLoadingMore(false);
     if (page === undefined || reloaded !== reloads.current) {
@@ -575,12 +582,17 @@ function Reservations({
     setConfirmingDelete(false);
     reload();
   };
+  // startBulk は、まとめての操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
+  const startBulk = () => {
+    setBulkError(false);
+    setBulkResult(null);
+  };
   const bulkFailed = () => {
     setConfirmingDelete(false);
     setBulkError(true);
   };
   const setEnabledMany = (enabled: boolean) => {
-    setBulkError(false);
+    startBulk();
     setManyEnabled({
       variables: { ids: targets, enabled },
       onCompleted: (response, errors) =>
@@ -591,7 +603,7 @@ function Reservations({
     });
   };
   const removeMany = () => {
-    setBulkError(false);
+    startBulk();
     deleteMany({
       variables: { ids: targets },
       onCompleted: (response, errors) =>
@@ -840,7 +852,7 @@ function Reservations({
           ))}
         </Box>
       )}
-      {moreError && (
+      {failedKey === filterKey && (
         <Alert color="red" role="alert">
           {t('reservations.moreError')}
         </Alert>
