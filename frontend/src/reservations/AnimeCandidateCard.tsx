@@ -1,12 +1,13 @@
 import { Anchor, Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import { CalendarCheck, ListPlus, Star } from 'lucide-react';
+import { ListPlus, Star } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramTitle, zonedFormat } from '../futon';
+import { ProgramTitle, zonedFormat, DateText } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
+import { ReserveButton, ReservedBadge } from './ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -78,20 +79,11 @@ export function AnimeCandidateCard({
                 {work.title}
               </Title>
               {/* 予約のある作品は、録る放送が決まっているので、予約済みと示し、ルールを作らせない (#928)。 */}
-              {work.covered && (
-                <Badge
-                  size="sm"
-                  color="teal"
-                  variant="light"
-                  tt="none"
-                  leftSection={<CalendarCheck size={12} aria-hidden />}
-                >
-                  {t('reservations.wishlist.covered')}
-                </Badge>
-              )}
+              {work.covered && <ReservedBadge />}
             </Group>
             {children}
-            {work.reservedBroadcasts > 0 && (
+            {/* 「録画予約済み」のマークがあれば、件数は繰り返さない。 */}
+            {!work.covered && work.reservedBroadcasts > 0 && (
               <Text size="xs" c="dimmed">
                 {t('reservations.wishlist.reserved', { count: work.reservedBroadcasts })}
               </Text>
@@ -136,12 +128,12 @@ export function AnimeCandidateCard({
                     </Anchor>
                   </Text>
                   <Group gap="xs">
-                    <Text size="xs" c="dimmed">
+                    <DateText range>
                       {t('range', {
                         from: dateTimeFormat.format(start),
                         to: timeFormat.format(Date.parse(program.endAt)),
                       })}
-                    </Text>
+                    </DateText>
                     <Text size="xs">
                       <ServiceLabel name={program.service.name} logoUrl={program.service.logoUrl} />
                     </Text>
@@ -160,16 +152,12 @@ export function AnimeCandidateCard({
                   </Group>
                 </Stack>
                 {canEdit && (
-                  <Button
-                    size="xs"
-                    variant="default"
-                    flex="none"
+                  <ReserveButton
+                    name={program.name}
                     loading={busy === program.id}
                     disabled={pending && busy !== program.id}
                     onClick={() => onReserve(program.id)}
-                  >
-                    {t('reservations.wishlist.reserve')}
-                  </Button>
+                  />
                 )}
               </Group>
             );

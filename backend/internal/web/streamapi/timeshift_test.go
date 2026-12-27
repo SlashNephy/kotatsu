@@ -104,6 +104,25 @@ func (f *timeshiftFixture) writeChunk(t *testing.T, name string, data []byte, st
 	return chunkID
 }
 
+// shiftIndex は、チャンク chunkID のインデックスの PTS を shift だけ進める。チャンクの内容は変えない。
+func (f *timeshiftFixture) shiftIndex(t *testing.T, chunkID uuid.UUID, shift time.Duration) {
+	t.Helper()
+
+	path := filepath.Join(f.dataDir, kago.IndexLocation(chunkID).Path)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	entries, err := ts.ReadIndex(bytes.NewReader(data))
+	require.NoError(t, err)
+	var index bytes.Buffer
+	writer, err := ts.NewIndexWriter(&index)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		entry.PTS += int64(shift/time.Second) * ts.PTSClock
+		require.NoError(t, writer.Append(entry))
+	}
+	require.NoError(t, os.WriteFile(path, index.Bytes(), 0o600))
+}
+
 // get は、バッファを from の時刻を起点に、クエリ query の位置から取得する。
 // バッファは終わらないので、応答のヘッダーを受け取ったら、サービスをタイムシフトから外して、流し終えさせる。
 func (f *timeshiftFixture) get(t *testing.T, from time.Time, query string) *fetched {
@@ -203,6 +222,14 @@ func TestTimeshiftHandler(t *testing.T) {
 			},
 			from: time.Minute, query: "", want: iframes(t, data[cut:]), wantStart: atOrigin, wantSuffix: nil,
 		},
+		{
+			name: "上限ちょうどの位置は受け付け、バッファの終わりより後なら最後の I フレームから流す",
+			chunks: func(t *testing.T, f *timeshiftFixture) {
+				t.Helper()
+				f.chunk(t, "a.m2ts", data, 0, time.Minute)
+			},
+			from: 0, query: "&start=172800", want: wantIFramePTS()[11:], wantStart: "5.505", wantSuffix: nil,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,6 +249,44 @@ func TestTimeshiftHandler(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTimeshiftHandlerBeyondRetention は、保持時間を上限の 24 時間にしたバッファの、24 時間より後の位置から流すことを確認する。
+// バッファは破棄を待つチャンクの分だけ保持時間より長くなるので、ライブの端の近くの位置は 24 時間を超えることがある (設計書 5.7)。
+func TestTimeshiftHandlerBeyondRetention(t *testing.T) {
+	t.Parallel()
+
+	const (
+		chunkLength = 5 * time.Minute
+		// filled は、最後のチャンクより前に並べる、続いたチャンクの数。合わせて 24 時間 5 分になる。
+		filled = 289
+	)
+	f := newTimeshiftFixture(t, true)
+	_, err := f.pool.Exec(t.Context(), "UPDATE timeshift_channels SET retention_seconds = 86400")
+	require.NoError(t, err)
+	// インデックスのないチャンクは、録っていた時間だけ続くものとして数える。流さないので、ファイルは置かない。
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO timeshift_chunks (id, service_id, path, size, started_at, ended_at, created_at)
+		SELECT gen_random_uuid(), $1, 'filled/' || n, 0, $2::timestamptz + n * $3::interval, $2::timestamptz + (n + 1) * $3::interval, $2
+		FROM generate_series(0, $4::int - 1) AS n`, serviceID, f.origin, chunkLength, filled)
+	require.NoError(t, err)
+	edge := filled * chunkLength
+	f.chunk(t, "last.m2ts", loadTestTS(t), edge, edge+time.Minute)
+	const query, wantStart = "&start=86702.01", "86702.002"
+
+	// 画面は、流す前に、同じ位置を HEAD で要求する。
+	url := f.server.URL + "/internal/streams/timeshift/" + serviceID + "?from=" + f.origin.Format(time.RFC3339Nano) + query
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodHead, url, nil)
+	require.NoError(t, err)
+	resp, err := httpclienttest.New(t).Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, wantStart, resp.Header.Get(streamapi.StartHeader))
+
+	got := f.get(t, f.origin, query)
+	require.Equal(t, http.StatusOK, got.status, string(got.body))
+	assert.Equal(t, wantStart, got.start)
+	assert.Equal(t, wantIFramePTS()[4:], iframes(t, got.body))
 }
 
 // TestTimeshiftHandlerFollowsChunks は、書いている途中のチャンクを流している間に、mikan がチャンクを区切ったら、
@@ -267,6 +332,61 @@ func TestTimeshiftHandlerFollowsChunks(t *testing.T) {
 	assert.Equal(t, wantIFramePTS(), iframes(t, body.Bytes()))
 }
 
+// TestTimeshiftHandlerFollowsAfterPTSReset は、バッファを流している間に受信が途切れ、その間に放送局の PTS が戻っても、
+// 録り直した次のチャンクを始まりから流すことを確認する (設計書 5.4、5.7)。
+func TestTimeshiftHandlerFollowsAfterPTSReset(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// open は、録り直した次のチャンクを書いている途中かどうか。
+		open bool
+	}{
+		{name: "次のチャンクを書いている途中", open: true},
+		{name: "次のチャンクを書き終えている", open: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := loadTestTS(t)
+			f := newTimeshiftFixture(t, true)
+			first := f.writeChunk(t, "a.m2ts", data, f.origin, nil)
+			// 途切れる前の PTS は、録り直した後より 10 分進んでいた。
+			f.shiftIndex(t, first, 10*time.Minute)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.server.URL+"/internal/streams/timeshift/"+serviceID+"?from="+f.origin.Format(time.RFC3339Nano), nil)
+			require.NoError(t, err)
+			resp, err := httpclienttest.New(t).Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			// 途切れたところで前のチャンクを閉じ、2 分後に次のチャンクを作る。
+			_, err = f.pool.Exec(t.Context(), "UPDATE timeshift_chunks SET ended_at = $1 WHERE id = $2", f.origin.Add(6*time.Second), first)
+			require.NoError(t, err)
+			restartedAt := f.origin.Add(2 * time.Minute)
+			var endedAt *time.Time
+			if !tt.open {
+				endedAt = new(restartedAt.Add(6 * time.Second))
+			}
+			f.writeChunk(t, "b.m2ts", data, restartedAt, endedAt)
+
+			// どちらのチャンクも同じ TS なので、2 つ分を読み、次のチャンクの終わりまで届くのを待つ。
+			var body bytes.Buffer
+			buf := make([]byte, ts.PacketSize*64)
+			for body.Len() < 2*len(data) || !bytes.HasSuffix(body.Bytes(), data) {
+				n, err := resp.Body.Read(buf)
+				body.Write(buf[:n])
+				require.NoError(t, err, "the chunk after the interruption must be streamed from its first keyframe")
+			}
+			assert.Equal(t, append(wantIFramePTS(), wantIFramePTS()...), iframes(t, body.Bytes()))
+		})
+	}
+}
+
 // TestTimeshiftHandlerRejects は、流せないリクエストを拒否することを確認する。
 func TestTimeshiftHandlerRejects(t *testing.T) {
 	t.Parallel()
@@ -286,6 +406,9 @@ func TestTimeshiftHandlerRejects(t *testing.T) {
 		{name: "起点がない", configured: true, removed: false, path: serviceID, want: http.StatusBadRequest},
 		{name: "起点が時刻でない", configured: true, removed: false, path: serviceID + "?from=1730203200", want: http.StatusBadRequest},
 		{name: "位置が負", configured: true, removed: false, path: serviceID + "?from=2026-10-29T12:00:00Z&start=-1", want: http.StatusBadRequest},
+		{name: "位置が上限を超える", configured: true, removed: false, path: serviceID + "?from=2026-10-29T12:00:00Z&start=172800.1", want: http.StatusBadRequest},
+		{name: "位置が数でない", configured: true, removed: false, path: serviceID + "?from=2026-10-29T12:00:00Z&start=NaN", want: http.StatusBadRequest},
+		{name: "位置が無限大", configured: true, removed: false, path: serviceID + "?from=2026-10-29T12:00:00Z&start=Inf", want: http.StatusBadRequest},
 		{name: "サービス ID が数でない", configured: true, removed: false, path: "abc?from=2026-10-29T12:00:00Z", want: http.StatusBadRequest},
 	}
 	for _, tt := range tests {

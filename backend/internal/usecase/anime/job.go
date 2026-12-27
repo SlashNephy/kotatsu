@@ -20,6 +20,10 @@ const importCheckInterval = time.Hour
 // 間を空けて 1 つずつ、60 回ほど問い合わせるので、River の既定の 1 分では足りない。
 const importTimeout = 15 * time.Minute
 
+// lookupTimeout は、しょぼいカレンダーと NICOLOG に問い合わせるジョブの時間の上限 (付録 A)。間を空けて 1 つずつ、20 回ほど問い合わせ、
+// ほかのジョブの問い合わせが終わるのも待つので、River の既定の 1 分では足りない。
+const lookupTimeout = 15 * time.Minute
+
 // Inserter は、ジョブを入れる River のクライアント。*jobs.Client が満たす。
 type Inserter interface {
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
@@ -118,7 +122,7 @@ const (
 	matchChangesInterval = time.Minute
 	// matchHorizonInterval は、これから 1 週間に放送される番組を照合し直す間隔 (付録 A)。
 	matchHorizonInterval = 6 * time.Hour
-	// finalizeInterval は、放送が終わった番組の結びつきを確定させる間隔 (付録 A)。アーカイブへ移すまでの猶予 (24 時間) の間に、何度も機会がある。
+	// finalizeInterval は、放送が終わった番組の結びつきを確定させる間隔 (付録 A)。確定させる前にアーカイブへ移した番組も、少しずつ確定させる。
 	finalizeInterval = time.Hour
 	// collectBroadcastsInterval は、録画に結びついた作品の、ほかの放送を取得する間隔 (付録 A)。
 	collectBroadcastsInterval = time.Hour
@@ -161,6 +165,11 @@ var _ river.Worker[MatchArgs] = new(MatchWorker)
 // NewMatchWorker は MatchWorker を作る。
 func NewMatchWorker(matcher *Matcher) *MatchWorker {
 	return &MatchWorker{WorkerDefaults: river.WorkerDefaults[MatchArgs]{}, matcher: matcher}
+}
+
+// Timeout は、照合のジョブの時間の上限を返す。
+func (w *MatchWorker) Timeout(*river.Job[MatchArgs]) time.Duration {
+	return lookupTimeout
 }
 
 func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error {

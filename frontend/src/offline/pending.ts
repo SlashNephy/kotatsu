@@ -4,6 +4,7 @@
 // 保存している間は、録画ごとのディレクトリに pending.json を置く。ページを閉じても、次に開いたとき (ほかのブラウザ) か、
 // Service Worker が受け取り終えたとき (Background Fetch の使えるブラウザ) に、続きを書けるようにするためである。
 // 書き終えたら、meta.json を書いてから pending.json を消す。meta.json があれば、保存し終えている。
+// 書いている途中に pending.json がなくなったら、保存を取りやめたとみなし、書いている側がディレクトリを消す (discarded)。
 
 import type { OfflineMeta } from './offline';
 
@@ -54,6 +55,9 @@ export type Pending = {
   mode: PendingMode;
   // meta は、保存し終えたときに書く情報のうち、保存し始めたときに決まるもの。
   meta: Omit<OfflineMeta, 'size' | 'jikkyo' | 'savedAt'>;
+  // streamUrl は、映像の配信の URL。ブラウザに受け取らせるときは、フラグメントに meta の saveId を付け、同じ URL で頼む。
+  // Service Worker は、受け取ったものの URL が同じかを確認し、前の保存の受け取りと見分ける。登録の ID に付けると、更新した後も有効な
+  // 前のバージョンの Service Worker が、録画の ID を読めない。フラグメントは、サーバーには送られない。
   streamUrl: string;
   jikkyoCommentsUrl: string | null;
   // total は、配信が返した映像の全体の長さ (Content-Length)。続きから読むときに、録画が変わっていないかの確認に使う。
@@ -95,6 +99,18 @@ export function parsePending(text: string): Pending | null {
   }
 
   return pending as Pending;
+}
+
+// discarded は、録画のディレクトリから途中の記録が消えたか (ほかのタブやページが、保存を取りやめたか) を返す。
+// 書いている途中の映像のファイルとそのディレクトリは、ほかから消せないので、書いていない pending.json を消して伝える。
+export async function discarded(directory: FileSystemDirectoryHandle): Promise<boolean> {
+  try {
+    await directory.getFileHandle(pendingName);
+
+    return false;
+  } catch (error) {
+    return error instanceof DOMException && error.name === 'NotFoundError';
+  }
 }
 
 // expired は、保存の途中の記録 pending が、今 now から見て放っておかれすぎたかを返す。最後に受け取り始めた時刻から数えるので、

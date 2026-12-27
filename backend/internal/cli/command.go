@@ -235,7 +235,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	libraryLowerer := newLowerer(logger)
 	river.AddWorker(workers, filelib.NewCMWorker(libraryParts.libraries, libraryParts.indexer, poolOf(deps), libraryLowerer))
 	// 字幕の自動生成も、録画と同じ部品で、頼まれたときに生成する。
-	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer))
+	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer, logger))
 	// 管理者が連携を有効にしていれば、アニメの番組と作品を結びつけるための連携先の情報を、1 日ごとに取り込む (設計書 3.8)。
 	// 番組を、しょぼいカレンダーで作品とエピソードに結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
 	// Annict と AniList に記録する (#927)。
@@ -1537,10 +1537,10 @@ func handleEPGStationAPI(
 			epgstationapi.StopWhenRevoked(urlGate, tokens, streamapi.NewLiveHandler(opener, streamLogger)))),
 		"recorded":     http.HandlerFunc(h.Recorded),
 		"recorded/:id": http.HandlerFunc(h.RecordedItem),
-		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は Range に答える。
+		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は、録画中でも Range に答える (#3348)。
 		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
 		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
-			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0), "")))),
+			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0).WithRangesInProgress(), "")))),
 		"thumbnails/:id": h.WithRecording(thumbnail.NewImageHandler(deps.DB, storeOf(deps.Config), streamLogger), thumbnail.ThumbnailFileName),
 	}
 	for path, handler := range routes {

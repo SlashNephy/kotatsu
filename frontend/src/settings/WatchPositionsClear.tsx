@@ -1,4 +1,6 @@
-import { Button, Card, Group, Modal, Stack, Text, Title } from '@mantine/core';
+import { Button, Card, Group, Modal, Stack, Text } from '@mantine/core';
+import { History } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -39,9 +41,7 @@ export function WatchPositionsClear() {
   return (
     <Card withBorder>
       <Stack gap="xs" align="flex-start">
-        <Title order={3} size="h5">
-          {t('settings.account.watchPositions')}
-        </Title>
+        <CardTitle icon={History}>{t('settings.account.watchPositions')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('settings.account.watchPositionsHelp')}
         </Text>
@@ -63,13 +63,13 @@ export function WatchPositionsClear() {
         title={t('settings.account.watchPositionsClearTitle')}
       >
         <Stack>
-          <Text size="sm">{t('settings.account.watchPositionsHelp')}</Text>
+          <Text size="sm">{t('settings.account.watchPositionsClearConfirm')}</Text>
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setConfirming(false)}>
               {t('reservations.cancel')}
             </Button>
             <Button color="red" loading={inFlight} onClick={clear}>
-              {t('settings.account.watchPositionsClear')}
+              {t('settings.account.delete')}
             </Button>
           </Group>
         </Stack>

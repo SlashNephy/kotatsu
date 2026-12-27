@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<0b583222c1d36da0017d35da4c50babc>>
- * @relayHash 2b1c67b9f58d88b47aa52cfd348f0e81
+ * @generated SignedSource<<41eae3fc520c2f7c01a399b93940aeba>>
+ * @relayHash 1bc497c813373931134e3a2ca92408e1
  * @lightSyntaxTransform
  */
 
@@ -8,13 +8,17 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID b4a30299e4de8dd0f7508a89ecd6a8234c0b2e9ec3c086f68aba8fe0d2b688ee
+// @relayRequestID 84b41a789004d48b63e037e413a8c0e6e708e688c01b9930da6b7ec9df133738
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingFailureReason = "CANCELLED" | "PROGRAM_NOT_FOUND" | "RECORDER_UNAVAILABLE" | "STORAGE_FULL" | "STORAGE_UNAVAILABLE" | "STREAM_INTERRUPTED" | "TUNER_PREEMPTED" | "TUNER_SERVER_UNREACHABLE" | "TUNER_UNAVAILABLE" | "TUNING_REFUSED" | "%future added value";
 export type TunerServerKind = "EDCB" | "MAHIRON" | "MIRAKC" | "MIRAKURUN" | "%future added value";
 export type systemQuery$variables = Record<PropertyKey, never>;
 export type systemQuery$data = {
+  readonly channelTypes: ReadonlyArray<{
+    readonly displayName: string;
+    readonly type: string;
+  }>;
   readonly systemStatus: {
     readonly instances: ReadonlyArray<{
       readonly address: string;
@@ -127,6 +131,37 @@ v2 = [
       }
     ],
     "storageKey": null
+  },
+  {
+    "alias": null,
+    "args": [
+      {
+        "kind": "Literal",
+        "name": "includeDisabled",
+        "value": true
+      }
+    ],
+    "concreteType": "ChannelType",
+    "kind": "LinkedField",
+    "name": "channelTypes",
+    "plural": true,
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "type",
+        "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "displayName",
+        "storageKey": null
+      }
+    ],
+    "storageKey": "channelTypes(includeDisabled:true)"
   },
   {
     "alias": null,
@@ -426,7 +461,7 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "id": "b4a30299e4de8dd0f7508a89ecd6a8234c0b2e9ec3c086f68aba8fe0d2b688ee",
+    "id": "84b41a789004d48b63e037e413a8c0e6e708e688c01b9930da6b7ec9df133738",
     "metadata": {},
     "name": "systemQuery",
     "operationKind": "query",
@@ -435,6 +470,6 @@ return {
 };
 })();
 
-(node as any).hash = "8990b2d376fdfa3d812bc5fbd4f96b5f";
+(node as any).hash = "3529fe3e880b0b2b0e2c115ae2aa763c";
 
 export default node;

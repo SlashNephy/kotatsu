@@ -14,7 +14,7 @@ async function open(text: string) {
   const rendered = await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
   fireEvent.click(screen.getByRole('button', { name: '検索' }));
   const input = await screen.findByRole('textbox', {
-    name: '番組、録画、ライブラリ、予約、ルールを探す',
+    name: '番組、録画、ライブラリ、予約、ルールを検索',
   });
   fireEvent.change(input, { target: { value: text } });
 
@@ -97,7 +97,7 @@ describe('HeaderSearch (#1627)', () => {
     await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
     fireEvent.click(screen.getByRole('button', { name: '検索' }));
     const input = await screen.findByRole('textbox', {
-      name: '番組、録画、ライブラリ、予約、ルールを探す',
+      name: '番組、録画、ライブラリ、予約、ルールを検索',
     });
     fireEvent.compositionStart(input);
     fireEvent.change(input, { target: { value: 'こたつ探偵' } });
@@ -121,7 +121,7 @@ describe('HeaderSearch (#1627)', () => {
 
     expect(router.state.location.pathname).toMatch(/^\/rules\/.+/);
     expect(
-      screen.queryByRole('textbox', { name: '番組、録画、ライブラリ、予約、ルールを探す' }),
+      screen.queryByRole('textbox', { name: '番組、録画、ライブラリ、予約、ルールを検索' }),
     ).toBeNull();
   });
 
@@ -135,7 +135,7 @@ describe('HeaderSearch (#1627)', () => {
     expect(router.state.location.search).toEqual({ q: 'ニュース' });
     // 移ったら、入力欄を閉じる。
     expect(
-      screen.queryByRole('textbox', { name: '番組、録画、ライブラリ、予約、ルールを探す' }),
+      screen.queryByRole('textbox', { name: '番組、録画、ライブラリ、予約、ルールを検索' }),
     ).toBeNull();
   });
 
