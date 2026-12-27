@@ -26,6 +26,7 @@ type HeldTrial = { changes: Change[]; succeed: () => void };
 // デモのほかの予約に左右されないよう、優先度はデモの既定 (0) より高くする。
 // trials.hold を true にすると、それからの試算は、succeed を呼ぶまで応答を待たせる。removed に入れた予約は一群から外す。
 // rejecting に入れた予約は、保存に失敗する。failure.field を入れると、それからの試算は、サーバーがそのエラーで失敗する (応答の値は null になる)。
+// saves.hold を true にすると、それからの優先度の保存は、held の関数を呼ぶまで応答を待たせる。
 // failure.transport を入れると、それからの比較の読み込みは、サーバーに届かずに失敗する。
 function setup(names: readonly string[] = ['一', '二', '三']) {
   const conflictCalls: Change[][] = [];
@@ -35,6 +36,7 @@ function setup(names: readonly string[] = ['一', '二', '三']) {
   const trials: { hold: boolean; held: HeldTrial[] } = { hold: false, held: [] };
   const removed = new Set<string>();
   const rejecting = new Set<string>();
+  const saves: { hold: boolean; held: (() => void)[] } = { hold: false, held: [] };
   const failure: { field?: Error | undefined; transport?: Error | undefined } = {};
   // remote は、ほかの端末で、番組名 name の予約の優先度を変える。
   const remote = { setPriority: (_name: string, _priority: number): void => undefined };
@@ -95,6 +97,11 @@ function setup(names: readonly string[] = ['一', '二', '三']) {
         if (rejecting.has(args.id)) {
           throw new Error('update failed');
         }
+        if (saves.hold) {
+          return new Promise((resolve) => {
+            saves.held.push(() => resolve(update(args)));
+          });
+        }
 
         return update(args);
       },
@@ -130,6 +137,7 @@ function setup(names: readonly string[] = ['一', '二', '三']) {
     trials,
     removed,
     rejecting,
+    saves,
     failure,
     remote,
   };
@@ -168,6 +176,8 @@ const last = async (held: HeldTrial[], changes: Change[]) => {
 
 // settle は、頼んだ描画が済むまで待つ。すぐに確認すると、前の割り当てを一度出していても見落とす。
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+
+const dropped = '比較から外れた予約の変更は保存していません。予約の一覧で確認してください。';
 
 describe('競合の比較 (#2568)', () => {
   test('録画できない番組を優先すると試算を出し、保存すると今の上書きに優先度を重ねて送る', async () => {
@@ -336,7 +346,7 @@ describe('試算の応答を待つ間の操作', () => {
   });
 
   test('変えた予約が一群から外れたら、その予約の変更は保存しない', async () => {
-    const { ids, trials, removed, updates } = await openHeld();
+    const { ids, trials, removed, updates, conflictCalls } = await openHeld();
     await press('録画できない番組', '三', 'この番組を優先する');
     const trial = await last(trials.held, [
       { reservation: ids['一']!, priority: 9 },
@@ -344,9 +354,18 @@ describe('試算の応答を待つ間の操作', () => {
       { reservation: ids['三']!, priority: 10 },
     ]);
     removed.add(ids['一']!);
+    trials.hold = false;
     act(() => trial.succeed());
     await waitFor(() => expect(screen.queryByRole('link', { name: '一' })).toBeNull());
-    trials.hold = false;
+
+    // 保存しない変更は、試算にも重ねない。
+    await waitFor(() =>
+      expect(new Set(conflictCalls.at(-1)?.map((change) => change.reservation))).toEqual(
+        new Set([ids['二'], ids['三']]),
+      ),
+    );
+    await screen.findByText(dropped);
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
     fireEvent.click(saveButton());
 
     await screen.findByText('保存しました');
@@ -492,6 +511,46 @@ describe('変更の一部だけを保存できた後', () => {
   });
 });
 
+describe('一部だけ保存した後に、保存できなかった予約が一群から外れたとき', () => {
+  // saveThenDrop は、「三」を優先して「一」を無効にし、優先度だけを保存できて、names の予約が一群から外れた状態にする。
+  async function saveThenDrop(names: readonly string[]) {
+    const context = await openPage();
+    await press('録画できない番組', '三', 'この番組を優先する');
+    await rowIn('録画する番組', '三');
+    await press('録画する番組', '一', '無効にする');
+    await rowIn('無効にした予約', '一');
+    context.rejecting.add(context.ids['一']!);
+    for (const name of names) {
+      context.removed.add(context.ids[name]!);
+    }
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(context.disabled).toEqual([[context.ids['一']]]));
+
+    return context;
+  }
+
+  test('競合が解けても、保存していない変更があったことを示す', async () => {
+    await saveThenDrop(['一', '二', '三']);
+
+    await screen.findByText('この予約の競合は解けています');
+    await screen.findByText(dropped);
+  });
+
+  test('外れた予約の変更だけが残っていたら、保存できたことにせず、保存していないことを示す', async () => {
+    const { conflictCalls } = await saveThenDrop(['一']);
+
+    await screen.findByText(dropped);
+    await waitFor(() => expect(conflictCalls.at(-1)).toEqual([]));
+    await settle();
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText('保存しました')).toBeNull();
+
+    // 次の変更をしたら、前の変更のことは示さない。
+    await press('録画できない番組', '二', 'この番組を優先する');
+    await waitFor(() => expect(screen.queryByText(dropped)).toBeNull());
+  });
+});
+
 describe('保存できなかったことの表示', () => {
   // failToSave は、「一」を無効にして、保存に失敗した状態にする。
   async function failToSave() {
@@ -611,6 +670,33 @@ describe('比較の読み込みの失敗', () => {
       expect(screen.queryByText(saveFailed)).toBeNull();
     },
   );
+
+  test('保存の途中の読み直しに失敗して再試行しても、保存が終わるまで変えさせない', async () => {
+    const context = await openWithChanges();
+    const { failure, saves, notifyChange } = context;
+    await press('録画できない番組', '三', 'この番組を優先する');
+    await rowIn('録画できない番組', '二');
+    saves.hold = true;
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(saves.held).toHaveLength(1));
+    fail(failure, 'field');
+    notifyChange();
+    await screen.findByText(trialError, undefined, { timeout: 4000 });
+
+    recover(failure);
+    retry();
+    const third = await rowIn('録画する番組', '三');
+    await settle();
+    expect(
+      within(third).getByRole<HTMLButtonElement>('button', { name: '無効にする' }).disabled,
+    ).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+
+    saves.hold = false;
+    act(() => saves.held[0]!());
+    await screen.findByText('保存しました');
+    expect(sent(context)).toEqual(['一9', '二8', '三10']);
+  });
 
   test('保存した後の割り当てを読み込めていれば、後の読み直しの失敗を、保存した後の失敗とは示さない', async () => {
     const { failure, conflictCalls, notifyChange } = await openWithChanges();

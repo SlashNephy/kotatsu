@@ -1201,6 +1201,7 @@
       "saved": "Saved",
       "reloadError": "Saved, but the assignment after saving could not be loaded. Please try again later.",
       "saveError": "Could not save. Please try again later.",
+      "dropped": "Changes to reservations no longer in this comparison were not saved. Check them in the reservation list.",
       "save": "Save",
       "viewerHint": "Viewers cannot change reservations",
       "prefer": "Prefer this program",

@@ -1,15 +1,7 @@
 import { Alert, Anchor, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
-import {
-  Suspense,
-  useDeferredValue,
-  useEffect,
-  useState,
-  useTransition,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import { Suspense, useDeferredValue, useEffect, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
@@ -32,6 +24,7 @@ import {
   hasDrafts,
   toChanges,
   withDisabled,
+  withoutDrafts,
   withoutPriorities,
   withPreferred,
   type Drafts,
@@ -100,20 +93,52 @@ function ConflictPage() {
   );
 }
 
-// ConflictLoader は、競合の比較を読み込み、読み込めなければ、何に失敗したかを示す。
-// 下書きは、試算に失敗しても残るよう、ErrorBoundary の外に置く。再試行すると、同じ下書きで試算する。
-function ConflictLoader({ reservationId }: { reservationId: string }) {
-  const { t } = useTranslation();
+// useConflictState は、比較を読み直しても残す状態を持つ。
+// 試算に失敗しても下書きが残り、保存の途中に再試行しても保存が終わるまで変えられないよう、ErrorBoundary の外に置く。
+function useConflictState() {
   const [drafts, setDrafts] = useState<Drafts>({});
+  const [saving, setSaving] = useState(false);
+  // reloading は、保存した後 (一部だけ保存できたときも含む) の割り当てを読み直しているかどうか。
+  const [reloading, startReload] = useTransition();
+  const [saveCount, setSaveCount] = useState(0);
+  // saved は、最後の変更を保存したかどうか。
   const [saved, setSaved] = useState(false);
   // unread は、すべての変更を保存した後の割り当てを、まだ読み込めていないかどうか。
   const [unread, setUnread] = useState(false);
-  // saveError は、保存できなかった変更が残っているかどうか。読み込みに失敗して再試行した後も示すよう、ErrorBoundary の外に置く。
+  // dropped は、一群から外れた予約の変更を、保存しないまま外したかどうか。次に変えるか保存するまで示す。
+  const [dropped, setDropped] = useState(false);
+  // saveError は、保存できなかった変更が残っているかどうか。
   // 変更がなくなったら、次に変えたときにまた出さないよう、示すのをやめる。
   const [saveError, setSaveError] = useState(false);
   if (saveError && !hasDrafts(drafts)) {
     setSaveError(false);
   }
+
+  return {
+    drafts,
+    setDrafts,
+    saving,
+    setSaving,
+    reloading,
+    startReload,
+    saveCount,
+    setSaveCount,
+    saved,
+    setSaved,
+    unread,
+    setUnread,
+    dropped,
+    setDropped,
+    saveError,
+    setSaveError,
+  };
+}
+
+// ConflictLoader は、競合の比較を読み込み、読み込めなければ、何に失敗したかを示す。再試行すると、同じ下書きで試算する。
+function ConflictLoader({ reservationId }: { reservationId: string }) {
+  const { t } = useTranslation();
+  const state = useConflictState();
+  const { drafts, unread } = state;
   const failureOf = () => {
     if (hasDrafts(drafts)) {
       return t('reservations.conflict.trialError');
@@ -139,17 +164,7 @@ function ConflictLoader({ reservationId }: { reservationId: string }) {
       )}
     >
       <Suspense fallback={<PageLoader />}>
-        <Conflict
-          reservationId={reservationId}
-          drafts={drafts}
-          setDrafts={setDrafts}
-          saved={saved}
-          setSaved={setSaved}
-          unread={unread}
-          setUnread={setUnread}
-          saveError={saveError}
-          setSaveError={setSaveError}
-        />
+        <Conflict reservationId={reservationId} state={state} />
       </Suspense>
     </ErrorBoundary>
   );
@@ -195,35 +210,34 @@ function entryOf({ reservation, trial, ...entry }: Entry, preferred: boolean): C
 
 function Conflict({
   reservationId,
-  drafts,
-  setDrafts,
-  saved,
-  setSaved,
-  unread,
-  setUnread,
-  saveError,
-  setSaveError,
+  state,
 }: {
   reservationId: string;
-  drafts: Drafts;
-  setDrafts: Dispatch<SetStateAction<Drafts>>;
-  // saved は、最後の変更を保存したかどうか。
-  saved: boolean;
-  setSaved: (saved: boolean) => void;
-  unread: boolean;
-  setUnread: (unread: boolean) => void;
-  saveError: boolean;
-  setSaveError: (saveError: boolean) => void;
+  state: ReturnType<typeof useConflictState>;
 }) {
+  const {
+    drafts,
+    setDrafts,
+    saving,
+    setSaving,
+    reloading,
+    startReload,
+    saveCount,
+    setSaveCount,
+    saved,
+    setSaved,
+    unread,
+    setUnread,
+    dropped,
+    setDropped,
+    saveError,
+    setSaveError,
+  } = state;
   const { t } = useTranslation();
   // 下書きを変えたら試算を読み直す。読み直す間は、前の試算を出したままにする。
   const [calculating, startTrial] = useTransition();
-  // reloading は、保存した後 (一部だけ保存できたときも含む) の割り当てを読み直しているかどうか。
-  const [reloading, startReload] = useTransition();
   const pending = calculating || reloading;
-  const [saving, setSaving] = useState(false);
   const changes = useDataChanges(conflictChannels);
-  const [saveCount, setSaveCount] = useState(0);
   // ほかの端末で予約が変わったときと、保存した後は、読み直す。読み直す間は、前の結果を出したままにする。
   const fetchKey = useDeferredValue(`${changes}-${saveCount}`);
   const data = useLazyLoadQuery<reservationsConflictsReservationIdQuery>(
@@ -333,6 +347,22 @@ function Conflict({
       setUnread(false);
     }
   }, [unread, setUnread]);
+  // 一群から外れた予約の変更は、画面に出ず保存もしないので、試算からも外す。
+  // 保存の途中は、保存した変更で一群が変わっただけのことがあるので、保存した後の割り当てを読み込むまで待つ。
+  const outside =
+    conflict == null || saving || reloading
+      ? []
+      : Object.keys(drafts).filter(
+          (id) => !conflict.entries.some((entry) => entry.reservation.id === id),
+        );
+  const outsideKey = outside.join(' ');
+  useEffect(() => {
+    if (outsideKey === '') {
+      return;
+    }
+    setDropped(true);
+    startTrial(() => setDrafts((prev) => withoutDrafts(prev, outsideKey.split(' '))));
+  }, [outsideKey, setDrafts, setDropped]);
   // 開いた予約を無効にして保存すると、割り当ての対象から外れるので、見つからないのではなく、保存したことを示す。
   if (conflict == null && saved) {
     return (
@@ -349,16 +379,24 @@ function Conflict({
   if (conflict == null) {
     return <Alert color="amber">{t('reservations.conflict.notFound')}</Alert>;
   }
+  const droppedNote = dropped && (
+    <Text size="sm" c="red" role="alert">
+      {t('reservations.conflict.dropped')}
+    </Text>
+  );
   if (conflict.entries.length === 0) {
     return (
-      <Alert color="teal">
-        <Group gap="xs">
-          <Text size="sm">{t('reservations.conflict.resolved')}</Text>
-          <Anchor component={Link} to="/reservations" size="sm">
-            {t('reservations.conflict.back')}
-          </Anchor>
-        </Group>
-      </Alert>
+      <Stack gap="xs">
+        <Alert color="teal">
+          <Group gap="xs">
+            <Text size="sm">{t('reservations.conflict.resolved')}</Text>
+            <Anchor component={Link} to="/reservations" size="sm">
+              {t('reservations.conflict.back')}
+            </Anchor>
+          </Group>
+        </Alert>
+        {droppedNote}
+      </Stack>
     );
   }
 
@@ -367,12 +405,14 @@ function Conflict({
   // 試算を読み込んでいる間も入力できるので、前の描画の下書きではなく、最新の下書きに重ねる。
   const update = (change: (prev: Drafts) => Drafts) => {
     setSaved(false);
+    setDropped(false);
     startTrial(() => setDrafts(change));
   };
 
   const save = async () => {
     setSaving(true);
     setSaveError(false);
+    setDropped(false);
     // prioritized は、優先度を保存できた予約。
     const prioritized: string[] = [];
     try {
@@ -512,6 +552,7 @@ function Conflict({
               {t('reservations.conflict.saveError')}
             </Text>
           )}
+          {droppedNote}
         </Stack>
       )}
     </Stack>

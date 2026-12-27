@@ -38,6 +38,11 @@ export function withoutPriorities(drafts: Drafts, ids: readonly string[]): Draft
   }, drafts);
 }
 
+// withoutDrafts は、予約 ids への変更をすべて外した下書きを返す。
+export function withoutDrafts(drafts: Drafts, ids: readonly string[]): Drafts {
+  return ids.reduce((rest, id) => replace(rest, id, {}), drafts);
+}
+
 // hasDrafts は、まだ保存していない変更があるかどうかを返す。
 export function hasDrafts(drafts: Drafts): boolean {
   return Object.keys(drafts).length > 0;
