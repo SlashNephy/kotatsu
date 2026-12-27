@@ -68,8 +68,8 @@ describe('フォロー中の人が見ている作品 (#1968)', () => {
     expect(await screen.findByRole('heading', { name: '灯台の地図' })).toBeTruthy();
     expect(screen.getByText('3人が見ています')).toBeTruthy();
     expect(screen.getAllByRole('link', { name: /ユーザー\d（Annict）/ })).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'ルールを作る' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '予約する' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'ルールを作成' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /を録画予約$/ })).toBeTruthy();
   });
 
   test('視聴者ロールのユーザーには、ルールと予約のボタンを出さない', async () => {
@@ -83,8 +83,8 @@ describe('フォロー中の人が見ている作品 (#1968)', () => {
     await renderWithRouter(<AnimeFollowingWatchingList />, environment);
 
     expect(await screen.findByText('1人が見ています')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'ルールを作る' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '予約する' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ルールを作成' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /を録画予約$/ })).toBeNull();
   });
 
   test('連携していなければ、連携を勧める', async () => {
@@ -118,7 +118,7 @@ describe('フォロー中の人が見ている作品 (#1968)', () => {
     );
     await renderWithRouter(<AnimeFollowingWatchingList />, environment);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'ルールを作る' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'ルールを作成' }));
 
     expect(await screen.findByRole('link', { name: 'ルールを開く' })).toBeTruthy();
   });

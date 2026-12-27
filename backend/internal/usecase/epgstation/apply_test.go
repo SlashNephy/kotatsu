@@ -3,6 +3,7 @@ package epgstation_test
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -167,7 +168,7 @@ func TestApplyRules(t *testing.T) {
 		want   func(r *importedRule)
 	}{
 		{
-			name: "キーワードは空白で区切り、すべてを含む条件にする",
+			name: "キーワードは空白で区切ってすべてを含む条件にし、除外キーワードはすべての語を含む番組を除く 1 つの正規表現にする",
 			modify: func(r *epgstation.Rule) {
 				r.Keyword = epgstation.KeywordOption{Keyword: "こたつ　みかん", CaseSensitive: true, Regexp: false, Name: true, Description: true, Extended: false}
 				r.IgnoreKeyword = epgstation.KeywordOption{Keyword: "再放送 [二]", CaseSensitive: false, Regexp: false, Name: false, Description: false, Extended: true}
@@ -180,9 +181,30 @@ func TestApplyRules(t *testing.T) {
 					{Text: mikan, Regexp: false, CaseSensitive: true, Fields: fields},
 				}
 				r.Conditions.ExcludeKeywords = []*match.Keyword{
-					{Text: "再放送", Regexp: false, CaseSensitive: false, Fields: []match.Field{match.FieldExtended}},
-					{Text: "[二]", Regexp: false, CaseSensitive: false, Fields: []match.Field{match.FieldExtended}},
+					{Text: `(?s)再放送.*\[二\]|\[二\].*再放送`, Regexp: true, CaseSensitive: false, Fields: []match.Field{match.FieldExtended}},
 				}
+			},
+		},
+		{
+			name: "語の多い除外キーワードは、破棄してメモに残す",
+			modify: func(r *epgstation.Rule) {
+				r.IgnoreKeyword = epgstation.KeywordOption{Keyword: "再放送 傑作選 総集編 予告", CaseSensitive: false, Regexp: false, Name: true, Description: false, Extended: false}
+			},
+			want: func(r *importedRule) {
+				r.Memo = "EPGStation のルール #1 からインポートしました。\nインポートできなかった項目: " +
+					"除外キーワード 再放送 傑作選 総集編 予告 (すべての語を含む番組だけを除く条件にできない)"
+			},
+		},
+		{
+			name: "正規表現がキーワードの長さの上限を超える除外キーワードは、破棄して先頭だけをメモに残す",
+			modify: func(r *epgstation.Rule) {
+				r.IgnoreKeyword = epgstation.KeywordOption{
+					Keyword: strings.Repeat("あ", 900) + " " + strings.Repeat("い", 900), CaseSensitive: false, Regexp: false, Name: true, Description: false, Extended: false,
+				}
+			},
+			want: func(r *importedRule) {
+				r.Memo = "EPGStation のルール #1 からインポートしました。\nインポートできなかった項目: " +
+					"除外キーワード " + strings.Repeat("あ", 200) + " (すべての語を含む番組だけを除く条件にできない)"
 			},
 		},
 		{

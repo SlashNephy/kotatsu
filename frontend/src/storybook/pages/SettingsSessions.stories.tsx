@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { userEvent } from 'storybook/test';
 
 import { holdAll, PageStory } from '../PageStory';
+import { confirmDialog } from '../menu';
 
 // ログイン中の端末と連携 (/settings/sessions) の画面 (#2056)。ほかの端末の有無、まとめて取り消す操作、連携中のアプリの有無を並べる。
 const meta = {
@@ -88,10 +89,6 @@ export const RevokedOthers: Story = {
   args: { overrides: base },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: /ほかの端末/ }));
-    const buttons = await canvas.findAllByRole('button', { name: /ほかの端末/ });
-    const confirm = buttons.at(-1);
-    if (confirm !== undefined) {
-      await userEvent.click(confirm);
-    }
+    await confirmDialog('ログアウトさせる');
   },
 };

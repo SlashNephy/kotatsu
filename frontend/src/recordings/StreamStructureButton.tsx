@@ -1,4 +1,5 @@
 import { Badge, Button, Group, Modal, Stack, Table, Tabs, Text, Title } from '@mantine/core';
+import { Tv, Network as NetworkIcon, RadioTower } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -135,9 +136,15 @@ export function StreamStructureButton({
         </Text>
         <Tabs defaultValue="services">
           <Tabs.List>
-            <Tabs.Tab value="services">{t('recordings.streamStructure.services')}</Tabs.Tab>
-            <Tabs.Tab value="network">{t('recordings.streamStructure.network')}</Tabs.Tab>
-            <Tabs.Tab value="broadcaster">{t('recordings.streamStructure.broadcaster')}</Tabs.Tab>
+            <Tabs.Tab value="services" leftSection={<Tv size={16} aria-hidden />}>
+              {t('recordings.streamStructure.services')}
+            </Tabs.Tab>
+            <Tabs.Tab value="network" leftSection={<NetworkIcon size={16} aria-hidden />}>
+              {t('recordings.streamStructure.network')}
+            </Tabs.Tab>
+            <Tabs.Tab value="broadcaster" leftSection={<RadioTower size={16} aria-hidden />}>
+              {t('recordings.streamStructure.broadcaster')}
+            </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="services" pt="sm">
             <Services structure={structure} />
