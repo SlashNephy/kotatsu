@@ -293,7 +293,7 @@ describe('予約の一覧', () => {
 
   test('予約を選んだり外したりしても、その行の選ぶ欄のほかは描き直さない', async () => {
     await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment());
-    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    fireEvent.click(await screen.findByRole('button', { name: '選択' }));
     const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
     expect(boxes.length).toBeGreaterThan(1);
     const box = boxes.find((element) => !element.disabled)!;
@@ -304,7 +304,7 @@ describe('予約の一覧', () => {
 
     fireEvent.click(box);
     expect(box.checked).toBe(true);
-    expect(screen.getByRole('button', { name: '選んだ1件を無効にする' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '選択した1件を無効にする' })).toBeTruthy();
     expect(boxes.filter((element) => element.checked)).toEqual([box]);
     expect(drawn()).toEqual([label]);
     expect(Menu).not.toHaveBeenCalled();
