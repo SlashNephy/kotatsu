@@ -13,11 +13,8 @@ import (
 // TestResolveWithoutAllPairs は、候補を作品名などで分けてから比較するまとめ方を確認する (#2397)。
 // 候補が多くても、候補の数の 2 乗の大きさのものを作らないこと、すべての組を比較するまとめ方 (#2397 の前の実装) と同じ結果を返すことを見る。
 func TestResolveWithoutAllPairs(t *testing.T) {
-	t.Parallel()
-
 	// 2 乗の大きさのものを作ると、全局に当たるルールで neko がメモリ不足で落ちる。1 万本で、2 乗の行列 (1 億バイト) より十分に小さく収まることを見る。
-	// 計測はプロセス全体の確保の量を読むので、メモリを多く確保する下の比較 (サブテスト) を始める前に済ませる。
-	// ほかの小さなテストとは並べて走るので、上限には余裕を持たせる。
+	// 計測はプロセス全体の確保の量を読むので、t.Parallel を呼ぶ前に済ませる。呼ぶまでは、ほかのテストは並べて走らない。
 	const n = 10000
 	broadcasts := manyBroadcasts(n)
 	var before, after runtime.MemStats
@@ -26,6 +23,8 @@ func TestResolveWithoutAllPairs(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	assert.Len(t, decisions, n)
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(32<<20))
+
+	t.Parallel()
 
 	tests := []struct {
 		name  string
@@ -169,16 +168,27 @@ func randomCandidates(r *numbers) ([]*Broadcast, []*Recorded) {
 			HasSeason:         r.IntN(4) == 0,
 			Core:              pickString("", "ab", "abcd", "zz2"),
 			Number:            r.IntN(4),
+			Numbering:         "",
+			Several:           false,
+			Decimal:           false,
 			Subtitle:          pickString("", "", "s1", "s2"),
 			UncertainSubtitle: r.IntN(3) == 0,
 			Fingerprint:       pickString("", "", "fp1", "fp2", "fpx"),
 			Key:               pickString("", "k1", "k1", "k2"),
 			Special:           r.IntN(8) == 0,
 			Anime:             nil,
+			SeveralAnime:      nil,
+		}
+		if r.IntN(4) == 0 {
+			ep.Number, ep.Numbering, ep.Several = 0, pickString("1~2", "1~3"), true
 		}
 		if r.IntN(4) == 0 {
 			a := *animes[r.IntN(len(animes))]
-			ep.Anime = &a
+			if ep.Several {
+				ep.SeveralAnime = &a
+			} else {
+				ep.Anime = &a
+			}
 		}
 
 		return ep
@@ -232,17 +242,14 @@ func resolveAllPairs(broadcasts []*Broadcast, recorded []*Recorded, cov *allPair
 		decisions[i] = &Decision{Recorded: nil, Instead: nil}
 	}
 	known, unknown := bundleKnownAllPairs(broadcasts, cov)
+	known = splitDifferentAnime(broadcasts, known)
 	unknown = attachUnknownAllPairs(broadcasts, known, unknown, cov)
 	for _, bundle := range known {
-		if r := findRecorded(broadcasts, bundle.members, recorded); r != nil {
+		rest := markRecorded(broadcasts, bundle.members, recorded, decisions)
+		if len(rest) < len(bundle.members) {
 			cov.recorded++
-			for _, i := range bundle.members {
-				decisions[i].Recorded = r
-			}
-
-			continue
 		}
-		pick(broadcasts, bundle.members, decisions)
+		pick(broadcasts, rest, decisions)
 	}
 	for _, members := range bundleUnknownAllPairs(broadcasts, unknown, cov) {
 		pick(broadcasts, members, decisions)
@@ -353,6 +360,12 @@ func attachUnknownAllPairs(broadcasts []*Broadcast, bundles []*bundle, unknown [
 				}
 			}
 		}
+		for _, b := range broadcasts {
+			// 複数の話数か小数の話数を書いた放送と、どちらと同じか決められなければ、入れない。
+			if (b.Episode.Several || b.Episode.Decimal) && b.Episode.Work == ub.Episode.Work && overlaps(ub, b) {
+				count = 0
+			}
+		}
 		if count != 1 {
 			rest = append(rest, u)
 
@@ -388,6 +401,9 @@ func bundleUnknownAllPairs(broadcasts []*Broadcast, unknown []int, cov *allPairs
 		if !isCliqueAllPairs(members, adjacent) {
 			cov.unknownNotClique++
 
+			continue
+		}
+		if hasDifferentAnime(broadcasts, members) {
 			continue
 		}
 		cov.unknownBundled++
