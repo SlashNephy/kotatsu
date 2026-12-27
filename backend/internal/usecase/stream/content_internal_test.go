@@ -6,12 +6,15 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"testing"
 	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
 
 // errInjected は、テストで差し込むエラー。
@@ -299,5 +302,115 @@ func TestRecordingContent(t *testing.T) {
 		r := &Recording{streamer: newStreamer(nil, 0), timeline: nil, InProgress: true, segments: segments, skip: 0}
 		_, err := r.Content(t.Context())
 		require.Error(t, err)
+	})
+}
+
+// TestRecordingSnapshot は、録画中の録画を、今までに書いた分だけの 1 本のファイルとして開くことを確認する (#3348)。
+// この後に伸びうるセグメントの後ろに次のセグメントをつなぐと、伸びたときに後ろの位置がずれるので、つながない。
+func TestRecordingSnapshot(t *testing.T) {
+	t.Parallel()
+
+	const packet = ts.PacketSize
+	origin := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	// written は、セグメントのファイルのうち、data の先頭から size バイトまでを書いたことにする。
+	written := func(seg *segment, data []byte, size int) {
+		seg.opener = func(context.Context) (File, error) { return newFakeFile(data[:size]), nil }
+	}
+	growing := func(seg *segment) {
+		seg.open, seg.endedAt, seg.size = true, nil, -1
+	}
+	missing := func(context.Context) (File, error) { return nil, os.ErrNotExist }
+	tests := []struct {
+		name string
+		// arrange は、続けて録った 2 つのセグメントを、場面に合わせて変える。
+		arrange func(first, second *segment, data1, data2 []byte)
+		// want は、読めるパケットの番号。
+		want []int
+	}{
+		{
+			name: "書いている途中のセグメントは、書いた分まで",
+			arrange: func(_, second *segment, _, data2 []byte) {
+				growing(second)
+				written(second, data2, 2*packet)
+			},
+			want: []int{0, 1, 2, 3, 4, 5},
+		},
+		{
+			name: "パケットの途中まで書いていたら、パケットの境目まで",
+			arrange: func(_, second *segment, _, data2 []byte) {
+				growing(second)
+				written(second, data2, 2*packet+100)
+			},
+			want: []int{0, 1, 2, 3, 4, 5},
+		},
+		{
+			name: "前のセグメントがまだ伸びるなら、次のセグメントをつながない",
+			arrange: func(first, second *segment, data1, _ []byte) {
+				growing(first)
+				written(first, data1, 3*packet)
+				growing(second)
+			},
+			want: []int{0, 1, 2},
+		},
+		{
+			name: "書き始めたばかりで、インデックスのないセグメントはつながない",
+			arrange: func(_, second *segment, _, _ []byte) {
+				growing(second)
+				second.index = []ts.IndexEntry{}
+			},
+			want: []int{0, 1, 2, 3},
+		},
+		{
+			name: "インデックスの指す位置まで書いていないセグメントはつながない",
+			arrange: func(_, second *segment, _, data2 []byte) {
+				growing(second)
+				second.index = second.index[2:]
+				written(second, data2, packet)
+			},
+			want: []int{0, 1, 2, 3},
+		},
+		{
+			name: "何も書かれないまま消えたセグメントは飛ばす",
+			arrange: func(_, second *segment, _, _ []byte) {
+				second.index, second.size, second.opener = []ts.IndexEntry{}, 0, missing
+			},
+			want: []int{0, 1, 2, 3},
+		},
+		{
+			name: "まだ何も書いていない",
+			arrange: func(first, second *segment, data1, _ []byte) {
+				growing(first)
+				written(first, data1, 0)
+				growing(second)
+			},
+			want: []int{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, data1 := testSegment(t, 0, origin, true)
+			second, data2 := testSegment(t, framesPerSegment, origin.Add(framesPerSegment*1001*time.Millisecond/2), true)
+			tt.arrange(first, second, data1, data2)
+			r := &Recording{streamer: newStreamer(nil, 0), timeline: nil, InProgress: true, segments: []*segment{first, second}, skip: 0}
+			c, err := r.Snapshot(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = c.Close() })
+			got, err := io.ReadAll(c)
+			require.NoError(t, err)
+			assert.Equal(t, int64(len(got)), c.Size())
+			assert.Equal(t, tt.want, tagsOf(got))
+		})
+	}
+
+	t.Run("書いたはずのファイルがなければ、エラーを返す", func(t *testing.T) {
+		t.Parallel()
+
+		first, _ := testSegment(t, 0, origin, true)
+		first.opener = missing
+		r := &Recording{streamer: newStreamer(nil, 0), timeline: nil, InProgress: true, segments: []*segment{first}, skip: 0}
+		_, err := r.Snapshot(t.Context())
+		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 }

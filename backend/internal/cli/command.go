@@ -1537,10 +1537,10 @@ func handleEPGStationAPI(
 			epgstationapi.StopWhenRevoked(urlGate, tokens, streamapi.NewLiveHandler(opener, streamLogger)))),
 		"recorded":     http.HandlerFunc(h.Recorded),
 		"recorded/:id": http.HandlerFunc(h.RecordedItem),
-		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は Range に答える。
+		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は、録画中でも Range に答える (#3348)。
 		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
 		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
-			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0), "")))),
+			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0).WithRangesInProgress(), "")))),
 		"thumbnails/:id": h.WithRecording(thumbnail.NewImageHandler(deps.DB, storeOf(deps.Config), streamLogger), thumbnail.ThumbnailFileName),
 	}
 	for path, handler := range routes {

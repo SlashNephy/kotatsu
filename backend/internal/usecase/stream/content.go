@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 )
 
 // errNegativePosition は、読む位置を、ファイルの始まりより前に動かそうとしたことを表す。
@@ -20,8 +21,8 @@ type contentPart struct {
 	size int64
 }
 
-// Content は、録画を終えた録画を、引き継ぎで切り詰めた後の流れの、1 本のファイルとして読む (#535)。
-// 外部プレイヤーが HTTP の Range でシークできるよう、http.ServeContent に渡す。
+// Content は、録画を、引き継ぎで切り詰めた後の流れの 1 本のファイルとして読む (#535)。
+// 外部プレイヤーが HTTP の Range でシークできるよう、http.ServeContent に渡す。録画中の録画では、開いた時点までの内容になる (Snapshot)。
 type Content struct {
 	parts []*contentPart
 	size  int64
@@ -40,10 +41,38 @@ func (r *Recording) Content(ctx context.Context) (*Content, error) {
 	pieces, _ := plan(r.segments, 0)
 	c := &Content{parts: make([]*contentPart, 0, len(pieces)*2), size: 0, offset: 0}
 	for i, p := range pieces {
-		if err := c.add(ctx, r.streamer, p, i > 0); err != nil {
+		if _, err := c.add(ctx, r.streamer, p, i > 0); err != nil {
 			_ = c.Close()
 
 			return nil, err
+		}
+	}
+
+	return c, nil
+}
+
+// Snapshot は、録画中の録画の今までに書いた分を 1 本のファイルとして開く (#3348)。バイトの位置は、録画を終えた後の Content と同じに数える。
+//
+// 後で開いた Snapshot でも同じ位置から同じ内容を読めるよう、この後に伸びうる範囲の後ろには、次のセグメントをつながない。
+// ただし、引き継ぎで次のセグメントが重なると、前のセグメントの終わりを切り詰めるので、重なった区間から後の位置は変わる。録画を終えてセグメントをつないだときも、
+// つなぎ目から後の位置は変わる。
+// まだ何も書いていなければ、長さは 0 になる。
+func (r *Recording) Snapshot(ctx context.Context) (*Content, error) {
+	pieces, _ := plan(r.segments, 0)
+	c := &Content{parts: make([]*contentPart, 0, len(pieces)*2), size: 0, offset: 0}
+	for i, p := range withoutUnstarted(pieces) {
+		settled, err := c.add(ctx, r.streamer, p, i > 0)
+		if errors.Is(err, os.ErrNotExist) && p.segment.size <= 0 && len(p.segment.index) == 0 {
+			// 何も書かれなかったセグメントのファイルは、mikan が閉じるときに消す。
+			break
+		}
+		if err != nil {
+			_ = c.Close()
+
+			return nil, err
+		}
+		if !settled {
+			break
 		}
 	}
 
@@ -117,24 +146,39 @@ func (c *Content) Close() error {
 	return errors.Join(errs...)
 }
 
-// add は、範囲 p を、Content の終わりに足す。
-func (c *Content) add(ctx context.Context, s *streamer, p *piece, joined bool) error {
+// add は、範囲 p を、Content の終わりに足す。p をこの後に伸びないところまで足したかどうかを返す。
+// 書いている途中のセグメントが、まだ p の始まりまで書かれていなければ、何も足さない。
+func (c *Content) add(ctx context.Context, s *streamer, p *piece, joined bool) (bool, error) {
 	file, err := s.open(ctx, p.segment)
 	if err != nil {
-		return fmt.Errorf("failed to open the segment: %w", err)
+		return false, fmt.Errorf("failed to open the segment: %w", err)
+	}
+	settled := true
+	if p.segment.open {
+		info, err := file.Stat()
+		if err != nil {
+			_ = file.Close()
+
+			return false, fmt.Errorf("failed to inspect the segment: %w", err)
+		}
+		// 録画は TS をまとめて書くので、インデックスが指す位置を、まだファイルに書いていないことがある。
+		if info.Size() < p.from {
+			return false, file.Close()
+		}
+		settled = p.to >= 0 && info.Size() >= p.to
 	}
 	to, err := servedEnd(file, p)
 	if err != nil {
 		_ = file.Close()
 
-		return err
+		return false, err
 	}
 	if p.from > 0 {
 		var prelude bytes.Buffer
 		if err := writePrelude(&prelude, file, p.from); err != nil {
 			_ = file.Close()
 
-			return err
+			return false, err
 		}
 		c.parts = append(c.parts, &contentPart{file: nil, from: 0, data: prelude.Bytes(), size: int64(prelude.Len())})
 		c.size += int64(prelude.Len())
@@ -146,7 +190,7 @@ func (c *Content) add(ctx context.Context, s *streamer, p *piece, joined bool) e
 		if err != nil {
 			_ = file.Close()
 
-			return err
+			return false, err
 		}
 		c.parts = append(c.parts, &contentPart{file: nil, from: 0, data: head, size: int64(len(head))})
 		c.size += int64(len(head))
@@ -155,5 +199,5 @@ func (c *Content) add(ctx context.Context, s *streamer, p *piece, joined bool) e
 	c.parts = append(c.parts, &contentPart{file: file, from: from, data: nil, size: max(to-from, 0)})
 	c.size += max(to-from, 0)
 
-	return nil
+	return settled, nil
 }
