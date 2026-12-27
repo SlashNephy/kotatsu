@@ -61,6 +61,8 @@ type fixture struct {
 	scheduler    *recording.Scheduler
 	// persistentErrorRetry は、作る Recorder が、DB のエラーをやり直す時間の上限。0 なら既定値にする。
 	persistentErrorRetry time.Duration
+	// retryInterval は、作る Recorder が、ストリームを開き直す間隔。
+	retryInterval time.Duration
 	// syncFile は、作る Recorder が、閉じるファイルをディスクに書き終えるまで待つ関数。
 	syncFile func(file *os.File) error
 }
@@ -93,6 +95,7 @@ func newFixture(t *testing.T) *fixture {
 		assigner:             assign.NewRunner(pool, clk, noGuard, slog.New(slog.DiscardHandler), nil, nil),
 		scheduler:            recording.NewScheduler(pool, clk, noGuard, slog.New(slog.DiscardHandler), nil),
 		persistentErrorRetry: 0,
+		retryInterval:        20 * time.Millisecond,
 		syncFile:             noSync,
 	}
 }

@@ -268,6 +268,8 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 	// 録画を手放すかは、録画のセグメントの数 (created) ではなく、これで決める (#524、#2195)。
 	// 引き継いだ録画には、止まる mikan のセグメントがあるが、この mikan に録れない理由があれば、ほかの mikan に任せたほうがよい。
 	wrote := 0
+	// 途中でやめるときも、切れたセグメントを閉じ終えて記録してから、担当を手放す。
+	defer func() { r.settleClosing(ctx, logger, tracker, &recording, result) }()
 	// unreachableSince は、チューナーサーバーにつながらなくなった時刻。つながればゼロ値に戻す。
 	var unreachableSince time.Time
 	for {
@@ -294,7 +296,6 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 		created++
 		wrote++
 		logger.InfoContext(ctx, "started recording", slog.String("pool_id", segment.poolID), slog.String("path", segment.path))
-		openedAt := r.clock.Now()
 
 		stats, end, copyErr := r.copyUntilEnd(ctx, tracker, stream, segment)
 		_ = stream.Close()
@@ -307,7 +308,7 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 		if errors.Is(context.Cause(ctx), ErrHandedOver) {
 			r.excludeOverlap(context.WithoutCancel(ctx), logger, &recording, segment, stats)
 		}
-		discarded, closeErr := r.closeSegment(ctx, logger, tracker, &recording, segment, stats, stoppedAt)
+		discarded, closeErr := r.closeStopped(ctx, logger, tracker, &recording, segment, stats, stoppedAt, end, copyErr)
 		tracker.disconnected = discarded
 		if discarded {
 			created--
@@ -333,7 +334,7 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 			result.failed(interruption(ctx, logger, closeErr, copyErr), errors.Join(copyErr, closeErr))
 			// 開いてすぐに切れ続けると、セグメントを作り続けるので、開き直すのは RetryInterval に 1 回までにする。
 			// 長く録れていたなら、待たずに開き直し、途切れる区間を短くする。
-			wait := r.opts.RetryInterval - r.clock.Now().Sub(openedAt)
+			wait := r.opts.RetryInterval - r.clock.Now().Sub(opened.openedAt)
 			if done, err := r.waitToReopen(ctx, logger, assignment, &recording, tracker, result, wait); done {
 				return err
 			}
@@ -443,15 +444,25 @@ func (r *Recorder) openForWriting(
 ) waitOutcome {
 	stream, tuner, err := r.openStream(ctx, logger, assignment, reservation, tracker)
 	if err != nil {
-		done, err := r.retryOpen(ctx, logger, assignment, recording, tracker, result, wrote, unreachableSince, err)
+		retry := r.opts.RetryInterval
+		if tracker.closing != nil {
+			// 前のセグメントを閉じ終えるのを待つ間にチューナーが空くこともあるので、閉じ終えたら、間隔を空けずにもう一度開く。
+			r.settleClosing(ctx, logger, tracker, recording, result)
+			retry = 0
+		}
+		done, err := r.retryOpen(ctx, logger, assignment, recording, tracker, result, wrote, unreachableSince, err, retry)
 
-		return waitOutcome{stream: nil, tuner: nil, startedAt: time.Time{}, reopen: !done, done: done, err: err}
+		return waitOutcome{stream: nil, tuner: nil, openedAt: time.Time{}, startedAt: time.Time{}, reopen: !done, done: done, err: err}
 	}
 	*unreachableSince = time.Time{}
+	openedAt := r.clock.Now()
+	if done, err := r.awaitClosing(ctx, logger, assignment, recording, tracker, result, stream); done {
+		return waitOutcome{stream: nil, tuner: nil, openedAt: openedAt, startedAt: time.Time{}, reopen: false, done: true, err: err}
+	}
 	// 読み飛ばさずに書き始めるときは、最初のデータを読んだときに、EIT[p/f] を待つ上限を数え始める (#1500)。
 	// 開いただけでは数えない。データが遅れて届くと、同じエピソードかを確認する前に確認し終えてしまう (#2383)。
 	stream = tracker.recheck.observe(stream)
-	outcome := r.waitBeforeWriting(ctx, logger, assignment, recording, tracker, result, stream, created)
+	outcome := r.waitBeforeWriting(ctx, logger, assignment, recording, tracker, result, stream, openedAt, created)
 	outcome.tuner = tuner
 
 	return outcome
@@ -460,9 +471,10 @@ func (r *Recorder) openForWriting(
 // retryOpen は、ストリームを開けなかったときに、開き直すか、録画を終えるか、担当を手放すかを決める。録画を終えたか手放したら true を返す。
 // チューナーが空くか、チューナーサーバーにつながるまで、予定の終わりまで開き直す。この mikan がまだ何も書いていない (wrote が 0) のに、
 // チューナーサーバーにつながらないまま ReleaseAfter が過ぎ、ほかに mikan がいれば、担当を手放す (#524)。
+// wait は、開き直す前に待つ時間。
 func (r *Recorder) retryOpen(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, tracker *endTracker, result *sessionResult,
-	wrote int, unreachableSince *time.Time, err error,
+	wrote int, unreachableSince *time.Time, err error, wait time.Duration,
 ) (bool, error) {
 	if ctx.Err() != nil {
 		return true, context.Cause(ctx)
@@ -475,7 +487,7 @@ func (r *Recorder) retryOpen(
 	}
 	logger.WarnContext(ctx, "failed to open the service stream; retrying", slog.Any("error", err))
 
-	return r.waitToReopen(ctx, logger, assignment, recording, tracker, result, r.opts.RetryInterval)
+	return r.waitDisconnected(ctx, logger, assignment, recording, tracker, result, wait)
 }
 
 // retryCreate は、セグメントを作れなかったときに、担当を手放すか、やり直すかを決める。録画を終えたか手放したら true を返す。
@@ -661,6 +673,14 @@ func (r *Recorder) waitToReopen(
 
 		return true, r.finish(ctx, logger, assignment, recording, end, result, tracker.disconnected, r.clock.Now(), tracker)
 	}
+
+	return r.waitDisconnected(ctx, logger, assignment, recording, tracker, result, d)
+}
+
+// waitDisconnected は、ストリームにつながらないまま、開き直す前に d だけ待つ。返す値は waitToReopen と同じ。
+func (r *Recorder) waitDisconnected(
+	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, tracker *endTracker, result *sessionResult, d time.Duration,
+) (bool, error) {
 	end, err := tracker.sleep(ctx, d)
 	if err != nil {
 		return true, err
@@ -750,6 +770,8 @@ func (r *Recorder) finish(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, end endReason, result *sessionResult, disconnected bool,
 	now time.Time, tracker *endTracker,
 ) error {
+	// 書いたファイルをすべて fsync し終えて記録するまで、名前を確定させず、消しもしない (設計書 5.2)。
+	r.settleClosing(ctx, logger, tracker, recording, result)
 	if end == endSameEpisode {
 		return r.abandon(ctx, logger, assignment, recording, tracker)
 	}
@@ -1535,6 +1557,8 @@ type endTracker struct {
 	lastWrittenAt time.Time
 	// overtime は、延長や繰り下げで、予定の終わりを過ぎて録っている状態。
 	overtime overtimeState
+	// closing は、ストリームが切れて、別のゴルーチンで閉じているセグメント。なければ nil。次のセグメントを作る前に記録するので、同時に 1 つだけである。
+	closing *closingSegment
 }
 
 func newEndTracker(
@@ -1552,6 +1576,7 @@ func newEndTracker(
 		},
 		savedRecordingID: atomic.Pointer[uuid.UUID]{}, backfill: nil, recheck: nil,
 		disconnected: false, lastWrittenAt: time.Time{}, overtime: overtimeState{resumedUntil: time.Time{}, until: time.Time{}, saved: time.Time{}},
+		closing: nil,
 	}
 	// 時刻予約や、ID が EIT の範囲に収まらない予約では、EIT[p/f] で追わない。
 	sid, ok := ts.BroadcastServiceID(reservation.ServiceID)
@@ -1983,9 +2008,16 @@ func maxTime(a, b time.Time) time.Time {
 func (r *Recorder) closeSegment(
 	ctx context.Context, logger *slog.Logger, tracker *endTracker, recording *sqlc.Recording, seg *segment, stats *ts.Stats, now time.Time,
 ) (bool, error) {
+	return r.saveClosedSegment(ctx, logger, tracker, recording, seg, stats, now, r.syncAndClose(context.WithoutCancel(ctx), logger, seg))
+}
+
+// saveClosedSegment は、閉じ終えたセグメント seg を DB に記録する。errs は、閉じるときのエラーで、返すエラーに含める。
+// 引数と返す値の残りは closeSegment と同じ。
+func (r *Recorder) saveClosedSegment(
+	ctx context.Context, logger *slog.Logger, tracker *endTracker, recording *sqlc.Recording, seg *segment, stats *ts.Stats, now time.Time, errs []error,
+) (bool, error) {
 	stop := ctx
 	ctx = context.WithoutCancel(ctx)
-	errs := r.syncAndClose(ctx, logger, seg)
 	closeFile := r.closeSegmentFile(logger, recording, seg, stats, now)
 	// リースを失った後や止めるときは、続きを録る mikan が、書いている途中のセグメントとして数えているので、消さない (#2195)。
 	discarded := stats.Bytes == 0 && stop.Err() == nil
