@@ -1,25 +1,25 @@
 import {
   Alert,
-  Anchor,
   Button,
   Card,
   Code,
   Fieldset,
   Group,
-  Image,
   PinInput,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
   Title,
+  Menu,
 } from '@mantine/core';
+import { LockKeyhole, LogIn, ScanFace, ShieldCheck, RefreshCw, Trash2, Pencil } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
-import { renderSVG } from 'uqr';
+import { TotpSecret } from '../../auth/TotpSecret';
 
 import { authApi, type OIDCStatus } from '../../auth/api';
 import { settingsErrorMessage } from '../../settings/errors';
@@ -27,11 +27,22 @@ import { PasskeyCancelledError, passkeyAvailable, registerPasskey } from '../../
 import { ApiTokens } from '../../settings/ApiTokens';
 import { CalendarFeed } from '../../settings/CalendarFeed';
 import { IptvFeed } from '../../settings/IptvFeed';
-import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+  CardTitle,
+  MoreMenu,
+  NameDialog,
+  clearActionNotice,
+  notifyActionFailed,
+  useConfirm,
+} from '../../futon';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
-import { SudoGate } from '../../settings/SudoGate';
+import { SudoCheck, SudoGate } from '../../settings/SudoGate';
 import { DeleteAccount } from '../../settings/DeleteAccount';
 import type { securityBeginTotpMutation } from './__generated__/securityBeginTotpMutation.graphql';
 import type { securityConfirmTotpMutation } from './__generated__/securityConfirmTotpMutation.graphql';
@@ -42,6 +53,7 @@ import type { securityRegenerateMutation } from './__generated__/securityRegener
 import type { securityRenamePasskeyMutation } from './__generated__/securityRenamePasskeyMutation.graphql';
 import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 // IdP での再認証か紐付けに失敗して戻ってきたときの理由 (error=oidc_link_taken など) は、useReauthGate が出す。
 type SecuritySearch = {
@@ -87,22 +99,12 @@ function SecurityPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.security.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
-        <Suspense fallback={<PageLoader />}>
-          <Security />
-        </Suspense>
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
+        <SudoCheck>
+          <Suspense fallback={<PageLoader />}>
+            <Security />
+          </Suspense>
+        </SudoCheck>
       </ErrorBoundary>
     </Stack>
   );
@@ -164,12 +166,11 @@ function Security() {
   const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
   const methods = reauthMethods(data.secondFactors, data.passkeys, oidc);
   const gate = useReauthGate(methods, path);
-  const [error, setError] = useState<string | null>(null);
   const [linked, setLinked] = useState(search.linked === 'oidc');
-  const fail = (caught: unknown) => setError(settingsErrorMessage(t, caught));
+  const fail = (caught: unknown) => notifyActionFailed(settingsErrorMessage(t, caught));
   // run は、前の操作のエラーを消してから、操作を行う。
   const run: Run = (operation, onError, onCancel, onWaiting) => {
-    setError(null);
+    clearActionNotice();
     gate.run(operation, onError, onCancel, onWaiting);
   };
 
@@ -177,11 +178,6 @@ function Security() {
     <Stack gap="md">
       {gate.modal}
       <SudoGate methods={methods} returnTo={path}>
-        {error !== null && (
-          <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
-            {error}
-          </Alert>
-        )}
         {linked && (
           <Alert color="teal" role="status" withCloseButton onClose={() => setLinked(false)}>
             {t('settings.account.oidcLinked', { name: oidc.displayName })}
@@ -190,9 +186,7 @@ function Security() {
 
         <Card withBorder>
           <Group justify="space-between" wrap="wrap">
-            <Title order={3} size="h5">
-              {t('auth.password')}
-            </Title>
+            <CardTitle icon={LockKeyhole}>{t('auth.password')}</CardTitle>
             <Button
               variant="default"
               size="xs"
@@ -285,9 +279,7 @@ function OIDCLink({
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.oidc', { name: displayName })}
-        </Title>
+        <CardTitle icon={LogIn}>{t('settings.account.oidc', { name: displayName })}</CardTitle>
         <Text size="sm">{t('settings.account.oidcDescription', { name: displayName })}</Text>
         <Group gap="xs">
           <Button size="compact-sm" onClick={link}>
@@ -372,6 +364,7 @@ function TwoFactor({
       setCodes(null);
       onChanged();
     }, fail);
+  const { confirm: ask, modal } = useConfirm();
   const regenerate = () =>
     run(async () => {
       const response = await mutate<securityRegenerateMutation>(
@@ -391,10 +384,9 @@ function TwoFactor({
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.twoFactor')}
-        </Title>
+        <CardTitle icon={ShieldCheck}>{t('settings.account.twoFactor')}</CardTitle>
         <Text size="sm">
           {totp
             ? t('settings.account.totpEnabled', { count: remaining })
@@ -403,10 +395,28 @@ function TwoFactor({
         <Group gap="xs">
           {totp ? (
             <>
-              <Button size="compact-sm" variant="default" onClick={regenerate}>
+              <Button
+                leftSection={<RefreshCw size={12} aria-hidden />}
+                size="compact-sm"
+                variant="default"
+                onClick={regenerate}
+              >
                 {t('settings.account.regenerate')}
               </Button>
-              <Button size="compact-sm" variant="default" color="red" onClick={remove}>
+              <Button
+                leftSection={<Trash2 size={12} aria-hidden />}
+                size="compact-sm"
+                variant="default"
+                color="red"
+                onClick={() =>
+                  ask({
+                    title: t('settings.account.deleteTotpTitle'),
+                    message: t('settings.account.deleteTotpConfirm'),
+                    confirmLabel: t('settings.account.delete'),
+                    onConfirm: remove,
+                  })
+                }
+              >
                 {t('settings.account.deleteTotp')}
               </Button>
             </>
@@ -421,14 +431,9 @@ function TwoFactor({
         {enrollment !== null && (
           <Stack gap="xs">
             <Text size="sm">{t('auth.enroll.description')}</Text>
-            <Image
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderSVG(enrollment.uri))}`}
-              alt={t('auth.enroll.qr')}
-              w={180}
-              h={180}
-            />
-            <Code>{enrollment.secret}</Code>
+            <TotpSecret uri={enrollment.uri} secret={enrollment.secret} />
             <PinInput
+              styles={{ root: { justifyContent: 'center' } }}
               length={6}
               type="number"
               oneTimeCode
@@ -478,7 +483,11 @@ function Passkeys({
 }: SectionProps & { passkeys: readonly PasskeyItem[] }) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  // renaming は、名前を変えるパスキー。閉じる動きの間も名前を出しておけるよう、閉じても残す。
+  const [renaming, setRenaming] = useState<PasskeyItem | null>(null);
+  const [renamingOpened, setRenamingOpened] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const { confirm, modal } = useConfirm();
   const available = passkeyAvailable();
 
   const remove = (id: string) =>
@@ -492,6 +501,25 @@ function Passkeys({
         `,
         { id },
       );
+      onChanged();
+    }, fail);
+
+  const rename = (id: string, newName: string) =>
+    run(async () => {
+      setSaving(true);
+      await mutate<securityRenamePasskeyMutation>(
+        environment,
+        graphql`
+          mutation securityRenamePasskeyMutation($id: ID!, $name: String!) {
+            renamePasskey(id: $id, name: $name) {
+              id
+              name
+            }
+          }
+        `,
+        { id, name: newName },
+      ).finally(() => setSaving(false));
+      setRenamingOpened(false);
       onChanged();
     }, fail);
 
@@ -512,95 +540,19 @@ function Passkeys({
 
   return (
     <Card withBorder>
+      {modal}
+      <NameDialog
+        opened={renamingOpened}
+        title={t('settings.account.renamePasskeyTitle')}
+        label={t('settings.account.passkeyName')}
+        submitLabel={t('settings.account.rename')}
+        initialName={renaming?.name ?? ''}
+        saving={saving}
+        onClose={() => setRenamingOpened(false)}
+        onSubmit={(newName) => renaming !== null && rename(renaming.id, newName)}
+      />
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.passkeys')}
-        </Title>
-        {passkeys.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('settings.account.noPasskeys')}
-          </Text>
-        )}
-        {passkeys.map((passkey) => (
-          <Group key={passkey.id} justify="space-between" wrap="nowrap">
-            {editing?.id === passkey.id ? (
-              <TextInput
-                size="xs"
-                miw={0}
-                flex={1}
-                aria-label={t('settings.account.passkeyName')}
-                value={editing.name}
-                onChange={(event) =>
-                  setEditing({ id: passkey.id, name: event.currentTarget.value })
-                }
-              />
-            ) : (
-              <Stack gap={0} miw={0} flex={1}>
-                <Text size="sm" truncate>
-                  {passkey.name}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {t('settings.account.passkeyTimes', {
-                    created: dateTimeFormat.format(Date.parse(passkey.createdAt)),
-                    lastUsed:
-                      passkey.lastUsedAt == null
-                        ? '-'
-                        : dateTimeFormat.format(Date.parse(passkey.lastUsedAt)),
-                  })}
-                </Text>
-              </Stack>
-            )}
-            <Group gap="xs" wrap="nowrap" flex="none">
-              {editing?.id === passkey.id ? (
-                <Button
-                  size="compact-sm"
-                  disabled={editing.name.trim() === ''}
-                  onClick={() =>
-                    run(async () => {
-                      await mutate<securityRenamePasskeyMutation>(
-                        environment,
-                        graphql`
-                          mutation securityRenamePasskeyMutation($id: ID!, $name: String!) {
-                            renamePasskey(id: $id, name: $name) {
-                              id
-                              name
-                            }
-                          }
-                        `,
-                        { id: passkey.id, name: editing.name.trim() },
-                      );
-                      setEditing(null);
-                      onChanged();
-                    }, fail)
-                  }
-                >
-                  {t('settings.account.save')}
-                </Button>
-              ) : null}
-              {editing?.id === passkey.id ? (
-                <Button size="compact-sm" variant="subtle" onClick={() => setEditing(null)}>
-                  {t('settings.password.cancel')}
-                </Button>
-              ) : (
-                <Button
-                  size="compact-sm"
-                  variant="default"
-                  onClick={() => setEditing({ id: passkey.id, name: passkey.name })}
-                >
-                  {t('settings.account.rename')}
-                </Button>
-              )}
-              <Button
-                size="compact-sm"
-                variant="default"
-                color="red"
-                onClick={() => remove(passkey.id)}
-              >
-                {t('settings.account.delete')}
-              </Button>
-            </Group>
-          </Group>
-        ))}
+        <CardTitle icon={ScanFace}>{t('settings.account.passkeys')}</CardTitle>
         {available ? (
           <Group gap="xs" align="flex-end">
             <TextInput
@@ -619,6 +571,54 @@ function Passkeys({
             {t('settings.account.passkeyUnavailable')}
           </Text>
         )}
+        {passkeys.length === 0 && (
+          <EmptyState icon={ScanFace} title={t('settings.account.noPasskeys')} />
+        )}
+        {passkeys.map((passkey) => (
+          <Group key={passkey.id} justify="space-between" wrap="nowrap">
+            <Stack gap={0} miw={0} flex={1}>
+              <Text size="sm" truncate>
+                {passkey.name}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {t('settings.account.passkeyTimes', {
+                  created: dateTimeFormat.format(Date.parse(passkey.createdAt)),
+                  lastUsed:
+                    passkey.lastUsedAt == null
+                      ? '-'
+                      : dateTimeFormat.format(Date.parse(passkey.lastUsedAt)),
+                })}
+              </Text>
+            </Stack>
+            <Group gap="xs" wrap="nowrap" flex="none">
+              <MoreMenu name={passkey.name}>
+                <Menu.Item
+                  leftSection={<Pencil size={16} aria-hidden />}
+                  onClick={() => {
+                    setRenaming(passkey);
+                    setRenamingOpened(true);
+                  }}
+                >
+                  {t('settings.account.rename')}
+                </Menu.Item>
+                <Menu.Item
+                  color="red"
+                  leftSection={<Trash2 size={16} aria-hidden />}
+                  onClick={() =>
+                    confirm({
+                      title: t('settings.account.deletePasskeyTitle'),
+                      message: t('settings.account.deletePasskeyConfirm', { name: passkey.name }),
+                      confirmLabel: t('settings.account.delete'),
+                      onConfirm: () => remove(passkey.id),
+                    })
+                  }
+                >
+                  {t('settings.account.delete')}
+                </Menu.Item>
+              </MoreMenu>
+            </Group>
+          </Group>
+        ))}
       </Stack>
     </Card>
   );

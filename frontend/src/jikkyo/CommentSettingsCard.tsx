@@ -11,9 +11,9 @@ import {
   TagsInput,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
-import { X } from 'lucide-react';
+import { X, MessageSquareText } from 'lucide-react';
+import { CardTitle, InfoPopover, InfoSwitch, SubTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -165,33 +165,29 @@ export function CommentSettingsCard() {
       <Stack gap="sm">
         {/* コメントの設定はアカウントに保存する。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
         <Group gap={6}>
-          <Title order={3} size="h5">
-            {t('settings.comments.title')}
-          </Title>
+          <CardTitle icon={MessageSquareText}>{t('settings.comments.title')}</CardTitle>
           <SyncedMark />
         </Group>
         {slider('opacity', 0.1, 1, (v) => `${Math.round(v * 100)}%`)}
         {slider('speed', 0.5, 2, (v) => `×${v.toFixed(2)}`)}
         {slider('scale', 0.5, 1.5, (v) => `×${v.toFixed(2)}`)}
         <CommentOffsetSetting onSaved={notice.saved} />
-        <Switch
-          label={t('settings.comments.showAll')}
-          description={t('settings.comments.showAllHelp')}
+        <InfoSwitch
+          name={t('settings.comments.showAll')}
+          info={t('settings.comments.showAllHelp')}
           checked={comments.showAll}
           onChange={(event) => save({ showAll: event.currentTarget.checked })}
         />
 
-        <Switch
-          label={t('settings.comments.mixOtherBroadcasts')}
-          description={t('settings.comments.mixOtherBroadcastsHelp')}
+        <InfoSwitch
+          name={t('settings.comments.mixOtherBroadcasts')}
+          info={t('settings.comments.mixOtherBroadcastsHelp')}
           checked={comments.mixOtherBroadcasts}
           onChange={(event) => save({ mixOtherBroadcasts: event.currentTarget.checked })}
         />
 
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {t('settings.comments.mutedKeywords')}
-          </Text>
+          <SubTitle>{t('settings.comments.mutedKeywords')}</SubTitle>
           <Group gap="xs" align="flex-start" wrap="nowrap">
             <TextInput
               aria-label={t('settings.comments.keyword')}
@@ -258,12 +254,12 @@ export function CommentSettingsCard() {
         </Stack>
 
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {t('settings.comments.mutedCommands')}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {t('settings.comments.mutedCommandsHelp')}
-          </Text>
+          <Group gap={4} wrap="nowrap">
+            <SubTitle>{t('settings.comments.mutedCommands')}</SubTitle>
+            <InfoPopover name={t('settings.comments.mutedCommands')}>
+              {t('settings.comments.mutedCommandsHelp')}
+            </InfoPopover>
+          </Group>
           <Switch
             label={t('settings.comments.muteFixed')}
             checked={fixedCommands.every((command) => comments.mutedCommands.includes(command))}
@@ -290,12 +286,12 @@ export function CommentSettingsCard() {
         </Stack>
 
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {t('settings.comments.mutedUsers')}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {t('settings.comments.mutedUsersHelp')}
-          </Text>
+          <Group gap={4} wrap="nowrap">
+            <SubTitle>{t('settings.comments.mutedUsers')}</SubTitle>
+            <InfoPopover name={t('settings.comments.mutedUsers')}>
+              {t('settings.comments.mutedUsersHelp')}
+            </InfoPopover>
+          </Group>
           <Group gap="xs" wrap="nowrap">
             <TextInput
               aria-label={t('settings.comments.userId')}
@@ -310,7 +306,11 @@ export function CommentSettingsCard() {
               }}
               flex={1}
             />
-            <Button variant="default" onClick={addUser} disabled={userText === ''}>
+            <Button
+              variant="default"
+              onClick={addUser}
+              disabled={userText === '' || comments.mutedUsers.includes(userText)}
+            >
               {t('settings.comments.add')}
             </Button>
           </Group>

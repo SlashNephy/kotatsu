@@ -1,4 +1,6 @@
-import { Card, Group, Radio, SimpleGrid, Stack, Text, Title, VisuallyHidden } from '@mantine/core';
+import { Card, Group, Radio, SimpleGrid, Stack, Text, VisuallyHidden } from '@mantine/core';
+import { Cat } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useTranslation } from 'react-i18next';
 
 import { appIconIds, appIconUrl, useAppIcon, type AppIconId } from './appIcon';
@@ -17,9 +19,7 @@ export function AppIconSettings() {
     <Card withBorder>
       <Stack gap="sm">
         <Group gap={6}>
-          <Title order={3} size="h5">
-            {t('settings.appIcon.title')}
-          </Title>
+          <CardTitle icon={Cat}>{t('settings.appIcon.title')}</CardTitle>
           {/* 選んだロゴは端末をまたいで同期する (#1862)。この端末だけの季節の飾りと同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
           <SyncedMark />
         </Group>
