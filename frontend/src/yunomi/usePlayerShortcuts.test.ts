@@ -35,7 +35,11 @@ describe('usePlayerShortcuts', () => {
     ({ active, called }) => {
       const togglePlay = vi.fn();
       const wrapper = ({ children }: { children: ReactNode }) =>
-        createElement(PlayerTileContext.Provider, { value: { active, tune: () => {} } }, children);
+        createElement(
+          PlayerTileContext.Provider,
+          { value: { active, tune: () => {}, fullscreenTarget: null } },
+          children,
+        );
       renderHook(() => usePlayerShortcuts({ togglePlay }), { wrapper });
 
       const event = press(' ');

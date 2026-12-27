@@ -1,4 +1,4 @@
-import { Card, Stack } from '@mantine/core';
+import { Alert, Card, Stack } from '@mantine/core';
 import { Archive, Bell, History, Network, ScrollText } from 'lucide-react';
 import { CardTitle } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
@@ -34,6 +34,9 @@ function RetentionPage() {
 
 const query = graphql`
   query retentionQuery {
+    viewer {
+      role
+    }
     systemSettings {
       archiveRetentionDays
       notificationRetentionDays
@@ -76,6 +79,11 @@ function RetentionSettings() {
       );
       startTransition(() => setFetchKey((key) => key + 1));
     });
+
+  // システム設定は全員が読めるので、サーバーは問い合わせを拒否しない。管理者でない人には、AdminPage と同じく、管理者だけが使える画面であることを示す (設計書 9.7)。
+  if (data.viewer.role !== 'ADMIN') {
+    return <Alert color="amber">{t('admin.forbidden')}</Alert>;
+  }
 
   // 日数の欄は、欄を離れたときか Enter で、その欄だけを保存する (#1740)。
   return (

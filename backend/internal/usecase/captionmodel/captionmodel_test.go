@@ -223,6 +223,8 @@ func TestStatuses(t *testing.T) {
 		// job は、書き起こしのモデルのダウンロードのジョブの状態と最後のエラー。空なら入れない。
 		jobState, jobError string
 		progress           bool
+		// progressBefore は、今の試行を始めるどれだけ前に進み具合を書いたか。
+		progressBefore time.Duration
 		// mounted は、データディレクトリをマウントしているかどうか。
 		mounted bool
 		cfg     config.Captions
@@ -242,6 +244,8 @@ func TestStatuses(t *testing.T) {
 		{name: "マウントしていなければ記録で決める", record: 9, mounted: false, want: captionmodel.StatePlaced, wantModel: true, wantSize: 9},
 		{name: "待っている", mounted: true, jobState: "available", want: captionmodel.StateDownloading, wantDownload: true},
 		{name: "ダウンロードしている", mounted: true, jobState: stateRunning, progress: true, want: captionmodel.StateDownloading, wantDownload: true, wantProgress: true},
+		// 止めたジョブは、同じ試行の番号でやり直す。
+		{name: "止めて試した回数に数えなかった回の進み具合は出さない", mounted: true, jobState: stateRunning, progress: true, progressBefore: time.Minute, want: captionmodel.StateDownloading, wantDownload: true},
 		{name: "前に置いたモデルを置き換えている", record: 9, recordedBefore: true, file: "123456789", mounted: true, jobState: stateRunning, want: captionmodel.StateDownloading, wantModel: true, wantSize: 9, wantDownload: true},
 		{name: "置いて記録した後、ジョブを終える前は置いたとする", record: 9, file: "123456789", mounted: true, jobState: stateRunning, want: captionmodel.StatePlaced, wantModel: true, wantSize: 9},
 		{name: "試す回数を使い切った", record: 9, file: "123456789", mounted: true, jobState: "discarded", jobError: "failed", want: captionmodel.StateFailed, wantModel: true, wantSize: 9, wantDownload: true},
@@ -277,7 +281,7 @@ func TestStatuses(t *testing.T) {
 				}
 				if tt.progress {
 					require.NoError(t, sqlc.New(f.pool).UpsertJobProgress(t.Context(), sqlc.UpsertJobProgressParams{
-						JobID: jobID, Attempt: 1, Ratio: 0.25, RemainingMs: new(int64(60000)), Now: f.clock.Now(),
+						JobID: jobID, Attempt: 1, Ratio: 0.25, RemainingMs: new(int64(60000)), Now: f.clock.Now().Add(-tt.progressBefore),
 					}))
 				}
 			}

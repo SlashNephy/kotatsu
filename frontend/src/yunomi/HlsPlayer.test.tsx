@@ -21,6 +21,7 @@ const fake = vi.hoisted(() => {
     static instances: FakeHls[] = [];
     // unavailable は、hls.js のコードを読み込めないときと同じく、作れなくする。
     static unavailable: Error | null = null;
+    config = {};
     levels: unknown[] = [];
     bandwidthEstimate = Number.NaN;
     stopLoad = vi.fn();
@@ -503,6 +504,56 @@ describe('HlsPlayer', () => {
       );
     }
     expect(onError).toHaveBeenCalledTimes(want);
+  });
+
+  // 追いつかない設定に変えても、hls.js は速めていた再生を等速に戻さない。
+  test.each([
+    ['低遅延モードを切る', { live: true, lowLatency: false }],
+    ['バッファの再生へ移る', { live: false, lowLatency: false }],
+  ])('速めて追いつく途中で%sと、等速に戻す', async (_name, next) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const element = (props: { live: boolean; lowLatency: boolean }) => (
+      <HlsPlayer url="/playlist.m3u8" mediaRef={mediaRef} captions={false} {...props} />
+    );
+    const { rerender } = render(element({ live: true, lowLatency: true }));
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const video = mediaRef.current?.video;
+    if (video == null) {
+      throw new Error('no video');
+    }
+    // hls.js が遅れを詰めるために速めたことにする。
+    video.playbackRate = 1.1;
+
+    rerender(element(next));
+    expect(video.playbackRate).toBe(1);
+  });
+
+  test('録画とバッファの再生では、低遅延モードを切り替えても読み直しても、選んだ速さを変えない', async () => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const element = (url: string, lowLatency: boolean) => (
+      <HlsPlayer
+        url={url}
+        mediaRef={mediaRef}
+        live={false}
+        lowLatency={lowLatency}
+        captions={false}
+      />
+    );
+    const { rerender } = render(element('/playlist.m3u8', false));
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const video = mediaRef.current?.video;
+    if (video == null) {
+      throw new Error('no video');
+    }
+    video.playbackRate = 1.5;
+
+    rerender(element('/playlist.m3u8', true));
+    rerender(element('/playlist.m3u8', false));
+    expect(video.playbackRate).toBe(1.5);
+
+    rerender(element('/playlist.m3u8#1', false));
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(2));
+    expect(video.playbackRate).toBe(1.5);
   });
 
   // データ放送を出すと、映像はデータ放送の層の中へ移る。蓋がその層より下にあると、CM のフレームを隠せない。

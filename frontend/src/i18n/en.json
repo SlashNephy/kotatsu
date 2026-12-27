@@ -178,6 +178,9 @@
     "logout": "Log out",
     "logoutOfflineTitle": "Also delete recordings saved on this device?",
     "logoutOfflineDescription": "{{count}} recordings are saved on this device. If you keep them, anyone using this device can watch them after you log out.",
+    "logoutOfflineSaving": "{{count}} recordings are still being saved to this device. If you keep them, anyone using this device can watch them once they have finished saving.",
+    "logoutOfflineSaving_one": "{{count}} recording is still being saved to this device. If you keep it, anyone using this device can watch it once it has finished saving.",
+    "logoutOfflineSaving_other": "{{count}} recordings are still being saved to this device. If you keep them, anyone using this device can watch them once they have finished saving.",
     "logoutKeepOffline": "Keep and log out",
     "logoutRemoveOffline": "Delete and log out",
     "errors": {
@@ -1045,6 +1048,7 @@
     "skipped": {
       "tab": "Skipped as duplicates",
       "description": "These programs matched a rule but were not reserved, because a program with the same name or the same episode has already been recorded, the same episode will be recorded from another broadcast, or it is an earlier episode of a series you follow. You can reserve a program manually if you want to record it again. Manual reservations are not subject to duplicate avoidance, episode bundling, or skipping earlier episodes.",
+      "descriptionViewer": "These programs matched a rule but were not reserved, because a program with the same name or the same episode has already been recorded, the same episode will be recorded from another broadcast, or it is an earlier episode of a series you follow. To record one of them again, ask an admin or a member to reserve it.",
       "empty": "No programs were skipped by duplicate avoidance",
       "reason": "Matched {{rules}}. Recorded on {{date}}",
       "reasonRecordedEpisode": "Matched {{rules}}. The same episode was recorded on {{service}} on {{date}}",
@@ -1195,9 +1199,13 @@
       "block": "EDCB reservations",
       "worsened": "Reservations at other times are also affected",
       "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
+      "calculating": "Previewing your changes. The assignments shown are from before this change.",
       "trialHint": "This is a preview. Reservations do not change until you save. The result may differ if the guide or recordings change before you save.",
+      "trialError": "Could not preview your changes. Your unsaved changes are still here. Please try again later.",
       "saved": "Saved",
+      "reloadError": "Saved, but the assignment after saving could not be loaded. Please try again later.",
       "saveError": "Could not save. Please try again later.",
+      "dropped": "Changes to reservations no longer in this comparison were not saved. Check them in the reservation list.",
       "save": "Save",
       "viewerHint": "Viewers cannot change reservations",
       "prefer": "Prefer this program",
@@ -2209,7 +2217,7 @@
     },
     "orphan": {
       "title": "Files not in the DB",
-      "description": "When deleting a recording fails or an import is redone, files with no record in the DB, or generated-file directories whose recording no longer exists, can be left behind. This scans the pools and data directory mounted on this instance to find them, and deletes the ones you select. Files being recorded, files being joined, and files written or renamed within the last hour are not listed.",
+      "description": "When deleting a recording fails or an import is redone, files with no record in the DB, or generated-file directories whose recording no longer exists, can be left behind. This scans the pools and data directory mounted on this instance to find them, and deletes the ones you select. Files being recorded, files being joined, files written or renamed within the last hour, and files that cannot be checked against the DB are not listed.",
       "search": "Search files",
       "searchError": "Could not search. Please try again later.",
       "none": "No files missing from the DB",
@@ -2622,6 +2630,7 @@
         "trimmed": "To fit the URL limit, {{count}} of the oldest log lines will be left out.",
         "copy": "Copy",
         "copied": "Copied",
+        "copyFailed": "Could not copy the report. Use \"Download\" to save it instead.",
         "download": "Download",
         "cancel": "Cancel",
         "open": "Open on GitHub"
