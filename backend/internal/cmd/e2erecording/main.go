@@ -29,6 +29,8 @@
 //     終えずに、番組の終わりが決まるまで続きを録る (設計書 5.1、5.4)。
 //   - yield-tuner: チューナーが 1 本しかなく、後ろの優先度の高い予約に本編の終わりを削られた録画で、番組の終わりが未定になる。
 //     延長せずに予定の終わりでチューナーを譲り、後ろの予約を始まりから録る (設計書 5.1)。
+//   - cut-stream: 録画中にチューナーサーバーがストリームを切る。すぐに開き直して次のセグメントに続きを録り、どちらのセグメントも、
+//     書き終えて残る (設計書 5.2)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -72,6 +74,8 @@ const (
 	pollInterval = 200 * time.Millisecond
 	// stateRecording は、録画中の状態。
 	stateRecording = "recording"
+	// statePartial は、途切れた区間のある録画の状態。
+	statePartial = "partial"
 	// stateCompleted と stateCompletedWithErrors は、録画を終えたと見なす状態。
 	stateCompleted           = "completed"
 	stateCompletedWithErrors = "completed_with_errors"
@@ -84,6 +88,12 @@ const (
 	pendingRecordFor = 30 * time.Second
 	// pendingStopTimeout は、handover-before-start で、止めた mikan が止まるまでの時間の上限。引き継ぎを待つ時間の上限 (20 秒) より短くする。
 	pendingStopTimeout = 10 * time.Second
+	// firstAddressPort と addressPorts は、プロセスが待ち受けるポートを選ぶ範囲の、始まりと数 (20000〜29999)。
+	// ポート 0 で待ち受けるソケットや外へつなぐ接続に OS が割り当てる範囲 (Linux の既定は 32768〜60999) と重ならないようにする。
+	firstAddressPort = 20000
+	addressPorts     = 10000
+	// addressStride は、プロセス ID が 1 違うときに、ポートを探し始める位置をずらす数。
+	addressStride = 101
 )
 
 func main() {
@@ -107,7 +117,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -197,6 +207,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return timeReservationLinks, true
 	case "yield-tuner":
 		return yieldTuner, true
+	case "cut-stream":
+		return cutStream, true
 	case "lost-commit":
 		return lostCommit, true
 	case "handover-overtime":
@@ -381,7 +393,7 @@ func crashedMikan(ctx context.Context, s *stack) error {
 		return err
 	}
 
-	return s.waitForEnd(ctx, rec, []string{"partial"}, 2)
+	return s.waitForEnd(ctx, rec, []string{statePartial}, 2)
 }
 
 // databaseErrorAtEnd は、予定の終わりをまたいで、録画を終える記録が DB のエラーで書けなくても、録画を失敗にせず、
@@ -1079,21 +1091,36 @@ func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*proce
 	return p, nil
 }
 
-// freeAddress は、空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に、次に起動するプロセスにも
-// 同じポートを選ばないよう、この場面で既に選んだものを避ける。避けたポートは、選び終わるまで開いたままにし、続けて選ばれないようにする。
+// freeAddress は空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に取られないよう、次のように選ぶ。
+//   - ポート 0 で待ち受けるソケット (neko と mikan のメトリクスなど) や外へつなぐ接続に OS が割り当てる範囲を避ける。
+//   - 次に起動するプロセスにも同じポートを選ばないよう、この場面で既に選んだものを避ける。
+//
+// 同じ範囲のポートを番号で指定して待ち受けるほかのプログラムには、確認した後に取られることがある。
 func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
-	for {
-		ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+	var lastErr error
+	// 同じマシンで同時に流すほかの e2erecording と同じポートから探し始めないよう、プロセス ID でずらす。
+	// プロセス ID が隣り合うことが多いので、1 つの場面で起動するプロセスの数より大きい間隔を空ける。
+	start := os.Getpid()*addressStride + len(s.processes)
+	for i := range addressPorts {
+		address := fmt.Sprintf("127.0.0.1:%d", firstAddressPort+(start+i)%addressPorts)
+		if slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
+			continue
+		}
+		ln, err := config.Listen(ctx, "tcp", address)
 		if err != nil {
-			return "", fmt.Errorf("failed to find a free port: %w", err)
+			lastErr = err
+
+			continue
 		}
-		address := ln.Addr().String()
-		defer ln.Close()
-		if !slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
-			return address, nil
+		if err := ln.Close(); err != nil {
+			return "", fmt.Errorf("failed to release a free port: %w", err)
 		}
+
+		return address, nil
 	}
+
+	return "", fmt.Errorf("failed to find a free port: %w", lastErr)
 }
 
 // terminate は、プロセスに SIGTERM を送る。Kubernetes が Pod を止めるときと同じ。

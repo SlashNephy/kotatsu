@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { authApi } from '../auth/api';
 import { ErrorBoundary, PageLoader } from '../futon';
 import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/')({
   component: Home,
@@ -38,7 +39,7 @@ function Home() {
   return (
     <Stack>
       <ErrorBoundary
-        fallback={(error) =>
+        fallback={(error, retry) =>
           // オフラインでも、Service Worker が外枠を返すので、ここまでは表示される。
           !navigator.onLine ? (
             <Alert color="amber">
@@ -53,7 +54,7 @@ function Home() {
           ) : isUnauthenticated(error) ? (
             <SignedOut />
           ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
+            <LoadErrorAlert error={error} retry={retry} />
           )
         }
       >

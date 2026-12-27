@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
@@ -60,6 +60,8 @@ describe('ApiTokens', () => {
     rerender(view([token('old'), token('new')]));
 
     fireEvent.click(screen.getAllByRole('button', { name: '取り消す' })[index]!);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' }));
     await waitFor(() => expect(revoked).toEqual([index === 0 ? 'old' : 'new']));
     await act(async () => {});
 

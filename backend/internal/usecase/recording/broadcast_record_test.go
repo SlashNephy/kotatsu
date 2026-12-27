@@ -262,7 +262,9 @@ func TestRecorderWaitsForDelayedBroadcast(t *testing.T) {
 	require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
 
 	// 遅れて始まった番組が終わったら、後ろのマージンを録って止める。遅れた分は、途切れた区間にしない。
-	f.clock.Advance(programStart().Add(40 * time.Minute).Sub(f.clock.Now()))
+	// 時計は、予定の終わりから ExtensionStep が過ぎる手前までしか進めない。過ぎるまで進めると、録画が次の EIT[p/f] を読む前に、
+	// EIT[p/f] が届いていないとみなして止まることがある。
+	f.clock.Advance(programStart().Add(30*time.Minute + recording.ExtensionStep - time.Minute).Sub(f.clock.Now()))
 	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 7, 8))
 	require.Eventually(t, func() bool {
 		var ended *time.Time
@@ -358,11 +360,18 @@ func (s *steppedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tuner
 				// 録画がストリームを閉じたら、次の chunk は、開き直したストリームに渡す。
 				return
 			case chunk := <-s.chunks:
-				// io.Pipe の Write は、読む側がすべて読むまで戻らない。
+				// io.Pipe の Write は、読む側がすべて読むまで戻らない。ただし、読んだ側が解析する前に戻ることがある。
+				// 解析の前に時計を進めると、録画が、EIT[p/f] は届いていないとみなして止まることがある。
+				// drainedStream と同じく、空の Write が戻る (次の Read が来る) まで待つ。
 				if _, err := writer.Write(chunk); err != nil {
 					return
 				}
+				// 録画が次を読まずにストリームを閉じても、chunk は読み終えている。
+				_, err := writer.Write(nil)
 				s.written <- struct{}{}
+				if err != nil {
+					return
+				}
 			}
 		}
 	}()
@@ -384,7 +393,7 @@ func (c *closeNotifier) Close() error {
 	return c.ReadCloser.Close()
 }
 
-// next は、chunk を書き、録画が読み終えるまで待つ。
+// next は chunk を書き、録画が読んで解析し終えるまで待つ。
 func (s *steppedStream) next(t *testing.T, chunk []byte) {
 	t.Helper()
 

@@ -36,7 +36,7 @@ test('初回セットアップで管理者を作り、認証アプリを登録�
   await page.getByRole('textbox', { name: '表示名', exact: true }).fill(admin.displayName);
   await page.getByRole('textbox', { name: 'パスワード', exact: true }).fill(admin.password);
   await page.getByRole('checkbox', { name: '免責事項に同意します' }).check();
-  await page.getByRole('button', { name: '管理者を作る' }).click();
+  await page.getByRole('button', { name: '管理者を作成' }).click();
   await expect(page.getByText('管理者を作りました。')).toBeVisible();
 
   await page.goto('/login');
@@ -239,7 +239,10 @@ for (const width of [360, 390, 412]) {
         await mobile.goto(path);
         await expect(mobile.getByRole('button', { name: admin.displayName })).toBeVisible();
         await expect(content).toBeVisible();
-        await expect(mobile.locator('main [role="status"]')).toHaveCount(0);
+        // 空の一覧 (EmptyState) も role="status" なので、読み込み中のものだけを文で選ぶ。
+        await expect(
+          mobile.locator('main').getByRole('status').filter({ hasText: '読み込んでいます' }),
+        ).toHaveCount(0);
         const layout = await mobile.evaluate(() => ({
           innerWidth: window.innerWidth,
           scrollWidth: document.documentElement.scrollWidth,
@@ -293,5 +296,5 @@ test('ログの画面で、IP アドレスを伏せた不具合の報告を作�
   expect(reported).not.toMatch(ipv4);
   expect(href!.length).toBeLessThanOrEqual(5500);
 
-  await page.getByRole('button', { name: 'やめる' }).click();
+  await page.getByRole('button', { name: 'キャンセル' }).click();
 });

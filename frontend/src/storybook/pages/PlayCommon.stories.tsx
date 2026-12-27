@@ -193,7 +193,6 @@ export const CaptionsStates: Story = {
               settingsLink: <Anchor size="sm">録画の既定値の画面でモデルを置く</Anchor>,
               onGenerate: () => {},
               requesting: false,
-              failed: false,
             }}
           />
         </Paper>
@@ -226,9 +225,9 @@ export const JikkyoComments: Story = {
   ),
 };
 
-// openMoreActions は、番組名の横の「そのほかの操作」のメニューを開く。
+// openMoreActions は、番組名の横の「視聴のほかの操作」のメニューを開く。
 const openMoreActions: Story['play'] = async ({ canvas }) => {
-  await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
+  await userEvent.click(await canvas.findByRole('button', { name: '視聴のほかの操作' }));
   await screen.findByRole('menu');
 };
 
@@ -249,7 +248,7 @@ const requestable = (root: DemoRoot) => {
   };
 };
 
-// そのほかの操作のメニュー。字幕をまだ生成していなければ、生成を頼む項目を出す。頼むと、待っていることを出す。
+// 視聴のほかの操作のメニュー。字幕をまだ生成していなければ、生成を頼む項目を出す。頼むと、待っていることを出す。
 export const MoreActions: Story = {
   args: { overrides: requestable },
   play: openMoreActions,
