@@ -123,6 +123,9 @@ type RecorderOptions struct {
 	DatabaseTimeout time.Duration
 	// PersistentErrorRetry は、DB に届いた後のエラーを、やり直し続ける時間の上限 (#2195)。0 なら DefaultPersistentErrorRetry にする。
 	PersistentErrorRetry time.Duration
+	// SyncFile は、閉じる録画ファイルとインデックスを、ディスクに書き終えるまで待つ (設計書 5.2)。nil なら os.File の Sync にする。
+	// 混んだディスクでは数秒かかるので、テストでは待たないものに差し替える。
+	SyncFile func(file *os.File) error
 }
 
 // PeersFunc は、ほかに動いている mikan の数を返す。
@@ -175,14 +178,17 @@ func NewRecorder(
 	}
 	o := RecorderOptions{
 		TuningTime: DefaultTuningTime, Tick: DefaultTick, RetryInterval: DefaultRetryInterval, ReleaseAfter: DefaultReleaseAfter, Peers: nil,
-		DatabaseTimeout: DefaultDatabaseTimeout, PersistentErrorRetry: DefaultPersistentErrorRetry,
+		DatabaseTimeout: DefaultDatabaseTimeout, PersistentErrorRetry: DefaultPersistentErrorRetry, SyncFile: (*os.File).Sync,
 	}
 	if opts != nil {
 		o = RecorderOptions{
 			TuningTime: orDefault(opts.TuningTime, o.TuningTime), Tick: orDefault(opts.Tick, o.Tick),
 			RetryInterval: orDefault(opts.RetryInterval, o.RetryInterval), ReleaseAfter: orDefault(opts.ReleaseAfter, o.ReleaseAfter),
 			Peers: opts.Peers, DatabaseTimeout: orDefault(opts.DatabaseTimeout, o.DatabaseTimeout),
-			PersistentErrorRetry: orDefault(opts.PersistentErrorRetry, o.PersistentErrorRetry),
+			PersistentErrorRetry: orDefault(opts.PersistentErrorRetry, o.PersistentErrorRetry), SyncFile: o.SyncFile,
+		}
+		if opts.SyncFile != nil {
+			o.SyncFile = opts.SyncFile
 		}
 	}
 
@@ -1979,7 +1985,7 @@ func (r *Recorder) closeSegment(
 ) (bool, error) {
 	stop := ctx
 	ctx = context.WithoutCancel(ctx)
-	errs := seg.syncAndClose(ctx, logger)
+	errs := r.syncAndClose(ctx, logger, seg)
 	closeFile := r.closeSegmentFile(logger, recording, seg, stats, now)
 	// リースを失った後や止めるときは、続きを録る mikan が、書いている途中のセグメントとして数えているので、消さない (#2195)。
 	discarded := stats.Bytes == 0 && stop.Err() == nil
@@ -2050,21 +2056,21 @@ func (r *Recorder) discardSegmentFile(logger *slog.Logger, seg *segment) pending
 	}
 }
 
-// syncAndClose は、録画ファイルとインデックスを書き込み、fsync してから閉じる (設計書 5.2)。録画ファイルを残せなかったエラーを返す。
+// syncAndClose は、セグメント seg の録画ファイルとインデックスを書き込み、fsync してから閉じる (設計書 5.2)。録画ファイルを残せなかったエラーを返す。
 // インデックスは、なくても再生できるので、書けなくてもエラーにしない。
-func (seg *segment) syncAndClose(ctx context.Context, logger *slog.Logger) []error {
+func (r *Recorder) syncAndClose(ctx context.Context, logger *slog.Logger, seg *segment) []error {
 	errs := []error{}
 	if err := seg.buffer.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("failed to flush the recording file: %w", err))
 	}
-	if err := seg.file.Sync(); err != nil {
+	if err := r.opts.SyncFile(seg.file); err != nil {
 		errs = append(errs, fmt.Errorf("failed to sync the recording file: %w", err))
 	}
 	if err := seg.file.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("failed to close the recording file: %w", err))
 	}
 	if seg.indexFile != nil {
-		if err := seg.indexFile.Sync(); err != nil {
+		if err := r.opts.SyncFile(seg.indexFile); err != nil {
 			logger.WarnContext(ctx, "failed to sync the index file", slog.Any("error", err))
 		}
 		if err := seg.indexFile.Close(); err != nil {
