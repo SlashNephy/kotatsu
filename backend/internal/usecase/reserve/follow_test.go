@@ -198,7 +198,7 @@ func TestFollowerCreatesRelayedReservations(t *testing.T) {
 			f.addRelayingProgram(start)
 			f.syncEPG(t)
 
-			assert.Equal(t, tt.wantRelayed, f.follow(t).Relayed)
+			assert.Equal(t, tt.wantRelayed, f.follow(t).Relayed, domain.InvariantRelayAfterRecordedEnd)
 			// 何度追従しても、リレー予約は 1 件のまま。
 			assert.Zero(t, f.follow(t).Relayed)
 
@@ -265,6 +265,114 @@ func TestFollowerRelaysAfterTheEnd(t *testing.T) {
 			require.NoError(t, f.pool.QueryRow(t.Context(),
 				"SELECT count(*) FROM reservations WHERE relayed_from = $1", original.ID).Scan(&count))
 			assert.Equal(t, tt.wantRelayed, count)
+		})
+	}
+}
+
+// recordOvertime は、予約 reservation の録画を、状態 state、延長で決まっている終わり overtimeUntil で作る。
+func (f *fixture) recordOvertime(t *testing.T, reservation *domain.Reservation, state domain.RecordingState, overtimeUntil *time.Time) {
+	t.Helper()
+
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
+		state, recorded_from, protected, overtime_until, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, '録画', '', $5, $6, $7, $5, false, $8, $5, $5)`,
+		id.New(), reservation.ID, serviceID(), futureEvent, reservation.StartAt, reservation.EndAt, state, overtimeUntil)
+	require.NoError(t, err)
+}
+
+// TestFollowerRelaysAfterOvertime は、延長した録画では、延長した終わりから 1 時間、リレー先の番組が EPG に出るのを待つことを確認する
+// (relay-after-recorded-end)。予定の終わりは過ぎると変わらないので、予定の終わりから数えると、1 時間を超えて延長した番組のリレー先を録り逃す。
+func TestFollowerRelaysAfterOvertime(t *testing.T) {
+	t.Parallel()
+
+	const (
+		recording = domain.RecordingStateRecording
+		completed = domain.RecordingStateCompleted
+		failed    = domain.RecordingStateFailed
+	)
+	tests := []struct {
+		name string
+		// state は、録画の状態。
+		state domain.RecordingState
+		// overtime は、予定の終わり (14:00:15) から、延長で決まっている終わりまでの時間。0 なら延長していない。
+		overtime time.Duration
+		// after は、予定の終わりから、リレー先の番組が EPG に出るまでの時間。
+		after time.Duration
+		// disabled は、リレー先の番組が出る前に、予約を無効にするかどうか。ルール予約の録画を中止すると、予約は無効になって残る。
+		disabled bool
+		// reserved は、リレー先の番組を、先に手動で予約しておくかどうか。
+		reserved    bool
+		wantRelayed int
+	}{
+		{name: "延長して録画中", state: recording, overtime: 75 * time.Minute, after: 70 * time.Minute, wantRelayed: 1},
+		{name: "上限の近くまで延長して録画中", state: recording, overtime: 175 * time.Minute, after: 170 * time.Minute, wantRelayed: 1},
+		{name: "延長した録画を終えた後", state: completed, overtime: 70 * time.Minute, after: 80 * time.Minute, wantRelayed: 1},
+		{name: "延長した録画が失敗した後", state: failed, overtime: 70 * time.Minute, after: 80 * time.Minute, wantRelayed: 1},
+		{name: "延長した終わりから 1 時間の直前", state: completed, overtime: 70 * time.Minute, after: 130*time.Minute - time.Second, wantRelayed: 1},
+		{name: "延長した終わりからちょうど 1 時間", state: completed, overtime: 70 * time.Minute, after: 130 * time.Minute, wantRelayed: 0},
+		{name: "延長した終わりから 1 時間を過ぎた後", state: completed, overtime: 70 * time.Minute, after: 140 * time.Minute, wantRelayed: 0},
+		{name: "延長した録画が失敗し、1 時間を過ぎた後", state: failed, overtime: 70 * time.Minute, after: 140 * time.Minute, wantRelayed: 0},
+		{name: "延長していない録画を終えた後", state: completed, overtime: 0, after: 70 * time.Minute, wantRelayed: 0},
+		{name: "延長した録画を中止した後", state: domain.RecordingStateStopped, overtime: 65 * time.Minute, after: 70 * time.Minute, disabled: true, wantRelayed: 0},
+		{name: "リレー先を先に予約している", state: recording, overtime: 75 * time.Minute, after: 70 * time.Minute, reserved: true, wantRelayed: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			original, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+			require.NoError(t, err)
+			start := time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC)
+			plannedEnd := start.Add(30*time.Minute + 15*time.Second)
+			_, err = f.pool.Exec(t.Context(), "UPDATE reservations SET assignment_state = 'ok', planned_start_at = $2, planned_end_at = $3 WHERE id = $1",
+				original.ID, start.Add(-15*time.Second), plannedEnd)
+			require.NoError(t, err)
+			// 終了時刻が未定のまま延長し、リレー先の番組は、まだ EPG にない。
+			f.addRelayingProgram(start)
+			programID := faketuner.ProgramID(grNetworkID, grServiceID, futureEvent)
+			require.NoError(t, f.fake.RescheduleProgram(programID, start, time.Millisecond))
+			relayedID := faketuner.ProgramID(grNetworkID, subServiceID, 7)
+			require.NoError(t, f.fake.ForgetProgram(relayedID))
+			f.clock.Advance(start.Add(time.Minute).Sub(f.clock.Now()))
+			f.syncEPG(t)
+			var overtimeUntil *time.Time
+			if tt.overtime > 0 {
+				overtimeUntil = new(plannedEnd.Add(tt.overtime))
+			}
+			f.recordOvertime(t, original, tt.state, overtimeUntil)
+			if tt.disabled {
+				_, err := f.reservations.Update(t.Context(), f.pool, f.user, original.ID, &reserve.Update{Enabled: new(false)})
+				require.NoError(t, err)
+			}
+			assert.Zero(t, f.follow(t).Relayed)
+
+			f.clock.Advance(plannedEnd.Add(tt.after).Sub(f.clock.Now()))
+			// リレー先が出るまでの間にも、追従は動いている。
+			assert.Zero(t, f.follow(t).Relayed)
+			f.fake.AddProgram(&faketuner.Program{
+				ID: relayedID, EventID: 7, ServiceID: subServiceID, NetworkID: grNetworkID,
+				StartAt: f.clock.Now().UnixMilli(), Duration: (30 * time.Minute).Milliseconds(), IsFree: true,
+				Name: "リレー先の番組", Description: "",
+			})
+			f.syncEPG(t)
+			if tt.reserved {
+				_, created, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, &reserve.ProgramInput{
+					ServiceID: faketuner.ServiceItemID(grNetworkID, subServiceID), EventID: 7, FollowEventRelay: true, Overrides: nil, EnableExisting: false,
+				})
+				require.NoError(t, err)
+				require.True(t, created)
+			}
+
+			assert.Equal(t, tt.wantRelayed, f.follow(t).Relayed, domain.InvariantRelayAfterRecordedEnd)
+			// 何度追従しても、リレー先の予約は増えない。
+			assert.Zero(t, f.follow(t).Relayed)
+			wantReservations := tt.wantRelayed
+			if tt.reserved {
+				wantReservations = 1
+			}
+			assert.Equal(t, wantReservations, f.count(t, "SELECT count(*) FROM reservations WHERE service_id = $1 AND event_id = 7",
+				faketuner.ServiceItemID(grNetworkID, subServiceID)))
 		})
 	}
 }
@@ -343,8 +451,12 @@ func TestFollowerRelaysRuleSettings(t *testing.T) {
 func TestFollowerRemovesFinishedReservations(t *testing.T) {
 	t.Parallel()
 
-	// recording は、録画中の担当の状態と録画の状態。
-	const recording = "recording"
+	const (
+		recording = domain.RecordingStateRecording
+		completed = domain.RecordingStateCompleted
+		// finished は、終わった担当の状態。
+		finished = "finished"
+	)
 
 	tests := []struct {
 		name string
@@ -353,16 +465,30 @@ func TestFollowerRemovesFinishedReservations(t *testing.T) {
 		// assignment は、録画の担当の状態。空なら担当の行を作らない。
 		assignment string
 		// recording は、録画の行の状態。空なら録画の行を作らない。
-		recording   string
-		wantRemoved int
+		recording domain.RecordingState
+		// overtimeUntil は、延長で決まっている録画の終わり。nil なら延長していない。
+		overtimeUntil *time.Time
+		wantRemoved   int
 	}{
 		{name: "after the grace", elapsed: 3 * time.Hour, assignment: "", recording: "", wantRemoved: 1},
-		{name: "after the grace with a completed recording", elapsed: 3 * time.Hour, assignment: "finished", recording: "completed", wantRemoved: 1},
+		{name: "after the grace with a completed recording", elapsed: 3 * time.Hour, assignment: finished, recording: completed, wantRemoved: 1},
 		{name: "within the grace", elapsed: 2 * time.Hour, assignment: "", recording: "", wantRemoved: 0},
 		{name: "not ended", elapsed: 0, assignment: "", recording: "", wantRemoved: 0},
-		{name: "still recording", elapsed: 3 * time.Hour, assignment: recording, recording: recording, wantRemoved: 0},
+		{name: "still recording", elapsed: 3 * time.Hour, assignment: "recording", recording: recording, wantRemoved: 0},
 		{name: "waiting for a handover", elapsed: 3 * time.Hour, assignment: "handover", recording: recording, wantRemoved: 0},
 		{name: "recording without an assignment", elapsed: 3 * time.Hour, assignment: "", recording: recording, wantRemoved: 0},
+		{
+			name: "within the grace of the overtime", elapsed: 3 * time.Hour, assignment: finished, recording: completed,
+			overtimeUntil: new(time.Date(2026, 10, 10, 14, 30, 0, 0, time.UTC)), wantRemoved: 0,
+		},
+		{
+			name: "after the grace of the overtime", elapsed: 3 * time.Hour, assignment: finished, recording: completed,
+			overtimeUntil: new(time.Date(2026, 10, 10, 14, 10, 0, 0, time.UTC)), wantRemoved: 1,
+		},
+		{
+			name: "after the grace of the failed overtime", elapsed: 3 * time.Hour, assignment: finished, recording: domain.RecordingStateFailed,
+			overtimeUntil: new(time.Date(2026, 10, 10, 14, 10, 0, 0, time.UTC)), wantRemoved: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,15 +503,11 @@ func TestFollowerRemovesFinishedReservations(t *testing.T) {
 				require.NoError(t, err)
 			}
 			if tt.recording != "" {
-				_, err = f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
-					state, recorded_from, protected, created_at, updated_at)
-					VALUES ($1, $2, $3, $4, '録画', '', $5, $6, $7, $5, false, $5, $5)`,
-					id.New(), reservation.ID, serviceID(), futureEvent, reservation.StartAt, reservation.EndAt, tt.recording)
-				require.NoError(t, err)
+				f.recordOvertime(t, reservation, tt.recording, tt.overtimeUntil)
 			}
 			f.clock.Advance(tt.elapsed)
 
-			assert.Equal(t, tt.wantRemoved, f.follow(t).Removed)
+			assert.Equal(t, tt.wantRemoved, f.follow(t).Removed, domain.InvariantRelayAfterRecordedEnd)
 			_, err = query.New(f.pool).GetReservation(t.Context(), reservation.ID)
 			if tt.wantRemoved > 0 {
 				require.ErrorIs(t, err, domain.ErrReservationNotFound)

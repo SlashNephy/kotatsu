@@ -33,6 +33,8 @@
 //     書き終えて残る (設計書 5.2)。
 //   - cut-while-splicing: タイムシフトで録っているサービスに録画が加わり、優先度を上げて開き直した直後に、前のストリームが次のデータを
 //     届けずに切れる。録画もタイムシフトも切らずに、新しいストリームで録り続ける (設計書 5.7、#3282)。
+//   - relay-overtime: 予定の終わりから 1 時間を過ぎて延長している録画の番組が、臨時のサブチャンネルへリレーする。neko がリレー先の番組の
+//     予約を作り、続きを録る (設計書 4.6)。
 //   - daily-program: 毎日同じ番組名とサブタイトルで流れ、話数のない番組を、同じエピソードをまとめるルールで録る。前の日に録画済みでも、
 //     同じエピソードとみなさずに予約し、録り終える (設計書 4.4)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
@@ -121,7 +123,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,cut-while-splicing,daily-program",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,cut-while-splicing,relay-overtime,daily-program",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -202,9 +204,10 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		"yield-tuner":            yieldTuner,
 		"cut-stream":             cutStream,
 		"cut-while-splicing":     cutWhileSplicing,
-		"daily-program":          dailyProgram,
 		"lost-commit":            lostCommit,
 		"handover-overtime":      handoverOvertime,
+		"relay-overtime":         relayOvertime,
+		"daily-program":          dailyProgram,
 		"stalled-database":       stalledDatabase,
 	}[name]
 
