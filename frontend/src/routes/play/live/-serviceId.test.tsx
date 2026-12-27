@@ -87,7 +87,7 @@ describe('LiveServicePage', () => {
     await renderRoute(Route, '/play/live/$serviceId', '/play/live/Service:1', environment);
 
     // 全画面の間は、data-fullscreen を付けた要素の中だけが見える。
-    const error = await screen.findByText('読み込めませんでした。時間をおいてやり直してください');
+    const error = await screen.findByText('読み込めませんでした。時間をおいてやり直してください。');
     expect(error.closest('[data-fullscreen]')).not.toBeNull();
     await act(async () => screen.getByRole('button', { name: '全画面を終える' }).click());
     expect(error.closest('[data-fullscreen]')).toBeNull();

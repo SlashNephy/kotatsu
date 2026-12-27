@@ -133,7 +133,9 @@ describe('並べた画面 (#2925)', () => {
       await click('Service:1', '局を替える');
 
       // 全画面の間は、data-fullscreen を付けた要素の中だけが見える。
-      const error = await screen.findByText('読み込めませんでした。時間をおいてやり直してください');
+      const error = await screen.findByText(
+        '読み込めませんでした。時間をおいてやり直してください。',
+      );
       const shown = error.closest<HTMLElement>('[data-fullscreen]');
       expect(shown).not.toBeNull();
       expect(within(shown!).getByRole('button', { name: '再試行' })).toBeTruthy();
@@ -153,9 +155,9 @@ describe('並べた画面 (#2925)', () => {
     await click('Service:1', '全画面にする');
     await click('Service:1', '局を替える');
     await waitFor(() => expect(ids()).toEqual(['Service:2']));
-    await act(async () => screen.getAllByRole('button', { name: 'この枚を外す' })[0]!.click());
+    await act(async () => screen.getAllByRole('button', { name: 'この映像を閉じる' })[0]!.click());
     await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: 'この枚を外す' })).toHaveLength(1),
+      expect(screen.getAllByRole('button', { name: 'この映像を閉じる' })).toHaveLength(1),
     );
 
     // 並べていないプレイヤーは、どの要素を広げていても、全画面とみなす。
@@ -178,7 +180,7 @@ describe('並べた画面 (#2925)', () => {
     await waitFor(() => expect(ids()).toEqual(['Service:3', 'Service:2']));
     mounted.mockClear();
 
-    await act(async () => screen.getAllByRole('button', { name: 'この枚を外す' })[0]!.click());
+    await act(async () => screen.getAllByRole('button', { name: 'この映像を閉じる' })[0]!.click());
     await waitFor(() => expect(ids()).toEqual(['Service:2']));
     expect(mounted).not.toHaveBeenCalled();
   });
