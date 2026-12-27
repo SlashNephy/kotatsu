@@ -26,3 +26,17 @@ test.each([
   const buttons = await screen.findAllByRole('button');
   expect(buttons.map((item) => item.textContent)).toEqual([button]);
 });
+
+test('読み直しても直らない失敗では、理由だけを出し、再試行を置かない', async () => {
+  await renderWithRouter(
+    <LoadErrorAlert
+      error={new GraphQLRequestError('not found', 200, 'NOT_FOUND')}
+      retry={vi.fn()}
+      reason="録画が見つかりません"
+    />,
+    createDemoEnvironment({}).environment,
+  );
+
+  expect(await screen.findByText('録画が見つかりません')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});

@@ -62,7 +62,7 @@ type Location struct {
 }
 
 var (
-	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。
+	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。CheckMounted は、設定したディレクトリがないときにも返す。
 	ErrPoolNotMounted = errors.New("pool is not mounted on this instance")
 	// ErrNoPoolFits は、推定サイズを収められるプールがないことを表す。
 	ErrNoPoolFits = errors.New("no pool has enough free space")
@@ -451,6 +451,23 @@ func (s *Store) CheckRemovable(poolID, rel string) error {
 	return checkRemovable(filepath.Join(s.mounts[poolID], dir))
 }
 
+// CheckMounted は、プール poolID のファイルを操作できるかを確認する。マウント先が設定されていないときのほか、設定したディレクトリが
+// ないときも ErrPoolNotMounted を返す。マウントポイントの中のディレクトリをプールにしていると、マウントが外れている間は
+// ディレクトリごとなくなる (設計書 5.6)。ファイルがないことを「もう済んだ」とみなす処理は、先にこれで確認する。
+func (s *Store) CheckMounted(poolID string) error {
+	mount, mounted := s.mounts[poolID]
+	if !mounted {
+		return fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
+	}
+	if _, err := os.Stat(mount); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: the directory of pool %s does not exist", ErrPoolNotMounted, poolID)
+	} else if err != nil {
+		return fmt.Errorf("failed to inspect the directory of pool %s: %w", poolID, err)
+	}
+
+	return nil
+}
+
 // Exists は、プールにファイル rel があるかを返す。プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。
 // プールの中に限って確認するので、シンボリックリンクでもプールの外は確認しない。続けて多くのファイルを確認するときは NewChecker を使う。
 func (s *Store) Exists(poolID, rel string) (bool, error) {
@@ -563,10 +580,18 @@ func (s *Store) openPool(poolID, rel string) (*os.Root, error) {
 }
 
 // removeEmptyParents は、rel の親のディレクトリが空なら、プールの直下まで遡って消す。空でないディレクトリで止める。
+// 親がシンボリックリンクなど、ディレクトリそのものでなければ、消さずに止める。root.Remove は、リンクの先が空でなくても
+// リンクを消すので、先に残った録画を、リンクを通したパスで開けなくなる (#3281)。
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない。
 func removeEmptyParents(root *os.Root, rel string) {
-	for dir := filepath.Dir(rel); dir != "." && root.Remove(dir) == nil; {
-		dir = filepath.Dir(dir)
+	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
+		// Windows のジャンクションも、IsDir は false を返す。
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return
+		}
+		if err := root.Remove(dir); err != nil {
+			return
+		}
 	}
 }
 

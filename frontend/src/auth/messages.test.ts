@@ -10,7 +10,7 @@ describe('authErrorMessage', () => {
     {
       name: 'サーバーが拒否したパスワードの理由',
       error: new AuthError(400, 'WEAK_PASSWORD', 'blocklisted', undefined),
-      want: 'よく使われているパスワードなので使えません',
+      want: 'よく使われているパスワードなので使えません。別のパスワードにしてください',
     },
     {
       name: '試行回数の制限の待ち時間',
@@ -20,17 +20,17 @@ describe('authErrorMessage', () => {
     {
       name: '知っているエラーコード',
       error: new AuthError(401, 'INVALID_CREDENTIALS', undefined, undefined),
-      want: 'ユーザー名かパスワードが違います',
+      want: 'ユーザー名かパスワードが違います。確認して、もう一度入力してください',
     },
     {
       name: '知らないエラーコード',
       error: new AuthError(500, 'INTERNAL', undefined, undefined),
-      want: 'うまくいきませんでした。時間をおいてやり直してください',
+      want: 'うまくいきませんでした。時間をおいてやり直してください。',
     },
     {
       name: '知らない理由',
       error: new AuthError(400, 'WEAK_PASSWORD', 'unknown', undefined),
-      want: 'うまくいきませんでした。時間をおいてやり直してください',
+      want: 'うまくいきませんでした。時間をおいてやり直してください。',
     },
     {
       name: 'パスキーを使えない接続',
@@ -40,7 +40,7 @@ describe('authErrorMessage', () => {
     {
       name: '確認できなかったパスキー',
       error: new AuthError(401, 'INVALID_PASSKEY', undefined, undefined),
-      want: 'パスキーを確認できませんでした。登録したパスキーで、もう一度お試しください',
+      want: 'パスキーを確認できませんでした。登録したパスキーで、もう一度お試しください。',
     },
     {
       name: '期限の切れたパスキーの手続き',
@@ -55,7 +55,7 @@ describe('authErrorMessage', () => {
     {
       name: 'IdP に届かず、ログインを始められない',
       error: new AuthError(503, 'OIDC_UNAVAILABLE', undefined, undefined),
-      want: 'IdPに接続できませんでした。時間をおいてやり直してください',
+      want: 'IdPに接続できませんでした。時間をおいてやり直してください。',
     },
     {
       name: 'IdP と紐付いていないユーザーの再認証',
@@ -70,7 +70,7 @@ describe('authErrorMessage', () => {
     {
       name: '通信のエラー',
       error: new TypeError('Failed to fetch'),
-      want: 'うまくいきませんでした。時間をおいてやり直してください',
+      want: 'うまくいきませんでした。時間をおいてやり直してください。',
     },
   ])('$name', ({ error, want }) => {
     expect(authErrorMessage(i18next.t, error)).toBe(want);
@@ -92,17 +92,17 @@ describe('oidcErrorMessage', () => {
     {
       name: 'state や ID トークンを確認できない',
       reason: 'oidc_invalid',
-      want: 'ログインを確認できませんでした。もう一度ログインしてください',
+      want: 'ログインを確認できませんでした。もう一度ログインしてください。',
     },
     {
       name: 'ユーザー名の重なり',
       reason: 'oidc_username_taken',
-      want: '同じユーザー名のユーザーがいるので、アカウントを作れませんでした。管理者にお問い合わせください',
+      want: '同じユーザー名のユーザーがいるので、アカウントを作れませんでした。管理者にお問い合わせください。',
     },
     {
       name: 'IdP に届かない',
       reason: 'oidc_unavailable',
-      want: 'IdPに接続できませんでした。時間をおいてやり直してください',
+      want: 'IdPに接続できませんでした。時間をおいてやり直してください。',
     },
     {
       name: 'ログイン中のユーザーと違うアカウントでの再認証',
@@ -112,7 +112,7 @@ describe('oidcErrorMessage', () => {
     {
       name: '知らない理由',
       reason: 'oidc_failed',
-      want: 'うまくいきませんでした。時間をおいてやり直してください',
+      want: 'うまくいきませんでした。時間をおいてやり直してください。',
     },
   ])('$name', ({ reason, want }) => {
     expect(oidcErrorMessage(i18next.t, reason)).toBe(want);

@@ -50,6 +50,8 @@ type Recording struct {
 	ProgramLost        bool
 	BroadcastStartedAt *time.Time
 	BroadcastEndedAt   *time.Time
+	// OvertimeUntil は、延長や繰り下げで、予定の終わりを過ぎても録っているときの、今決まっている録画の終わり (設計書 5.1、5.4)。
+	OvertimeUntil *time.Time
 	// WaitedForBroadcast は、番組が遅れて始まったので、前の番組の TS を消し、放送中になるまで待ってから書き始めたかどうか (#1046)。
 	WaitedForBroadcast bool
 	NotBroadcast       bool
@@ -209,11 +211,10 @@ type RecordingJikkyoSource struct {
 	Sid           int64
 }
 
-// OtherAnimeBroadcast は、録画と同じエピソードの、別の放送 (#1361)。StartAt と EndAt を OffsetSeconds だけずらしたものが、実際の放送の時間帯。
+// OtherAnimeBroadcast は、録画と同じエピソードの、別の放送 (#1361)。StartAt と EndAt は、実際の放送の時間帯。
 type OtherAnimeBroadcast struct {
 	PID             int32
 	StartAt         time.Time
 	EndAt           time.Time
-	OffsetSeconds   int32
 	JikkyoChannelID int32
 }

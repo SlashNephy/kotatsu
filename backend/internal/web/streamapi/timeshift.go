@@ -11,7 +11,12 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
+	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
+
+// maxTimeshiftStart は、バッファの開始位置の上限 (設計書 付録 A)。バッファは破棄を待つチャンクの分だけ保持時間より長くなるので、
+// 保持時間の上限より長くする。バッファの終わりより後の位置は最後の I フレームに丸めるので、バッファの長さに合わせなくてよい。
+const maxTimeshiftStart = 2 * timeshift.MaxRetention
 
 // TimeshiftHandler は、タイムシフトのバッファを配信する (GET /internal/streams/timeshift/{id}?from=RFC 3339 の時刻&start=秒、設計書 7.2)。
 // id はサービス ID。from の時刻を再生の時間の起点にし、そこから start 秒の位置の手前の I フレームから流す。
@@ -43,7 +48,7 @@ func (h *TimeshiftHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	start, ok := parseStart(r.URL.Query().Get("start"))
+	start, ok := parseStart(r.URL.Query().Get("start"), maxTimeshiftStart)
 	if !ok {
 		http.Error(w, "start must be a non-negative number of seconds", http.StatusBadRequest)
 
@@ -58,6 +63,9 @@ func (h *TimeshiftHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, stream.ErrNotMounted):
 		http.Error(w, "timeshift is not configured on this server", http.StatusServiceUnavailable)
 
+		return
+	case disconnected(r, err):
+		// 準備している間にクライアントが切断した。
 		return
 	case err != nil:
 		h.logger.ErrorContext(r.Context(), "failed to prepare the timeshift stream", slog.Any("error", err))

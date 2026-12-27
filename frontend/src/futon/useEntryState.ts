@@ -11,10 +11,21 @@ import { useEffect, useState, type SetStateAction } from 'react';
 // maxEntries は、状態を残す項目の数の上限。古いものから消す。
 const maxEntries = 100;
 
-// entries は、履歴の中の位置ごとの、状態の名前と最後の状態。Map は足した順に並ぶので、先頭が最も古い。
-const entries = new Map<number, Map<string, unknown>>();
+// Entries は、履歴の中の位置ごとの、状態の名前と最後の状態。Map は足した順に並ぶので、先頭が最も古い。
+type Entries = Map<number, Map<string, unknown>>;
 
-function remember(index: number, name: string, value: unknown) {
+// histories は、履歴ごとの項目。位置は履歴ごとに 0 から数えるので、分けないと、別の履歴の同じ位置の状態を使ってしまう
+// (アプリの履歴は 1 つだが、テストと Storybook は画面を描くたびに作る)。
+const histories = new WeakMap<RouterHistory, Entries>();
+
+function entriesOf(history: RouterHistory): Entries {
+  const entries = histories.get(history) ?? new Map<number, Map<string, unknown>>();
+  histories.set(history, entries);
+
+  return entries;
+}
+
+function remember(entries: Entries, index: number, name: string, value: unknown) {
   const states = entries.get(index) ?? new Map<string, unknown>();
   states.set(name, value);
   entries.delete(index);
@@ -40,6 +51,7 @@ function track(history: RouterHistory) {
     if (action.type !== 'PUSH') {
       return;
     }
+    const entries = entriesOf(history);
     const index = location.state.__TSR_index;
     for (const key of entries.keys()) {
       if (key >= index) {
@@ -60,7 +72,7 @@ export function useEntryState<T>(
   const router = useRouter();
   const index = useLocation({ select: (location) => location.state.__TSR_index });
   const saved = (): { value: T } | null => {
-    const states = entries.get(index);
+    const states = entriesOf(router.history).get(index);
 
     return states?.has(name) === true ? { value: states.get(name) as T } : null;
   };
@@ -79,13 +91,13 @@ export function useEntryState<T>(
     track(router.history);
   }, [router]);
   useEffect(() => {
-    remember(index, name, value);
-  }, [index, name, value]);
+    remember(entriesOf(router.history), index, name, value);
+  }, [router, index, name, value]);
   // set は、値を渡されたら、その場で項目に残してから描き直す。別の画面へ移る直前に変えたとき (開いた録画を保存するなど) は、
   // 画面が消えて描き直さないので、描き直した後に残すのでは間に合わないからである (#2538)。
   const set = (action: SetStateAction<T>) => {
     if (typeof action !== 'function') {
-      remember(index, name, action);
+      remember(entriesOf(router.history), index, name, action);
     }
     setValue(action);
   };

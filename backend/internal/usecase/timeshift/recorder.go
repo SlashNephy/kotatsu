@@ -144,7 +144,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 	// 止まる mikan から引き継いだなら、古い mikan がまだ書いていて、自分で閉じるので、閉じない。
 	if !assignment.HandedOver {
 		closeCtx, cancel := context.WithTimeout(ctx, databaseTimeout)
-		err := closeStale(closeCtx, sqlc.New(r.pool), r.store, assignment.ServiceID)
+		_, err := closeStale(closeCtx, sqlc.New(r.pool), r.store, assignment.ServiceID, time.Time{})
 		cancel()
 		if err != nil {
 			return err
@@ -254,11 +254,15 @@ func (r *Recorder) unavailable(ctx context.Context, state *sessionState, err err
 // closeStale は、落ちた mikan が残した、書きかけのチャンクと、放送中のままの番組を閉じる。
 // 落ちてから今までは録れていないので、バッファの穴にする (設計書 5.7)。チャンクは、ファイルの大きさと、最後に書き込んだ時刻で閉じる。
 // 番組は、サービスのチャンクの最後の終わりで閉じる。チャンクがなければ、番組の始まりで閉じる。
-// 落ちた mikan の担当を取った mikan と、録る mikan のいない、外したチャンネルのものを破棄するジョブが使う。
-func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, serviceID int64) error {
+// 落ちた mikan の担当を取った mikan と、録る mikan のいない書きかけを閉じる破棄のジョブが使う。
+// writtenBefore がゼロでなければ、それより後に書き込んだか書き終えたチャンクか、始まった番組があれば、書いている mikan がいるかもしれないので、
+// 残りに触らない。閉じたチャンクか番組があれば true を返す。
+func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, serviceID int64, writtenBefore time.Time) (bool, error) {
+	inUse := func(at time.Time) bool { return !writtenBefore.IsZero() && at.After(writtenBefore) }
+	closed := false
 	chunks, err := q.ListOpenTimeshiftChunks(ctx, serviceID)
 	if err != nil {
-		return fmt.Errorf("failed to list the open timeshift chunks: %w", err)
+		return false, fmt.Errorf("failed to list the open timeshift chunks: %w", err)
 	}
 	for i := range chunks {
 		// ファイルを読めなければ、書き込んだ時刻も分からないので、大きさ 0、書き始めた時刻で閉じる。
@@ -271,32 +275,40 @@ func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, service
 				}
 			}
 		}
-		if _, err := q.CloseTimeshiftChunk(ctx, sqlc.CloseTimeshiftChunkParams{Size: size, EndedAt: &writtenAt, ID: chunks[i].ID}); err != nil {
-			return fmt.Errorf("failed to close an abandoned timeshift chunk: %w", err)
+		if inUse(writtenAt) {
+			return closed, nil
 		}
+		if _, err := q.CloseTimeshiftChunk(ctx, sqlc.CloseTimeshiftChunkParams{Size: size, EndedAt: &writtenAt, ID: chunks[i].ID}); err != nil {
+			return closed, fmt.Errorf("failed to close an abandoned timeshift chunk: %w", err)
+		}
+		closed = true
 	}
 
 	program, err := q.GetOpenTimeshiftProgram(ctx, serviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return closed, nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to get the timeshift program on air: %w", err)
+		return closed, fmt.Errorf("failed to get the timeshift program on air: %w", err)
 	}
 	endedAt := program.StartedAt
 	lastEnd, err := q.GetLastTimeshiftChunkEnd(ctx, serviceID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return fmt.Errorf("failed to get the last timeshift chunk end: %w", err)
+		return closed, fmt.Errorf("failed to get the last timeshift chunk end: %w", err)
 	case lastEnd != nil && lastEnd.After(endedAt):
 		endedAt = *lastEnd
 	}
+	// チャンクを区切った直後は、書きかけのチャンクがなくても、mikan が次のチャンクを書き始める。
+	if inUse(endedAt) {
+		return closed, nil
+	}
 	if _, err := q.EndTimeshiftProgram(ctx, sqlc.EndTimeshiftProgramParams{EndedAt: &endedAt, ServiceID: serviceID}); err != nil {
-		return fmt.Errorf("failed to end the stale timeshift program: %w", err)
+		return closed, fmt.Errorf("failed to end the stale timeshift program: %w", err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // stopDeleted は、neko が担当の行を消したので、放送中の番組を閉じて録るのをやめる。録る mikan がいなくなる。

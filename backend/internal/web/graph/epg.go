@@ -224,7 +224,7 @@ func (r *Resolver) loadServices(ctx context.Context, keys []int64) ([]*model.Ser
 // 過去の番組へ移した後に、上流が同じ番組を返して programs に戻ることがあるので、programs にある番組 (サービス, eventId, 開始時刻) は足さない。
 // 足した後は、開始時刻の順に並べ直す。
 func (r *Resolver) addArchivedPrograms(ctx context.Context, byService map[int64]*model.GuideRow, serviceIDs []int64, from, to time.Time) error {
-	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListProgramsInRangeParams{ServiceIDs: serviceIDs, FromAt: from, ToAt: to})
+	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListArchivedProgramsInRangeParams{ServiceIDs: serviceIDs, FromAt: from, ToAt: to})
 	if err != nil {
 		return fmt.Errorf("failed to list archived programs: %w", err)
 	}
@@ -341,7 +341,7 @@ func (r *Resolver) relayedProgram(ctx context.Context, obj *model.Program, key *
 
 		return program, err == nil, err
 	}
-	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListProgramsInRangeParams{
+	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListArchivedProgramsInRangeParams{
 		ServiceIDs: []int64{key.ServiceID}, FromAt: obj.EndAt, ToAt: obj.EndAt.Add(time.Second),
 	})
 	if err != nil {

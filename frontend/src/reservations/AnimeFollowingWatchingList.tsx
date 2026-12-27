@@ -9,11 +9,12 @@ import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
 import { useAnimeWishlistImportOnOpen } from '../anime/useAnimeWishlistImportOnOpen';
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState } from '../futon';
+import { EmptyState, clearActionNotice } from '../futon';
 import type { AnimeFollowingWatchingListCreateRuleMutation } from './__generated__/AnimeFollowingWatchingListCreateRuleMutation.graphql';
 import type { AnimeFollowingWatchingListQuery } from './__generated__/AnimeFollowingWatchingListQuery.graphql';
 import type { AnimeFollowingWatchingListReserveMutation } from './__generated__/AnimeFollowingWatchingListReserveMutation.graphql';
 import { AnimeCandidateCard } from './AnimeCandidateCard';
+import { useWorkNotice } from './workNotice';
 
 // maxAvatars は、作品ごとに並べるアバターの数。これより多い人は、数だけを出す。
 const maxAvatars = 8;
@@ -94,8 +95,7 @@ export function AnimeFollowingWatchingList() {
       }
     }
   `);
-  const [failed, setFailed] = useState<'rule' | 'reserve' | null>(null);
-  const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
+  const notice = useWorkNotice();
   const [busy, setBusy] = useState<string | null>(null);
 
   const following = data.animeFollowingWatching;
@@ -124,37 +124,36 @@ export function AnimeFollowingWatchingList() {
   }
 
   const onCreateRule = (tid: number) => {
-    setFailed(null);
-    setCreated(null);
+    clearActionNotice();
     setBusy(`rule:${tid}`);
     createRule({
       variables: { tid },
       onCompleted: (response, errors) => {
         setBusy(null);
         if (errors != null && errors.length > 0) {
-          setFailed('rule');
+          notice.failed('rule');
 
           return;
         }
-        setCreated(response.createAnimeFollowingWatchingRule);
+        notice.ruleCreated(response.createAnimeFollowingWatchingRule);
         // ルールの照合で予約ができた放送は、一覧から外れるので読み直す。
         setFetchKey((key) => key + 1);
       },
       onError: () => {
         setBusy(null);
-        setFailed('rule');
+        notice.failed('rule');
       },
     });
   };
   const onReserve = (programId: string) => {
-    setFailed(null);
+    clearActionNotice();
     setBusy(programId);
     reserve({
       variables: { program: programId },
       onCompleted: (_, errors) => {
         setBusy(null);
         if (errors != null && errors.length > 0) {
-          setFailed('reserve');
+          notice.failed('reserve');
 
           return;
         }
@@ -163,7 +162,7 @@ export function AnimeFollowingWatchingList() {
       },
       onError: () => {
         setBusy(null);
-        setFailed('reserve');
+        notice.failed('reserve');
       },
     });
   };
@@ -177,24 +176,6 @@ export function AnimeFollowingWatchingList() {
       {!canEdit && (
         <Alert color="gray" role="note">
           {t('reservations.wishlist.viewerNote')}
-        </Alert>
-      )}
-      {created !== null && (
-        <Alert color="teal" role="status" withCloseButton onClose={() => setCreated(null)}>
-          {t('reservations.wishlist.ruleCreated', { name: created.name })}{' '}
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link {...props} to="/rules/$ruleId" params={{ ruleId: created.id }} />
-            )}
-          >
-            {t('reservations.wishlist.openRule')}
-          </Anchor>
-        </Alert>
-      )}
-      {failed !== null && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(null)}>
-          {t(`reservations.wishlist.error.${failed}`)}
         </Alert>
       )}
       {following.works.length === 0 ? (

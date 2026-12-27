@@ -2,6 +2,7 @@ package epgstationapi_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -209,4 +210,25 @@ func TestSchedules(t *testing.T) {
 	for _, query := range []string{"", "startAt=x&endAt=1", "startAt=" + ms(to) + "&endAt=" + ms(from), "startAt=" + ms(from) + "&endAt=" + ms(from.Add(10*24*time.Hour))} {
 		assert.Equal(t, http.StatusBadRequest, get(t, h.Schedules, "/api/schedules?"+query, nil), query)
 	}
+}
+
+// TestSchedulesUndecided は、終わりが未定の放送中の番組を、番組が始まった後の時間帯でも返すことを確認する。
+func TestSchedulesUndecided(t *testing.T) {
+	t.Parallel()
+
+	h, pool, _ := newHandler(t)
+	exec(t, pool, "UPDATE programs SET end_at = start_at, end_undecided = true WHERE service_id = $1 AND event_id = 100", grService)
+	from := testNow().Add(time.Minute)
+	var schedules []schedule
+	require.Equal(t, http.StatusOK, get(t, h.Schedules, fmt.Sprintf("/api/schedules?startAt=%d&endAt=%d", from.UnixMilli(), from.Add(time.Minute).UnixMilli()), &schedules))
+
+	names := []string{}
+	for _, s := range schedules {
+		if s.Channel.ID == grService {
+			for _, p := range s.Programs {
+				names = append(names, p.Name)
+			}
+		}
+	}
+	assert.Equal(t, []string{newsName}, names)
 }

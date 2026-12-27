@@ -120,7 +120,7 @@ export function useVodTimeline({
   const drains = useStreamsDrains();
   // restartOnDrain は、配信を読み直す通知が届いたときに、今の状態で読み直す。状態は最新の値を読み、通知が届いたときだけ動かす (#2626)。
   const restartOnDrain = useEffectEvent(() => {
-    // エラーで止まっている間は、「やり直す」に任せる。端末に保存した録画は、tenban を通らない。
+    // エラーで止まっている間は、「再試行」に任せる。端末に保存した録画は、tenban を通らない。
     if (convert && !native && !local && error === null) {
       if (!canHandover) {
         restartAt(positionRef.current);

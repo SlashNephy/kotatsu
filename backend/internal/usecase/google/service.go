@@ -52,6 +52,8 @@ const (
 	driveSealPurpose = "kotatsu/google-drive-token/v1"
 	// authorizationTTL は、認可を始めてから戻ってくるまでの時間の上限。
 	authorizationTTL = 10 * time.Minute
+	// defaultTokenTimeout は、トークンの API (作り直し、認可コードの引き換え、取り消し) の 1 回の問い合わせの時間の上限 (付録 A)。
+	defaultTokenTimeout = 15 * time.Second
 	// stateBytes は、state の乱数の長さ。
 	stateBytes = 32
 	// maxClientIDLength と maxClientSecretLength は、管理者が入れるクライアント ID とシークレットの長さの上限。
@@ -111,6 +113,8 @@ type Service struct {
 	admin *DriveTokens
 	// reservedNames は、設定のライブラリの名前。
 	reservedNames []string
+	// tokenTimeout は、トークンの API の 1 回の問い合わせの時間の上限。テストで短くする。
+	tokenTimeout time.Duration
 }
 
 // Options は NewService の設定。
@@ -147,7 +151,7 @@ func NewService(opts *Options) (*Service, error) {
 	return &Service{
 		clock: opts.Clock, recorder: opts.Recorder, appBox: appBox, driveBox: driveBox, http: opts.HTTPClient, logger: opts.Logger,
 		accountsURL: accountsURL, oauthURL: oauthURL, apiURL: apiURL, tokensMu: sync.Mutex{}, tokens: []*DriveTokens{}, admin: nil,
-		reservedNames: slices.Clone(opts.ReservedLibraryNames),
+		reservedNames: slices.Clone(opts.ReservedLibraryNames), tokenTimeout: defaultTokenTimeout,
 	}, nil
 }
 
@@ -418,7 +422,9 @@ func (s *Service) completeDrive(
 	if err != nil {
 		return err
 	}
-	token, err := config.Exchange(s.httpContext(ctx), callback.Code, oauth2.VerifierOption(row.CodeVerifier))
+	exchangeCtx, cancel := s.tokenContext(ctx)
+	defer cancel()
+	token, err := config.Exchange(exchangeCtx, callback.Code, oauth2.VerifierOption(row.CodeVerifier))
 	if err != nil {
 		return fmt.Errorf("failed to exchange the authorization code: %w", tokenError(err))
 	}
@@ -524,7 +530,9 @@ func (s *Service) revoke(ctx context.Context, token string) {
 	if token == "" {
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.oauthURL+"/revoke",
+	requestCtx, cancel := s.tokenContext(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, s.oauthURL+"/revoke",
 		strings.NewReader(url.Values{"token": {token}}.Encode()))
 	if err != nil {
 		s.logger.WarnContext(ctx, "failed to revoke the Google token", slog.Any("error", err))
@@ -567,9 +575,10 @@ func (s *Service) oauthConfig(ctx context.Context, db sqlc.DBTX, redirectURI str
 	}, nil
 }
 
-// httpContext は、oauth2 がトークンの API を呼ぶときに、外部との通信を記録するクライアントを使わせる。
-func (s *Service) httpContext(ctx context.Context) context.Context {
-	return context.WithValue(ctx, oauth2.HTTPClient, s.http)
+// tokenContext は、トークンの API を 1 回呼ぶ context を返す。外部との通信を記録するクライアントを使わせ、tokenTimeout で打ち切る。
+// クライアントは大きなファイルを読むのにも使い、時間切れを付けていないので、ここで付ける。
+func (s *Service) tokenContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, s.http), s.tokenTimeout)
 }
 
 // tokenError は、Google のトークンの API のエラーから、トークンなどの内容を除いて、エラーの種類だけを残す。

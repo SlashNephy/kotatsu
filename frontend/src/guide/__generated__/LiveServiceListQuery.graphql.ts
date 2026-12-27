@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<346d5c804abb5817df53a741026b0ac2>>
- * @relayHash 6128bd274069167a3ebf7676016ab5ef
+ * @generated SignedSource<<13e99dcb8bb2bab633cedb992c33262c>>
+ * @relayHash 1d63023b0a06eac58b092b8b731d515a
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 5a5e32184ace134fe42622dffe1d60fa2798816ff40ed0ea2040a9b597a045d3
+// @relayRequestID 6c5f80262650499f8a6cd4ecc7c1057f9a8bf38a24daaa08105747150362037e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type LiveServiceListQuery$variables = {
@@ -23,6 +23,7 @@ export type LiveServiceListQuery$data = {
   readonly guide: ReadonlyArray<{
     readonly programs: ReadonlyArray<{
       readonly endAt: string;
+      readonly endUndecided: boolean;
       readonly name: string;
       readonly sharedFrom: {
         readonly id: string;
@@ -158,6 +159,13 @@ v8 = {
 v9 = {
   "alias": null,
   "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
+  "storageKey": null
+},
+v10 = {
+  "alias": null,
+  "args": null,
   "concreteType": "Service",
   "kind": "LinkedField",
   "name": "sharedFrom",
@@ -195,7 +203,8 @@ return {
               (v5/*:: as any*/),
               (v7/*:: as any*/),
               (v8/*:: as any*/),
-              (v9/*:: as any*/)
+              (v9/*:: as any*/),
+              (v10/*:: as any*/)
             ],
             "storageKey": null
           }
@@ -234,6 +243,7 @@ return {
               (v7/*:: as any*/),
               (v8/*:: as any*/),
               (v9/*:: as any*/),
+              (v10/*:: as any*/),
               (v4/*:: as any*/)
             ],
             "storageKey": null
@@ -244,7 +254,7 @@ return {
     ]
   },
   "params": {
-    "id": "5a5e32184ace134fe42622dffe1d60fa2798816ff40ed0ea2040a9b597a045d3",
+    "id": "6c5f80262650499f8a6cd4ecc7c1057f9a8bf38a24daaa08105747150362037e",
     "metadata": {},
     "name": "LiveServiceListQuery",
     "operationKind": "query",
@@ -253,6 +263,6 @@ return {
 };
 })();
 
-(node as any).hash = "1b66c430a85ca8206406e3ccb1b51b21";
+(node as any).hash = "76e77c30974bca8cc3dae02e4268cc6a";
 
 export default node;
