@@ -1,5 +1,5 @@
 # テスト用の TS を作るためのイメージ。scripts/generate-test-ts.sh から使う。
-FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=tsduck/tsduck extractVersion=^v(?<version>.+)$ versioning=loose
