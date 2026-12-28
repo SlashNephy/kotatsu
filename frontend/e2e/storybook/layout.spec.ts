@@ -116,7 +116,9 @@ for (const { width, columns } of [
   { width: 800, columns: 3 },
   { width: 1280, columns: 4 },
 ]) {
-  test(`幅 ${width}px のホームで、最近の録画が ${columns} カラム × 2 行に並ぶ`, async ({ page }) => {
+  test(`幅 ${width}px のホームで、最近の録画が ${columns} カラム × 2 行に並ぶ`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.clock.setFixedTime(fixedTime);
     await page.goto(

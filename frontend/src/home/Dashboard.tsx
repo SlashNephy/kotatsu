@@ -430,7 +430,11 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       {data.continueWatching.length > 0 && (
         <Stack gap="xs">
           <CardTitle icon={History}>{t('home.continueWatching')}</CardTitle>
-          <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.continueWatchingGrid}>
+          <SimpleGrid
+            cols={{ base: 2, sm: 3, md: 4 }}
+            spacing="xs"
+            className={classes.continueWatchingGrid}
+          >
             {data.continueWatching.map((item) =>
               item.__typename === 'Recording' ? (
                 <ContinueWatchingCard
