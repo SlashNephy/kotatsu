@@ -88,6 +88,8 @@ type Server struct {
 	Refreshes int
 	// OnRefresh は、トークンの更新の問い合わせを受けたとき、更新する前に呼ぶ。nil なら呼ばない。
 	OnRefresh func()
+	// OnListIDs は、ウォッチリストの作品の ID だけを問い合わされたとき、応答を作る前に、Lock を持ったまま呼ぶ。nil なら呼ばない。
+	OnListIDs func()
 
 	// redirectURIs は、アプリに登録したリダイレクト URI。本物と同じく、登録したものにだけ戻す。
 	redirectURIs []string
@@ -133,7 +135,7 @@ func newServer(clientID, clientSecret string, redirectURIs []string) *Server {
 	return &Server{
 		ClientID: clientID, ClientSecret: clientSecret, Account: "simkl-user", mu: sync.Mutex{}, Scope: "", Items: []*Item{},
 		Activity: "2026-01-01T00:00:00Z", RemovedActivity: "2026-01-01T00:00:00Z", UnknownSeries: []string{}, UnknownEpisodes: []string{},
-		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0, OnRefresh: nil,
+		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0, OnRefresh: nil, OnListIDs: nil,
 		redirectURIs: redirectURIs, now: new(clock.Real).Now, server: nil, codes: map[string]*grant{}, access: map[string]*token{}, refresh: map[string]string{}, sequence: 0,
 	}
 }
@@ -416,6 +418,9 @@ func (s *Server) allItems(w http.ResponseWriter, r *http.Request) {
 	idsOnly := q.Get("extended") == "simkl_ids_only"
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if idsOnly && s.OnListIDs != nil {
+		s.OnListIDs()
+	}
 	shows := []any{}
 	for _, item := range s.Items {
 		if !since.IsZero() && !item.UpdatedAt.After(since) {

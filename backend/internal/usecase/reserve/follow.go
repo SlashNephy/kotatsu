@@ -300,18 +300,22 @@ func later(a, b time.Time) time.Time {
 // 番組の予約は (サービス, EID) で一意なので、残すと EID が再利用されたときに新しい番組を予約できない (#510)。
 // 録画と録画履歴は予約を消しても残る。
 func (f *Follower) removeFinished(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
-	ids, err := sqlc.New(tx).ListFinishedReservations(ctx, now.Add(-f.opts.FinishedGrace))
+	q := sqlc.New(tx)
+	ids, err := q.ListFinishedReservations(ctx, now.Add(-f.opts.FinishedGrace))
 	if err != nil {
 		return 0, fmt.Errorf("failed to list finished reservations: %w", err)
 	}
 	removed := 0
 	for _, reservationID := range ids {
-		err := f.reservations.remove(ctx, tx, followerActor(), reservationID)
+		reservation, err := getForUpdate(ctx, q, reservationID)
 		// 一覧を読んだ後に、ユーザーが先に消していれば飛ばす。
 		if errors.Is(err, domain.ErrReservationNotFound) {
 			continue
 		}
 		if err != nil {
+			return 0, err
+		}
+		if err := f.reservations.remove(ctx, tx, followerActor(), reservation); err != nil {
 			return 0, err
 		}
 		removed++

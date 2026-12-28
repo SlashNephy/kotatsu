@@ -1,20 +1,10 @@
-import {
-  Alert,
-  Button,
-  Code,
-  CopyButton,
-  Image,
-  Loader,
-  PinInput,
-  SimpleGrid,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Button, Code, Loader, PinInput, SimpleGrid, Stack, Text } from '@mantine/core';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { renderSVG } from 'uqr';
+import { TotpSecret } from '../../auth/TotpSecret';
 
+import { CopyField } from '../../futon';
 import { AuthError, authApi, type TOTPEnrollment } from '../../auth/api';
 import { AuthCard } from '../../auth/AuthCard';
 import { afterLoginURL } from '../../auth/returnTo';
@@ -74,13 +64,12 @@ function Enroll() {
             </Code>
           ))}
         </SimpleGrid>
-        <CopyButton value={recoveryCodes.join('\n')}>
-          {({ copied, copy }) => (
-            <Button variant="light" onClick={copy}>
-              {copied ? t('auth.enroll.copied') : t('auth.enroll.copy')}
-            </Button>
-          )}
-        </CopyButton>
+        <CopyField
+          value={recoveryCodes.join('\n')}
+          copyLabel={t('auth.enroll.copy')}
+          copiedLabel={t('auth.enroll.copied')}
+          button={{ variant: 'light' }}
+        />
         <Button onClick={() => window.location.assign(afterLoginURL())}>
           {t('auth.enroll.continue')}
         </Button>
@@ -94,20 +83,7 @@ function Enroll() {
         error === null && <Loader mx="auto" />
       ) : (
         <>
-          <Image
-            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderSVG(enrollment.uri))}`}
-            alt={t('auth.enroll.qr')}
-            w={200}
-            h={200}
-            mx="auto"
-            bg="white"
-            p="xs"
-            radius="md"
-          />
-          <Stack gap={4}>
-            <Text size="sm">{t('auth.enroll.secret')}</Text>
-            <Code block>{enrollment.secret.match(/.{1,4}/g)?.join(' ')}</Code>
-          </Stack>
+          <TotpSecret uri={enrollment.uri} secret={enrollment.secret} />
           <form onSubmit={(event) => void submit(event)}>
             <Stack>
               <Stack gap={4}>

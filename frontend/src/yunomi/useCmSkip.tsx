@@ -172,8 +172,15 @@ export function useCmSkip({
     previousCmAutoSkip.current = cmAutoSkip;
   }, [cmAutoSkip]);
 
+  // move は、利用者の操作で target へ移る。蓋を出している間なら、移った先が映ったところで外すようにする。
+  const move = (target: number): number => {
+    const landed = jumpTo(target);
+    skipper.retarget(landed);
+
+    return landed;
+  };
   const seek = (target: number) => {
-    lastSeek.current = jumpTo(target);
+    lastSeek.current = move(target);
   };
   // 進む向きの相対の移動 (キー、ダブルタップ、15 秒のボタン。#1572) は、行き先を選んだシークではないので、CM を見たい意思と
   // みなさない (#1512)。CM を自動で飛ばす設定で、行き先が CM の中なら、CM の終わりへ飛ぶ。自分でシークして見ていた CM の中で
@@ -211,7 +218,7 @@ export function useCmSkip({
         onClick={() => {
           lastSeek.current = null;
           if (!skipper.skipFrom(currentPosition())) {
-            jumpTo(current.to);
+            move(current.to);
           }
         }}
       >

@@ -4,7 +4,6 @@ import {
   Card,
   Group,
   Loader,
-  NumberInput,
   Stack,
   Switch,
   Text,
@@ -12,10 +11,11 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { createFileRoute, useLocation, useRouter } from '@tanstack/react-router';
-import { History, ListPlus, SearchX } from 'lucide-react';
+import { History, ListPlus, SearchX, Search as SearchIcon } from 'lucide-react';
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { ConditionsFields } from '../conditions/ConditionsFields';
@@ -42,6 +42,8 @@ import {
   useComposing,
   useDocumentTitle,
   useEntryState,
+  CardTitle,
+  LoadMore,
 } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { graphQLErrorDetails, type InvalidKeyword } from '../relay/environment';
@@ -311,13 +313,18 @@ function Search() {
       if (traversal) {
         // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
         request.current++;
+        // 戻る前に検索した条件をもう一度入力したときも、検索し直す。
+        scheduledKey.current = null;
         setLoading(null);
         setError(null);
         if (page !== null && page.key === nextKey) {
           // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
+          // 入力し直して同じ条件に戻ったときも、読んだ続きを残す。
           restoredKey.current = nextKey;
+          scheduledKey.current = nextKey;
         } else if (nextKey === key && hasConditions(nextConditions)) {
           // 条件が変わらないと、条件を見て検索する effect は走らないので、ここで検索し直す。
+          scheduledKey.current = nextKey;
           search();
         }
       }
@@ -430,15 +437,13 @@ function Search() {
                 onChange={(e) => setIncludeArchive(e.currentTarget.checked)}
               />
               {includeArchive && (
-                <NumberInput
+                <DraftNumberInput
                   aria-label={t('search.archiveDays')}
                   size="xs"
                   w={150}
                   leftSection={<History size={14} aria-hidden />}
                   value={archiveDays}
-                  onChange={(value) =>
-                    setArchiveDays(typeof value === 'number' ? value : defaultArchiveDays)
-                  }
+                  onChange={(value) => setArchiveDays(value ?? defaultArchiveDays)}
                   min={1}
                   max={3650}
                   allowDecimal={false}
@@ -457,9 +462,9 @@ function Search() {
               見出しは途中で改行しない。 */}
           <Group justify="space-between" wrap="wrap" gap="xs" mb="xs">
             <Group gap="xs" wrap="nowrap">
-              <Title order={3} size="h5" style={{ whiteSpace: 'nowrap' }}>
+              <CardTitle icon={SearchIcon} nowrap>
                 {t('search.results')}
-              </Title>
+              </CardTitle>
               {loading === 'search' && <Loader size="xs" />}
             </Group>
             {/* 検索しているか、何件見つかったかを、スクリーンリーダーに短く伝える (#2570)。
@@ -551,17 +556,15 @@ function Search() {
             )}
             {/* 前の条件の結果の続きは読まない。読むと、今の条件の失敗が消え、前の条件の結果が今の条件の結果に見える (#2554)。 */}
             {enabled && !stale && page?.next != null && (
-              <Button
-                variant="default"
+              <LoadMore
+                hasMore
                 loading={loading === 'more'}
                 // 新しい検索の最中は、前の検索の続きを読まない。
                 disabled={loading === 'search'}
-                onClick={() =>
+                onLoad={() =>
                   void load(page.key, { ...page.variables, after: page.next }, page.results, 'more')
                 }
-              >
-                {t('search.more')}
-              </Button>
+              />
             )}
           </Stack>
         </Card>

@@ -21,14 +21,15 @@ func lostCommit(ctx context.Context, s *stack) error {
 	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
 		return err
 	}
-	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
-		return err
-	}
+	// プロキシは、選んだポートをすぐに使い始める。プロセスより先に始めて、起動の途中のプロセスに割り当てたポートを使わないようにする。
 	proxy, err := newCommitProxy(ctx, s.logger, s.url, "name: FinishRecording ")
 	if err != nil {
 		return err
 	}
 	defer proxy.close()
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return err
+	}
 	mikan, err := s.startOn(ctx, s.opts.kotatsu, "mikan", proxy.url)
 	if err != nil {
 		return err
@@ -110,9 +111,22 @@ type commitProxy struct {
 
 // newCommitProxy は、dbURL の DB へのプロキシを、空いているポートで始める。
 func newCommitProxy(ctx context.Context, logger *slog.Logger, dbURL, marker string) (*commitProxy, error) {
+	listener, proxied, target, err := listenDatabaseProxy(ctx, dbURL)
+	if err != nil {
+		return nil, err
+	}
+	p := &commitProxy{url: proxied, target: target, marker: []byte(marker), lost: atomic.Bool{}, logger: logger, listener: listener}
+	go p.serve(ctx)
+
+	return p, nil
+}
+
+// listenDatabaseProxy は、dbURL の DB へのプロキシのために、空いているポートで待ち受ける。
+// プロキシを通して DB につなぐ URL と、つなぐ先の DB のアドレスも返す。
+func listenDatabaseProxy(ctx context.Context, dbURL string) (net.Listener, string, string, error) {
 	u, err := url.Parse(dbURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse the database URL: %w", err)
+		return nil, "", "", fmt.Errorf("failed to parse the database URL: %w", err)
 	}
 	target := u.Host
 	if u.Port() == "" {
@@ -120,17 +134,15 @@ func newCommitProxy(ctx context.Context, logger *slog.Logger, dbURL, marker stri
 	}
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("failed to listen for the database proxy: %w", err)
+		return nil, "", "", fmt.Errorf("failed to listen for the database proxy: %w", err)
 	}
-	// プロキシは平文の通信の内容を見て切るので、TLS は使わせない。
+	// プロキシは平文の通信しか読めないので、TLS は使わせない。
 	u.Host = listener.Addr().String()
 	query := u.Query()
 	query.Set("sslmode", "disable")
 	u.RawQuery = query.Encode()
-	p := &commitProxy{url: u.String(), target: target, marker: []byte(marker), lost: atomic.Bool{}, logger: logger, listener: listener}
-	go p.serve(ctx)
 
-	return p, nil
+	return listener, u.String(), target, nil
 }
 
 func (p *commitProxy) close() {

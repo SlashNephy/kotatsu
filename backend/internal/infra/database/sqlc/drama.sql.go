@@ -617,6 +617,17 @@ func (q *Queries) ListTMDBSeries(ctx context.Context, ids []int32) ([]TmdbSeries
 	return items, nil
 }
 
+const lockDramaTitleOverride = `-- name: LockDramaTitleOverride :exec
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.drama_title_override'), hashtext($1::text))
+`
+
+// 作品名 title_key の上書きを変えるのと、照合した結果を書くのを、1 つずつにする。トランザクションの終わりまで持つ。
+// 上書きのない作品名には行がなく、行のロックでは待ち合わせられない。待つ間にコミットされた上書きを読めるよう、読むのとは別の文でロックを取る。
+func (q *Queries) LockDramaTitleOverride(ctx context.Context, titleKey string) error {
+	_, err := q.db.Exec(ctx, lockDramaTitleOverride, titleKey)
+	return err
+}
+
 const pruneProgramDramaMatches = `-- name: PruneProgramDramaMatches :execrows
 DELETE FROM program_drama_matches m
 WHERE m.matched_at < $1

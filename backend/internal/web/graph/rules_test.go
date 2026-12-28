@@ -397,6 +397,101 @@ func TestPreviewRulePages(t *testing.T) {
 	assert.Equal(t, []string{programName(4), programName(5), programName(6), programName(7)}, got)
 }
 
+// TestRuleConnection は、ルールを件数で分けて読むと、作った順に、同じルールを 2 回返さず、読み飛ばしもしないことを確認する。
+// 作った時刻が同じルールがページの境目にまたがる場合も含める。
+func TestRuleConnection(t *testing.T) {
+	t.Parallel()
+
+	const list = `query($first: Int!, $after: String) {
+		ruleConnection(first: $first, after: $after) { edges { cursor node { id } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } }
+	}`
+	type connection struct {
+		RuleConnection struct {
+			Edges []struct {
+				Cursor string `json:"cursor"`
+				Node   struct {
+					ID string `json:"id"`
+				} `json:"node"`
+			} `json:"edges"`
+			PageInfo struct {
+				HasNextPage     bool    `json:"hasNextPage"`
+				HasPreviousPage bool    `json:"hasPreviousPage"`
+				StartCursor     *string `json:"startCursor"`
+				EndCursor       *string `json:"endCursor"`
+			} `json:"pageInfo"`
+		} `json:"ruleConnection"`
+	}
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+
+	var empty connection
+	require.Empty(t, f.query(t, list, map[string]any{varFirst: 1}, &empty))
+	assert.Empty(t, empty.RuleConnection.Edges)
+	assert.False(t, empty.RuleConnection.PageInfo.HasNextPage)
+	assert.Nil(t, empty.RuleConnection.PageInfo.EndCursor)
+
+	services := f.serviceIDs(t)
+	for i := range 5 {
+		// 後ろの 2 件だけ、作った時刻を変える。
+		if i >= 3 {
+			f.clock.Advance(time.Second)
+		}
+		require.Empty(t, f.query(t, createRule, ruleVariables("", testProgramRule(services)), nil))
+	}
+	var listed struct {
+		Rules []struct {
+			ID string `json:"id"`
+		} `json:"rules"`
+	}
+	require.Empty(t, f.query(t, `{ rules { id } }`, nil, &listed))
+	want := make([]string, 0, len(listed.Rules))
+	for _, r := range listed.Rules {
+		want = append(want, r.ID)
+	}
+	require.Len(t, want, 5)
+
+	for _, tt := range []struct {
+		name  string
+		first int
+		pages []int
+	}{
+		{name: "1 件ずつ", first: 1, pages: []int{1, 1, 1, 1, 1}},
+		{name: "最後のページが半端", first: 2, pages: []int{2, 2, 1}},
+		{name: "ちょうど全部", first: 5, pages: []int{5}},
+		{name: "上限の件数", first: 50, pages: []int{5}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, sizes := []string{}, []int{}
+			variables := map[string]any{varFirst: tt.first}
+			for {
+				var page connection
+				require.Empty(t, f.query(t, list, variables, &page))
+				edges, info := page.RuleConnection.Edges, page.RuleConnection.PageInfo
+				require.NotEmpty(t, edges)
+				assert.Equal(t, len(sizes) > 0, info.HasPreviousPage)
+				assert.Equal(t, &edges[0].Cursor, info.StartCursor)
+				assert.Equal(t, &edges[len(edges)-1].Cursor, info.EndCursor)
+				for _, edge := range edges {
+					got = append(got, edge.Node.ID)
+				}
+				sizes = append(sizes, len(edges))
+				if !info.HasNextPage {
+					break
+				}
+				variables["after"] = *info.EndCursor
+			}
+			assert.Equal(t, want, got)
+			assert.Equal(t, tt.pages, sizes)
+		})
+	}
+
+	for _, variables := range []map[string]any{{varFirst: 0}, {varFirst: 51}, {varFirst: 1, "after": "broken"}} {
+		assert.Equal(t, []string{codeBadUserInput}, f.query(t, list, variables, nil), variables)
+	}
+}
+
 // TestBulkRules は、ルールをまとめて有効、無効にし、まとめて消せることと、見つからないルールは飛ばして数えることを確認する (#471)。
 func TestBulkRules(t *testing.T) {
 	t.Parallel()

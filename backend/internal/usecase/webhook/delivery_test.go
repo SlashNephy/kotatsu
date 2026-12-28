@@ -289,6 +289,24 @@ func TestDeliverWorkerRedactsURL(t *testing.T) {
 	assert.Contains(t, err.Error(), server.URL, "the host is kept for debugging")
 }
 
+// TestDeliverWorkerIgnoresTruncatedBody は、受信側が受け付けた後に、応答の本文の途中で接続を切っても、送れたものとすることを確認する。
+// 失敗とみなすと、届いた通知を送り直す。
+func TestDeliverWorkerIgnoresTruncatedBody(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// 本文の長さより短く書くと、サーバーは接続を切る。
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(server.Close)
+	webhookID, _ := f.createWebhook(t, server.URL, domain.WebhookFormatJSON, []domain.NotificationKind{domain.NotificationKindStorageLow}, true)
+
+	require.NoError(t, f.deliver(t, webhookID, f.emit(t, domain.NotificationKindStorageLow, nil)))
+}
+
 // TestDeliverWorkerFailures は、送れなければ再試行に任せ、送る理由がなくなれば取りやめることを確認する。
 func TestDeliverWorkerFailures(t *testing.T) {
 	t.Parallel()

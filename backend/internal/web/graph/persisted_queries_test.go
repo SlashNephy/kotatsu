@@ -131,13 +131,13 @@ func TestPersistedQueriesDuringRollingUpdate(t *testing.T) {
 	oldQueries := map[string]string{
 		"old":             "query OldQuery { viewer { username } }",
 		removedID:         "query OldRemovedQuery { timeZone }",
-		"old-sub":         "subscription OldSubscription { heartbeat }",
+		"old-sub":         "subscription OldSubscription { viewerSettingsChanged }",
 		"old-sub-removed": "subscription OldRemovedSubscription { unreadNotificationCount }",
 	}
 	newQueries := map[string]string{
 		"new":           "query NewQuery { viewer { username role } }",
 		addedID:         "query NewAddedQuery { version { version } }",
-		"new-sub":       "subscription NewSubscription { beat: heartbeat }",
+		"new-sub":       "subscription NewSubscription { version: viewerSettingsChanged }",
 		"new-sub-added": "subscription NewAddedSubscription { playersChanged }",
 	}
 	const (
@@ -159,8 +159,8 @@ func TestPersistedQueriesDuringRollingUpdate(t *testing.T) {
 		{name: "新画面のクエリを、旧 tenban が実行する", tenban: oldTenban, accept: contentTypeJSON, id: "new", wantStatus: http.StatusOK, wantBody: roleBody},
 		{name: "消したフィールドを使う旧画面には、新 tenban が読み込み直しを求める", tenban: newTenban, accept: contentTypeJSON, id: removedID, wantStatus: http.StatusBadRequest, wantBody: clientOutdated},
 		{name: "足したフィールドを使う新画面には、旧 tenban が送り直しを求める", tenban: oldTenban, accept: contentTypeJSON, id: addedID, wantStatus: http.StatusServiceUnavailable, wantBody: serverOutdated},
-		{name: "旧画面の subscription を、新 tenban が流す", tenban: newTenban, accept: eventStream, id: "old-sub", wantStatus: http.StatusOK, wantBody: `"heartbeat":"2026-10-10T12:10:00Z"`},
-		{name: "新画面の subscription を、旧 tenban が流す", tenban: oldTenban, accept: eventStream, id: "new-sub", wantStatus: http.StatusOK, wantBody: `"beat":"2026-10-10T12:10:00Z"`},
+		{name: "旧画面の subscription を、新 tenban が流す", tenban: newTenban, accept: eventStream, id: "old-sub", wantStatus: http.StatusOK, wantBody: `"viewerSettingsChanged":0`},
+		{name: "新画面の subscription を、旧 tenban が流す", tenban: oldTenban, accept: eventStream, id: "new-sub", wantStatus: http.StatusOK, wantBody: `"version":0`},
 		{name: "消したフィールドの subscription には、新 tenban が読み込み直しを求める", tenban: newTenban, accept: eventStream, id: "old-sub-removed", wantStatus: http.StatusBadRequest, wantBody: clientOutdated},
 		{name: "足したフィールドの subscription には、旧 tenban が送り直しを求める", tenban: oldTenban, accept: eventStream, id: "new-sub-added", wantStatus: http.StatusServiceUnavailable, wantBody: serverOutdated},
 		{name: "どの tenban も登録していない ID には、読み込み直しを求める", tenban: newTenban, accept: contentTypeJSON, id: unknownID, wantStatus: http.StatusBadRequest, wantBody: clientOutdated},
@@ -171,7 +171,8 @@ func TestPersistedQueriesDuringRollingUpdate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			f := newFixture(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond})
+			// 変更の通知は、subscription を流す場面でだけ見張る。
+			f := newFixtureWith(t, nil, tt.accept == eventStream && tt.wantStatus == http.StatusOK)
 			oldOwn := register(t, f.pool, oldQueries)
 			newOwn := register(t, f.pool, newQueries)
 			if tt.rollback {

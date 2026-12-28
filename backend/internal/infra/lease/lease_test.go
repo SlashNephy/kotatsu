@@ -474,3 +474,41 @@ func TestElectorStepsDownWhenRenewalStalls(t *testing.T) {
 		})
 	}
 }
+
+// TestElectorAcquiresAfterDatabaseHangs は、リースを取る問い合わせが応答のないまま詰まっても、DB が戻ったらリーダーになることを確認する。
+// 詰まった問い合わせを待ち続けると、リーダーのいない状態が続き、予約を割り当てられない。
+func TestElectorAcquiresAfterDatabaseHangs(t *testing.T) {
+	t.Parallel()
+
+	sw := databasetest.NewSwitch(t, migratedPool(t))
+	// 使い回す接続をプールに作っておく。DB が戻っても、詰まった接続の問い合わせは返らない。
+	require.NoError(t, sw.Pool.Ping(t.Context()))
+	elector, err := lease.NewElector(
+		lease.NewManager(sw.Pool, new(clock.Real), leaseName, id.New(), 2*time.Second), slog.New(slog.DiscardHandler), 300*time.Millisecond,
+	)
+	require.NoError(t, err)
+	sw.Hang()
+	elected := make(chan struct{}, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- elector.Run(ctx, func(ctx context.Context, _ int64) error {
+			elected <- struct{}{}
+			<-ctx.Done()
+
+			return nil
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		assert.NoError(t, <-done)
+	})
+	require.Eventually(t, func() bool { return sw.Hung() > 0 }, 10*time.Second, time.Millisecond)
+
+	sw.Up()
+	select {
+	case <-elected:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the elector did not become the leader after the database came back")
+	}
+}

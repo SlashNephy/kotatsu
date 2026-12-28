@@ -130,6 +130,15 @@ export class CmAutoSkipper {
     this.#hold('black', () => target);
   }
 
+  // retarget は、飛び先が映るのを待っている間に、利用者が target へ移ったときに、待つ先を target に替える。
+  // 替えないと、手前へ移ったときに、移った先のフレームを着いたと数えず、上限の時間まで蓋が残る。
+  retarget(target: number): void {
+    if (this.#waiting !== null) {
+      this.#waiting.target = target;
+      this.#waiting.count = 0;
+    }
+  }
+
   dispose(): void {
     this.#waiting?.cancelTimer();
     this.#waiting = null;

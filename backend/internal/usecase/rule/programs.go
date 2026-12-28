@@ -14,6 +14,8 @@ import (
 // 映像か音声を流すサービス (media_service_types) の番組だけを対象にする。
 // 照合には正規化したカラムを使う。詳細の正規化したカラムがない (カラムを足す前に書いた) 番組だけ、上流の詳細を返す (#530)。
 //
+// 番組ごとに照合して結果をマップに集めるので、順番は決めない。並べ替えると、番組の詳細を含む全部の行を DB が一時ファイルに書く。
+//
 // 結果を読みながら照合するので、sqlc で生成せずに書く。sqlc の :many は全部の行をスライスに読んでから返す (#2226)。
 const listMatchableProgramsSQL = `SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.is_free, p.name, p.name_normalized,
   p.description_normalized, p.extended_normalized,
@@ -21,8 +23,7 @@ const listMatchableProgramsSQL = `SELECT p.service_id, p.event_id, p.start_at, p
   p.genres, p.related_items, p.series_episode, s.channel_type, s.channel
 FROM programs p
 JOIN services s ON s.id = p.service_id
-WHERE p.start_at > $1 AND NOT p.end_undecided AND s.service_type = ANY($2::bigint[])
-ORDER BY p.service_id, p.event_id`
+WHERE p.start_at > $1 AND NOT p.end_undecided AND s.service_type = ANY($2::bigint[])`
 
 // matchableProgram は、ルールの対象になる番組。
 type matchableProgram struct {

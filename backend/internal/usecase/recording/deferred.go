@@ -21,11 +21,13 @@ type sessionCache struct {
 	// settings と pools は、読めなかったら nil。
 	settings *domain.RecordingSettings
 	pools    []sqlc.StoragePool
+	// overtimeUntil は、予定の終わりの後に担当を取ったときの、延長で決まっている録画の終わり。延長していなければ nil。
+	overtimeUntil *time.Time
 }
 
 // loadSessionCache は、予約 reservation の録画設定と、保存先プールの設定を読む。読めなかったものは nil にしておく。
 func (r *Recorder) loadSessionCache(ctx context.Context, reservation *sqlc.GetReservationForRecordingRow) *sessionCache {
-	c := &sessionCache{reservation: *reservation, settings: nil, pools: nil}
+	c := &sessionCache{reservation: *reservation, settings: nil, pools: nil, overtimeUntil: nil}
 	c.refresh(ctx, r, reservation)
 
 	return c
@@ -33,6 +35,8 @@ func (r *Recorder) loadSessionCache(ctx context.Context, reservation *sqlc.GetRe
 
 // refresh は、録画設定と保存先プールの設定を読み直す。読めなければ、前に読めたものを残す。
 func (c *sessionCache) refresh(ctx context.Context, r *Recorder, reservation *sqlc.GetReservationForRecordingRow) {
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
 	c.reservation = *reservation
 	if settings, err := r.settings(ctx, reservation); err == nil {
 		c.settings = settings
@@ -220,7 +224,7 @@ func provisionalRecording(reservation *sqlc.GetReservationForRecordingRow, start
 		StartAt: reservation.StartAt, EndAt: reservation.EndAt, State: domain.RecordingStateRecording, FailureReason: nil, FailureDetail: nil, Protected: false, Drops: 0, Errors: 0, Scrambled: 0,
 		JudgedDrops: 0, ScrambledRatio: nil, ScrambleWarning: false,
 		Gaps: []byte("[]"), StreamStructure: nil, Audios: []byte("[]"), VideoResolution: nil, Genres: []byte("[]"), Extended: []byte("{}"), RuleID: nil, RuleName: nil,
-		ProgramLost: false, BroadcastStartedAt: nil, BroadcastEndedAt: nil, WaitedForBroadcast: false, NotBroadcast: false, AiredEventID: nil,
+		ProgramLost: false, BroadcastStartedAt: nil, BroadcastEndedAt: nil, OvertimeUntil: nil, WaitedForBroadcast: false, NotBroadcast: false, AiredEventID: nil,
 		RecordedFrom: maxTime(startedAt, *reservation.PlannedStartAt), RecordedUntil: nil, CreatedAt: startedAt, UpdatedAt: startedAt,
 	}
 }

@@ -56,7 +56,7 @@ type ViewerEvent {
   liveStreamScrambled: LiveStreamScrambled
 }
 
-extend type Subscription {
+type Subscription {
   """
   dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて購読する (設計書 9.1)。
   HTTP/1.1 では、ブラウザが同じホストに同時に開く接続は 6 本までなので、画面が開く SSE の数を抑える。

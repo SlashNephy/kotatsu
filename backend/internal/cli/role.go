@@ -264,7 +264,8 @@ func runNekonote(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 		return nil
 	}
 
-	if err := deps.Jobs.Start(ctx); err != nil {
+	// River は、Start に渡した context が終わると、実行中のジョブもすぐに取りやめる。終わるのを待てるよう、終了のシグナルを伝えない。
+	if err := deps.Jobs.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("failed to start the River client: %w", err)
 	}
 	<-ctx.Done()
@@ -432,7 +433,7 @@ func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 	recorder := recording.NewRecorder(deps.DB, deps.Clock, tuner, store, settings.RecordingDefaults, location,
 		logger.With(slog.String("component", "recorder")), &recording.RecorderOptions{
 			TuningTime: 0, Tick: 0, RetryInterval: 0, ReleaseAfter: 0,
-			Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), DatabaseTimeout: 0, PersistentErrorRetry: 0,
+			Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), DatabaseTimeout: 0, PersistentErrorRetry: 0, SyncFile: nil,
 		})
 	recordingOptions := mikanWorkerOptions(deps)
 	// 録画できずに手放したら、取らずにいる期限を登録簿に書き、古いバイナリの mikan が担当を任せずに取るようにする (#2200)。
@@ -498,7 +499,7 @@ func runAlongside(ctx context.Context, logger *slog.Logger, main, side func(cont
 // mikanWorkerOptions は、mikan が担当を取る Worker の設定を返す。録画とタイムシフトで同じものを使う。
 func mikanWorkerOptions(deps *Deps) *recording.WorkerOptions {
 	return &recording.WorkerOptions{
-		LeaseTTL: 0, RenewInterval: 0, AcquireInterval: 0, HandoverTimeout: 0, ReleaseCooldown: 0,
+		LeaseTTL: 0, RenewInterval: 0, AcquireInterval: 0, HandoverTimeout: 0, ReleaseCooldown: 0, DatabaseTimeout: 0,
 		// mikan を複数のマシンで動かしても、時計のずれでリースを取り違えないよう、DB の時刻で決める (#526)。
 		DatabaseClock: true,
 		PollOnly:      deps.Config.Database.Pooler, PollInterval: 0,

@@ -108,6 +108,37 @@ func TestRecorderFinishesOnceWhenCommitResponseIsLost(t *testing.T) {
 	}
 }
 
+// TestRecorderCountsDropsOnceWhenResponseIsLost は、閉じたセグメントのドロップを録画に足した応答だけが失われても、
+// やり直した書き込みで二重に足さないことを確認する。
+func TestRecorderCountsDropsOnceWhenResponseIsLost(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("../../../testdata/ts/test.ts")
+	require.NoError(t, err)
+	// 途中のパケットを 200 個抜いて、ドロップを作る。
+	dropped := append(append([]byte{}, data[:188*2000]...), data[188*2200:]...)
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	lossy := databasetest.NewLostResponse(t, f.pool, "name: AddRecordingStats ")
+	stream := newDrainedStream(dropped)
+	recorder, _ := f.newRecorderOn(t, lossy.Pool, stream, nil, nil, slog.New(slog.DiscardHandler))
+	_, done := f.session(t, recorder, reservationID)
+	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
+	stream.wait(t)
+	f.clock.Advance(time.Hour)
+	require.NoError(t, wait(t, done))
+	require.True(t, lossy.Lost())
+
+	got, _ := f.recording(t, reservationID)
+	var segmentDrops int64
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT sum((e->>'drops')::bigint)
+		FROM recording_files rf JOIN recordings r ON r.id = rf.recording_id, jsonb_array_elements(rf.pid_stats) e
+		WHERE r.reservation_id = $1`, reservationID).Scan(&segmentDrops))
+	assert.Positive(t, segmentDrops)
+	assert.Equal(t, segmentDrops, got.drops)
+}
+
 // TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost は、昇格を終えるコミットの直後に接続が切れても、確定した録画ファイルを消さず、
 // 確定していなければ消してやり直せることを確認する (#2968)。
 func TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost(t *testing.T) {

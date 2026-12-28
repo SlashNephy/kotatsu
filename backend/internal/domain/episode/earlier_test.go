@@ -77,6 +77,13 @@ func TestLaterEpisode(t *testing.T) {
 			want:      4,
 		},
 		{
+			// 5 話以降も流すので、4 話を録画済みでも外さない。
+			name:      "複数のエピソードをまとめた放送は外さない",
+			target:    aired("こたつ探偵 #1~#12", 2),
+			opponents: []*episode.Aired{aired("こたつ探偵 #4", -24)},
+			want:      0,
+		},
+		{
 			name:      "話数の読めない放送は外さない",
 			target:    aired("こたつ探偵", 2),
 			opponents: []*episode.Aired{aired("こたつ探偵 #4", -24)},

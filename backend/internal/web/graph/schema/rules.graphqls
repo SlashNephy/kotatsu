@@ -125,6 +125,16 @@ type Rule implements Node {
   group: RuleGroup
 }
 
+type RuleEdge {
+  cursor: String!
+  node: Rule!
+}
+
+type RuleConnection {
+  edges: [RuleEdge!]!
+  pageInfo: PageInfo!
+}
+
 """
 ルールのグループ (設計書 4.2、#1493)。ルールの一覧を分けて並べるための名前だけのもので、照合には関わらない。
 ルールと同じく家族で共有する。1 つのルールは、多くとも 1 つのグループに入る。
@@ -182,6 +192,14 @@ enum RuleWarningKind {
 extend type Query {
   "すべてのルールを、作った順に返す。"
   rules: [Rule!]!
+  """
+  ルールを、作った順に、件数で分けて返す。MCP のツールのように、1 回に受け取れる応答の大きさに限りがあるクライアントが使う (設計書 9.10)。
+  """
+  ruleConnection(
+    "返す件数 (1〜50)"
+    first: Int! = 20
+    after: String
+  ): RuleConnection!
   "ルールのすべてのグループを、一覧で並べる順に返す (#1493)。"
   ruleGroups: [RuleGroup!]!
   "保存する前のルールの、照合を重くする書き方を返す (#904)。ルールのプレビューと同じく、視聴者ロールのユーザーも使える。"

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -100,6 +102,13 @@ type segment struct {
 func (f *fixture) recording(t *testing.T, segments []segment) (uuid.UUID, []string) {
 	t.Helper()
 
+	return f.recordingNamed(t, "", segments)
+}
+
+// recordingNamed は、recording と同じ録画を、ファイルの名前の先頭に prefix を付けて作る。
+func (f *fixture) recordingNamed(t *testing.T, prefix string, segments []segment) (uuid.UUID, []string) {
+	t.Helper()
+
 	recordingID := id.New()
 	now := f.clock.Now()
 	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
@@ -108,7 +117,7 @@ func (f *fixture) recording(t *testing.T, segments []segment) (uuid.UUID, []stri
 	require.NoError(t, err)
 	paths := make([]string, 0, len(segments))
 	for i, seg := range segments {
-		path := filepath.Join("録画", []string{"a.m2ts", "b.m2ts", "c.m2ts"}[i]) + kago.PartSuffix
+		path := filepath.Join("録画", prefix+[]string{"a.m2ts", "b.m2ts", "c.m2ts"}[i]) + kago.PartSuffix
 		require.NoError(t, os.MkdirAll(filepath.Join(f.dir, "録画"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(f.dir, path), seg.data, 0o600))
 		segmentID := id.New()
@@ -166,9 +175,16 @@ func (f *fixture) join(t *testing.T, recordingID uuid.UUID) error {
 func (f *fixture) finalize(t *testing.T, args json.RawMessage) error {
 	t.Helper()
 
+	return f.finalizeLogging(t, slog.DiscardHandler, args)
+}
+
+// finalizeLogging は、ログを handler に書いて、置き換えのジョブを動かす。
+func (f *fixture) finalizeLogging(t *testing.T, handler slog.Handler, args json.RawMessage) error {
+	t.Helper()
+
 	var finalize segjoin.FinalizeArgs
 	require.NoError(t, json.Unmarshal(args, &finalize))
-	worker := segjoin.NewFinalizeWorker(f.pool, f.store, f.inserter, slog.New(slog.DiscardHandler), time.Now)
+	worker := segjoin.NewFinalizeWorker(f.pool, f.store, f.inserter, slog.New(handler), time.Now)
 
 	return worker.Work(t.Context(), &river.Job[segjoin.FinalizeArgs]{JobRow: new(rivertype.JobRow), Args: finalize})
 }
@@ -304,6 +320,32 @@ func TestJoin(t *testing.T) {
 	}
 }
 
+// TestJoinLongName は、録画ファイルの名前が長さの上限いっぱいでも、つなげることを確認する。
+// つないでいる途中のファイルは、録画ファイルの名前に接尾辞を付けるので、そのままではファイルシステムの上限を超える。
+func TestJoinLongName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	half := len(f.original) / ts.PacketSize / 2 * ts.PacketSize
+	// 確定した名前は 250 バイト。.part を付けると、ちょうど上限の 255 バイトになる。
+	recordingID, paths := f.recordingNamed(t, strings.Repeat("あ", 81)+"a", []segment{
+		{data: f.original[:half], start: 0, end: 30 * time.Second},
+		{data: f.original[half:], start: 30 * time.Second, end: 60 * time.Second},
+	})
+
+	require.NoError(t, f.join(t, recordingID))
+	require.Len(t, f.files(t, recordingID), 1)
+	args, ok := f.jobs(t)[segjoin.FinalizeArgs{}.Kind()]
+	require.True(t, ok)
+	require.NoError(t, f.finalize(t, args))
+	joined, err := os.ReadFile(filepath.Join(f.dir, strings.TrimSuffix(paths[0], kago.PartSuffix)))
+	require.NoError(t, err)
+	assert.Equal(t, f.original, joined)
+	entries, err := os.ReadDir(filepath.Join(f.dir, "録画"))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
 func TestEnqueuer(t *testing.T) {
 	t.Parallel()
 
@@ -370,13 +412,17 @@ func TestEnqueuer(t *testing.T) {
 	}
 }
 
-// hookDB は、トランザクションを始める前に hook を呼び、コミットに成功しても commitErr を返す DB。
+// hookDB は、トランザクションを始める前に hook を呼び、最初のコミットに成功しても commitErr を返す DB。
 // 結合の途中で録画が消されたときと、コミットの結果があいまいなときを作るのに使う。
 type hookDB struct {
 	*pgxpool.Pool
 
 	hook      func(ctx context.Context)
 	commitErr error
+	// commitDelay は、commitErr を返してから、実際にコミットするまでの時間。0 なら、コミットしてから返す。
+	commitDelay time.Duration
+	// commitLost は、commitErr を返すときに、コミットせずに取り消すかどうか。
+	commitLost bool
 }
 
 func (db *hookDB) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -388,21 +434,42 @@ func (db *hookDB) Begin(ctx context.Context) (pgx.Tx, error) {
 		return nil, err
 	}
 
-	return &hookTx{Tx: tx, commitErr: db.commitErr}, nil
+	return &hookTx{Tx: tx, db: db}, nil
 }
 
 type hookTx struct {
 	pgx.Tx
 
-	commitErr error
+	db *hookDB
+	// late は、commitDelay の後にコミットするかどうか。その間は、pgx.BeginFunc が呼ぶ Rollback で取り消さない。
+	late bool
 }
 
 func (tx *hookTx) Commit(ctx context.Context) error {
+	commitErr := tx.db.commitErr
+	tx.db.commitErr = nil
+	if commitErr != nil && tx.db.commitLost {
+		return errors.Join(commitErr, tx.Tx.Rollback(ctx))
+	}
+	if commitErr != nil && tx.db.commitDelay > 0 {
+		tx.late = true
+		time.AfterFunc(tx.db.commitDelay, func() { _ = tx.Tx.Commit(context.WithoutCancel(ctx)) })
+
+		return commitErr
+	}
 	if err := tx.Tx.Commit(ctx); err != nil {
 		return err
 	}
 
-	return tx.commitErr
+	return commitErr
+}
+
+func (tx *hookTx) Rollback(ctx context.Context) error {
+	if tx.late {
+		return nil
+	}
+
+	return tx.Tx.Rollback(ctx)
 }
 
 // overlapping は、引き継ぎで重なった 2 つのセグメント。つなぐと、元の TS と同じになる。
@@ -421,20 +488,85 @@ func overlapping(o []byte) []segment {
 func TestJoinKeepsJoinedFileWhenCommitIsAmbiguous(t *testing.T) {
 	t.Parallel()
 
+	tests := []struct {
+		name  string
+		err   error
+		delay time.Duration
+	}{
+		{name: "確定した後に接続が切れた", err: errors.New("connection reset by peer"), delay: 0},
+		{
+			name:  "確定した後に、DB が止まるときのエラーが届いた",
+			err:   &pgconn.PgError{Severity: "FATAL", Code: "57P01", Message: "terminating connection due to administrator command"},
+			delay: 0,
+		},
+		{name: "接続が切れた後に、DB が確定した", err: errors.New("connection reset by peer"), delay: 300 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			db := &hookDB{Pool: f.pool, hook: nil, commitErr: tt.err, commitDelay: tt.delay}
+			worker := segjoin.NewJoinWorker(db, f.store, f.inserter, slog.New(slog.DiscardHandler), window)
+
+			require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
+			assert.FileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			require.NoError(t, f.finalize(t, queued[kindFinalize]))
+			got, err := os.ReadFile(filepath.Join(f.dir, kago.TrimPart(paths[0])))
+			require.NoError(t, err)
+			assert.True(t, bytes.Equal(f.original, got), "the joined file differs from the original stream")
+		})
+	}
+}
+
+// TestJoinRemovesJoinedFileWhenCommitIsLost は、コミットを送った後に接続が切れ、確定していなかったと確認できたら、
+// つないだファイルを消して、やり直せることを確認する。
+func TestJoinRemovesJoinedFileWhenCommitIsLost(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t)
 	recordingID, paths := f.recording(t, overlapping(f.original))
-	db := &hookDB{Pool: f.pool, hook: nil, commitErr: errors.New("connection reset by peer")}
+	db := &hookDB{Pool: f.pool, hook: nil, commitErr: errors.New("connection reset by peer"), commitLost: true}
 	worker := segjoin.NewJoinWorker(db, f.store, f.inserter, slog.New(slog.DiscardHandler), window)
 
-	require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
-	assert.FileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+	require.Error(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
+	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+	assert.NotContains(t, f.jobs(t), kindFinalize)
 
+	require.NoError(t, f.join(t, recordingID))
 	queued := f.jobs(t)
 	require.Contains(t, queued, kindFinalize)
 	require.NoError(t, f.finalize(t, queued[kindFinalize]))
 	got, err := os.ReadFile(filepath.Join(f.dir, kago.TrimPart(paths[0])))
 	require.NoError(t, err)
 	assert.True(t, bytes.Equal(f.original, got), "the joined file differs from the original stream")
+}
+
+// TestJoinRerunWaitsForFinalize は、つないだ結果を確定した後、置き換えのジョブより先に、つなぐジョブがもう一度走っても、
+// つなぐ前のセグメントの名前を確定させず、後の置き換えで録画の後半を失わないことを確認する。
+// 確定した直後にプロセスが落ちたか、確定したかどうかを確認できなかったときに、つなぐジョブがやり直される (設計書 5.4)。
+func TestJoinRerunWaitsForFinalize(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	require.NoError(t, f.join(t, recordingID))
+	queued := f.jobs(t)
+	require.Contains(t, queued, kindFinalize)
+
+	require.NoError(t, f.join(t, recordingID))
+	assert.FileExists(t, filepath.Join(f.dir, paths[0]), "the name must not be settled before the replacement")
+
+	require.NoError(t, f.finalize(t, queued[kindFinalize]))
+	settled := kago.TrimPart(paths[0])
+	assert.Equal(t, []string{fmt.Sprintf("segment %s %d", settled, len(f.original))}, f.files(t, recordingID))
+	got, err := os.ReadFile(filepath.Join(f.dir, settled))
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(f.original, got), "the recording lost the joined file")
 }
 
 // TestJoinCancelsWhenRecordingIsDeleted は、つないでいる間に録画が消されたら、つないだファイルを消して取りやめることを確認する (#514)。
@@ -481,21 +613,180 @@ func TestFinalizeWaitsForUnmountedPool(t *testing.T) {
 func TestFinalizeCleansUpDeletedRecording(t *testing.T) {
 	t.Parallel()
 
+	for name, prefix := range map[string]string{"短い名前": "", "上限を超えるので切り詰める名前": strings.Repeat("あ", 81) + "a"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recordingNamed(t, prefix, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			assert.FileExists(t, filepath.Join(f.dir, segjoin.JoiningPath(paths[0])))
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			// 録画を消すと、DB にある最初のセグメントのファイルだけが消える。
+			_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+			require.NoError(t, err)
+			require.NoError(t, os.Remove(filepath.Join(f.dir, paths[0])))
+
+			require.NoError(t, f.finalize(t, queued[kindFinalize]))
+			for _, path := range append(paths, segjoin.JoiningPath(paths[0])) {
+				assert.NoFileExists(t, filepath.Join(f.dir, path))
+			}
+			assert.NotContains(t, f.jobs(t), kindAnalyze)
+		})
+	}
+}
+
+// TestFinalizeEndsForDeletedRecordingOnDetachedPool は、つないだ後に録画が消されていたら、プールのディレクトリが見えなくても、
+// 待ち続けずに終えることを確認する (設計書 5.4)。
+func TestFinalizeEndsForDeletedRecordingOnDetachedPool(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t)
-	recordingID, paths := f.recording(t, overlapping(f.original))
+	recordingID, _ := f.recording(t, overlapping(f.original))
 	require.NoError(t, f.join(t, recordingID))
 	queued := f.jobs(t)
 	require.Contains(t, queued, kindFinalize)
-	// 録画を消すと、DB にある最初のセグメントのファイルだけが消える。
 	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
 	require.NoError(t, err)
-	require.NoError(t, os.Remove(filepath.Join(f.dir, paths[0])))
+
+	restore := hidePool(t, f.dir)
+	var logs bytes.Buffer
+	err = f.finalizeLogging(t, slog.NewTextHandler(&logs, nil), queued[kindFinalize])
+	restore()
+	require.NoError(t, err)
+	assert.Contains(t, logs.String(), "pool_id="+poolID)
+	assert.NotContains(t, f.jobs(t), kindAnalyze)
+}
+
+// TestFinalizeWithUnconfiguredPool は、つないだ後にプールが設定からなくなったとき、録画が消されていれば、消せるファイルだけを消し、
+// 残したファイルをログに残して終えることを確認する (設計書 5.4)。録画があれば、ファイルを消さずに待つ。
+func TestFinalizeWithUnconfiguredPool(t *testing.T) {
+	t.Parallel()
+
+	const otherPool = "other"
+	tests := []struct {
+		name string
+		// unconfigured は、設定からなくなるプール。最初のセグメントは poolID に、消すセグメントは otherPool にある。
+		unconfigured string
+		deleted      bool
+		wantJoining  bool
+		wantRemoved  bool
+	}{
+		{name: "録画が消され、つないだファイルのプールがない", unconfigured: poolID, deleted: true, wantJoining: true, wantRemoved: false},
+		{name: "録画が消され、消すセグメントのプールがない", unconfigured: otherPool, deleted: true, wantJoining: false, wantRemoved: true},
+		{name: "録画があり、つないだファイルのプールがない", unconfigured: poolID, deleted: false, wantJoining: true, wantRemoved: true},
+		{name: "録画があり、消すセグメントのプールがない", unconfigured: otherPool, deleted: false, wantJoining: true, wantRemoved: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			other := t.TempDir()
+			removed := filepath.Join(other, filepath.Base(paths[1]))
+			require.NoError(t, os.Rename(filepath.Join(f.dir, paths[1]), removed))
+			_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET pool_id = $1, path = $2 WHERE recording_id = $3 AND path = $4",
+				otherPool, filepath.Base(paths[1]), recordingID, paths[1])
+			require.NoError(t, err)
+			mounts := map[string]string{poolID: f.dir, otherPool: other}
+			f.store = kago.New(maps.Clone(mounts), nil).WithDataDir(f.dataRoot)
+			require.NoError(t, f.join(t, recordingID))
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			if tt.deleted {
+				_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+				require.NoError(t, err)
+			}
+			delete(mounts, tt.unconfigured)
+			f.store = kago.New(mounts, nil).WithDataDir(f.dataRoot)
+
+			var logs bytes.Buffer
+			err = f.finalizeLogging(t, slog.NewTextHandler(&logs, nil), queued[kindFinalize])
+			joining := filepath.Join(f.dir, segjoin.JoiningPath(paths[0]))
+			if tt.deleted {
+				require.NoError(t, err)
+				assert.Contains(t, logs.String(), "pool_id="+tt.unconfigured)
+			} else {
+				var snooze *river.JobSnoozeError
+				require.ErrorAs(t, err, &snooze)
+			}
+			for path, want := range map[string]bool{joining: tt.wantJoining, removed: tt.wantRemoved} {
+				if want {
+					assert.FileExists(t, path)
+				} else {
+					assert.NoFileExists(t, path)
+				}
+			}
+			assert.NotContains(t, f.jobs(t), kindAnalyze)
+		})
+	}
+}
+
+// TestFinalizeWaitsForDetachedPool は、つないだ後にディスクが外れ、プールのディレクトリが空かなくなっていれば、置き換えを済ませたとみなさずに、
+// 後でやり直すことを確認する (#3225)。済ませたとみなすと、つなぎ直しても、つないだファイルが録画に入らず、録画の後半を失う。
+func TestFinalizeWaitsForDetachedPool(t *testing.T) {
+	t.Parallel()
+
+	for name, mountPoint := range map[string]bool{emptyMountPoint: true, missingDirectory: false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			detached := filepath.Join(t.TempDir(), "detached")
+			require.NoError(t, os.Rename(f.dir, detached))
+			if mountPoint {
+				require.NoError(t, os.Mkdir(f.dir, 0o755))
+			}
+
+			var snooze *river.JobSnoozeError
+			require.ErrorAs(t, f.finalize(t, queued[kindFinalize]), &snooze)
+
+			// つなぎ直すと、つないだファイルに置き換わる。
+			require.NoError(t, os.RemoveAll(f.dir))
+			require.NoError(t, os.Rename(detached, f.dir))
+			require.NoError(t, f.finalize(t, queued[kindFinalize]))
+			joined, err := os.ReadFile(filepath.Join(f.dir, strings.TrimSuffix(paths[0], kago.PartSuffix)))
+			require.NoError(t, err)
+			assert.Equal(t, f.original, joined)
+			assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
+		})
+	}
+}
+
+// TestFinalizeWaitsForDetachedPoolOfRemovedSegment は、消すセグメントだけが、外れたディスクのプールにあるときも、
+// 消したとみなさずに待つことを確認する。消してプールが空になった後は、やり直しても待たない。
+func TestFinalizeWaitsForDetachedPoolOfRemovedSegment(t *testing.T) {
+	t.Parallel()
+
+	const otherPool = "other"
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	other := t.TempDir()
+	removed := filepath.Join(other, filepath.Base(paths[1]))
+	require.NoError(t, os.Rename(filepath.Join(f.dir, paths[1]), removed))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET pool_id = $1, path = $2 WHERE recording_id = $3 AND path = $4",
+		otherPool, filepath.Base(paths[1]), recordingID, paths[1])
+	require.NoError(t, err)
+	f.store = kago.New(map[string]string{poolID: f.dir, otherPool: other}, nil).WithDataDir(f.dataRoot)
+	require.NoError(t, f.join(t, recordingID))
+	queued := f.jobs(t)
+	require.Contains(t, queued, kindFinalize)
+
+	restore := hidePool(t, other)
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, f.finalize(t, queued[kindFinalize]), &snooze)
+	restore()
+	assert.FileExists(t, removed)
 
 	require.NoError(t, f.finalize(t, queued[kindFinalize]))
-	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]))
-	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
-	assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
-	assert.NotContains(t, f.jobs(t), kindAnalyze)
+	assert.NoFileExists(t, removed)
+	require.NoError(t, f.finalize(t, queued[kindFinalize]), "the pool emptied by the finalization is not treated as detached")
 }
 
 // TestFinalizeWaitsForReaders は、録画ファイルをほかのジョブが読んでいる (録画ごとのロックを持っている) 間は、置き換えずに後でやり直すことを確認する (#1719)。
@@ -831,6 +1122,74 @@ func TestJoinWaitsForUnmountedPoolToSettle(t *testing.T) {
 	require.ErrorAs(t, err, &snooze)
 	assert.FileExists(t, filepath.Join(f.dir, paths[0]))
 	assert.NotContains(t, f.jobs(t), kindThumbnail)
+}
+
+// TestJoinWaitsForUnavailablePool は、分かれたセグメントをつなぐときに、保存先のプールを確認できなければ、取りやめずに待ち、
+// 見えるようになったらつなぐことを確認する。待たないと、3 回のやり直しを数十秒で使い切って破棄され、録画が分かれたまま残る。
+func TestJoinWaitsForUnavailablePool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// hide は、プールのディレクトリ dir を見えなくし、元に戻す関数を返す。nil なら、プールを設定から外す。
+		hide func(t *testing.T, dir string) func()
+	}{
+		{name: "設定にない", hide: nil},
+		{name: missingDirectory, hide: hidePool},
+		{name: emptyMountPoint, hide: func(t *testing.T, dir string) func() {
+			t.Helper()
+			restore := hidePool(t, dir)
+			require.NoError(t, os.Mkdir(dir, 0o755))
+
+			return func() {
+				require.NoError(t, os.Remove(dir))
+				restore()
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			store, restore := kago.New(map[string]string{}, nil), func() {}
+			if tt.hide != nil {
+				store, restore = f.store, tt.hide(t, f.dir)
+			}
+			worker := segjoin.NewJoinWorker(f.pool, store, f.inserter, slog.New(slog.DiscardHandler), window)
+
+			err := worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}})
+			restore()
+			var snooze *river.JobSnoozeError
+			require.ErrorAs(t, err, &snooze)
+			assert.Len(t, f.files(t, recordingID), len(paths))
+
+			require.NoError(t, f.join(t, recordingID))
+			assert.Contains(t, f.jobs(t), kindFinalize)
+			assert.Len(t, f.files(t, recordingID), 1)
+		})
+	}
+}
+
+// TestJoinWaitsForDetachedPoolToSettle は、つなぐものがない録画でも、プールのディレクトリが見えなければ、
+// ファイルがないとみなさずに待ち、見えるようになったら名前を確定させることを確認する。
+func TestJoinWaitsForDetachedPoolToSettle(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original)[:1])
+
+	restore := hidePool(t, f.dir)
+	err := f.join(t, recordingID)
+	restore()
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
+	assert.NotContains(t, f.jobs(t), kindThumbnail)
+
+	require.NoError(t, f.join(t, recordingID))
+	assert.FileExists(t, filepath.Join(f.dir, kago.TrimPart(paths[0])))
+	assert.Contains(t, f.jobs(t), kindThumbnail)
 }
 
 // TestSettleWorkerWhenCommitResponseIsLost は、名前を確定させるコミットの直後に接続が切れても、ファイルと記録のパスが食い違わず、

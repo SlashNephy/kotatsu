@@ -104,3 +104,8 @@ func RecordedBefore(
 ) (bool, *int64) {
 	return recordedBefore(r, source, info, rows)
 }
+
+// ResumesOvertime は、テスト用に resumesOvertime を公開する。
+func ResumesOvertime(row *sqlc.GetRecordingOvertimeRow, now time.Time) bool {
+	return resumesOvertime(row, now)
+}

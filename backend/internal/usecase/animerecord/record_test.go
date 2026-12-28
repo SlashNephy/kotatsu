@@ -905,6 +905,41 @@ func TestRecordSurvivesCancelAfterCreate(t *testing.T) {
 	assert.Equal(t, []string{"E3", "E4"}, records, "the episode recorded before the deadline is not recorded again")
 }
 
+// TestRecordGivesUpWhenCancelledOnLastAttempt は、最後の試行でジョブの期限が来るか、プロセスが止まるときも、送れなかったエピソードを
+// 記録できなかったことにすることを確認する。最後でなければ、送る前のまま残し、再試行に回す。
+func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		last bool
+		want []string
+	}{
+		{name: "最後の試行", last: true, want: []string{annictThirdFailed, annictFourthFailed}},
+		{name: "最後でない試行", last: false, want: []string{annictThirdPending, annictFourthPending}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			job := reportAndTakeJob(t, f)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			err := f.service.Record(ctx, f.pool, job, tt.last)
+
+			if tt.last {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, context.Canceled)
+			}
+			assert.Equal(t, tt.want, pendingRecords(t, f, f.alice.UserID))
+		})
+	}
+}
+
 // TestRecordPicksUpRowsAddedWhileRunning は、ジョブが動いている間に増えたエピソード (照合し直しで結びついたときなど) も、同じジョブで送ることを確認する。
 // 動いている間は、同じ番組と記録先のジョブを重ねて入れないので、送らないと送られないまま残る。
 func TestRecordPicksUpRowsAddedWhileRunning(t *testing.T) {
@@ -990,12 +1025,18 @@ func TestAdvanceWishlist(t *testing.T) {
 		name        string
 		destination string
 		number      *float64
-		want        []string
+		// workID は、記録した作品。見たいリストにあるのは 10 だけ。
+		workID int32
+		want   []string
+		// advanced は、進めたことを、開いている画面に通知するかどうか。
+		advanced bool
 	}{
-		{name: "AniList advances the progress", destination: animerecord.DestinationAniList, number: new(5.0), want: []string{annictUnchanged, "anilist:5"}},
-		{name: "Annict advances only its own entry", destination: animerecord.DestinationAnnict, number: new(5.0), want: []string{"annict:5", aniListUnchanged}},
-		{name: "an episode without a number does not advance", destination: animerecord.DestinationAniList, number: nil, want: []string{annictUnchanged, aniListUnchanged}},
-		{name: "a fractional episode does not advance", destination: animerecord.DestinationAniList, number: new(12.5), want: []string{annictUnchanged, aniListUnchanged}},
+		{name: "AniList advances the progress", destination: animerecord.DestinationAniList, number: new(5.0), workID: 10, want: []string{annictUnchanged, "anilist:5"}, advanced: true},
+		{name: "Annict advances only its own entry", destination: animerecord.DestinationAnnict, number: new(5.0), workID: 10, want: []string{"annict:5", aniListUnchanged}, advanced: true},
+		{name: "an episode without a number does not advance", destination: animerecord.DestinationAniList, number: nil, workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "a fractional episode does not advance", destination: animerecord.DestinationAniList, number: new(12.5), workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "an earlier episode does not advance", destination: animerecord.DestinationAniList, number: new(1.0), workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "a work outside the wishlist is not told", destination: animerecord.DestinationAniList, number: new(5.0), workID: 99, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1008,7 +1049,11 @@ VALUES ($1, $2, 10, 'watching', 'title', 2, now())`, f.alice.UserID, destination
 				require.NoError(t, err)
 			}
 
-			f.service.AdvanceWishlist(t.Context(), f.pool, f.alice.UserID, tt.destination, []int32{10}, tt.number)
+			before := f.wishlistVersion(t)
+
+			f.service.AdvanceWishlist(t.Context(), f.pool, f.alice.UserID, tt.destination, []int32{tt.workID}, tt.number)
+
+			assert.Equal(t, tt.advanced, f.wishlistVersion(t) > before, "the open screens are told only when the progress may have changed")
 
 			rows, err := f.pool.Query(t.Context(), `SELECT destination || ':' || progress FROM anime_wishlist_entries ORDER BY destination DESC`)
 			require.NoError(t, err)

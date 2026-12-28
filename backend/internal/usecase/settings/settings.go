@@ -291,7 +291,7 @@ type Changes struct {
 func Load(ctx context.Context, db sqlc.DBTX) (*System, error) {
 	row, err := sqlc.New(db).GetSystemSettings(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return defaults(), nil
+		return Defaults(), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the system settings: %w", err)
@@ -806,7 +806,8 @@ func resolveRule(stored *ruleDefaultsJSON) *RuleDefaults {
 	return resolved
 }
 
-func defaults() *System {
+// Defaults は、一度も変えていないときの全体の設定を返す。値は設計書 付録 A と DB の既定値に合わせる。
+func Defaults() *System {
 	return &System{
 		Recording:                  domain.DefaultRecordingSettings(),
 		RecordingOverrides:         new(domain.RecordingOverrides),

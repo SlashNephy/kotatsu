@@ -567,7 +567,8 @@ type BackupSettings struct {
 
 // 定期のバックアップの設定を変える (#1926)。省いた項目は変えない。
 type BackupSettingsInput struct {
-	// 暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。
+	// 暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。画面は addBackupRecipient と removeBackupRecipient で
+	// 1 つずつ変えるので、使わない。更新の前から開いている画面のために残す (設計書 11.4)。
 	Recipients []string `json:"recipients,omitempty"`
 	// バックアップする間隔 (1〜720 時間)。
 	IntervalHours *int `json:"intervalHours,omitempty"`
@@ -897,7 +898,7 @@ type DeleteOrphanFilesPayload struct {
 type DeleteReservationPayload struct {
 	// 削除の操作をした予約の ID。
 	ID string `json:"id"`
-	// ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。
+	// ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。
 	Reservation *Reservation `json:"reservation,omitempty"`
 }
 
@@ -2467,6 +2468,11 @@ type ReservationUpdateInput struct {
 	Name    *string    `json:"name,omitempty"`
 }
 
+type RuleConnection struct {
+	Edges    []*RuleEdge `json:"edges"`
+	PageInfo *PageInfo   `json:"pageInfo"`
+}
+
 // ルールを作るときの既定値 (設計書 4.2、#470)。ルールの作成の画面の初期値に使う。
 type RuleDefaults struct {
 	// 同じ番組名を録画済みなら予約しないかどうか (設計書 4.4)。
@@ -2488,6 +2494,11 @@ type RuleDefaultsInput struct {
 	ClearDuplicateWindowDays bool  `json:"clearDuplicateWindowDays"`
 	FollowEventRelay         *bool `json:"followEventRelay,omitempty"`
 	BundleSameEpisodes       *bool `json:"bundleSameEpisodes,omitempty"`
+}
+
+type RuleEdge struct {
+	Cursor string `json:"cursor"`
+	Node   *Rule  `json:"node"`
 }
 
 // ルールのグループ (設計書 4.2、#1493)。ルールの一覧を分けて並べるための名前だけのもので、照合には関わらない。
@@ -2634,7 +2645,7 @@ type SkippedDuplicate struct {
 	Rules []*SkippedRule `json:"rules"`
 	// 外した理由。
 	Reason rule.SkipReason `json:"reason"`
-	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を同じサービスで最後に録った録画の終わり。
+	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を、同じサービスか、同じイベントを流すサービスで最後に録った録画の終わり。
 	// OTHER_BROADCAST では null。
 	LastRecordedAt *time.Time `json:"lastRecordedAt,omitempty"`
 	// RECORDED_EPISODE のときの、同じエピソードを録った録画。ほかの理由では null。

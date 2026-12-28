@@ -230,7 +230,7 @@ func (r *queryResolver) Guide(ctx context.Context, from time.Time, to time.Time,
 		keys = append(keys, serviceRows[i].ID)
 	}
 
-	programs, err := q.ListProgramsInRange(ctx, query.ListProgramsInRangeParams{ServiceIDs: keys, FromAt: from, ToAt: to})
+	programs, err := q.ListProgramsInRange(ctx, query.ListProgramsInRangeParams{ServiceIDs: keys, FromAt: from, ToAt: to, Now: r.clock.Now()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list programs: %w", err)
 	}

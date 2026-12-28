@@ -15,7 +15,7 @@ function Header() {
 
 function renderSettings() {
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <Header />
       <AppIconSettings />
     </MantineProvider>,

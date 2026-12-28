@@ -4,7 +4,7 @@
 
 ## 検証結果
 
-<!-- 実行した検証結果 (mise run //backend:lint、mise run //backend:test、mise run //frontend:check など) -->
+<!-- 実行した検証結果 (mise run check など) -->
 <!-- フロントエンドを変更した場合は、変更の前後のスクリーンショット -->
 
 ## チェックリスト

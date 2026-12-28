@@ -1,6 +1,8 @@
 package sharedfile_test
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -96,4 +98,76 @@ func TestRenameReplacesAnOpenFile(t *testing.T) {
 	old, err := io.ReadAll(reader)
 	require.NoError(t, err)
 	assert.Equal(t, "old", string(old))
+}
+
+// TestReadDuringReplaceAndRemove は、ほかの処理がファイルを置き換えたり消したりしている間に読んでも、内容を読めるか、
+// os.ErrNotExist になることを確認する。Windows では、消えかけのファイルを開くと、アクセスを拒否されたエラーになる。
+func TestReadDuringReplaceAndRemove(t *testing.T) {
+	t.Parallel()
+
+	reads := map[string]func(path string) ([]byte, error){
+		"Open": func(path string) ([]byte, error) {
+			file, err := sharedfile.Open(path)
+			if err != nil {
+				return nil, err
+			}
+			defer file.Close()
+
+			return io.ReadAll(file)
+		},
+		"ReadFile": sharedfile.ReadFile,
+	}
+	for name, read := range reads {
+		for _, remove := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/remove=%t", name, remove), func(t *testing.T) {
+				t.Parallel()
+
+				dir := t.TempDir()
+				path := filepath.Join(dir, "index")
+				require.NoError(t, os.WriteFile(path, []byte("content"), 0o600))
+				var rewriteErr error
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					rewriteErr = rewrite(path, remove, 500)
+				}()
+				// 途中で失敗しても、書き終えてから、dir を消させる。
+				t.Cleanup(func() { <-done })
+				for {
+					select {
+					case <-done:
+						require.NoError(t, rewriteErr)
+
+						return
+					default:
+					}
+					data, err := read(path)
+					if remove && errors.Is(err, os.ErrNotExist) {
+						continue
+					}
+					require.NoError(t, err)
+					require.Equal(t, "content", string(data))
+				}
+			})
+		}
+	}
+}
+
+// rewrite は、path のファイルを times 回置き換える。remove なら、置き換える前に、前のファイルを消す。
+func rewrite(path string, remove bool, times int) error {
+	for range times {
+		if remove {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(path+".tmp", []byte("content"), 0o600); err != nil {
+			return err
+		}
+		if err := sharedfile.Rename(path+".tmp", path); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

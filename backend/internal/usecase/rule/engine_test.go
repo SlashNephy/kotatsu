@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -349,6 +350,93 @@ func TestEngineDoesNotRecreateDisabledReservations(t *testing.T) {
 	assert.Empty(t, f.reserved(t))
 }
 
+// TestEngineDoesNotRecreateDeletedManualReservations は、ルールにも一致する手動予約をユーザーが消したら、無効にしたルール予約に戻し、
+// 次の照合で予約し直さないことを確認する。
+func TestEngineDoesNotRecreateDeletedManualReservations(t *testing.T) {
+	t.Parallel()
+
+	for name, ruleFirst := range map[string]bool{"ルール予約を手動で予約し直した": true, "手動で予約した後にルールを作った": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t)
+			reserveProgram := func() {
+				_, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, &reserve.ProgramInput{
+					ServiceID: serviceID(), EventID: 5, FollowEventRelay: false, Overrides: &domain.RecordingOverrides{EndMarginSeconds: new(120)},
+				})
+				require.NoError(t, err)
+			}
+			if !ruleFirst {
+				reserveProgram()
+			}
+			r := f.createRule(t, `テスト番組 5$`, nil)
+			f.run(t)
+			if ruleFirst {
+				reserveProgram()
+			}
+
+			require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, f.reservationOf(t, 5).ID))
+			assert.Zero(t, f.run(t).Created)
+			got := f.reservationOf(t, 5)
+			assert.False(t, got.Enabled)
+			assert.Equal(t, domain.ReservationKindRule, got.Kind)
+			assert.Equal(t, new(domain.RecordingOverrides), got.Overrides)
+
+			// ルールを消すと、無効にした予約も消える。
+			require.NoError(t, f.rules.Delete(t.Context(), f.pool, f.user, r.ID))
+			assert.Equal(t, 1, f.run(t).Deleted)
+			assert.Empty(t, f.reserved(t))
+		})
+	}
+}
+
+// TestEngineKeepsReservationsPromotedWhileMatching は、照合がルール予約を消す前に、ユーザーが手動で予約し直したら、
+// 手動予約を消さないことを確認する。
+func TestEngineKeepsReservationsPromotedWhileMatching(t *testing.T) {
+	t.Parallel()
+
+	f := newEngineFixture(t)
+	r := f.createRule(t, `テスト番組 5$`, nil)
+	f.run(t)
+	_, err := f.rules.Update(t.Context(), f.pool, f.user, r.ID, unmatchedInput(r))
+	require.NoError(t, err)
+
+	// 手動の予約を確定する前に照合を始め、消そうとして行のロックを待つところまで進めてから確定する。
+	tx, err := f.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, _, err = f.reservations.CreateProgram(t.Context(), tx, f.user, &reserve.ProgramInput{
+		ServiceID: serviceID(), EventID: 5, FollowEventRelay: false, Overrides: nil,
+	})
+	require.NoError(t, err)
+	type outcome struct {
+		result *rule.Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := f.engine.Run(t.Context())
+		done <- outcome{result: result, err: err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := f.pool.QueryRow(t.Context(),
+			"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')").Scan(&waiting)
+
+		return err == nil && waiting
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(t.Context()))
+
+	got := <-done
+	require.NoError(t, got.err)
+	assert.Zero(t, got.result.Deleted)
+	assert.Equal(t, map[int64]bool{5: true}, f.reserved(t))
+
+	// ルールにはもう一致しないので、ユーザーが消したら、無効にしたルール予約に戻さずに消す。
+	require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, f.reservationOf(t, 5).ID))
+	assert.Empty(t, f.reserved(t))
+}
+
 func TestEngineIgnoresProgramsWithUndecidedEnd(t *testing.T) {
 	t.Parallel()
 
@@ -464,6 +552,111 @@ func TestEnginePicksOneOfSharedEvents(t *testing.T) {
 	serviceIDs, err = pgx.CollectRows(rows, pgx.RowTo[int64])
 	require.NoError(t, err)
 	assert.Equal(t, []int64{serviceID()}, serviceIDs)
+}
+
+// TestEngineAvoidsDuplicatesOfSharedEvents は、録画済みの番組の再放送を、同じイベントを流すサブチャンネルで録り直さないことと、
+// 「重複でスキップ」の一覧に、同じ放送を 1 回だけ、録画済みの理由で載せることを確認する。
+func TestEngineAvoidsDuplicatesOfSharedEvents(t *testing.T) {
+	t.Parallel()
+
+	const avoiding, plain = "avoiding", "plain"
+	type ruleSpec struct {
+		name     string
+		avoid    bool
+		services []int64
+	}
+	mainID, subID := serviceID(), faketuner.ServiceItemID(grNetworkID, subServiceID)
+	both := []int64{mainID, subID}
+	tests := []struct {
+		name string
+		// recordedOn は、同じ番組名を録画済みのサービス。0 なら、録画していない。
+		recordedOn int64
+		rules      []ruleSpec
+		// wantReserved は、予約するサービスと、予約に結び付くルール。
+		wantReserved map[int64][]string
+		// wantSkipped は、一覧に載せるサービスと、外したルール。
+		wantSkipped map[int64][]string
+	}{
+		{
+			name: "録画していなければ、メインチャンネルで予約する", recordedOn: 0,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: both}},
+			wantReserved: map[int64][]string{mainID: {avoiding}}, wantSkipped: map[int64][]string{},
+		},
+		{
+			name: "メインチャンネルで録画済みなら、サブチャンネルでも予約しない", recordedOn: mainID,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: both}},
+			wantReserved: map[int64][]string{}, wantSkipped: map[int64][]string{mainID: {avoiding}},
+		},
+		{
+			name: "サブチャンネルで録画済みなら、メインチャンネルでも予約しない", recordedOn: subID,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: both}},
+			wantReserved: map[int64][]string{}, wantSkipped: map[int64][]string{mainID: {avoiding}},
+		},
+		{
+			name: "サブチャンネルだけのルールも、メインチャンネルの録画を見る", recordedOn: mainID,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: []int64{subID}}},
+			wantReserved: map[int64][]string{}, wantSkipped: map[int64][]string{subID: {avoiding}},
+		},
+		{
+			name: "重複の回避をしないルールがサブチャンネルに一致すれば、そのルールだけで予約する", recordedOn: mainID,
+			rules: []ruleSpec{
+				{name: avoiding, avoid: true, services: both},
+				{name: plain, avoid: false, services: []int64{subID}},
+			},
+			wantReserved: map[int64][]string{subID: {plain}}, wantSkipped: map[int64][]string{mainID: {avoiding}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t, sharedEvent(grServiceID, subServiceID), sharedEvent(subServiceID, grServiceID))
+			recordedEnd := testNow().Add(-47 * time.Hour)
+			if tt.recordedOn != 0 {
+				_, err := f.pool.Exec(t.Context(),
+					"INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $6)",
+					id.New(), tt.recordedOn, rule.TitleKey(sharedEventName), sharedEventName, testNow().Add(-48*time.Hour), recordedEnd)
+				require.NoError(t, err)
+			}
+			for _, r := range tt.rules {
+				f.createRule(t, sharedEventName, func(in *rule.Input) {
+					in.Name = r.name
+					in.AvoidDuplicates = r.avoid
+					in.Conditions.ServiceIDs = r.services
+				})
+			}
+			f.run(t)
+
+			rows, err := f.pool.Query(t.Context(), `SELECT r.service_id, array_agg(u.name ORDER BY u.name) AS rules
+				FROM reservations r JOIN reservation_rules l ON l.reservation_id = r.id JOIN rules u ON u.id = l.rule_id GROUP BY r.service_id`)
+			require.NoError(t, err)
+			reserved := map[int64][]string{}
+			var (
+				service int64
+				names   []string
+			)
+			_, err = pgx.ForEachRow(rows, []any{&service, &names}, func() error {
+				reserved[service] = slices.Clone(names)
+
+				return nil
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantReserved, reserved)
+
+			skipped, err := rule.FindSkippedDuplicates(t.Context(), f.pool, f.clock, time.UTC)
+			require.NoError(t, err)
+			got := map[int64][]string{}
+			for _, s := range skipped {
+				assert.Equal(t, rule.SkipReasonDuplicateTitle, s.Reason)
+				require.NotNil(t, s.LastRecordedAt)
+				assert.WithinDuration(t, recordedEnd, *s.LastRecordedAt, time.Second)
+				for _, r := range s.Rules {
+					got[s.ServiceID] = append(got[s.ServiceID], r.Name)
+				}
+			}
+			assert.Equal(t, tt.wantSkipped, got)
+		})
+	}
 }
 
 // TestEngineMatchesProgramsInParallel は、番組を並べて照合しても (#878)、どの番組も落とさず、一致したルールをすべて残すことを確認する。

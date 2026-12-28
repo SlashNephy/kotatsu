@@ -243,7 +243,12 @@ export function keywordErrorsOf(
 // 内容のないキーワードの行と、曜日のない時間帯の行は、編集の途中とみなして送らない。
 export function toConditionsInput(form: ConditionsForm) {
   const keywords = (rows: KeywordRow[]) =>
-    rows.filter(sentKeywordRow).map((row) => ({ ...row, text: row.text.trim() }));
+    rows.filter(sentKeywordRow).map((row) => ({
+      ...row,
+      text: row.text.trim(),
+      // 選んだ順で違う入力にならないよう、読むとき (copyKeyword) と同じ順に並べる。
+      fields: keywordFields.filter((field) => row.fields.includes(field)),
+    }));
 
   return {
     keywords: keywords(form.keywords),
@@ -296,5 +301,16 @@ export function hasConditions(form: ConditionsForm): boolean {
     c.freeOnly ||
     c.marks.length > 0 ||
     c.excludeMarks.length > 0
+  );
+}
+
+// durationsReversed は、番組の長さの範囲で、最低が最大を超えているかどうかを返す。tenban も同じ条件で拒む。
+export function durationsReversed(
+  c: Pick<ConditionsForm, 'minDurationSeconds' | 'maxDurationSeconds'>,
+): boolean {
+  return (
+    c.minDurationSeconds !== null &&
+    c.maxDurationSeconds !== null &&
+    c.minDurationSeconds > c.maxDurationSeconds
   );
 }

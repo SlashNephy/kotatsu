@@ -195,10 +195,10 @@ func TestConnectDrive(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, connected)
 
-	// 接続し直したら、前のリフレッシュトークンを取り消す。外すと、今のリフレッシュトークンを Google で取り消す。
-	assert.Len(t, f.fake.Revoked(), 1)
+	// 外すと、今のリフレッシュトークンを Google で取り消す。
+	assert.Empty(t, f.fake.Revoked())
 	require.NoError(t, f.service.DisconnectDrive(t.Context(), f.pool, audit.User(f.admin.UserID)))
-	assert.Len(t, f.fake.Revoked(), 2)
+	assert.Len(t, f.fake.Revoked(), 1)
 	_, err = f.service.Drive(t.Context(), f.pool)
 	require.ErrorIs(t, err, google.ErrNotConnected)
 	require.ErrorIs(t, f.service.DisconnectDrive(t.Context(), f.pool, audit.User(f.admin.UserID)), google.ErrNotConnected)
@@ -391,6 +391,44 @@ func TestLogSecrets(t *testing.T) {
 			}
 			assert.NotNil(t, secrets)
 			assert.ElementsMatch(t, want, secrets)
+		})
+	}
+}
+
+// TestReconnectDrive は、Google Drive を接続したまま接続し直しても、新しい接続で Drive を読めることを確認する。
+// 前のリフレッシュトークンは、別のアカウントで接続し直したときだけ取り消す。
+func TestReconnectDrive(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// account は、接続し直すときに選ぶアカウント。
+		account     string
+		wantRevoked int
+	}{
+		{name: "same account", account: "admin@example.com", wantRevoked: 0},
+		{name: "another account", account: "another@example.com", wantRevoked: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.registerApp(t)
+			_, err := f.complete(t, f.admin, f.authorize(t))
+			require.NoError(t, err)
+			f.fake.Account = tt.account
+			_, err = f.complete(t, f.admin, f.authorize(t))
+			require.NoError(t, err)
+
+			assert.Len(t, f.fake.Revoked(), tt.wantRevoked)
+			tokens := f.service.DriveTokens(f.pool)
+			_, err = f.service.DriveClient(tokens).Get(t.Context(), "a")
+			require.NoError(t, err)
+			drive, err := f.service.Drive(t.Context(), f.pool)
+			require.NoError(t, err)
+			assert.Equal(t, tt.account, drive.AccountName)
+			assert.Nil(t, drive.RevokedAt)
 		})
 	}
 }

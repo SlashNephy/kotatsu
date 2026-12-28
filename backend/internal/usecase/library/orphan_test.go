@@ -2,10 +2,10 @@ package library_test
 
 import (
 	"encoding/json"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -18,7 +18,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
-	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 )
@@ -103,6 +102,61 @@ func TestFindOrphans(t *testing.T) {
 		{pool: kago.DataPoolID, path: orphanSegmentDir, segmentDir: true},
 		{pool: kago.DataPoolID, path: "main/古い録画.m2ts.kotatsu/index", segmentDir: false},
 	}, f.orphans(t))
+}
+
+// TestFindOrphansLeftByFinalization は、つないだ後に消された録画のファイルが、置き換えのジョブが終わった後もプールに残っていれば、
+// DB にないファイルとして返すことを確認する。プールが見えない間にジョブが終わると、ファイルが残る (設計書 5.4)。
+func TestFindOrphansLeftByFinalization(t *testing.T) {
+	t.Parallel()
+
+	f := orphanFixture(t)
+	left := []orphan{
+		{pool: poolID, path: recordingName + ".m2ts.joining", segmentDir: false},
+		{pool: poolID, path: removedByJoin, segmentDir: false},
+	}
+	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings")
+	require.NoError(t, err)
+	assert.NotContains(t, f.orphans(t), left[1], "the job still uses the file")
+
+	_, err = f.pool.Exec(t.Context(), "UPDATE river_job SET state = 'completed', finalized_at = now() WHERE kind = $1", new(segjoin.FinalizeArgs).Kind())
+	require.NoError(t, err)
+	assert.Subset(t, f.orphans(t), left)
+}
+
+// TestFindOrphansKeepsJoiningFileWithLongName は、名前の長い録画をつないでいる途中のファイルを、DB にないファイルとしないことを確認する。
+// 長い名前は切り詰めて接尾辞を付けるので、接尾辞を外しても録画ファイルの名前に戻らない。
+func TestFindOrphansKeepsJoiningFileWithLongName(t *testing.T) {
+	t.Parallel()
+
+	const extension = ".m2ts" + kago.PartSuffix
+	tests := []struct {
+		name string
+		// base は、録画ファイルの名前の拡張子より前。found は、つないでいる途中のファイルの、走査で見つかる名前を返す。
+		base  string
+		found func(joining string) string
+	}{
+		{name: "DB の名前から求めた名前", base: strings.Repeat("あ", 81) + "a", found: func(joining string) string { return joining }},
+		{name: "大文字と小文字だけ違う同じファイル", base: strings.Repeat("a", 244), found: strings.ToUpper},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := orphanFixture(t)
+			recorded := tt.base + extension
+			_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $1 WHERE path = $2", recorded, recordingName+".m2ts")
+			require.NoError(t, err)
+			joining := segjoin.JoiningPath(recorded)
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, joining), []byte("data"), 0o600))
+			found := tt.found(joining)
+			if _, err := os.Stat(filepath.Join(f.dir, found)); err != nil {
+				require.NoError(t, os.Link(filepath.Join(f.dir, joining), filepath.Join(f.dir, found)))
+			}
+			f.clock.Advance(2 * time.Hour)
+
+			assert.NotContains(t, f.orphans(t), orphan{pool: poolID, path: found, segmentDir: false})
+		})
+	}
 }
 
 // TestFindOrphansSameFileWithAnotherName は、DB のパスと、走査して見つけた名前が、大文字と小文字や Unicode の正規化だけ違っていても、
@@ -199,13 +253,7 @@ func TestFindOrphansCaptures(t *testing.T) {
 	t.Parallel()
 
 	f := orphanFixture(t)
-	captures := capture.New(kago.New(nil, nil).WithDataDir(f.dataRoot), f.clock, slog.New(slog.DiscardHandler), 0)
-	saved, err := captures.Save(t.Context(), f.pool, f.userID, &capture.Upload{
-		ServiceName: "こたつテスト1", ProgramName: nil, Caption: nil, RecordingID: nil, Position: nil,
-		BroadcastAt: f.clock.Now(), TakenAt: f.clock.Now(), Image: []byte("\x89PNG\r\n\x1a\nimage"),
-	})
-	require.NoError(t, err)
-	kept := kago.CaptureLocation(f.userID, saved.ID)
+	kept := f.saveCapture(t, f.dataRoot)
 	// 記録する前に止まった画像のように、行のない画像を置く。
 	stray := kago.CaptureLocation(f.userID, id.New())
 	require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, stray.Path), []byte("\x89PNG\r\n\x1a\nstray"), 0o600))

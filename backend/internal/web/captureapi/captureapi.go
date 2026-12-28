@@ -6,6 +6,7 @@
 package captureapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"time"
 	"uuid"
 
@@ -22,6 +24,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
@@ -32,6 +35,11 @@ const (
 	// MetadataPart と ImagePart は、受け取る multipart の部分の名前。MetadataPart は撮った場面の情報の JSON、ImagePart は PNG の画像。
 	MetadataPart = "metadata"
 	ImagePart    = "image"
+	// MaxConcurrentUploads は、1 人のユーザーのキャプチャを、同時に読み込む数の上限。超えた分は、空くまで待たせる。
+	MaxConcurrentUploads = 4
+	// UploadTimeout は、キャプチャの本文を読み終えるまでの時間の上限。枠が空くのを待つ時間の上限にも使う。
+	// 上限の 20 MiB の画像でも、1.4 Mbps の回線で送り終えられる長さにする。
+	UploadTimeout = 2 * time.Minute
 	// maxMetadataBytes は、撮った場面の情報の JSON の大きさの上限。字幕の文の上限 (64 KiB) に余裕を足したもの。
 	maxMetadataBytes = 128 << 10
 	// multipartOverhead は、multipart の区切りと見出しに見込む大きさ。リクエスト全体の上限に足す。
@@ -73,6 +81,7 @@ type UploadResponse struct {
 type UploadHandler struct {
 	db       *pgxpool.Pool
 	captures *capture.Captures
+	slots    *uploadSlots
 	logger   *slog.Logger
 }
 
@@ -80,7 +89,7 @@ var _ http.Handler = new(UploadHandler)
 
 // NewUploadHandler は UploadHandler を返す。
 func NewUploadHandler(db *pgxpool.Pool, captures *capture.Captures, logger *slog.Logger) *UploadHandler {
-	return &UploadHandler{db: db, captures: captures, logger: logger}
+	return &UploadHandler{db: db, captures: captures, slots: newUploadSlots(), logger: logger}
 }
 
 func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +104,39 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	waitCtx, cancel := context.WithTimeout(r.Context(), UploadTimeout)
+	release, err := h.slots.acquire(waitCtx, principal.UserID)
+	cancel()
+	if err != nil {
+		// 待っている間にリクエストが取りやめになったなら、答える相手がいない。
+		if r.Context().Err() == nil {
+			http.Error(w, "too many captures are being uploaded; try again later", http.StatusTooManyRequests)
+		}
+
+		return
+	}
+	defer release()
+	// 本文を送るのを途中で止められても、枠とメモリを使い続けないよう、読み終える期限を付ける。
+	// 期限は接続に付け、OS の時刻で切れるので、渡された時計は使わない。
+	controller := http.NewResponseController(w)
+	if err := controller.SetReadDeadline(clock.Real{}.Now().Add(UploadTimeout)); err != nil {
+		h.logger.WarnContext(r.Context(), "failed to set the read deadline of the capture upload", slog.Any("error", err))
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, int64(h.captures.MaxImageBytes()+maxMetadataBytes+multipartOverhead))
 	upload, err := h.readUpload(r)
+	// 期限を残すと、本文を読み終えた後の保存の途中でも、期限が来たときにリクエストが取りやめになる。
+	// 読めなかったときは残す。ハンドラーが返った後に、サーバーが本文の残りを読むのを、期限で打ち切るためである。
+	if err == nil {
+		if err := controller.SetReadDeadline(time.Time{}); err != nil {
+			h.logger.WarnContext(r.Context(), "failed to clear the read deadline of the capture upload", slog.Any("error", err))
+		}
+	}
 	var tooLarge *http.MaxBytesError
 	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		http.Error(w, "timed out reading the request", http.StatusRequestTimeout)
+
+		return
 	case errors.As(err, &tooLarge):
 		http.Error(w, "the request is too large", http.StatusRequestEntityTooLarge)
 
@@ -169,6 +207,10 @@ func (h *UploadHandler) readUpload(r *http.Request) (*capture.Upload, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	// multipart の終わりの後に残した本文も、期限のあるうちに読み終える。残すと、期限を外した後に、サーバーが読み終えるのを待ち続ける。
+	if _, err := io.Copy(io.Discard, r.Body); err != nil {
+		return nil, fmt.Errorf("failed to read the body: %w", err)
 	}
 	if metadata == nil {
 		return nil, errMissingMetadata

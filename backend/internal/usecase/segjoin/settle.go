@@ -222,6 +222,10 @@ func (s *Settlement) settle(ctx context.Context, tx pgx.Tx, logger *slog.Logger,
 		}
 		to, err := s.store.Settle(file.PoolID, file.Path)
 		if errors.Is(err, os.ErrNotExist) {
+			// プールのディレクトリごと見えないだけなら、飛ばさずに、マウントされるのを待つ。
+			if err := s.store.CheckMounted(file.PoolID); err != nil {
+				return err
+			}
 			adopted, err := s.adopt(ctx, q, logger, file)
 			if err != nil {
 				return err

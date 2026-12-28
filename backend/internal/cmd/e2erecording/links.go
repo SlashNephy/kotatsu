@@ -51,7 +51,7 @@ func timeReservationLinks(ctx context.Context, s *stack) error {
 	clk := clock.Real{}
 	reservations := reserve.NewReservations(clk, audit.NewRecorder(clk))
 	program, _, err := reservations.CreateProgram(ctx, s.pool, audit.System("e2e"), &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: linkedEventID, FollowEventRelay: false, Overrides: nil,
+		ServiceID: serviceID, EventID: linkedEventID, FollowEventRelay: false, Overrides: nil, EnableExisting: false,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to reserve the program: %w", err)

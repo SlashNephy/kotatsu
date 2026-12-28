@@ -10,16 +10,17 @@ import {
   Switch,
   Text,
   TextInput,
-  Title,
+  Menu,
 } from '@mantine/core';
+import { Trash2, SlidersHorizontal } from 'lucide-react';
+import { CardTitle, MoreMenu } from '../futon';
 import { useNavigate } from '@tanstack/react-router';
-import { Save, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
 import { ConditionsFields, type ServiceOption } from '../conditions/ConditionsFields';
-import { hasConditions } from '../conditions/form';
+import { durationsReversed, hasConditions } from '../conditions/form';
 import { graphQLErrorDetails } from '../relay/environment';
 import classes from '../rules/RuleEditor.module.css';
 import { RulePreview } from '../rules/RulePreview';
@@ -117,7 +118,15 @@ function sameWatchRule(a: WatchRuleForm, b: WatchRuleForm) {
 export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { form, outdated, set: setFields, reload } = useSyncedForm(initial, sameWatchRule);
+  const {
+    form,
+    outdated,
+    dirty,
+    set: setFields,
+    markSent,
+    forgetSent,
+    reload,
+  } = useSyncedForm(initial, sameWatchRule);
   const [result, setResult] = useState<'saved' | 'error' | 'limit' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [create, creating] = useMutation<WatchRuleEditorCreateMutation>(graphql`
@@ -141,6 +150,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
   `);
   const input = toWatchRuleInput(form);
   const conditionsGiven = hasConditions(form);
+  const invalid = durationsReversed(form);
   const set = (patch: Partial<WatchRuleForm>) => {
     setResult(null);
     setFields(patch);
@@ -153,7 +163,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (input.name === '' || !conditionsGiven || creating || updating) {
+    if (input.name === '' || !conditionsGiven || invalid || creating || updating) {
       return;
     }
     setResult(null);
@@ -174,10 +184,19 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
         onError,
       });
     } else {
+      markSent();
       update({
         variables: { id: watchRuleId, input },
-        onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
-        onError,
+        onCompleted: (_response, errors) => {
+          if (failed(errors)) {
+            forgetSent();
+          }
+          setResult(failed(errors) ? 'error' : 'saved');
+        },
+        onError: (error) => {
+          forgetSent();
+          onError(error);
+        },
       });
     }
   };
@@ -189,9 +208,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
           <Stack>
             <Card withBorder>
               <Stack gap="sm">
-                <Title order={3} size="h5">
-                  {t('rules.section.basic')}
-                </Title>
+                <CardTitle icon={SlidersHorizontal}>{t('rules.section.basic')}</CardTitle>
                 <TextInput
                   label={t('rules.name')}
                   value={form.name}
@@ -233,7 +250,8 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
                 </Group>
               </Alert>
             )}
-            {result === 'saved' && (
+            {/* 応答を待つ間に入力を続けたら、続きは保存していないので、保存したとは伝えない。 */}
+            {result === 'saved' && !dirty && (
               <Alert color="teal" role="status">
                 {t('watchRules.saved')}
               </Alert>
@@ -248,28 +266,25 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
                 {t('watchRules.limit', { count: maxWatchRules })}
               </Alert>
             )}
-            <Group justify="space-between">
-              {watchRuleId !== undefined ? (
-                <Button
-                  type="button"
-                  color="red"
-                  variant="subtle"
-                  onClick={() => setDeleting(true)}
-                  leftSection={<Trash2 size={16} aria-hidden />}
-                >
-                  {t('rules.delete')}
-                </Button>
-              ) : (
-                <span />
-              )}
+            <Group justify="flex-end" gap="xs">
               <Button
                 type="submit"
                 loading={creating || updating}
-                disabled={input.name === '' || !conditionsGiven}
-                leftSection={<Save size={16} aria-hidden />}
+                disabled={input.name === '' || !conditionsGiven || invalid}
               >
                 {t('rules.save')}
               </Button>
+              {watchRuleId !== undefined && (
+                <MoreMenu name={input.name}>
+                  <Menu.Item
+                    color="red"
+                    leftSection={<Trash2 size={16} aria-hidden />}
+                    onClick={() => setDeleting(true)}
+                  >
+                    {t('rules.delete')}
+                  </Menu.Item>
+                </MoreMenu>
+              )}
             </Group>
           </Stack>
         </form>

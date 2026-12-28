@@ -186,7 +186,7 @@ func (r *Recorder) backfillRun(
 		return err
 	}
 	copyErr := run.Write(ctx, io.MultiWriter(writeErrorWriter{w: seg.buffer}, seg.analyzer))
-	closeErrs := seg.syncAndClose(ctx, logger)
+	closeErrs := r.syncAndClose(ctx, logger, seg)
 	if err := errors.Join(append(closeErrs, copyErr)...); err != nil {
 		r.removeBackfilled(logger, seg)
 
@@ -205,7 +205,7 @@ func (r *Recorder) backfillRun(
 		}
 
 		// 書いているセグメントの様子 (#829) は、ライブのセグメントのものなので、0 に戻さない。
-		return addSegmentStats(dbCtx, q, recording.ID, seg, stats, end)
+		return addSegmentStats(dbCtx, q, seg, stats, end)
 	})
 	err = database.ResolveCommit(ctx, r.commitTimeout(), err, func(ctx context.Context) (bool, error) {
 		return r.segmentCommitted(ctx, recording.ID, seg.fileID)

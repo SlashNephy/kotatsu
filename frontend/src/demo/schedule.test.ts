@@ -112,6 +112,33 @@ describe('demo rules', () => {
     expect(result.data).toEqual({
       createProgramReservation: { id: target.id, kind: 'PROGRAM', enabled: true },
     });
+
+    // ルールに一致したままなので、もう一度取り消すと、消さずに、無効にしたルール予約に戻す。
+    const cancelled = await executor.execute(
+      'mutation ($id: ID!) { deleteReservation(id: $id) { reservation { id kind enabled } } }',
+      { id: target.id },
+    );
+    expect(cancelled.data).toEqual({
+      deleteReservation: { reservation: { id: target.id, kind: 'RULE', enabled: false } },
+    });
+  });
+
+  it('enables a disabled program reservation when the program is reserved again', async () => {
+    const { executor } = newExecutor();
+    const program = generatePrograms(now).findLast((item) => item.start > now)!;
+    const reserve = () =>
+      executor.execute(
+        'mutation ($program: ID!) { createProgramReservation(input: { program: $program }) { id enabled } }',
+        { program: program.id },
+      );
+    const first = (await reserve()).data as { createProgramReservation: { id: string } };
+    const { id } = first.createProgramReservation;
+    await executor.execute(
+      'mutation ($id: ID!) { updateReservation(id: $id, input: { enabled: false }) { id } }',
+      { id },
+    );
+
+    expect((await reserve()).data).toEqual({ createProgramReservation: { id, enabled: true } });
   });
 
   it('previews only programs that have not started', async () => {

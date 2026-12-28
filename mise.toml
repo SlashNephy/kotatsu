@@ -73,9 +73,14 @@ run = ["go build -trimpath -o ./bin/ ./backend/cmd/kotatsu", "scripts/e2e-record
 [tasks."test:tuner-servers"]
 run = "scripts/test-tuner-servers.sh"
 
-# リポジトリの決まりの検査 (scripts/checks/) をまとめて流す (#2979、docs/testing.md)。CI の checks のジョブと同じスクリプトを流す。
-# 検査の名前を渡すと、その検査だけを流す (mise run check spec-references)。
+# 手元で、origin/main から変えたファイルに関わる検査 (決まり、生成物、lint、型、テスト、ビルド) をまとめて流す (#3104、docs/testing.md)。
+# --all を渡すと、変えたファイルによらず、すべてを流す。Docker が要る。
 [tasks.check]
+run = "python3 scripts/check_local.py"
+
+# リポジトリの決まりの検査 (scripts/checks/) をまとめて流す (#2979、docs/testing.md)。CI の checks のジョブと同じスクリプトを流す。
+# 検査の名前を渡すと、その検査だけを流す (mise run check:rules spec-references)。
+[tasks."check:rules"]
 run = "python3 scripts/check.py"
 
 # 決まりの検査自身のテストを流す。

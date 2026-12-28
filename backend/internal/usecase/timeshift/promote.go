@@ -98,7 +98,7 @@ func (p *Promoter) Promote(ctx context.Context, db Database, actor *audit.Actor,
 // reserve は、放送中の番組の番組予約を作り、昇格したことを監査ログに残す。
 func (p *Promoter) reserve(ctx context.Context, db Database, actor *audit.Actor, serviceID int64, program *PlayableProgram) (*Promotion, error) {
 	reservation, _, err := p.reservations.CreateProgram(ctx, db, actor, &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: program.EventID, FollowEventRelay: true, Overrides: nil,
+		ServiceID: serviceID, EventID: program.EventID, FollowEventRelay: true, Overrides: nil, EnableExisting: true,
 	})
 	if errors.Is(err, reserve.ErrProgramNotFound) {
 		return nil, ErrProgramNotFound

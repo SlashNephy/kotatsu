@@ -98,6 +98,20 @@ func TestRecordingStatus(t *testing.T) {
 			},
 		},
 		{
+			// 止めたジョブは、同じ試行の番号でやり直す。
+			name: "止めて試した回数に数えなかった回の進み具合は、試行の番号が同じでも出さない",
+			setup: func(t *testing.T, f *fixture, recordingID uuid.UUID, now time.Time) {
+				t.Helper()
+				jobID := f.job(t, recordingID, "running", now, "")
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO job_progress (job_id, attempt, ratio, remaining_ms, updated_at) VALUES ($1, 1, 0.8, 60000, $2)`,
+					jobID, now.Add(-time.Minute))
+				require.NoError(t, err)
+			},
+			want: func(time.Time) *autocaption.Status {
+				return &autocaption.Status{State: autocaption.StateRunning, GeneratedAt: nil, Model: "", Cues: 0, Progress: nil}
+			},
+		},
+		{
 			name: "今の試行で字幕を書いた後は、River がジョブを完了にする前でも、生成し終えている",
 			setup: func(t *testing.T, f *fixture, recordingID uuid.UUID, now time.Time) {
 				t.Helper()

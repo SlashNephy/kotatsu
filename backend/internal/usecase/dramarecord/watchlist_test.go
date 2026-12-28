@@ -18,8 +18,9 @@ const (
 	// other と unlinked は、テストのほかの TMDB の作品。other は 12:30 の番組に結びつき、unlinked はどこにも結びつかない。
 	other    int32 = 9003
 	unlinked int32 = 9004
-	// seriesWatching と otherWatching は、見ている作品の series と other。
+	// seriesWatching と otherWatching は、見ている作品の series と other。seriesWanna は、見たい作品の series。
 	seriesWatching = "9001:watching"
+	seriesWanna    = "9001:wanna_watch"
 	otherWatching  = "9003:watching"
 )
 
@@ -159,7 +160,7 @@ func TestImportWatchlist(t *testing.T) {
 					f.setItems([]*simklItem{}, true)
 				},
 			},
-			want: []string{"9001:wanna_watch"},
+			want: []string{seriesWanna},
 		},
 		{
 			name: "a work added in Kotatsu first is kept when Simkl finishes it",
@@ -216,6 +217,72 @@ func TestImportWatchlist(t *testing.T) {
 			assert.Empty(t, f.entries(t, f.bob.UserID), "works are kept per user")
 		})
 	}
+}
+
+// TestImportWatchlistStatusChange は、取り込んだ作品を Simkl で「見たい」から「見ている」に変えたとき、番組か録画との結びつきが
+// なくなっていても、見ている作品から外さず、足した日時を残して状態だけを変えることを確認する。
+func TestImportWatchlistStatusChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// unlink は、状態を変える前に、作品と番組の結びつきをなくすかどうか。
+		unlink bool
+		// remove は、状態を変える前に、Kotatsu で作品を外すかどうか。
+		remove bool
+		want   []string
+	}{
+		{name: "linked", want: []string{seriesWatching}},
+		{name: "no longer linked", unlink: true, want: []string{seriesWatching}},
+		{name: "no longer linked and removed in Kotatsu", unlink: true, remove: true, want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusPlanToWatch}}, false)
+			f.importOnce(t)
+			require.Equal(t, []string{seriesWanna}, f.entries(t, f.alice.UserID))
+			addedAt := f.clock.Now()
+			if tt.unlink {
+				f.exec(t, `DELETE FROM program_drama_matches WHERE tmdb_series_id = $1`, series)
+			}
+			if tt.remove {
+				require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, "", f.clock.Now()))
+			}
+
+			f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+			f.importOnce(t)
+
+			assert.Equal(t, tt.want, f.entries(t, f.alice.UserID))
+			var kept int
+			require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM drama_watchlist_entries WHERE created_at = $1`, addedAt).Scan(&kept))
+			assert.Equal(t, len(tt.want), kept, "the time the work was added is kept")
+		})
+	}
+}
+
+// TestImportWatchlistRemovedWhileImporting は、状態の変わった作品が、取り込んでいる間に Simkl で外されたら、見ている作品からも外すことを確認する。
+func TestImportWatchlistRemovedWhileImporting(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.link(t, 12, 0, series, 3)
+	f.connect(t, f.alice)
+	f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusPlanToWatch}}, false)
+	f.importOnce(t)
+	require.Equal(t, []string{seriesWanna}, f.entries(t, f.alice.UserID))
+
+	f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, true)
+	f.simkl.Lock()
+	f.simkl.OnListIDs = func() { f.simkl.Items = []*simklItem{} }
+	f.simkl.Unlock()
+	f.importOnce(t)
+
+	assert.Empty(t, f.entries(t, f.alice.UserID))
 }
 
 // TestImportWatchlistChecksActivities は、/sync/activities が変わっていなければ、ウォッチリストを取得しないことを確認する (Simkl の求め)。

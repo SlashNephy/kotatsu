@@ -61,6 +61,7 @@ func NewTokens(clk clock.Clock, recorder audit.Recorder, appSecret string) (*Tok
 }
 
 // Status は、トークンを設定したかどうかと、見分けるための末尾の数文字を返す。
+// アプリの秘密キーを変えて復号できなくなったトークンは、使えないので、設定していないものとして返す。エラーにすると、連携の画面を開けず、登録し直せない。
 func (t *Tokens) Status(ctx context.Context, db sqlc.DBTX) (*TokenStatus, error) {
 	row, err := sqlc.New(db).GetTMDBToken(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -70,6 +71,9 @@ func (t *Tokens) Status(ctx context.Context, db sqlc.DBTX) (*TokenStatus, error)
 		return nil, fmt.Errorf("failed to get the TMDB token: %w", err)
 	}
 	token, err := t.box.Open(row.TokenEncrypted)
+	if errors.Is(err, secretbox.ErrDecrypt) {
+		return &TokenStatus{Configured: false, Hint: "", UpdatedAt: nil}, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt the TMDB token: %w", err)
 	}

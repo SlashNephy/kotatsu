@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { download } from './download.mjs';
+
 const dir = join(import.meta.dirname, '..', 'vendor', 'caption-font');
 const source = Object.fromEntries(
   (await readFile(join(dir, 'SOURCE'), 'utf8'))
@@ -26,11 +28,7 @@ if (existing !== null && sha256(existing) === source.sha256) {
 }
 
 const url = `https://github.com/${source.repository}/releases/download/${source.tag}/${source.file}`;
-const response = await fetch(url);
-if (!response.ok) {
-  throw new Error(`failed to download ${url}: ${response.status} ${response.statusText}`);
-}
-const data = Buffer.from(await response.arrayBuffer());
+const data = await download(url);
 const actual = sha256(data);
 if (actual !== source.sha256) {
   throw new Error(`sha256 mismatch for ${url}: got ${actual}, want ${source.sha256}`);

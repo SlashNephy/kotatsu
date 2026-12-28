@@ -36,6 +36,7 @@ export function StopRecordingDialog({
         id
         reservation {
           id
+          kind
           enabled
         }
       }

@@ -28,7 +28,7 @@ const (
 		service { id name }
 		genres { lv1 lv2 }
 		assignment { state plannedStartAt plannedEndAt }
-		settings { poolId fileNameTemplate startMarginSeconds endMarginSeconds priority joinSegments detectCm generateCaptions transcodePreset transcodeFrameRate }
+		settings { poolId fileNameTemplate startMarginSeconds endMarginSeconds priority joinSegments detectCm generateCaptions transcodePreset transcodeFrameRate cmDetector }
 		rules { id name }
 		createdAt updatedAt`
 	ruleFields = `id name memo enabled validFrom validUntil avoidDuplicates duplicateWindowDays followEventRelay bundleSameEpisodes skipEarlierEpisodes upcomingReservationCount
@@ -44,7 +44,7 @@ const (
 			timeRanges { weekdays startMinute durationMinutes }
 			minDurationSeconds maxDurationSeconds freeOnly marks excludeMarks
 		}
-		settings { poolId fileNameTemplate startMarginSeconds endMarginSeconds priority joinSegments detectCm generateCaptions transcodePreset transcodeFrameRate }
+		settings { poolId fileNameTemplate startMarginSeconds endMarginSeconds priority joinSegments detectCm generateCaptions transcodePreset transcodeFrameRate cmDetector }
 		group { id name }
 		createdAt updatedAt`
 	recordingFields = `id name description startAt endAt state failureReason protected drops errors scrambled ruleName
@@ -106,11 +106,16 @@ func toolList() []*tool {
 			"予約の有効と無効、イベントリレーへの追従、録画設定を変える。省いた項目は変えない。",
 			`mutation($id: ID!, $input: ReservationUpdateInput!) { updateReservation(id: $id, input: $input) { `+reservationFields+` } }`),
 		deleteTool("delete_reservation", "予約の削除",
-			"予約を消す。ルールで作られた予約は、消しても、ルールに一致する限り作り直される。無効にするなら update_reservation を使う。",
-			`mutation($id: ID!) { deleteReservation(id: $id) { id } }`),
+			"予約を消す。ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする。",
+			`mutation($id: ID!) { deleteReservation(id: $id) { id reservation { id enabled } } }`),
 		readTool("list_rules", "ルールの一覧",
-			"録画のルール (条件に合う番組を自動で予約する) の一覧を返す。",
-			`query { rules { `+ruleFields+` } }`),
+			"録画のルール (条件に合う番組を自動で予約する) を、作った順に返す。続きは pageInfo.endCursor を after に渡して読む。",
+			`query($first: Int = 20, $after: String) {
+			ruleConnection(first: $first, after: $after) {
+				edges { node { `+ruleFields+` } }
+				pageInfo { hasNextPage endCursor }
+			}
+		}`),
 		readTool("get_rule", "ルールの取得",
 			"ルールを ID で返す。",
 			`query($id: ID!) { node(id: $id) { ... on Rule { `+ruleFields+` } } }`),

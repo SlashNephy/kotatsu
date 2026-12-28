@@ -2,6 +2,7 @@ package edcb
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"strconv"
 	"strings"
@@ -123,11 +124,13 @@ func newTextReplacer() *strings.Replacer {
 // ロゴの ID は LogoData.ini の対応から補う (#1537)。対応を読めなくてもサービスの同期は止めず、ロゴの ID を持たせずに返す。
 // EpgTimerSrv が EPG のデータを読み込み終えていなければ ErrBusy を返す。空の一覧として扱うと、DB のサービスを消してしまう。
 func (s *TunerServer) Services(ctx context.Context) ([]*tunerserver.Service, error) {
-	entries, err := s.channelEntries(ctx)
+	// 先に問い合わせ、EPG を読み込み終えているかを確認する。読み込んでいる最中に行を選ぶと、前の TSID になりうる。
+	loaded, err := s.client.Services(ctx)
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := s.client.Services(ctx)
+	// 問い合わせた後に読み込みが始まり、行を決められなかったときも、一覧を返さず、ErrBusy を返す。
+	entries, err := s.channelEntries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +153,7 @@ func (s *TunerServer) Services(ctx context.Context) ([]*tunerserver.Service, err
 func (s *TunerServer) Programs(ctx context.Context, query *tunerserver.ProgramsQuery) ([]*tunerserver.Program, error) {
 	events := &EventsQuery{Services: nil, From: time.Time{}, To: time.Time{}}
 	if query != nil && query.NetworkID != 0 && query.ServiceID != 0 {
-		entries, err := s.channelEntries(ctx)
+		entries, err := s.channelSettings(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -273,13 +276,81 @@ func (s *TunerServer) OnAirPrograms(context.Context) ([]*tunerserver.OnAirProgra
 	return []*tunerserver.OnAirProgram{}, nil
 }
 
-func (s *TunerServer) channelEntries(ctx context.Context) ([]*ChannelEntry, error) {
+// channelSettings は、チャンネルの設定 (ChSet5.txt) のサービスを、書いてある順にすべて返す。
+func (s *TunerServer) channelSettings(ctx context.Context) ([]*ChannelEntry, error) {
 	data, err := s.client.ChannelSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return ParseChannelSettings(data)
+}
+
+// channelEntries は、チャンネルの設定 (ChSet5.txt) のサービスを、Kotatsu のサービス ID ごとに 1 つずつ返す。
+// 放送波の再編で TSID が変わった後にスキャンすると、EDCB は前の TSID の行を残したまま、新しい行を足す。Kotatsu のサービス ID は
+// TSID を含まないので、そのままでは同じ ID のサービスが 2 つになり、前の TSID を選ぶと、EDCB がチューナーを開けない。
+// そこで、EPG の最後の番組が最も遅い行を選ぶ。前の TSID の EPG は、EpgTimerSrv が消すまで 1 週間ほど残るが、もう更新されないので、
+// 新しい TSID のほうが先の番組まで持つ。どちらとも決められなければ、先にある行にする。
+// EPG を読み込んでいる最中で決められなければ、先にある行を選んだ一覧と一緒に、ErrBusy を返す。
+//
+// 行ごとに開いてみる方法は取らない。ほかのインスタンスが開いている ID に、受信できない TSID で NWTV_ID_SET_CH を送ると、
+// EpgTimerSrv がその NetworkTV を閉じ、録画が途切れる。
+func (s *TunerServer) channelEntries(ctx context.Context) ([]*ChannelEntry, error) {
+	entries, err := s.channelSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := make(map[int64][]ServiceKey, len(entries))
+	for _, entry := range entries {
+		id := serviceID(entry.ServiceKey)
+		rows[id] = append(rows[id], entry.ServiceKey)
+	}
+	if len(rows) == len(entries) {
+		return entries, nil
+	}
+	doubled := []ServiceKey{}
+	for _, keys := range rows {
+		if len(keys) > 1 {
+			doubled = append(doubled, keys...)
+		}
+	}
+	lasts, err := s.client.LastStarts(ctx, doubled)
+	busy := errors.Is(err, ErrBusy)
+	if err != nil && !busy {
+		return nil, err
+	}
+	last := make(map[ServiceKey]int64, len(lasts))
+	for i, at := range lasts {
+		last[doubled[i]] = at
+	}
+	unique := make([]*ChannelEntry, 0, len(rows))
+	index := make(map[int64]int, len(rows))
+	for _, entry := range entries {
+		id := serviceID(entry.ServiceKey)
+		i, ok := index[id]
+		if !ok {
+			index[id] = len(unique)
+			unique = append(unique, entry)
+		} else if last[entry.ServiceKey] > last[unique[i].ServiceKey] {
+			unique[i] = entry
+		}
+	}
+	if busy {
+		return unique, ErrBusy
+	}
+
+	return unique, nil
+}
+
+// streamEntries は、ストリームを開くのに使う、channelEntries の一覧を返す。
+// EPG を読み込んでいる最中でも録画を始められるように、どの行か決められなければ、先にある行で開く。
+func (s *TunerServer) streamEntries(ctx context.Context) ([]*ChannelEntry, error) {
+	entries, err := s.channelEntries(ctx)
+	if errors.Is(err, ErrBusy) && len(entries) > 0 {
+		return entries, nil
+	}
+
+	return entries, err
 }
 
 // serviceID は、Kotatsu のサービス ID (networkId × 100000 + serviceId、設計書 3.2)。TSID は含めない。

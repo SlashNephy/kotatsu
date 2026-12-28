@@ -102,7 +102,11 @@ func newRecordingFixture(t *testing.T) (*fixture, string) {
 
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(dataRootOf(dir), 0o755))
-	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, DataDir: dataRootOf(dir)})
+	inserter := &lateInserter{client: nil}
+	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, DataDir: dataRootOf(dir), Jobs: inserter})
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	inserter.client = client
 	f.syncEPG(t)
 
 	return f, dir

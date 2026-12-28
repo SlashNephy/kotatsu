@@ -54,22 +54,20 @@ type Resolver struct {
 	// shareTunersByService は、競合の試算 (#2568) で、相乗りの単位をサービスにするかどうか (EDCB、#1536)。
 	shareTunersByService bool
 	// location は、番組の曜日と時間帯を判定する、表示のタイムゾーン。
-	location *time.Location
-	// heartbeatInterval は、heartbeat の subscription で時刻を送る間隔。
-	heartbeatInterval time.Duration
-	rules             *rule.Rules
-	reservations      *reserve.Reservations
-	factors           *auth.SecondFactors
-	passkeys          *auth.Passkeys
-	apiTokens         *auth.APITokens
-	calendarFeeds     *auth.Feeds
-	iptvFeeds         *auth.Feeds
-	oauth             *oauth.Server
-	players           *player.Service
-	userAdmin         *auth.UserAdmin
-	passwords         *auth.Passwords
-	sessions          *auth.Sessions
-	urlUsers          *auth.URLUsers
+	location      *time.Location
+	rules         *rule.Rules
+	reservations  *reserve.Reservations
+	factors       *auth.SecondFactors
+	passkeys      *auth.Passkeys
+	apiTokens     *auth.APITokens
+	calendarFeeds *auth.Feeds
+	iptvFeeds     *auth.Feeds
+	oauth         *oauth.Server
+	players       *player.Service
+	userAdmin     *auth.UserAdmin
+	passwords     *auth.Passwords
+	sessions      *auth.Sessions
+	urlUsers      *auth.URLUsers
 	// streamURLs は、発行した外部プレイヤー用の署名付き URL を記録し、管理者に一覧させ、取り消させる (#1757)。
 	streamURLs *auth.StreamURLs
 	// recorder は、ほかの部品を通さずにリゾルバが直接残す監査ログ (セッションの失効など)。

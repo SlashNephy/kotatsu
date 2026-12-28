@@ -1,13 +1,14 @@
 import { Alert, Anchor, Button, Card, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { BellOff } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, readInlineData, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useUnreadNotificationCount } from '../changes/DataChanges';
-import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat } from '../futon';
+import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat, LoadMore } from '../futon';
+import rowLink from '../futon/rowLink.module.css';
 import { notificationPath } from './link';
 import { splitMessage } from './message';
 import type { NotificationListMoreQuery } from './__generated__/NotificationListMoreQuery.graphql';
@@ -80,6 +81,13 @@ type Older = {
   endCursor: string | null;
 };
 
+// asRead は、rows のうち未読の通知を、今既読にしたものとして返す。
+function asRead(rows: Row[]): Row[] {
+  const now = new Date().toISOString();
+
+  return rows.map((row) => (row.readAt == null ? { ...row, readAt: now } : row));
+}
+
 // NotificationList は、通知の一覧 (設計書 6.2)。通知のページと、ヘッダーのベルのポップオーバー (#1086) で使う。
 // 1 件ずつ既読にする手間を省くため、読み込んだら、一覧に出した未読の通知を既読にする (#2566)。
 // 開いたときに未読だった通知は、既読にした後に一覧を読み直しても、開いている間は新着として示す。
@@ -137,6 +145,8 @@ export function NotificationList({
   const [older, setOlder] = useState<Older | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState(false);
+  // markedAll は、すべて既読にした回数。続きを読み込む間に既読にしたかを見分ける。
+  const markedAll = useRef(0);
   const firstIds = new Set(firstRows.map((row) => row.id));
   const rows =
     older === null
@@ -153,6 +163,7 @@ export function NotificationList({
     if (nextCursor === null) {
       return;
     }
+    const marks = markedAll.current;
     setLoadingOlder(true);
     setOlderError(false);
     try {
@@ -168,8 +179,10 @@ export function NotificationList({
       const next = page.notifications.edges.map(({ node }) =>
         readInlineData<NotificationListRow$key>(rowFragment, node),
       );
+      const merged = [...(older?.rows ?? firstRows), ...next];
       setOlder({
-        rows: [...(older?.rows ?? firstRows), ...next],
+        // 読み込む間にすべて既読にしたら、押したときの続きも、届いたページも、既読として出す。
+        rows: marks === markedAll.current ? merged : asRead(merged),
         endCursor: page.notifications.pageInfo.hasNextPage
           ? (page.notifications.pageInfo.endCursor ?? null)
           : null,
@@ -226,27 +239,19 @@ export function NotificationList({
             size="xs"
             variant="default"
             loading={markingAll}
-            onClick={() =>
+            onClick={() => {
+              setError(false);
               markAll({
                 variables: {},
                 onCompleted: () => {
                   // 続きに出した通知は読み直さないので、既読にしたことを手元で反映する。
-                  const now = new Date().toISOString();
-                  setOlder((prev) =>
-                    prev === null
-                      ? null
-                      : {
-                          ...prev,
-                          rows: prev.rows.map((row) =>
-                            row.readAt == null ? { ...row, readAt: now } : row,
-                          ),
-                        },
-                  );
+                  markedAll.current++;
+                  setOlder((prev) => (prev === null ? null : { ...prev, rows: asRead(prev.rows) }));
                   setMarkedCount((n) => n + 1);
                 },
                 onError: () => setError(true),
-              })
-            }
+              });
+            }}
           >
             {t('notifications.markRest')}
           </Button>
@@ -263,8 +268,17 @@ export function NotificationList({
           // 開いている間に届いた通知は、まだ未読なので、新着として示す。
           const isNew = newIds.has(node.id) || node.readAt == null;
 
+          const path = notificationPath(node.url);
+          const externalUrl = externalPage(node.externalUrl);
+          const message = (
+            <>
+              {isNew && <VisuallyHidden>{t('notifications.new')}</VisuallyHidden>}
+              <NotificationMessage message={node.message} payload={node.payload} />
+            </>
+          );
+
           return (
-            <Card key={node.id} withBorder padding="xs" data-new={isNew}>
+            <Card key={node.id} withBorder padding="xs" data-new={isNew} className={rowLink.row}>
               <Group gap="xs" wrap="nowrap" align="flex-start">
                 <Text
                   size="xs"
@@ -275,16 +289,40 @@ export function NotificationList({
                   {isNew ? '●' : '○'}
                 </Text>
                 <Stack gap={2}>
-                  <Text size="sm" fw={isNew ? 600 : undefined}>
-                    {isNew && <VisuallyHidden>{t('notifications.new')}</VisuallyHidden>}
-                    <NotificationMessage message={node.message} payload={node.payload} />
+                  {/* 行のどこを押しても、通知が示す画面を開く。画面がなければ外部のページを開き、どちらもなければ押せない。 */}
+                  <Text size="sm" fw={isNew ? 700 : undefined}>
+                    {path !== null ? (
+                      <NotificationLink path={path} onNavigate={onNavigate}>
+                        {message}
+                      </NotificationLink>
+                    ) : externalUrl !== null ? (
+                      <a
+                        href={externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={rowLink.link}
+                      >
+                        {message}
+                      </a>
+                    ) : (
+                      message
+                    )}
                   </Text>
                   <Group gap="xs">
                     <Text size="xs" c="dimmed">
                       {dateTimeFormat.format(Date.parse(node.occurredAt))}
                     </Text>
-                    <NotificationLink url={node.url} kind={node.kind} onNavigate={onNavigate} />
-                    {node.externalUrl != null && <ExternalLink url={node.externalUrl} />}
+                    {path !== null && externalUrl !== null && (
+                      <Anchor
+                        href={externalUrl}
+                        size="xs"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={rowLink.control}
+                      >
+                        {t('notifications.openExternal')}
+                      </Anchor>
+                    )}
                   </Group>
                 </Stack>
               </Group>
@@ -292,26 +330,15 @@ export function NotificationList({
           );
         })
       )}
-      {pageable && rows.length > 0 && (
-        // 出している件数と、続きがあるかを示す (#2544)。
+      {pageable && nextCursor !== null && (
+        // 続きがあるときだけ、出している件数と「さらに読み込む」を出す (#2544)。
         <Stack gap="xs">
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <Text size="sm" c="dimmed">
-              {nextCursor === null
-                ? t('notifications.shownAll', { count: rows.length })
-                : t('notifications.shownMore', { count: rows.length })}
-            </Text>
-            {nextCursor !== null && (
-              <Button
-                size="xs"
-                variant="default"
-                loading={loadingOlder}
-                onClick={() => void loadOlder()}
-              >
-                {t('notifications.more')}
-              </Button>
-            )}
-          </Group>
+          <LoadMore
+            shown={t('notifications.shownMore', { count: rows.length })}
+            hasMore
+            loading={loadingOlder}
+            onLoad={() => void loadOlder()}
+          />
           {olderError && (
             <Alert color="red" role="alert">
               {t('notifications.moreError')}
@@ -323,27 +350,22 @@ export function NotificationList({
   );
 }
 
-// NotificationLink は、通知が示す画面 (視聴予約の通知では、そのサービスのライブ視聴) へのリンク。示す画面がなければ出さない。
+// NotificationLink は、通知が示す画面 (視聴予約の通知では、そのサービスのライブ視聴) へのリンク。押せる範囲は行全体に広げる。
 function NotificationLink({
-  url,
-  kind,
+  path,
   onNavigate,
+  children,
 }: {
-  url: string | null | undefined;
-  kind: string;
+  path: string;
   onNavigate: (() => void) | undefined;
+  children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
-  const path = notificationPath(url);
-  if (path === null) {
-    return null;
-  }
 
   return (
-    <Anchor
+    <a
       href={path}
-      size="xs"
+      className={rowLink.link}
       onClick={(event) => {
         // 修飾キーを押したときや中クリックは、ブラウザに任せて新しいタブなどで開かせる。
         if (
@@ -360,23 +382,14 @@ function NotificationLink({
         void navigate({ href: path });
       }}
     >
-      {kind === 'WATCH_REMINDER' ? t('notifications.watchLive') : t('notifications.open')}
-    </Anchor>
+      {children}
+    </a>
   );
 }
 
-// ExternalLink は、通知が示す外部のページ (記録した Annict や AniList のページ、#927) へのリンク。新しいタブで開く。
-function ExternalLink({ url }: { url: string }) {
-  const { t } = useTranslation();
-  if (!url.startsWith('https://')) {
-    return null;
-  }
-
-  return (
-    <Anchor href={url} size="xs" target="_blank" rel="noopener noreferrer">
-      {t('notifications.openExternal')}
-    </Anchor>
-  );
+// externalPage は、通知が示す外部のページ (記録した Annict や AniList のページ、#927) の URL を返す。https でなければ null を返す。
+function externalPage(url: string | null | undefined): string | null {
+  return url?.startsWith('https://') === true ? url : null;
 }
 
 // NotificationMessage は、通知の文。番組名は、ほかの画面と同じく、囲み文字をマークにして描く。

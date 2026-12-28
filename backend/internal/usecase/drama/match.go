@@ -146,7 +146,7 @@ type MatchResult struct {
 	Episodes int `json:"episodes"`
 	// Finalized は、放送が終わり、結びつきを確定させた番組の数。
 	Finalized int `json:"finalized"`
-	// Deferred は、問い合わせの上限か失敗で、次の機会に回した番組の数。
+	// Deferred は、問い合わせの上限か失敗か、照合している間に上書きが変わったために、次の機会に回した番組の数。
 	Deferred int `json:"deferred"`
 	// Requests は、TMDB に問い合わせた回数。Failed は、そのうち失敗した回数。
 	Requests int `json:"requests"`
@@ -157,6 +157,7 @@ type MatchResult struct {
 	// ジョブは、ContinueAfter の後に、続きを照合し直す。トークンが拒否された (401) ときは続けず、次の定期の照合に任せる。
 	Stopped bool `json:"stopped"`
 	// ContinueAfter は、続きを照合するまで待つ長さ。TMDB が 429 で示した長さか、上限に達したときは continueAfter。
+	// 429 で控えている間に動いた MatchHorizon と Finalize では、控え終えるまでの残りの長さ。続きを照合しないときは 0。
 	ContinueAfter time.Duration `json:"continueAfter"`
 	// Paused は、前に TMDB に拒否されて問い合わせを控えている間なので、何もしなかったかどうか。
 	Paused bool `json:"paused"`
@@ -229,8 +230,8 @@ func (m *Matcher) MatchChanges(ctx context.Context) (*MatchResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the drama match cursor: %w", err)
 	}
-	// 拒否されて控えている間は、バージョンを進めずに、控え終えてから読む。
-	if m.paused(token) {
+	// 拒否されて控えている間は、バージョンを進めずに、控え終えてから読む。1 分ごとの定期のジョブが読み直すので、このジョブは待たずに終える。
+	if _, paused := m.paused(token); paused {
 		result.Paused = true
 
 		return result, nil
@@ -299,8 +300,8 @@ func (m *Matcher) MatchHorizon(ctx context.Context) (*MatchResult, error) {
 
 		return result, nil
 	}
-	if m.paused(token) {
-		result.Paused = true
+	if wait, paused := m.paused(token); paused {
+		result.Paused, result.ContinueAfter = true, wait
 
 		return result, nil
 	}
@@ -335,8 +336,8 @@ func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 
 		return result, nil
 	}
-	if m.paused(token) {
-		result.Paused = true
+	if wait, paused := m.paused(token); paused {
+		result.Paused, result.ContinueAfter = true, wait
 
 		return result, nil
 	}
@@ -428,8 +429,14 @@ func (m *Matcher) match(ctx context.Context, token string, targets []*target, fi
 
 			continue
 		}
-		if err := m.write(ctx, t, link, finalize, r.now); err != nil {
+		written, err := m.write(ctx, r, t, link, finalize)
+		if err != nil {
 			return false, err
+		}
+		if !written {
+			result.Deferred++
+
+			continue
 		}
 		result.Programs++
 		if link.SeriesID != nil {
@@ -810,13 +817,20 @@ func (m *Matcher) reject(token string) {
 	m.rejectedToken, m.rejectedUntil = token, m.clock.Now().Add(unauthorizedPause)
 }
 
-// paused は、トークン token での TMDB への問い合わせを控えている間かどうかを返す。
-func (m *Matcher) paused(token string) bool {
+// paused は、トークン token での TMDB への問い合わせを控えている間かどうかと、続きを照合するまで待つ長さを返す。
+// トークンが拒否された (401) ときは続きを照合しないので、429 で控えている間でも、長さは 0 にする。
+func (m *Matcher) paused(token string) (time.Duration, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock.Now()
+	if token == m.rejectedToken && now.Before(m.rejectedUntil) {
+		return 0, true
+	}
+	if now.Before(m.limitedUntil) {
+		return m.limitedUntil.Sub(now), true
+	}
 
-	return now.Before(m.limitedUntil) || (token == m.rejectedToken && now.Before(m.rejectedUntil))
+	return 0, false
 }
 
 // request は、TMDB への問い合わせを 1 回数え、上限に達していれば errStop を返す。
@@ -998,9 +1012,16 @@ func (m *Matcher) fetchSeason(ctx context.Context, r *run, seriesID, number int3
 
 // write は、番組 t の結びつきを link で入れ替える。finalize なら、結びつきを確定させる。
 // 放送時間が変わった番組 (設計書 4.6) の、前の放送時間の結びつきは消す。照合し直した結びつきは、この番組の録画のコピーにも反映する。
-func (m *Matcher) write(ctx context.Context, t *target, link *Link, finalize bool, now time.Time) error {
-	return pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+//
+// 照合を始めてから作品の上書きが変わっていれば、前の上書きで決めた link を書かずに false を返す。変えたときに入れたジョブが照合し直す。
+func (m *Matcher) write(ctx context.Context, r *run, t *target, link *Link, finalize bool) (bool, error) {
+	written := false
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		changed, err := overrideChanged(ctx, q, r, link.TitleKey)
+		if err != nil || changed {
+			return err
+		}
 		if err := q.DeleteMovedProgramDramaMatches(ctx, sqlc.DeleteMovedProgramDramaMatchesParams{
 			ServiceID: t.serviceID, EventID: t.eventID, StartAt: t.startAt,
 		}); err != nil {
@@ -1008,12 +1029,12 @@ func (m *Matcher) write(ctx context.Context, t *target, link *Link, finalize boo
 		}
 		var finalizedAt *time.Time
 		if finalize {
-			finalizedAt = &now
+			finalizedAt = &r.now
 		}
 		if err := q.UpsertProgramDramaMatch(ctx, sqlc.UpsertProgramDramaMatchParams{
 			ServiceID: t.serviceID, StartAt: t.startAt, EventID: t.eventID, TitleKey: link.TitleKey,
 			TmdbSeriesID: link.SeriesID, SeasonNumber: link.SeasonNumber, EpisodeNumber: link.EpisodeNumber,
-			SeriesSource: link.SeriesSource, EpisodeSource: link.EpisodeSource, Now: now, FinalizedAt: finalizedAt,
+			SeriesSource: link.SeriesSource, EpisodeSource: link.EpisodeSource, Now: r.now, FinalizedAt: finalizedAt,
 		}); err != nil {
 			return fmt.Errorf("failed to save the drama match: %w", err)
 		}
@@ -1022,13 +1043,40 @@ func (m *Matcher) write(ctx context.Context, t *target, link *Link, finalize boo
 			return fmt.Errorf("failed to list the recordings of the program: %w", err)
 		}
 		for _, recordingID := range recordings {
-			if err := CopyToRecording(ctx, tx, recordingID, t.serviceID, t.startAt, now); err != nil {
+			if err := CopyToRecording(ctx, tx, recordingID, t.serviceID, t.startAt, r.now); err != nil {
 				return err
 			}
 		}
+		written = true
 
 		return nil
 	})
+
+	return written, err
+}
+
+// overrideChanged は、照合を始めてから、作品名のキー titleKey の上書きが変わったかを返す。
+// 変わっていなければ、トランザクションの終わりまで、上書きを変えるのを待たせる。
+func overrideChanged(ctx context.Context, q *sqlc.Queries, r *run, titleKey string) (bool, error) {
+	if titleKey == "" {
+		return false, nil
+	}
+	if err := q.LockDramaTitleOverride(ctx, titleKey); err != nil {
+		return false, fmt.Errorf("failed to lock the drama title override: %w", err)
+	}
+	used, had := r.overrides[titleKey]
+	current, err := q.GetDramaTitleOverride(ctx, titleKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return had, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read the drama title override: %w", err)
+	}
+	if !had || (used == nil) != (current.TmdbSeriesID == nil) {
+		return true, nil
+	}
+
+	return used != nil && *used != *current.TmdbSeriesID, nil
 }
 
 // prune は、TMDB から引いて 6 か月がたつ前の情報と、番組表からも過去の番組からもなくなった番組の結びつきを消す。

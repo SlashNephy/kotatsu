@@ -35,16 +35,18 @@ FROM (
 ) AS t
 ON CONFLICT (user_id, destination, work_id) DO NOTHING;
 
--- name: AdvanceAnimeWishlistProgress :exec
+-- name: AdvanceAnimeWishlistProgress :execrows
 -- kotatsu が記録先にエピソードを記録できたら、次に取り込むまでの間も画面が古くならないよう、見たいリストの進み具合を進める (#1230)。
 -- 進み具合は戻さない。記録した話数以下の「次に見るエピソード」は、もう次ではないので消し、次に取り込むときに引き直す。
+-- 変わる行だけを更新し、その数を返す。
 UPDATE anime_wishlist_entries SET
   progress = GREATEST(COALESCE(progress, 0), @episode_number::integer),
   next_episode_id = CASE WHEN next_episode_number <= @episode_number::integer THEN NULL ELSE next_episode_id END,
   next_episode_number_text = CASE WHEN next_episode_number <= @episode_number::integer THEN NULL ELSE next_episode_number_text END,
   next_episode_title = CASE WHEN next_episode_number <= @episode_number::integer THEN NULL ELSE next_episode_title END,
   next_episode_number = CASE WHEN next_episode_number <= @episode_number::integer THEN NULL ELSE next_episode_number END
-WHERE user_id = @user_id AND destination = @destination AND work_id = ANY(@work_ids::integer[]);
+WHERE user_id = @user_id AND destination = @destination AND work_id = ANY(@work_ids::integer[])
+  AND (progress IS NULL OR progress < @episode_number::integer OR next_episode_number <= @episode_number::integer);
 
 -- name: FinishAnimeWishlistImport :execrows
 -- 見たいリストを問い合わせた結果を残す。取り込めたら (error が NULL)、取り込めた日時を進め、理由を消す。

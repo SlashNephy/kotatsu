@@ -1,15 +1,21 @@
-import { Button, Group, Select, Stack, Text, Title } from '@mantine/core';
+import { Button, Group, Select, Stack, Title } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { LayoutGrid } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
-import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+} from '../../futon';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { LiveTile } from '../../yunomi/LiveTile';
-import { columnsFor, parseServices, tileKeysOf } from '../../yunomi/multiView';
+import { columnsFor, noTiles, parseServices, tilesFor } from '../../yunomi/multiView';
 import type { multiServicesQuery } from './__generated__/multiServicesQuery.graphql';
 import classes from './multi.module.css';
 
@@ -49,12 +55,13 @@ function MultiPage() {
 
   return (
     <Stack gap="sm">
-      <Group justify="space-between">
-        <Title order={2}>{t('live.multi.title')}</Title>
-        <Button component={Link} to="/live" variant="default" size="xs">
-          {t('live.multi.back')}
-        </Button>
-      </Group>
+      <PageBreadcrumbs
+        items={[
+          { label: t('nav.live'), renderRoot: (props) => <Link {...props} to="/live" /> },
+          { label: t('live.multi.title') },
+        ]}
+      />
+      <Title order={2}>{t('live.multi.title')}</Title>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Multi />
@@ -72,9 +79,12 @@ function Multi() {
   const active = Math.min(search.active ?? 0, Math.max(services.length - 1, 0));
   const data = useLazyLoadQuery<multiServicesQuery>(servicesQuery, {});
   const [adding, setAdding] = useState<string | null>(null);
-  // tileKeys は、枚ごとの React の key。前の枚を外しても、後ろの枚を作り直さず (配信とチューナーをつなぎ直さず) 残すため、位置でなく、
-  // 局と、同じ局の中で何枚目かで見分ける。
-  const tileKeys = tileKeysOf(services);
+  // tiles は、枚ごとの React の key を持つ。前の枚を外しても、後ろの枚を作り直さず (配信とチューナーをつなぎ直さず) 残し、
+  // 局を替えた枚も外枠を残すため、位置や局の ID でなく、前の並びとの違いから決める。
+  const [tiles, setTiles] = useState(() => tilesFor(noTiles, services));
+  if (tiles.services.join() !== services.join()) {
+    setTiles(tilesFor(tiles, services));
+  }
 
   // update は、並べるサービスとアクティブな枚を URL に書く。履歴は積まず、戻るで前の画面へ戻れるようにする。
   const update = (next: string[], nextActive: number) =>
@@ -118,16 +128,13 @@ function Multi() {
         />
       ) : (
         <>
-          <Text size="xs" c="dimmed">
-            {t('live.multi.help')}
-          </Text>
           <div
             className={classes.grid}
             style={{ ['--multi-columns' as string]: String(columnsFor(services.length)) }}
           >
             {services.map((serviceId, index) => (
               <LiveTile
-                key={tileKeys[index]}
+                key={tiles.keys[index]}
                 serviceId={serviceId}
                 active={index === active}
                 onActivate={() => {

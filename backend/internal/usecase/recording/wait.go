@@ -92,6 +92,8 @@ type waitOutcome struct {
 	// tuner は、ストリームを受信しているチューナー (#1467)。見つけられなければ nil。
 	tuner     *usedTuner
 	startedAt time.Time
+	// openedAt は、ストリームを開いた時刻。
+	openedAt time.Time
 	// reopen は、ストリームが切れたので、開き直すこと。
 	reopen bool
 	// done は、録画を終えたか、止められたこと。err は、そのときに record が返すもの。
@@ -100,13 +102,13 @@ type waitOutcome struct {
 }
 
 // waitBeforeWriting は、遅れた番組を待つときは、放送中になるまで書かずに待つ (#1046)。待った後は、バッファした直近の分から書く。
-// 待たないときは、stream をそのまま、今の時刻から書く。created は、録画の書いたものがあるセグメントの数。
+// 待たないときは、stream をそのまま、開いた時刻 openedAt から書く。created は、録画の書いたものがあるセグメントの数。
 func (r *Recorder) waitBeforeWriting(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, tracker *endTracker, result *sessionResult,
-	stream io.ReadCloser, created int,
+	stream io.ReadCloser, openedAt time.Time, created int,
 ) waitOutcome {
-	outcome := waitOutcome{stream: stream, tuner: nil, startedAt: r.clock.Now(), reopen: false, done: false, err: nil}
-	if !tracker.mustWait(created, outcome.startedAt) {
+	outcome := waitOutcome{stream: stream, tuner: nil, openedAt: openedAt, startedAt: openedAt, reopen: false, done: false, err: nil}
+	if !tracker.mustWait(created, r.clock.Now()) {
 		return outcome
 	}
 	buffered, end, err := r.waitForBroadcast(ctx, logger, tracker, stream)
@@ -138,7 +140,9 @@ func (r *Recorder) waitBeforeWriting(
 
 	outcome.startedAt = buffered.startedAt(r.clock.Now())
 	if tracker.waited {
-		err := sqlc.New(r.pool).SetRecordingRecordedFrom(ctx, sqlc.SetRecordingRecordedFromParams{At: outcome.startedAt, Now: r.clock.Now(), ID: recording.ID})
+		dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+		err := sqlc.New(r.pool).SetRecordingRecordedFrom(dbCtx, sqlc.SetRecordingRecordedFromParams{At: outcome.startedAt, Now: r.clock.Now(), ID: recording.ID})
+		cancel()
 		if err != nil {
 			logger.WarnContext(ctx, "failed to record when the recording started", slog.Any("error", err))
 		}
@@ -208,15 +212,14 @@ func (r *Recorder) waitForBroadcast(
 				return buffered, endNone, nil
 			}
 		case result := <-results:
-			now := r.clock.Now()
-			buffered.add(now, result.data)
+			buffered.add(r.clock.Now(), result.data)
 			if _, err := analyzer.Write(result.data); err != nil {
 				return nil, endNone, fmt.Errorf("failed to analyze the stream: %w", err)
 			}
 			if result.err != nil {
 				return nil, endNone, result.err
 			}
-			tracker.observeBroadcast(ctx, now)
+			tracker.observeBroadcast(ctx)
 			if r.stopWaiting(ctx, logger, tracker, since) {
 				return buffered, endNone, nil
 			}
@@ -254,7 +257,9 @@ func (r *Recorder) stopWaiting(ctx context.Context, logger *slog.Logger, tracker
 
 // markWaited は、録画に、遅れた番組を待ったことを記録する。予約した番組がすでに放送中になっていれば、待たない。
 func (r *Recorder) markWaited(ctx context.Context, logger *slog.Logger, tracker *endTracker) {
-	n, err := sqlc.New(r.pool).MarkRecordingWaitedForBroadcast(ctx, sqlc.MarkRecordingWaitedForBroadcastParams{Now: r.clock.Now(), ID: tracker.recordingID})
+	dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+	n, err := sqlc.New(r.pool).MarkRecordingWaitedForBroadcast(dbCtx, sqlc.MarkRecordingWaitedForBroadcastParams{Now: r.clock.Now(), ID: tracker.recordingID})
 	if err != nil {
 		logger.WarnContext(ctx, "failed to record that the recording waited for the program", slog.Any("error", err))
 
@@ -274,6 +279,8 @@ func (r *Recorder) discardSegments(ctx context.Context, logger *slog.Logger, rec
 	now := r.clock.Now()
 	marked := false
 	var removed []sqlc.DeleteRecordingSegmentsRow
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		n, err := q.MarkRecordingWaitedForBroadcast(ctx, sqlc.MarkRecordingWaitedForBroadcastParams{Now: now, ID: recording.ID})

@@ -94,20 +94,40 @@ const (
 // CM の並びと長い本編のあいだにあれば、局の番宣として CM にする (#2168)。
 // 番組の始まりの時刻 head (分からなければ NaN) が分かれば、録画の先頭の CM は番組の始まりの近くで終え、その近くの 15 秒の倍数に合わない
 // ロゴのない所は本編に残す (#2168)。
+// gaps は、録画の途切れた区間 (なければ空)。両端を境目の候補にし、中の時間は本編としても CM としても数えない。途切れの時間を、
+// ロゴのない本編として引くと、録画の端の CM の中で途切れたときに、録画の端から途切れの後までを CM にしてしまう。
 // 本編と CM の並びは、境目の候補を順にたどる動的計画法で選ぶ。境目の減点の規則は、録画で比較して良くならなかったので入れない (#1506)。
-func combineSections(bounds []boundary, duration float64, logo []span, head float64) []span {
-	points := make([]float64, 0, len(bounds)+2)
-	points = append(points, 0)
-	for _, b := range bounds {
-		if b.at > 0 && b.at < duration {
-			points = append(points, b.at)
-		}
-	}
-	points = append(points, duration)
-	sc := &combineScorer{duration: duration, logo: logo, head: head}
+func combineSections(bounds []boundary, duration float64, logo, gaps []span, head float64) []span {
+	points := combinePoints(bounds, duration, gaps)
+	sc := &combineScorer{duration: duration, logo: logo, gaps: gaps, head: head}
 	table := sc.solve(points)
 
-	return extendToEdges(mergeAdjacent(table.trace(points)), duration)
+	return extendToEdges(joinAcrossGaps(mergeAdjacent(table.trace(points)), gaps), duration)
+}
+
+// combinePoints は、境目の候補の時刻を、始まりの順に返す。途切れた区間 gaps の中の候補は破棄し、代わりに区間の両端を候補にする。
+func combinePoints(bounds []boundary, duration float64, gaps []span) []float64 {
+	points := make([]float64, 0, len(bounds)+2*len(gaps)+2)
+	points = append(points, 0)
+	add := func(at float64) {
+		if at > 0 && at < duration {
+			points = append(points, at)
+		}
+	}
+	for _, b := range bounds {
+		if !slices.ContainsFunc(gaps, func(g span) bool { return b.at >= g.start && b.at <= g.end }) {
+			add(b.at)
+		}
+	}
+	for _, g := range gaps {
+		add(g.start)
+		add(g.end)
+	}
+	if len(gaps) > 0 {
+		slices.Sort(points)
+	}
+
+	return append(points, duration)
 }
 
 // extendToEdges は、録画の始まりか終わりから edgeExtension の内にある CM の区間を、その端まで延ばす (今の見分け方と同じ規則、#1958)。
@@ -152,7 +172,9 @@ const (
 type combineScorer struct {
 	duration float64
 	logo     []span
-	head     float64
+	// gaps は、録画の途切れた区間。
+	gaps []span
+	head float64
 }
 
 // knowsHead は、番組の始まりの時刻が分かっているかを返す。
@@ -168,21 +190,34 @@ func (sc *combineScorer) fitCM(a, b float64) bool {
 	return b-a > combineLogoGap && sc.shown(a, b) <= combineLogoGap
 }
 
-// shown は、[a, b) のうち、ロゴが見えた秒を返す。
+// shown は、[a, b) のうち、ロゴが見えた秒を返す。途切れを挟んでロゴが続いたときは、途切れた時間を除く。
 func (sc *combineScorer) shown(a, b float64) float64 {
 	var total float64
 	for _, l := range sc.logo {
-		total += max(0, min(l.end, b)-max(l.start, a))
+		if start, end := max(l.start, a), min(l.end, b); end > start {
+			total += end - start - overlapLength(sc.gaps, start, end)
+		}
 	}
 
 	return total
+}
+
+// recorded は、[a, b) のうち、録画の途切れた時間を除いた秒を返す。
+func (sc *combineScorer) recorded(a, b float64) float64 {
+	return b - a - overlapLength(sc.gaps, a, b)
+}
+
+// cut は、[a, b) が、録画の途切れを含むか、途切れに接するかを返す。途切れに接する所は無音の境目ではないので、
+// そこで終わるか始まる区間は、長さが合っても、告知、提供、番宣とはみなさない。
+func (sc *combineScorer) cut(a, b float64) bool {
+	return slices.ContainsFunc(sc.gaps, func(g span) bool { return g.start <= b && g.end >= a })
 }
 
 // program は、[a, b) を本編とみなした点。ロゴが見えた秒を足し、ロゴがなかった秒を差し引く。
 func (sc *combineScorer) program(a, b float64) float64 {
 	s := sc.shown(a, b)
 
-	return combineProgramWeight*s - combineNoLogoWeight*(b-a-s)
+	return combineProgramWeight*s - combineNoLogoWeight*(sc.recorded(a, b)-s)
 }
 
 // cm は、[a, b) を CM とみなした点。CM になりえなければ ok を false にする。
@@ -215,12 +250,12 @@ func (sc *combineScorer) cm(a, b float64) (float64, bool) {
 		mismatch += combineHeadMismatchWeight * max(0, length-combineLogoGap)
 	}
 
-	return combineCMWeight*length*f - mismatch - combineLogoPenalty*s, true
+	return combineCMWeight*sc.recorded(a, b)*f - mismatch - combineLogoPenalty*s, true
 }
 
 // notice は、[a, b) を告知とみなした点。5 秒か 10 秒に合わなければ ok を false にする。録画の端に接する区間は、CM として扱う。
 func (sc *combineScorer) notice(a, b float64) (float64, bool) {
-	if a <= 0 || b >= sc.duration {
+	if a <= 0 || b >= sc.duration || sc.cut(a, b) {
 		return 0, false
 	}
 	length := b - a
@@ -237,7 +272,7 @@ func (sc *combineScorer) notice(a, b float64) (float64, bool) {
 // 始まりの前の combineSponsorLookback の内にロゴが見えないもの (ロゴのない所の後の CM) は、提供にしない。
 func (sc *combineScorer) sponsor(a, b float64) (float64, bool) {
 	// 提供は本編の直後に出すので、録画の先頭に接する区間は提供にしない (前の番組の CM が途中から入る所)。
-	if length := b - a; a <= 0 || length < combineSponsorMin || length > combineSponsorMax {
+	if length := b - a; a <= 0 || length < combineSponsorMin || length > combineSponsorMax || sc.cut(a, b) {
 		return 0, false
 	}
 	if sc.shown(a, b) > combineLogoGap || sc.shown(a-combineSponsorLookback, a) == 0 {
@@ -254,7 +289,7 @@ func (sc *combineScorer) midSponsor(a, b float64) (float64, bool) {
 	if length := b - a; a <= 0 || b > sc.duration-combineMidSponsorTail || length < combineSponsorMin || length > combineMidSponsorMax {
 		return 0, false
 	}
-	if sc.shown(a, b) > combineLogoGap || sc.shown(a-combineMidSponsorAfter, a) > 0 {
+	if sc.shown(a, b) > combineLogoGap || sc.shown(a-combineMidSponsorAfter, a) > 0 || sc.cut(a, b) {
 		return 0, false
 	}
 
@@ -269,7 +304,7 @@ func (sc *combineScorer) promo(a, b float64) (float64, bool) {
 	if a <= 0 || b >= sc.duration || length < cmUnit-combinePromoTolerance || length > combinePromoMax+combinePromoTolerance {
 		return 0, false
 	}
-	if math.Abs(length-math.Round(length/cmUnit)*cmUnit) > combinePromoTolerance || sc.shown(a, b) <= combineLogoGap {
+	if math.Abs(length-math.Round(length/cmUnit)*cmUnit) > combinePromoTolerance || sc.shown(a, b) <= combineLogoGap || sc.cut(a, b) {
 		return 0, false
 	}
 
@@ -335,7 +370,7 @@ func (sc *combineScorer) relax(t *combineTable, points []float64, i, j int) {
 	base, prev := best(returning, stateProgram, stateLongProgram, stateCM, stateFitCM, stateHeadCM, stateNotice)
 	update(stateProgram, base, prev, sc.program(a, b))
 	// 長い本編は、ほかの本編と同じ点で、番宣の後にも続けられる。CM の直後の番宣の後は、長い本編にしなければならない。
-	if b-a >= combinePromoProgram {
+	if sc.recorded(a, b) >= combinePromoProgram {
 		base, prev := best(returning, stateProgram, stateLongProgram, stateCM, stateFitCM, stateHeadCM, stateNotice, statePromoTail)
 		update(stateLongProgram, base, prev, sc.program(a, b))
 	}

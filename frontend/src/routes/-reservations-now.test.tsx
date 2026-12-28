@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -30,7 +30,8 @@ describe('開いたまま予約の始まりと終わりを過ぎる (#2556)', ()
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));
   };
 
-  test('始まったら録画中として選べなくし、終わったら一覧から外す', async () => {
+  // openReserved は、1 時間後に始まる番組を予約して一覧を開き、選ぶ欄を出す。その番組を返す。
+  const openReserved = async () => {
     const now = Date.UTC(2026, 10, 11, 3, 0);
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
@@ -57,7 +58,13 @@ describe('開いたまま予約の始まりと終わりを過ぎる (#2556)', ()
     });
     await renderRoute(Route, '/reservations', '/reservations', environment);
     await screen.findAllByRole('button', { name: '予約の操作' });
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
+
+    return program;
+  };
+
+  test('始まったら録画中として選べなくし、終わったら一覧から外す', async () => {
+    const program = await openReserved();
     const checkbox = () => screen.queryByRole('checkbox', { name: program.name });
     expect(await screen.findByRole('checkbox', { name: program.name })).toHaveProperty(
       'disabled',
@@ -66,14 +73,29 @@ describe('開いたまま予約の始まりと終わりを過ぎる (#2556)', ()
 
     // 選んでおいた予約は、録画が始まったら選ぶのをやめ、まとめての操作の対象から外す。
     fireEvent.click(checkbox()!);
-    expect(screen.getByRole('button', { name: '選んだ1件を無効にする' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '選択した1件を無効にする' })).toBeTruthy();
 
     await wakeAt(program.start + 60_000);
     expect(checkbox()).toHaveProperty('disabled', true);
     expect(checkbox()).toHaveProperty('checked', false);
-    expect(screen.queryByRole('button', { name: '選んだ1件を無効にする' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '選択した1件を無効にする' })).toBeNull();
 
     await wakeAt(program.end + 60_000);
     expect(checkbox()).toBeNull();
+  });
+
+  test('録画の設定を開いている間に始まっても、ダイアログを閉じず、入力を残す', async () => {
+    const program = await openReserved();
+    const row = (await screen.findByRole('checkbox', { name: program.name })).closest<HTMLElement>(
+      '[data-state]',
+    )!;
+    fireEvent.click(within(row).getByRole('button', { name: '予約の操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '録画の設定' }));
+    const priority = await screen.findByRole<HTMLInputElement>('textbox', { name: /優先度/ });
+    fireEvent.change(priority, { target: { value: '7' } });
+
+    await wakeAt(program.start + 60_000);
+
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /優先度/ }).value).toBe('7');
   });
 });

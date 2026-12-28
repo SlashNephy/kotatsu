@@ -58,11 +58,15 @@ type ProgramInput struct {
 	EventID          int64
 	FollowEventRelay bool
 	Overrides        *domain.RecordingOverrides
+	// EnableExisting は、同じ番組の手動予約やリレー予約が無効なら、有効に戻すかどうか。人がこの番組を予約したときに真にする。
+	// 取り込みでは、人が取り消した予約を戻さないよう、偽にする。
+	EnableExisting bool
 }
 
 // CreateProgram は番組予約を作る。番組情報は EPG からコピーする。
 // 同じ番組の予約がすでにあれば、作らずにその予約を返し、created を false にする (設計書 4.1)。
 // すでにあるのがルール予約なら、手動の設定をルールの設定より優先するため、手動の番組予約に切り替える。
+// in.EnableExisting なら、無効にした手動予約とリレー予約も有効に戻し、手動の設定に置き換える。
 func (r *Reservations) CreateProgram(ctx context.Context, db Beginner, actor *audit.Actor, in *ProgramInput) (*domain.Reservation, bool, error) {
 	settings, err := EncodeOverrides(in.Overrides)
 	if err != nil {
@@ -99,13 +103,13 @@ func (r *Reservations) CreateProgram(ctx context.Context, db Beginner, actor *au
 		promoted := int64(0)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			// 同じ番組の予約がすでにある。ルール予約なら、手動の番組予約に切り替える。
-			promoted, err = q.PromoteRuleReservation(ctx, sqlc.PromoteRuleReservationParams{
+			// 同じ番組の予約がすでにある。ルール予約か、人が予約し直した無効の予約なら、有効な手動の番組予約にする。
+			promoted, err = q.PromoteReservation(ctx, sqlc.PromoteReservationParams{
 				FollowEventRelay: in.FollowEventRelay, Settings: settings, Now: r.clock.Now(), UpdatedBy: userOf(actor),
-				ServiceID: in.ServiceID, EventID: &in.EventID,
+				ServiceID: in.ServiceID, EventID: &in.EventID, EnableExisting: in.EnableExisting,
 			})
 			if err != nil {
-				return fmt.Errorf("failed to turn the rule reservation into a program reservation: %w", err)
+				return fmt.Errorf("failed to turn the reservation into an enabled program reservation: %w", err)
 			}
 		case err != nil:
 			return fmt.Errorf("failed to create a reservation: %w", err)
@@ -183,12 +187,24 @@ func (r *Reservations) CreateRule(ctx context.Context, db Beginner, actor *audit
 	return reservation, created, nil
 }
 
-// Remove は、予約を消す。ルールの照合が、どのルールにも一致しなくなったルール予約を消すのに使う。
-// ユーザーの操作には Delete を使う。
-func (r *Reservations) Remove(ctx context.Context, db Beginner, actor *audit.Actor, reservationID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		return r.remove(ctx, tx, actor, reservationID)
+// RemoveRule は、ルールの照合が、どのルールにも一致しなくなったルール予約を消し、消したかを返す。ユーザーの操作には Delete を使う。
+// 照合が予約を読んだ後に、ユーザーが手動で予約し直したか消していれば、何もせずに false を返す。
+func (r *Reservations) RemoveRule(ctx context.Context, db Beginner, actor *audit.Actor, reservationID uuid.UUID) (bool, error) {
+	removed := false
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		reservation, err := getForUpdate(ctx, sqlc.New(tx), reservationID)
+		if errors.Is(err, domain.ErrReservationNotFound) {
+			return nil
+		}
+		if err != nil || reservation.Kind != domain.ReservationKindRule {
+			return err
+		}
+		removed = true
+
+		return r.remove(ctx, tx, actor, reservation)
 	})
+
+	return removed && err == nil, err
 }
 
 // TimeInput は、時刻予約の内容。
@@ -262,7 +278,7 @@ func (r *Reservations) Update(ctx context.Context, db Beginner, actor *audit.Act
 	var reservation *domain.Reservation
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		current, err := get(ctx, q, reservationID)
+		current, err := getForUpdate(ctx, q, reservationID)
 		if err != nil {
 			return err
 		}
@@ -351,16 +367,30 @@ func valueOr[T any](v *T, fallback T) T {
 
 // Delete は、ユーザーの操作で予約を消す。
 // ルール予約とリレー予約は、消さずに無効にする (設計書 4.3、4.6)。消すと、次の照合や追従でまた作られてしまうからである。
+// ルールにも一致する手動の番組予約は、同じ理由で、無効にしたルール予約に戻す。
 func (r *Reservations) Delete(ctx context.Context, db Beginner, actor *audit.Actor, reservationID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		reservation, err := get(ctx, q, reservationID)
+		reservation, err := getForUpdate(ctx, q, reservationID)
 		if err != nil {
 			return err
 		}
+		reverted, err := q.RevertToDisabledRuleReservation(ctx, sqlc.RevertToDisabledRuleReservationParams{
+			ID: reservationID, Now: r.clock.Now(), UpdatedBy: userOf(actor),
+		})
+		if err != nil {
+			return fmt.Errorf("failed to turn the reservation back into a rule reservation: %w", err)
+		}
+		if reverted > 0 {
+			if reservation, err = get(ctx, q, reservationID); err != nil {
+				return err
+			}
+
+			return r.record(ctx, tx, actor, "reservation.disable", reservation, summaryOf(reservation))
+		}
 		// ルール予約とリレー予約は、消すと次の照合や追従でまた作られるので、消さずに無効にする (#522)。
 		if reservation.Kind != domain.ReservationKindRule && reservation.RelayedFrom == nil {
-			return r.remove(ctx, tx, actor, reservationID)
+			return r.remove(ctx, tx, actor, reservation)
 		}
 
 		n, err := q.SetReservationEnabled(ctx, sqlc.SetReservationEnabledParams{
@@ -378,26 +408,32 @@ func (r *Reservations) Delete(ctx context.Context, db Beginner, actor *audit.Act
 	})
 }
 
-func (r *Reservations) remove(ctx context.Context, tx pgx.Tx, actor *audit.Actor, reservationID uuid.UUID) error {
-	q := sqlc.New(tx)
-	reservation, err := get(ctx, q, reservationID)
-	if err != nil {
-		return err
-	}
-	n, err := q.DeleteReservation(ctx, reservationID)
+// remove は、getForUpdate で読んだ予約 reservation を消す。
+func (r *Reservations) remove(ctx context.Context, tx pgx.Tx, actor *audit.Actor, reservation *domain.Reservation) error {
+	n, err := sqlc.New(tx).DeleteReservation(ctx, reservation.ID)
 	if err != nil {
 		return fmt.Errorf("failed to delete the reservation: %w", err)
 	}
-	// 読んだ後に、別の操作が先に消していたら、消したことにしない。
 	if n == 0 {
-		return fmt.Errorf("%w: %s", domain.ErrReservationNotFound, reservationID)
+		return fmt.Errorf("%w: %s", domain.ErrReservationNotFound, reservation.ID)
 	}
 
 	return r.record(ctx, tx, actor, "reservation.delete", reservation, summaryOf(reservation))
 }
 
 func get(ctx context.Context, q *sqlc.Queries, reservationID uuid.UUID) (*domain.Reservation, error) {
-	row, err := q.GetReservation(ctx, reservationID)
+	return read(ctx, q.GetReservation, reservationID)
+}
+
+// getForUpdate は、予約を読み、トランザクションの終わりまで、ほかの処理が書き換えないように行をロックする。
+func getForUpdate(ctx context.Context, q *sqlc.Queries, reservationID uuid.UUID) (*domain.Reservation, error) {
+	return read(ctx, q.GetReservationForUpdate, reservationID)
+}
+
+func read(
+	ctx context.Context, load func(context.Context, uuid.UUID) (sqlc.Reservation, error), reservationID uuid.UUID,
+) (*domain.Reservation, error) {
+	row, err := load(ctx, reservationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", domain.ErrReservationNotFound, reservationID)
 	}

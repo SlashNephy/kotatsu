@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Group, NumberInput, Select, Stack, Text } from '@mantine/core';
+import { Eye, Tv } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +18,7 @@ import type { timeshiftSetMutation } from './__generated__/timeshiftSetMutation.
 import type { timeshiftWhileWatchingMutation } from './__generated__/timeshiftWhileWatchingMutation.graphql';
 import { ServiceLabel } from '../../guide/ServiceLabel';
 import { renderServiceOption, serviceGroups } from '../../guide/serviceOption';
-import { zonedFormat } from '../../futon';
+import { EmptyState, zonedFormat, useConfirm } from '../../futon';
 
 // タイムシフトの保持時間は、時間単位で 1〜24 時間から選ぶ。既定は 2 時間。
 const defaultRetentionHours = 2;
@@ -132,42 +133,54 @@ function TimeshiftSettings() {
       refresh();
     });
 
+  const editors = data.timeshiftChannels.map((channel) => (
+    <TimeshiftServiceEditor
+      key={channel.service.id}
+      channel={channel}
+      onSave={
+        data.timeshiftAvailable
+          ? (retentionSeconds) => setTimeshift(channel.service.id, retentionSeconds)
+          : undefined
+      }
+      onRemove={() =>
+        void save(async () => {
+          await mutate<timeshiftRemoveMutation>(
+            environment,
+            graphql`
+              mutation timeshiftRemoveMutation($serviceId: ID!) {
+                removeTimeshiftChannel(serviceId: $serviceId)
+              }
+            `,
+            { serviceId: channel.service.id },
+          );
+          refresh();
+        })
+      }
+    />
+  ));
+
+  // ディレクトリの設定をやめても、前に足した放送局は外せる (設計書 5.7、#3066)。足すことと、保持時間を変えることはできない。
   if (!data.timeshiftAvailable) {
     return (
-      <Alert color="amber" role="status">
-        {t('admin.timeshift.unavailable')}
-      </Alert>
+      <Stack gap="md">
+        <Alert color="amber" role="status">
+          {t('admin.timeshift.unavailable')}
+        </Alert>
+        {editors.length > 0 && (
+          <Section icon={Tv} title={t('admin.timeshift.services')}>
+            {editors}
+          </Section>
+        )}
+      </Stack>
     );
   }
 
   return (
     <Stack gap="md">
-      <Section title={t('admin.timeshift.services')}>
+      <Section icon={Tv} title={t('admin.timeshift.services')}>
         <Text size="sm" c="dimmed">
           {t('admin.timeshift.description')}
         </Text>
-        {data.timeshiftChannels.length === 0 && <Text size="sm">{t('admin.timeshift.empty')}</Text>}
-        {data.timeshiftChannels.map((channel) => (
-          <TimeshiftServiceEditor
-            key={channel.service.id}
-            channel={channel}
-            onSave={(retentionSeconds) => setTimeshift(channel.service.id, retentionSeconds)}
-            onRemove={() =>
-              void save(async () => {
-                await mutate<timeshiftRemoveMutation>(
-                  environment,
-                  graphql`
-                    mutation timeshiftRemoveMutation($serviceId: ID!) {
-                      removeTimeshiftChannel(serviceId: $serviceId)
-                    }
-                  `,
-                  { serviceId: channel.service.id },
-                );
-                refresh();
-              })
-            }
-          />
-        ))}
         <TimeshiftServiceAdder
           services={data.services.filter(
             (service) =>
@@ -175,10 +188,14 @@ function TimeshiftSettings() {
           )}
           onAdd={setTimeshift}
         />
+        {data.timeshiftChannels.length === 0 && (
+          <EmptyState icon={Tv} title={t('admin.timeshift.empty')} />
+        )}
+        {editors}
       </Section>
 
       {/* ライブ視聴しているサービスを、視聴している間だけ録るかどうかと、その保持時間 (設計書 5.7、#1408)。 */}
-      <Section title={t('admin.timeshift.whileWatching')}>
+      <Section icon={Eye} title={t('admin.timeshift.whileWatching')}>
         <AutoSaveSwitch
           size="sm"
           label={t('admin.timeshift.whileWatchingLabel')}
@@ -188,7 +205,6 @@ function TimeshiftSettings() {
         />
         <AutoSaveNumberInput
           size="xs"
-          w={140}
           label={t('admin.timeshift.retention')}
           min={1}
           max={maxRetentionHours}
@@ -209,7 +225,7 @@ function retentionHours(seconds: number): number {
 }
 
 // TimeshiftServiceEditor は、タイムシフトで録るサービスの、録っているかとバッファの範囲を出し、保持時間を変えるか、外す行。
-// 保持時間は、欄を離れたときか Enter で保存する (#1740)。外すのは、録ったバッファを破棄するので、確認してから行う。
+// 保持時間は、欄を離れたときか Enter で保存する (#1740)。onSave がなければ、保持時間の欄を出さない。外すのは、録ったバッファを破棄するので、確認してから行う。
 function TimeshiftServiceEditor({
   channel,
   onSave,
@@ -227,15 +243,16 @@ function TimeshiftServiceEditor({
     bufferedUntil: string | null | undefined;
     recording: boolean;
   };
-  onSave: (retentionSeconds: number) => Promise<boolean>;
+  onSave: ((retentionSeconds: number) => Promise<boolean>) | undefined;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const [confirming, setConfirming] = useState(false);
+  const { confirm, modal } = useConfirm();
   const { service } = channel;
 
   return (
     <Stack gap="xs" data-timeshift-service={service.id}>
+      {modal}
       <Group gap="xs" align="flex-end">
         <Stack gap={0} w={200} pb={4}>
           <Text size="sm" fw={700} truncate>
@@ -246,9 +263,11 @@ function TimeshiftServiceEditor({
           </Text>
         </Stack>
         <Stack gap={2} w={220} pb={4}>
-          <Badge size="sm" variant="light" color={channel.recording ? 'teal' : 'gray'}>
-            {channel.recording ? t('admin.timeshift.recording') : t('admin.timeshift.stopped')}
-          </Badge>
+          {!channel.recording && (
+            <Badge size="sm" variant="light" color="gray">
+              {t('admin.timeshift.stopped')}
+            </Badge>
+          )}
           <Text size="xs" c="dimmed">
             {channel.bufferedFrom && channel.bufferedUntil
               ? t('admin.timeshift.buffer', {
@@ -258,48 +277,35 @@ function TimeshiftServiceEditor({
               : t('admin.timeshift.noBuffer')}
           </Text>
         </Stack>
-        <AutoSaveNumberInput
-          size="xs"
-          w={140}
-          label={t('admin.timeshift.retention')}
-          min={1}
-          max={maxRetentionHours}
-          allowDecimal={false}
-          value={retentionHours(channel.retentionSeconds)}
-          onSave={(hours) => onSave(hours * secondsPerHour)}
-        />
+        {onSave && (
+          <AutoSaveNumberInput
+            size="xs"
+            w={140}
+            label={t('admin.timeshift.retention')}
+            min={1}
+            max={maxRetentionHours}
+            allowDecimal={false}
+            value={retentionHours(channel.retentionSeconds)}
+            onSave={(hours) => onSave(hours * secondsPerHour)}
+          />
+        )}
         <Button
           size="compact-sm"
           mb={2}
           variant="default"
           color="red"
-          onClick={() => setConfirming(true)}
+          onClick={() =>
+            confirm({
+              title: t('admin.timeshift.removeTitle'),
+              message: t('admin.timeshift.confirmRemove', { name: service.name }),
+              confirmLabel: t('admin.timeshift.remove'),
+              onConfirm: onRemove,
+            })
+          }
         >
           {t('admin.timeshift.remove')}
         </Button>
       </Group>
-      {confirming && (
-        <Alert color="red" role="alert">
-          <Stack gap="xs">
-            <Text size="sm">{t('admin.timeshift.confirmRemove', { name: service.name })}</Text>
-            <Group gap="xs">
-              <Button
-                size="compact-sm"
-                color="red"
-                onClick={() => {
-                  setConfirming(false);
-                  onRemove();
-                }}
-              >
-                {t('admin.timeshift.remove')}
-              </Button>
-              <Button size="compact-sm" variant="subtle" onClick={() => setConfirming(false)}>
-                {t('admin.timeshift.cancel')}
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      )}
     </Stack>
   );
 }
@@ -327,7 +333,7 @@ function TimeshiftServiceAdder({
     <Group gap="xs" align="flex-end">
       <Select
         size="xs"
-        w={320}
+        style={{ flex: '1 1 320px' }}
         label={t('admin.timeshift.service')}
         placeholder={t('admin.timeshift.servicePlaceholder')}
         data={serviceGroups(

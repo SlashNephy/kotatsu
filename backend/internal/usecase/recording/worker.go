@@ -85,6 +85,8 @@ type WorkerOptions struct {
 	HandoverTimeout time.Duration
 	// ReleaseCooldown は、録画できずに担当を手放した後、担当を取らずに待つ時間。
 	ReleaseCooldown time.Duration
+	// DatabaseTimeout は、担当の行などを読み書きするときに、1 回に DB を待つ上限。リースの延長は、RenewInterval で打ち切る。
+	DatabaseTimeout time.Duration
 	// DatabaseClock は、リースの期限を、mikan の時計ではなく DB の時刻で決めるかどうか (#526)。
 	// mikan を複数のマシンで動かすと、時計がずれる。テストで時計を動かすときは false にする。
 	DatabaseClock bool
@@ -127,7 +129,7 @@ type Worker struct {
 func NewWorker(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUID, logger *slog.Logger, session Session, leases LeaseStore, opts *WorkerOptions) *Worker {
 	o := WorkerOptions{
 		LeaseTTL: DefaultLeaseTTL, RenewInterval: DefaultRenewInterval, AcquireInterval: DefaultAcquireInterval,
-		HandoverTimeout: DefaultHandoverTimeout, ReleaseCooldown: DefaultReleaseCooldown, DatabaseClock: false, PollOnly: false, PollInterval: notify.DefaultPollInterval,
+		HandoverTimeout: DefaultHandoverTimeout, ReleaseCooldown: DefaultReleaseCooldown, DatabaseTimeout: DefaultDatabaseTimeout, DatabaseClock: false, PollOnly: false, PollInterval: notify.DefaultPollInterval,
 		DeferAcquire: nil, OnCooldown: nil,
 	}
 	if opts != nil {
@@ -137,6 +139,7 @@ func NewWorker(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUID, logger *sl
 			AcquireInterval: orDefault(opts.AcquireInterval, o.AcquireInterval),
 			HandoverTimeout: orDefault(opts.HandoverTimeout, o.HandoverTimeout),
 			ReleaseCooldown: orDefault(opts.ReleaseCooldown, o.ReleaseCooldown),
+			DatabaseTimeout: orDefault(opts.DatabaseTimeout, o.DatabaseTimeout),
 			DatabaseClock:   opts.DatabaseClock,
 			PollOnly:        opts.PollOnly,
 			PollInterval:    orDefault(opts.PollInterval, o.PollInterval),
@@ -146,7 +149,7 @@ func NewWorker(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUID, logger *sl
 	}
 
 	return &Worker{
-		pool: pool, leases: leases, clock: clk, holder: holder, logger: logger, session: session, opts: o,
+		pool: pool, leases: &timeoutLeases{LeaseStore: leases, timeout: o.DatabaseTimeout}, clock: clk, holder: holder, logger: logger, session: session, opts: o,
 		mu: sync.Mutex{}, active: map[uuid.UUID]*activeSession{}, cooldownUntil: atomic.Pointer[time.Time]{}, cooldownMu: sync.Mutex{},
 		deferring: atomic.Bool{},
 	}
@@ -243,7 +246,9 @@ func (w *Worker) deferAcquire(ctx context.Context) bool {
 	if w.opts.DeferAcquire == nil {
 		return false
 	}
-	deferring, err := w.opts.DeferAcquire(ctx)
+	checkCtx, cancel := context.WithTimeout(ctx, w.opts.DatabaseTimeout)
+	defer cancel()
+	deferring, err := w.opts.DeferAcquire(checkCtx)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		// 止めるときは、取らない。取りに行っても、ctx が終わっているので取れない。
@@ -287,6 +292,9 @@ func (w *Worker) handOverAll(ctx context.Context, wg *sync.WaitGroup) {
 
 // peers は、動いているほかの mikan の数を返す。
 func (w *Worker) peers(ctx context.Context) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, w.opts.DatabaseTimeout)
+	defer cancel()
+
 	return AlivePeers(w.pool, w.clock, w.holder)(ctx)
 }
 
@@ -391,15 +399,14 @@ func (w *Worker) markHandover(ctx context.Context, a *Assignment) (bool, error) 
 // 引き継ぐストリームがないので、待っても欠けは防げない。ほかの mikan も予定の開始まで開かないので、待つと上限まで止まれない。
 func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bool {
 	a := active.assignment
-	timeout := time.NewTimer(w.opts.HandoverTimeout)
-	defer timeout.Stop()
+	// 確認する問い合わせが返らなくても、上限で待つのをやめる。
+	ctx, cancel := context.WithTimeout(ctx, w.opts.HandoverTimeout)
+	defer cancel()
 	ticker := time.NewTicker(w.opts.RenewInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return false
-		case <-timeout.C:
 			return false
 		case <-active.done:
 			return true
@@ -448,7 +455,9 @@ func (w *Worker) renewLease(ctx context.Context, assignment *Assignment) (int64,
 
 // acquire は、取れる担当を 1 つ取る。なければ false を返す。
 func (w *Worker) acquire(ctx context.Context) (*Assignment, bool, error) {
-	now, err := w.leaseNow(ctx)
+	nowCtx, cancel := context.WithTimeout(ctx, w.opts.DatabaseTimeout)
+	defer cancel()
+	now, err := w.leaseNow(nowCtx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -566,9 +575,11 @@ func (w *Worker) release(ctx context.Context, assignment *Assignment, logger *sl
 	w.cooldownUntil.Store(&until)
 	// 手放す前に、取らずにいる期限を書く。手放した担当を、古いバイナリの mikan がこの mikan に任せて取らずにいないようにする (#2200)。
 	if w.opts.OnCooldown != nil {
-		if err := w.opts.OnCooldown(ctx, until); err != nil {
+		pauseCtx, cancel := context.WithTimeout(ctx, w.opts.DatabaseTimeout)
+		if err := w.opts.OnCooldown(pauseCtx, until); err != nil {
 			logger.WarnContext(ctx, "failed to record that this mikan is not acquiring assignments", slog.Any("error", err))
 		}
+		cancel()
 	}
 	err := w.leases.ReleaseUnrecordable(ctx, w.clock.Now(), assignment, w.holder)
 	if err != nil {

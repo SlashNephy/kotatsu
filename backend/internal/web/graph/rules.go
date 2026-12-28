@@ -17,7 +17,12 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
-const ruleType = "Rule"
+const (
+	ruleType = "Rule"
+	// maxRules は、ルールを件数で分けて読むときに、一度に返す件数の上限。
+	// 1 件の項目が多いので、すべての項目を選んでもクエリの複雑度の上限 (DefaultMaxComplexity) に収まる件数にする。
+	maxRules = 50
+)
 
 type userAgentKey struct{}
 
@@ -158,6 +163,52 @@ func toRules(ctx context.Context, rules ...*rule.Rule) ([]*model.Rule, error) {
 	}
 
 	return models, nil
+}
+
+// ruleCursor は、ルールのページを送るカーソル。最後に返したルールを作った日時と ID。
+type ruleCursor struct {
+	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID `json:"id"`
+}
+
+// listRules は、ルールを作った順に first 件まで返す。
+func (r *Resolver) listRules(ctx context.Context, first int, after *string) (*model.RuleConnection, error) {
+	if first < 1 || first > maxRules {
+		return nil, NewError(CodeBadUserInput, fmt.Sprintf("first must be between 1 and %d", maxRules))
+	}
+	var position *rule.Position
+	if after != nil {
+		var cursor ruleCursor
+		if err := DecodeCursor(*after, &cursor); err != nil {
+			return nil, NewError(CodeBadUserInput, "invalid cursor")
+		}
+		position = &rule.Position{CreatedAt: cursor.CreatedAt, ID: cursor.ID}
+	}
+	// 次のページがあるかを知るため、1 件多く読む。
+	found, err := r.rules.ListPage(ctx, r.db, position, int32(first+1))
+	if err != nil {
+		return nil, err
+	}
+	hasNext := len(found) > first
+	found = found[:min(len(found), first)]
+	models, err := toRules(ctx, found...)
+	if err != nil {
+		return nil, err
+	}
+	edges := make([]*model.RuleEdge, 0, len(models))
+	for i, m := range models {
+		cursor, err := EncodeCursor(ruleCursor{CreatedAt: found[i].CreatedAt, ID: found[i].ID})
+		if err != nil {
+			return nil, err
+		}
+		edges = append(edges, &model.RuleEdge{Cursor: cursor, Node: m})
+	}
+	info := &model.PageInfo{HasNextPage: hasNext, HasPreviousPage: after != nil, StartCursor: nil, EndCursor: nil}
+	if len(edges) > 0 {
+		info.StartCursor, info.EndCursor = &edges[0].Cursor, &edges[len(edges)-1].Cursor
+	}
+
+	return &model.RuleConnection{Edges: edges, PageInfo: info}, nil
 }
 
 // toRuleModel は、ルール 1 件を GraphQL の型にする。

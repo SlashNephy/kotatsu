@@ -1,6 +1,7 @@
 package dramarecord_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -93,6 +94,44 @@ func TestRecord(t *testing.T) {
 					"the episode is sent by its TMDB ID, with the time it was judged as watched")
 			}
 			assert.Equal(t, tt.wantNotified, f.notifications(t))
+		})
+	}
+}
+
+// TestRecordGivesUpWhenCancelledOnLastAttempt は、最後の試行でジョブの期限が来るか、プロセスが止まるときも、送れなかったエピソードを
+// 記録できなかったことにすることを確認する。最後でなければ、送る前のまま残し、再試行に回す。
+func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		last bool
+		want []string
+	}{
+		{name: "最後の試行", last: true, want: []string{thirdFailed}},
+		{name: "最後でない試行", last: false, want: []string{thirdPending}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.watch(t, f.alice, 0, at(12, 7))
+			jobs := f.inserter.takeRecords()
+			require.Len(t, jobs, 1)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			err := f.service.Record(ctx, f.pool, &jobs[0], tt.last)
+
+			if tt.last {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, context.Canceled)
+			}
+			assert.Equal(t, tt.want, f.records(t, f.alice.UserID))
 		})
 	}
 }

@@ -77,6 +77,9 @@ func (o *Overrides) Update(ctx context.Context, db Database, actor *audit.Actor,
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		if err := q.LockDramaTitleOverride(ctx, titleKey); err != nil {
+			return fmt.Errorf("failed to lock the drama title override: %w", err)
+		}
 		var before any
 		current, err := q.GetDramaTitleOverride(ctx, titleKey)
 		switch {

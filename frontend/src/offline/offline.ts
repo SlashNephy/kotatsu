@@ -23,6 +23,8 @@ export type OfflineMeta = {
   // timeZone は、保存したときのサーバーの表示のタイムゾーン。オフラインでは読み込めないので、これで日時を書く。
   timeZone: string;
   savedAt: string;
+  // saveId は、保存するたびに作る UUID。同じ録画を保存し直したものと見分ける。付けていなかったバージョンが保存したものにはない。
+  saveId?: string;
 };
 
 // metaVersion は、OfflineMeta の形のバージョン。形を変えたら上げ、古いバージョンは読めないものとして扱う。

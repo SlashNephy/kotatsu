@@ -32,6 +32,7 @@ describe('useThemeColor', () => {
   test('アプリ内でテーマを切り替えると、theme-color が背景に合わせて変わる', async () => {
     render(
       <MantineProvider
+        env="test"
         theme={theme}
         defaultColorScheme="light"
         colorSchemeManager={localStorageColorSchemeManager({ key: 'test-color-scheme' })}

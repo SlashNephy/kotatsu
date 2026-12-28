@@ -235,7 +235,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	libraryLowerer := newLowerer(logger)
 	river.AddWorker(workers, filelib.NewCMWorker(libraryParts.libraries, libraryParts.indexer, poolOf(deps), libraryLowerer))
 	// 字幕の自動生成も、録画と同じ部品で、頼まれたときに生成する。
-	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer))
+	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer, logger))
 	// 管理者が連携を有効にしていれば、アニメの番組と作品を結びつけるための連携先の情報を、1 日ごとに取り込む (設計書 3.8)。
 	// 番組を、しょぼいカレンダーで作品とエピソードに結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
 	// Annict と AniList に記録する (#927)。
@@ -732,6 +732,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	}
 	// tenban は、止まる前に、流している視聴者に、新しい接続を張ってから切り替えてもらう (設計書 11.4、#1085)。
 	// 通知は変更の購読 (SSE) で届けるので、HTTP サーバーと変更の購読は、視聴者がつなぎ直すまで止めない。
+	apiServer := httpserver.NewServer(logger.With(slog.String("server", "api")), handler)
 	apiCtx := ctx
 	if api != nil {
 		var stopAPI context.CancelFunc
@@ -740,13 +741,15 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 			defer stopAPI()
 			<-ctx.Done()
 			logger.InfoContext(apiCtx, "asking viewers to reconnect before stopping")
+			// 開けたままの接続を使い回すと、つなぎ直しても、この tenban にまたつながる。通知する前に閉じる。
+			apiServer.DisableKeepAlives()
 			api.drainer.Drain(apiCtx, streamapi.DrainTimeout)
 
 			return nil
 		})
 	}
 	eg.Go(func() error {
-		return httpserver.Serve(apiCtx, logger.With(slog.String("server", "api")), apiListener, handler)
+		return apiServer.Serve(apiCtx, apiListener)
 	})
 	if api != nil {
 		eg.Go(func() error {
@@ -1534,10 +1537,10 @@ func handleEPGStationAPI(
 			epgstationapi.StopWhenRevoked(urlGate, tokens, streamapi.NewLiveHandler(opener, streamLogger)))),
 		"recorded":     http.HandlerFunc(h.Recorded),
 		"recorded/:id": http.HandlerFunc(h.RecordedItem),
-		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は Range に答える。
+		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は、録画中でも Range に答える (#3348)。
 		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
 		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
-			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0), "")))),
+			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0).WithRangesInProgress(), "")))),
 		"thumbnails/:id": h.WithRecording(thumbnail.NewImageHandler(deps.DB, storeOf(deps.Config), streamLogger), thumbnail.ThumbnailFileName),
 	}
 	for path, handler := range routes {

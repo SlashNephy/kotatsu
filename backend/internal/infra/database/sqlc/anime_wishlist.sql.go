@@ -12,7 +12,7 @@ import (
 	"uuid"
 )
 
-const advanceAnimeWishlistProgress = `-- name: AdvanceAnimeWishlistProgress :exec
+const advanceAnimeWishlistProgress = `-- name: AdvanceAnimeWishlistProgress :execrows
 UPDATE anime_wishlist_entries SET
   progress = GREATEST(COALESCE(progress, 0), $1::integer),
   next_episode_id = CASE WHEN next_episode_number <= $1::integer THEN NULL ELSE next_episode_id END,
@@ -20,6 +20,7 @@ UPDATE anime_wishlist_entries SET
   next_episode_title = CASE WHEN next_episode_number <= $1::integer THEN NULL ELSE next_episode_title END,
   next_episode_number = CASE WHEN next_episode_number <= $1::integer THEN NULL ELSE next_episode_number END
 WHERE user_id = $2 AND destination = $3 AND work_id = ANY($4::integer[])
+  AND (progress IS NULL OR progress < $1::integer OR next_episode_number <= $1::integer)
 `
 
 type AdvanceAnimeWishlistProgressParams struct {
@@ -31,14 +32,18 @@ type AdvanceAnimeWishlistProgressParams struct {
 
 // kotatsu が記録先にエピソードを記録できたら、次に取り込むまでの間も画面が古くならないよう、見たいリストの進み具合を進める (#1230)。
 // 進み具合は戻さない。記録した話数以下の「次に見るエピソード」は、もう次ではないので消し、次に取り込むときに引き直す。
-func (q *Queries) AdvanceAnimeWishlistProgress(ctx context.Context, arg AdvanceAnimeWishlistProgressParams) error {
-	_, err := q.db.Exec(ctx, advanceAnimeWishlistProgress,
+// 変わる行だけを更新し、その数を返す。
+func (q *Queries) AdvanceAnimeWishlistProgress(ctx context.Context, arg AdvanceAnimeWishlistProgressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceAnimeWishlistProgress,
 		arg.EpisodeNumber,
 		arg.UserID,
 		arg.Destination,
 		arg.WorkIds,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const applyAnimeArtworks = `-- name: ApplyAnimeArtworks :exec

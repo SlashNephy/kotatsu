@@ -163,6 +163,15 @@ func (d *decoder) u64() uint64 {
 	return 0
 }
 
+func (d *decoder) i64() int64 {
+	var v int64
+	if b := d.take(8); b != nil {
+		_, _ = binary.Decode(b, binary.LittleEndian, &v)
+	}
+
+	return v
+}
+
 func (d *decoder) f32() float32 {
 	return math.Float32frombits(d.u32())
 }

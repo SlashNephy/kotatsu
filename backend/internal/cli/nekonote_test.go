@@ -107,6 +107,98 @@ func TestNekonoteWorksJobs(t *testing.T) {
 	assert.NoError(t, <-done)
 }
 
+type stoppingArgs struct{}
+
+func (stoppingArgs) Kind() string { return "test_stopping" }
+
+// stoppingWorker は、release を閉じるまで終わらないジョブを実行する。
+type stoppingWorker struct {
+	river.WorkerDefaults[stoppingArgs]
+
+	started chan struct{}
+	release chan struct{}
+}
+
+var _ river.Worker[stoppingArgs] = new(stoppingWorker)
+
+func (w *stoppingWorker) Work(ctx context.Context, _ *river.Job[stoppingArgs]) error {
+	close(w.started)
+	select {
+	case <-w.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// TestNekonoteWaitsForRunningJobs は、止めるときに、実行中のジョブを取りやめずに、終わるのを待つことを確認する (設計書 11.4)。
+// 取りやめると、やり直さないジョブ (MaxAttempts が 1) は、終わらないまま破棄される。
+func TestNekonoteWaitsForRunningJobs(t *testing.T) {
+	t.Parallel()
+
+	dbConfig := databasetest.New(t)
+	env := testEnv()
+	env["KOTATSU_DATABASE_URL"] = dbConfig.URL.Value()
+
+	worker := &stoppingWorker{started: make(chan struct{}), release: make(chan struct{})}
+	opts := cli.DefaultOptions(slog.New(slog.DiscardHandler))
+	opts.LookupEnv = func(key string) (string, bool) {
+		v, ok := env[key]
+
+		return v, ok
+	}
+	opts.JobWorkers = func(*cli.Deps, *slog.Logger) (*river.Workers, []*river.PeriodicJob, error) {
+		workers := river.NewWorkers()
+		river.AddWorker(workers, worker)
+
+		return workers, []*river.PeriodicJob{}, nil
+	}
+	opts.Roles = filterRoles(opts.Roles, roleNekonote)
+
+	migrateCmd := cli.NewCommand(opts)
+	migrateCmd.SetArgs([]string{subcommandMigrate})
+	require.NoError(t, migrateCmd.ExecuteContext(t.Context()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd := cli.NewCommand(opts)
+	cmd.SetArgs([]string{roleNekonote})
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.ExecuteContext(ctx)
+	}()
+
+	pool, err := database.Open(t.Context(), dbConfig)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	inserter, err := jobs.NewClient(pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil})
+	require.NoError(t, err)
+	require.NoError(t, pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
+		_, err := inserter.InsertTx(t.Context(), tx, stoppingArgs{}, &river.InsertOpts{MaxAttempts: 1})
+
+		return err
+	}))
+	select {
+	case <-worker.started:
+	case err := <-done:
+		t.Fatalf("nekonote stopped before working the job: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("nekonote did not work the job")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		t.Errorf("nekonote stopped without waiting for the running job: %v", err)
+	case <-time.After(500 * time.Millisecond):
+		close(worker.release)
+		require.NoError(t, <-done)
+	}
+	var state string
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT state FROM river_job WHERE kind = $1", stoppingArgs{}.Kind()).Scan(&state))
+	assert.Equal(t, "completed", state)
+}
+
 // TestNekonotePrunesAuditEvents は、既定の nekonote が、保持期間を過ぎた監査ログを起動時に消すことを確認する。
 func TestNekonotePrunesAuditEvents(t *testing.T) {
 	t.Parallel()

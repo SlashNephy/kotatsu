@@ -113,7 +113,11 @@ run = "pnpm exec vp build"
 depends = ["relay"]
 run = "pnpm exec vp build --mode demo --outDir dist/demo"
 
+# origin/main から変えたファイルに関わる、画面の検査をまとめて流す (#3104、docs/testing.md)。
 [tasks.check]
+run = "python3 ../scripts/check_local.py frontend"
+
+[tasks.lint]
 depends = ["relay"]
 run = "pnpm exec vp check"
 
@@ -131,6 +135,7 @@ depends = ["relay"]
 run = "pnpm exec storybook build --quiet"
 
 # 長い文字列の Story を開き、部品がはみ出さず、中の要素が重ならないことを検査する (#2967)。
+# play の関数を持つ Story もすべて開き、play を最後まで実行できることを検査する。
 # Chromium は、e2e と同じものを使う。
 [tasks."storybook:layout"]
 depends = ["storybook"]

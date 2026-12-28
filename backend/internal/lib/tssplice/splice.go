@@ -121,10 +121,11 @@ func (s *Splicer) Close() error {
 // Read は、TS パケットの区切りで揃えたデータを返す。
 func (s *Splicer) Read(p []byte) (int, error) {
 	for len(s.out) == 0 {
-		if s.err != nil {
+		if s.err == nil {
+			s.err = s.fill()
+		} else if !s.takeOver() {
 			return 0, s.err
 		}
-		s.err = s.fill()
 		// 前のストリームが切れても、新しいストリームへ移ったので、読み続ける。
 		if errors.Is(s.err, errPreviousEnded) {
 			s.err = nil
@@ -188,6 +189,30 @@ func (s *Splicer) fill() error {
 	}
 
 	return s.settle(current, next, readErr)
+}
+
+// takeOver は、前のストリームが切れたエラーを返す前に、つなぎ替える先を読み直し、あれば settle に渡して true を返す。
+// fill が前のストリームを読んで待っている間や、読んだ分を返している間に、Offer で渡されることがあるためである (#3282)。
+func (s *Splicer) takeOver() bool {
+	// 新しいストリームへ移れなかったと決めた後は、録る側が開き直す。
+	if errors.Is(s.err, ErrFailed) {
+		return false
+	}
+	s.mu.Lock()
+	current, next := s.current, s.next
+	s.mu.Unlock()
+	if next == nil {
+		return false
+	}
+	err := s.settle(current, next, s.err)
+	// 新しいストリームも切れていたら、つなぎ替えの失敗ではなく、前のストリームが切れたことを返す。録る側は、つなぎ替えに失敗したときは
+	// 間隔を空けずに開き直すが、どちらも切れたときは、間隔を空けて開き直す。
+	if errors.Is(err, ErrFailed) {
+		return false
+	}
+	s.err = err
+
+	return true
 }
 
 // settle は、つなぎ目を見つけられないまま、新しいストリームが切れたか、前のストリームが切れたときの扱いを決める。

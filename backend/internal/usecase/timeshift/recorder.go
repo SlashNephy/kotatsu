@@ -138,12 +138,16 @@ func (r *Recorder) Session() recording.Session {
 // neko が担当の優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、途切れさせずにつなぎ替える。チャンクも番組も閉じない
 // (設計書 5.7、#2664)。つなぎ替えられなければ、チャンクを閉じ、新しい優先度で待たずに開き直す。
 // 開き直すのを待っている間に変えたときも、待つのをやめて、間隔を最初に戻し、新しい優先度で開き直す。
+// 変えた優先度のストリームを開けないうちに、録っているストリームが切れたときも同じである。
 func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment) error {
 	logger := r.logger.With(slog.String("assignment_id", assignment.ID.String()), slog.Int64("service_id", assignment.ServiceID))
 	// 落ちた mikan の代わりに取ったなら、書きかけのチャンクと番組を閉じる。
 	// 止まる mikan から引き継いだなら、古い mikan がまだ書いていて、自分で閉じるので、閉じない。
 	if !assignment.HandedOver {
-		if err := closeStale(ctx, sqlc.New(r.pool), r.store, assignment.ServiceID); err != nil {
+		closeCtx, cancel := context.WithTimeout(ctx, databaseTimeout)
+		_, err := closeStale(closeCtx, sqlc.New(r.pool), r.store, assignment.ServiceID, time.Time{})
+		cancel()
+		if err != nil {
 			return err
 		}
 	}
@@ -154,7 +158,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 	}
 	state := &sessionState{
 		serviceID: assignment.ServiceID, programs: programs, created: 0, pending: pending, lastChunkEnd: time.Time{}, lastChunkStart: time.Time{},
-		priority: atomic.Int64{}, openedAt: time.Time{},
+		priority: atomic.Int64{}, openedPriority: 0, openedAt: time.Time{},
 	}
 	state.priority.Store(int64(assignment.Priority))
 	// 録るのをやめるときも、DB に届かずに記録できなかった分を、1 度は書いてみる。
@@ -166,6 +170,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 		state.openedAt = startedAt
 		// ストリームを開く優先度。見張りが動くのは recordStream の中だけなので、ここで読んだ値で開く。
 		priority := state.priority.Load()
+		state.openedPriority = priority
 		deleted, streamErr := r.recordStream(ctx, logger, assignment, state, priority)
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
@@ -195,17 +200,19 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 			}
 			attempt++
 		}
-		waited := state.priority.Load()
-		deleted, err := r.waitUntil(ctx, logger, assignment, state, &waitWindow{floor: floor, until: until}, waited)
+		// 最後に確認した優先度ではなく、ストリームを開いた優先度と比較する。見張りが優先度の変更に気づいても、
+		// 新しい優先度のストリームを開けないうちに、録っているストリームが切れることがあるためである。
+		opened := state.openedPriority
+		deleted, err := r.waitUntil(ctx, logger, assignment, state, &waitWindow{floor: floor, until: until}, opened)
 		if err != nil {
 			return err
 		}
 		if deleted {
 			return r.stopDeleted(ctx, logger, state)
 		}
-		if state.priority.Load() != waited {
-			logger.InfoContext(ctx, "the priority of the timeshift assignment changed while waiting; reopening the stream",
-				slog.Int("from", int(waited)), slog.Int("to", int(state.priority.Load())))
+		if state.priority.Load() != opened {
+			logger.InfoContext(ctx, "the priority of the timeshift assignment changed; reopening the stream with the new priority",
+				slog.Int("from", int(opened)), slog.Int("to", int(state.priority.Load())))
 			attempt = 0
 		}
 	}
@@ -226,6 +233,10 @@ type sessionState struct {
 	// priority は、最後に確認した、担当の優先度 (設計書 1.6)。ストリームをこの優先度で開く。
 	// 見張りの goroutine が書くので、atomic にする。
 	priority atomic.Int64
+	// openedPriority は、最後にストリームを開こうとした優先度か、開いているストリームをその場で変えた優先度。見張りの goroutine が、
+	// 新しい優先度のストリームを開けたか、その場で変えたら進める。見張りが開けなかった優先度は入れない。
+	// 読み込みのループは、見張りが止まってから読む。
+	openedPriority int64
 	// openedAt は、最後にストリームを開いた時刻。優先度を変えたストリームを開いたら、見張りの goroutine が進める。
 	// 読み込みのループは、見張りが止まってから読む。
 	openedAt time.Time
@@ -251,11 +262,15 @@ func (r *Recorder) unavailable(ctx context.Context, state *sessionState, err err
 // closeStale は、落ちた mikan が残した、書きかけのチャンクと、放送中のままの番組を閉じる。
 // 落ちてから今までは録れていないので、バッファの穴にする (設計書 5.7)。チャンクは、ファイルの大きさと、最後に書き込んだ時刻で閉じる。
 // 番組は、サービスのチャンクの最後の終わりで閉じる。チャンクがなければ、番組の始まりで閉じる。
-// 落ちた mikan の担当を取った mikan と、録る mikan のいない、外したチャンネルのものを破棄するジョブが使う。
-func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, serviceID int64) error {
+// 落ちた mikan の担当を取った mikan と、録る mikan のいない書きかけを閉じる破棄のジョブが使う。
+// writtenBefore がゼロでなければ、それより後に書き込んだか書き終えたチャンクか、始まった番組があれば、書いている mikan がいるかもしれないので、
+// 残りに触らない。閉じたチャンクか番組があれば true を返す。
+func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, serviceID int64, writtenBefore time.Time) (bool, error) {
+	inUse := func(at time.Time) bool { return !writtenBefore.IsZero() && at.After(writtenBefore) }
+	closed := false
 	chunks, err := q.ListOpenTimeshiftChunks(ctx, serviceID)
 	if err != nil {
-		return fmt.Errorf("failed to list the open timeshift chunks: %w", err)
+		return false, fmt.Errorf("failed to list the open timeshift chunks: %w", err)
 	}
 	for i := range chunks {
 		// ファイルを読めなければ、書き込んだ時刻も分からないので、大きさ 0、書き始めた時刻で閉じる。
@@ -268,32 +283,40 @@ func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, service
 				}
 			}
 		}
-		if _, err := q.CloseTimeshiftChunk(ctx, sqlc.CloseTimeshiftChunkParams{Size: size, EndedAt: &writtenAt, ID: chunks[i].ID}); err != nil {
-			return fmt.Errorf("failed to close an abandoned timeshift chunk: %w", err)
+		if inUse(writtenAt) {
+			return closed, nil
 		}
+		if _, err := q.CloseTimeshiftChunk(ctx, sqlc.CloseTimeshiftChunkParams{Size: size, EndedAt: &writtenAt, ID: chunks[i].ID}); err != nil {
+			return closed, fmt.Errorf("failed to close an abandoned timeshift chunk: %w", err)
+		}
+		closed = true
 	}
 
 	program, err := q.GetOpenTimeshiftProgram(ctx, serviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return closed, nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to get the timeshift program on air: %w", err)
+		return closed, fmt.Errorf("failed to get the timeshift program on air: %w", err)
 	}
 	endedAt := program.StartedAt
 	lastEnd, err := q.GetLastTimeshiftChunkEnd(ctx, serviceID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return fmt.Errorf("failed to get the last timeshift chunk end: %w", err)
+		return closed, fmt.Errorf("failed to get the last timeshift chunk end: %w", err)
 	case lastEnd != nil && lastEnd.After(endedAt):
 		endedAt = *lastEnd
 	}
+	// チャンクを区切った直後は、書きかけのチャンクがなくても、mikan が次のチャンクを書き始める。
+	if inUse(endedAt) {
+		return closed, nil
+	}
 	if _, err := q.EndTimeshiftProgram(ctx, sqlc.EndTimeshiftProgramParams{EndedAt: &endedAt, ServiceID: serviceID}); err != nil {
-		return fmt.Errorf("failed to end the stale timeshift program: %w", err)
+		return closed, fmt.Errorf("failed to end the stale timeshift program: %w", err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // stopDeleted は、neko が担当の行を消したので、放送中の番組を閉じて録るのをやめる。録る mikan がいなくなる。
@@ -320,7 +343,7 @@ type waitWindow struct {
 }
 
 // waitUntil は、時計が window.until になるまで待つ。その間に担当の行が消えたら true を返す。ctx が終わったら、その原因を返す。
-// 担当の優先度が opened から変わったら、until を待たずに、window.floor になったら返る。
+// 担当の優先度が、ストリームを開いた優先度 opened と違えば、until を待たずに、window.floor になったら返る。
 // 新しい優先度なら、チューナーを確保できるかもしれないためである (#2664)。
 // 待つ間も、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。
 func (r *Recorder) waitUntil(
@@ -516,6 +539,7 @@ func (r *Recorder) watch(
 				logger.InfoContext(ctx, "the priority of the timeshift assignment changed; changed the priority of the stream in place",
 					slog.Int("from", int(opened)), slog.Int("to", int(priority)))
 				opened = priority
+				state.openedPriority = priority
 
 				continue
 			}
@@ -539,7 +563,7 @@ func (r *Recorder) watch(
 		spliced.Offer(stream)
 		streams.current = stream
 		opened, offeredAt = priority, openedAt
-		state.openedAt = openedAt
+		state.openedPriority, state.openedAt = priority, openedAt
 	}
 }
 
@@ -770,7 +794,9 @@ type programTracker struct {
 func (r *Recorder) newProgramTracker(ctx context.Context, logger *slog.Logger, serviceID int64, pending *pendingWrites) (*programTracker, error) {
 	sid, ok := ts.BroadcastServiceID(serviceID)
 	t := &programTracker{recorder: r, logger: logger, serviceID: serviceID, sid: sid, ok: ok, current: nil, pending: pending}
-	program, err := sqlc.New(r.pool).GetOpenTimeshiftProgram(ctx, serviceID)
+	dbCtx, cancel := context.WithTimeout(ctx, databaseTimeout)
+	defer cancel()
+	program, err := sqlc.New(r.pool).GetOpenTimeshiftProgram(dbCtx, serviceID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:

@@ -39,10 +39,11 @@
 
 ツールとタスクは、mise の monorepo の構成で、ルートと `backend/`、`frontend/` の `mise.toml` に分けています。
 
-- `backend/` と `frontend/` のタスクは、`mise run //backend:test` や `mise run //frontend:check` のように呼びます。ルートのタスクは `mise run build` のように呼びます。
+- `backend/` と `frontend/` のタスクは、`mise run //backend:test` や `mise run //frontend:test` のように呼びます。ルートのタスクは `mise run build` のように呼びます。
 - `mise install` は、そのディレクトリの `mise.toml` のツールだけを入れます。`backend/` のツールは `mise -C backend install` で入れます。
 
-- リポジトリの決まりの検査は、`mise run check` でまとめて流せます。コミットした変更を `origin/main` と比較します。機械で判定できる決まりを増やすときは、`scripts/checks/` に検査を足します（[docs/testing.md](docs/testing.md) の「決まりの検査」）。
+- push の前に、`mise run check` を流します。`origin/main` から変えたファイルに関わる検査（決まり、生成物、lint、型、テスト、ビルド）をまとめて流します（[docs/testing.md](docs/testing.md) の「手元でまとめて流す検査」）。
+- リポジトリの決まりの検査だけなら、`mise run check:rules` で流せます。コミットした変更を `origin/main` と比較します。機械で判定できる決まりを増やすときは、`scripts/checks/` に検査を足します（[docs/testing.md](docs/testing.md) の「決まりの検査」）。
 
 ## テスト
 
@@ -59,6 +60,9 @@
 ## フロントエンド
 
 - 画面の色、文字、余白、部品の決まり（デザインシステム futon）は [docs/design-system/](docs/design-system/README.md) にまとめています。画面を変える前に読みます。
+- 画面や文言への指摘で、「避ける例」にない失敗が見つかったら、同じ PR で [docs/design-system/README.md](docs/design-system/README.md) の「避ける例」に 1 行足します。機械で判定できるものは、`scripts/checks/` に検査も足します。
+- 画面の見せ方や文言を新しく決めるときは、違いを 1 行で説明した案を 2 つか 3 つ出し、保守する人に選んでもらいます。手本になる案が選ばれたら、修正前後の画像と理由を、[docs/design-system/README.md](docs/design-system/README.md) の「修正前後の例」に足します。
+- 画面や文言への指摘は要約せず、言われた言葉のまま、どの画面のどこへの指摘かを添えて PR の本文に残します。
 - React Compiler を有効にしているので、`useMemo` と `useCallback` は新しく書きません（#1684）。値や関数をそのまま書けば、コンパイラがメモ化します。
 - コンパイラが最適化を諦めたコンポーネント（描画の中で ref を読むなど）では、手で書いた `useMemo` と `useCallback` を外しません。外すと、描くたびに作り直し、それを依存に持つ effect が繰り返し走ります。外す前に、そのコンポーネントがコンパイラを通るかを確認します。
 

@@ -1,7 +1,8 @@
-import { Alert, NumberInput, Select, Switch } from '@mantine/core';
+import { Alert, Select, Switch } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import type { AudioChoice, KyusuAudioChoice } from './audio';
 import { type Crop, cropForMode, cropMode, cropModes, cropOrigins, cropScales } from './crop';
 import { useNormalizeVolume } from './volumeNormalize';
@@ -502,7 +503,7 @@ export function AudioDelaySetting({ resettable = false }: { resettable?: boolean
 
   return (
     <>
-      <NumberInput
+      <DraftNumberInput
         size="xs"
         label={t('player.audioDelay.label')}
         description={t('player.audioDelay.description')}
@@ -512,7 +513,7 @@ export function AudioDelaySetting({ resettable = false }: { resettable?: boolean
         step={audioDelayStepMs}
         suffix=" ms"
         allowDecimal={false}
-        onChange={(value) => setMs(typeof value === 'number' ? value : Number(value) || 0)}
+        onChange={(value) => setMs(value ?? 0)}
       />
       {resettable && (
         <Switch

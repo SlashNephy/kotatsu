@@ -71,16 +71,16 @@ func (s *sectionAssembler) append(data []byte, emit func(section []byte)) {
 
 			return
 		}
-		if len(s.buf)+len(data) > maxSectionSize {
-			s.reset()
-
-			return
-		}
 		s.buf = append(s.buf, data...)
 		data = nil
 
 		for len(s.buf) >= 3 {
 			total := 3 + (int(s.buf[1]&0x0F)<<8 | int(s.buf[2]))
+			if total > maxSectionSize {
+				s.reset()
+
+				return
+			}
 			if len(s.buf) < total {
 				break
 			}

@@ -187,7 +187,7 @@ func (q *Queries) InsertRecordingTag(ctx context.Context, arg InsertRecordingTag
 }
 
 const listContinueWatching = `-- name: ListContinueWatching :many
-SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, w.updated_at AS watched_at FROM watch_progress w
+SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, w.updated_at AS watched_at FROM watch_progress w
 JOIN recordings r ON r.id = w.recording_id
 WHERE w.user_id = $1 AND w.position_ms >= $2::bigint
   AND (r.recorded_until IS NULL
@@ -265,6 +265,7 @@ func (q *Queries) ListContinueWatching(ctx context.Context, arg ListContinueWatc
 			&i.Recording.ProgramLost,
 			&i.Recording.BroadcastStartedAt,
 			&i.Recording.BroadcastEndedAt,
+			&i.Recording.OvertimeUntil,
 			&i.Recording.WaitedForBroadcast,
 			&i.Recording.NotBroadcast,
 			&i.Recording.AiredEventID,
@@ -393,11 +394,18 @@ func (q *Queries) ListRecordingFilesByRecordings(ctx context.Context, recordingI
 }
 
 const listRecordingTags = `-- name: ListRecordingTags :many
-SELECT rt.recording_id, t.id, t.name, (SELECT count(*) FROM recording_tags c WHERE c.tag_id = t.id)::bigint AS recordings
-FROM recording_tags rt
-JOIN tags t ON t.id = rt.tag_id
-WHERE rt.recording_id = ANY($1::uuid[])
-ORDER BY rt.recording_id, t.name
+WITH target AS MATERIALIZED (
+  SELECT rt.recording_id, rt.tag_id FROM recording_tags rt WHERE rt.recording_id = ANY($1::uuid[])
+), counts AS MATERIALIZED (
+  SELECT c.tag_id, count(*) AS recordings FROM recording_tags c
+  WHERE c.tag_id IN (SELECT tag_id FROM target)
+  GROUP BY c.tag_id
+)
+SELECT target.recording_id, t.id, t.name, counts.recordings::bigint AS recordings
+FROM target
+JOIN tags t ON t.id = target.tag_id
+JOIN counts ON counts.tag_id = t.id
+ORDER BY target.recording_id, t.name
 `
 
 type ListRecordingTagsRow struct {
@@ -408,6 +416,7 @@ type ListRecordingTagsRow struct {
 }
 
 // 録画 recording_ids のタグを、録画ごとに名前の順で、タグが付いている録画の数と一緒に返す。
+// 件数は、タグごとに 1 回だけ数える。MATERIALIZED を外すと、録画とタグの組ごとに数え直し、多くの録画に付いたタグで遅くなる。
 func (q *Queries) ListRecordingTags(ctx context.Context, recordingIds []uuid.UUID) ([]ListRecordingTagsRow, error) {
 	rows, err := q.db.Query(ctx, listRecordingTags, recordingIds)
 	if err != nil {
@@ -464,7 +473,7 @@ func (q *Queries) ListRecordingWatched(ctx context.Context, arg ListRecordingWat
 }
 
 const listRecordingsByIDs = `-- name: ListRecordingsByIDs :many
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = ANY($1::uuid[])
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListRecordingsByIDs(ctx context.Context, ids []uuid.UUID) ([]Recording, error) {
@@ -510,6 +519,7 @@ func (q *Queries) ListRecordingsByIDs(ctx context.Context, ids []uuid.UUID) ([]R
 			&i.ProgramLost,
 			&i.BroadcastStartedAt,
 			&i.BroadcastEndedAt,
+			&i.OvertimeUntil,
 			&i.WaitedForBroadcast,
 			&i.NotBroadcast,
 			&i.AiredEventID,
@@ -597,7 +607,7 @@ func (q *Queries) ListWatchProgress(ctx context.Context, arg ListWatchProgressPa
 }
 
 const lockRecording = `-- name: LockRecording :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1 FOR UPDATE
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1 FOR UPDATE
 `
 
 // 録画を変える前に、ロックして読む。
@@ -638,6 +648,7 @@ func (q *Queries) LockRecording(ctx context.Context, id uuid.UUID) (Recording, e
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -685,7 +696,7 @@ func (q *Queries) MarkRecordingWatchedByPosition(ctx context.Context, arg MarkRe
 }
 
 const searchRecordings = `-- name: SearchRecordings :many
-SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at FROM recordings r
+SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at FROM recordings r
 WHERE (cardinality($1::text[]) = 0 OR r.state = ANY($1::text[]))
   AND (cardinality($2::bigint[]) = 0 OR r.service_id = ANY($2::bigint[]))
   AND (cardinality($3::uuid[]) = 0 OR EXISTS (
@@ -694,12 +705,18 @@ WHERE (cardinality($1::text[]) = 0 OR r.state = ANY($1::text[]))
   AND ($4::text IS NULL
     OR COALESCE(r.name_normalized, r.name) ILIKE '%' || $4::text || '%'
     OR COALESCE(r.description_normalized, r.description) ILIKE '%' || $4::text || '%')
-  AND ($5::text[] IS NULL OR EXISTS (
-    SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id
-      AND (c.search_grams @> $5::text[] OR c.search_grams_generated_at IS DISTINCT FROM c.generated_at)
-  ) OR EXISTS (
-    SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id AND a.search_grams @> $5::text[]
-  ))
+  AND ($5::text[] IS NULL
+    OR (cardinality($5::text[]) = 0 AND (
+      EXISTS (SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id)
+      OR EXISTS (SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id)
+    ))
+    OR (cardinality($5::text[]) > 0 AND r.id IN (
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams @> $5::text[]
+      UNION ALL
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams_generated_at IS DISTINCT FROM c.generated_at
+      UNION ALL
+      SELECT a.recording_id FROM recording_arib_captions a WHERE a.search_grams @> $5::text[]
+    )))
   AND ($6::uuid IS NULL OR r.rule_id = $6::uuid)
   AND (cardinality($7::int[]) = 0 OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::int = ANY($7::int[])
@@ -732,6 +749,8 @@ type SearchRecordingsParams struct {
 // ジャンルは、大分類 (lv1) のどれかに当たる録画を返す (#468)。
 // caption_grams を渡すと、自動生成の字幕か ARIB 字幕のどちらかがあり、その字幕の gram がそれをすべて含む録画に絞る (#2214、#2217)。
 // 自動生成の字幕の gram が今の字幕のものでない録画は、候補に残す。
+// 当たった字幕を先に集めるのは、gram のインデックスを使うためである。録画ごとに EXISTS で確認すると、すべての字幕の gram を展開して比較する。
+// caption_grams が空なら (必ず含む文字が決まらないとき)、gram では絞れないので、字幕があることだけを確認する。
 // before_at と before_id より前 (古い) の録画だけを返し、ページを送る。2 つは、両方を渡すか、両方を NULL にする。
 // 並び順をパラメーターで切り替えると、インデックスの順に読めなくなるので、古い順は SearchRecordingsOldest に分ける。
 func (q *Queries) SearchRecordings(ctx context.Context, arg SearchRecordingsParams) ([]Recording, error) {
@@ -790,6 +809,7 @@ func (q *Queries) SearchRecordings(ctx context.Context, arg SearchRecordingsPara
 			&i.ProgramLost,
 			&i.BroadcastStartedAt,
 			&i.BroadcastEndedAt,
+			&i.OvertimeUntil,
 			&i.WaitedForBroadcast,
 			&i.NotBroadcast,
 			&i.AiredEventID,
@@ -809,7 +829,7 @@ func (q *Queries) SearchRecordings(ctx context.Context, arg SearchRecordingsPara
 }
 
 const searchRecordingsOldest = `-- name: SearchRecordingsOldest :many
-SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at FROM recordings r
+SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at FROM recordings r
 WHERE (cardinality($1::text[]) = 0 OR r.state = ANY($1::text[]))
   AND (cardinality($2::bigint[]) = 0 OR r.service_id = ANY($2::bigint[]))
   AND (cardinality($3::uuid[]) = 0 OR EXISTS (
@@ -818,12 +838,18 @@ WHERE (cardinality($1::text[]) = 0 OR r.state = ANY($1::text[]))
   AND ($4::text IS NULL
     OR COALESCE(r.name_normalized, r.name) ILIKE '%' || $4::text || '%'
     OR COALESCE(r.description_normalized, r.description) ILIKE '%' || $4::text || '%')
-  AND ($5::text[] IS NULL OR EXISTS (
-    SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id
-      AND (c.search_grams @> $5::text[] OR c.search_grams_generated_at IS DISTINCT FROM c.generated_at)
-  ) OR EXISTS (
-    SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id AND a.search_grams @> $5::text[]
-  ))
+  AND ($5::text[] IS NULL
+    OR (cardinality($5::text[]) = 0 AND (
+      EXISTS (SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id)
+      OR EXISTS (SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id)
+    ))
+    OR (cardinality($5::text[]) > 0 AND r.id IN (
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams @> $5::text[]
+      UNION ALL
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams_generated_at IS DISTINCT FROM c.generated_at
+      UNION ALL
+      SELECT a.recording_id FROM recording_arib_captions a WHERE a.search_grams @> $5::text[]
+    )))
   AND ($6::uuid IS NULL OR r.rule_id = $6::uuid)
   AND (cardinality($7::int[]) = 0 OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::int = ANY($7::int[])
@@ -908,6 +934,7 @@ func (q *Queries) SearchRecordingsOldest(ctx context.Context, arg SearchRecordin
 			&i.ProgramLost,
 			&i.BroadcastStartedAt,
 			&i.BroadcastEndedAt,
+			&i.OvertimeUntil,
 			&i.WaitedForBroadcast,
 			&i.NotBroadcast,
 			&i.AiredEventID,

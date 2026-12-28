@@ -1,6 +1,11 @@
 package edcb_test
 
 import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -155,6 +160,156 @@ func TestTunerServerServices(t *testing.T) {
 		RemoteControlKeyID: new(1),
 		Channel:            &tunerserver.ChannelRef{Type: "GR", Channel: "32736"},
 	}, byID[3273601024])
+}
+
+// movedRows は、ChSet5.txt の、TSID が tsids の行を並べる。どれも同じサービス (ID は 400101) の行になる。
+func movedRows(tsids ...int) reply {
+	var rows strings.Builder
+	for _, tsid := range tsids {
+		fmt.Fprintf(&rows, "こたつBS%d\tBS Digital\t4\t%d\t101\t1\t0\t1\t1\r\n", tsid, tsid)
+	}
+
+	return reply{status: 1, payload: []byte(rows.String()), stream: nil, hold: false, drop: false}
+}
+
+// lastStarts は、GET_PG_INFO_MINMAX の応答を組む。lasts は、サービスごとの、最も遅い番組の開始時刻。0 なら番組がないとする。
+func lastStarts(lasts ...uint64) reply {
+	items := make([]payload, 0, 2*len(lasts))
+	for _, last := range lasts {
+		if last == 0 {
+			items = append(items, payload{}.u64(math.MaxInt64), payload{}.u64(1<<63))
+		} else {
+			items = append(items, payload{}.u64(1), payload{}.u64(last))
+		}
+	}
+
+	return reply{status: 1, payload: vector(items...), stream: nil, hold: false, drop: false}
+}
+
+// movedServer は、放送波の再編で TSID が変わり、チャンネルの設定に前の TSID の行も残っている TunerServer を返す。
+func movedServer(t *testing.T, settings, lasts reply) (*edcb.TunerServer, *fakeServer, *fakeIDs) {
+	t.Helper()
+
+	s := streamServer(t, make([]byte, 188), 0)
+	s.replies[1060] = settings
+	s.replies[1028] = lasts
+	ids := &fakeIDs{mu: sync.Mutex{}, used: false, acquired: []edcb.ServiceKey{}, released: []int32{}}
+
+	return edcb.NewTunerServer(s.client(t), &edcb.TunerServerOptions{BonDrivers: nil, NetworkTVIDs: ids, PreemptionCheckInterval: 0}), s, ids
+}
+
+const oldTSID, newTSID = 16400, 16528
+
+// TestTunerServerMovedService は、同じサービスの行が 2 つあるとき、EPG が先まである TSID を開くことを確認する。
+// 前の TSID では、EDCB がチューナーを開けない。前の TSID の EPG は、更新されないまま 1 週間ほど残る。
+func TestTunerServerMovedService(t *testing.T) {
+	t.Parallel()
+
+	busy := reply{status: 208, payload: nil, stream: nil, hold: false, drop: false}
+	tests := []struct {
+		name     string
+		settings reply
+		lasts    reply
+		wantTSID uint16
+		// wantAsked は、開く前に、番組の範囲を問い合わせる回数。
+		wantAsked int
+	}{
+		{name: "not moved", settings: movedRows(newTSID), lasts: busy, wantTSID: newTSID, wantAsked: 0},
+		{name: "the old row comes first", settings: movedRows(oldTSID, newTSID), lasts: lastStarts(0, 200), wantTSID: newTSID, wantAsked: 1},
+		{name: "the old row comes last", settings: movedRows(newTSID, oldTSID), lasts: lastStarts(200, 0), wantTSID: newTSID, wantAsked: 1},
+		{name: "the EPG of the old one remains", settings: movedRows(oldTSID, newTSID), lasts: lastStarts(100, 200), wantTSID: newTSID, wantAsked: 1},
+		{name: "the EPG of the old one remains and it comes last", settings: movedRows(newTSID, oldTSID), lasts: lastStarts(200, 100), wantTSID: newTSID, wantAsked: 1},
+		{name: "moved twice", settings: movedRows(oldTSID, newTSID, 16625), lasts: lastStarts(100, 300, 200), wantTSID: newTSID, wantAsked: 1},
+		// 決められなければ、これまでどおり、先にある行を使う。
+		{name: "no EPG", settings: movedRows(oldTSID, newTSID), lasts: lastStarts(0, 0), wantTSID: oldTSID, wantAsked: 1},
+		{name: "EDCB is busy", settings: movedRows(oldTSID, newTSID), lasts: busy, wantTSID: oldTSID, wantAsked: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server, s, ids := movedServer(t, tt.settings, tt.lasts)
+			stream, err := server.OpenServiceStream(t.Context(), 400101, nil)
+			require.NoError(t, err)
+			require.NoError(t, stream.Close())
+
+			acquired, _ := ids.state()
+			assert.Equal(t, []edcb.ServiceKey{{ONID: 4, TSID: tt.wantTSID, SID: 101}}, acquired)
+			assert.Equal(t, tt.wantAsked, countCommand(s, 1028))
+		})
+	}
+}
+
+// TestTunerServerMovedServiceBrokenReply は、番組の範囲を読めなければ、前の TSID かもしれない行を開かず、エラーを返すことを確認する。
+func TestTunerServerMovedServiceBrokenReply(t *testing.T) {
+	t.Parallel()
+
+	server, _, ids := movedServer(t, movedRows(oldTSID, newTSID), lastStarts(200))
+	_, err := server.OpenServiceStream(t.Context(), 400101, nil)
+	require.Error(t, err)
+	acquired, _ := ids.state()
+	assert.Empty(t, acquired)
+}
+
+// TestTunerServerMovedServiceChannelStream は、TSID を指定して開くときは、同じサービスの行が 2 つあっても、その TSID を開くことを確認する。
+func TestTunerServerMovedServiceChannelStream(t *testing.T) {
+	t.Parallel()
+
+	for _, tsid := range []uint16{oldTSID, newTSID} {
+		server, _, ids := movedServer(t, movedRows(oldTSID, newTSID), lastStarts(100, 200))
+		stream, err := server.OpenChannelStream(t.Context(), "BS", strconv.Itoa(int(tsid)), nil)
+		require.NoError(t, err)
+		require.NoError(t, stream.Close())
+		acquired, _ := ids.state()
+		assert.Equal(t, []edcb.ServiceKey{{ONID: 4, TSID: tsid, SID: 101}}, acquired)
+	}
+}
+
+// TestTunerServerServicesListsMovedServiceOnce は、TSID の違う行が残っていても、サービスを 1 つだけ返すことを確認する。
+// 同じ ID のサービスを 2 つ返すと、同期のたびにチャンネルが入れ替わる。
+func TestTunerServerServicesListsMovedServiceOnce(t *testing.T) {
+	t.Parallel()
+
+	loaded := func(tsid uint16, remoteKey uint8) payload {
+		return sized(payload{}.u16(4).u16(tsid).u16(101).u8(1).u8(0).str("").str("こたつBS").str("").str("").u8(remoteKey))
+	}
+	server, s, _ := movedServer(t, movedRows(oldTSID, newTSID), lastStarts(100, 200))
+	s.replies[1021] = reply{status: 1, payload: vector(loaded(oldTSID, 1), loaded(newTSID, 2)), stream: nil, hold: false, drop: false}
+	services, err := server.Services(t.Context())
+	require.NoError(t, err)
+
+	require.Len(t, services, 1)
+	assert.Equal(t, int64(400101), services[0].ID)
+	assert.Equal(t, "こたつBS16528", services[0].Name)
+	assert.Equal(t, strconv.Itoa(newTSID), services[0].Channel.Channel)
+	assert.Equal(t, new(2), services[0].RemoteControlKeyID)
+}
+
+// TestTunerServerServicesWhenBusyAfterLoaded は、サービスの一覧を読んだ後に EPG の読み込みが始まり、どちらの TSID か決められなければ、
+// 前の TSID かもしれないサービスを返さず、ErrBusy を返すことを確認する。
+func TestTunerServerServicesWhenBusyAfterLoaded(t *testing.T) {
+	t.Parallel()
+
+	busy := reply{status: 208, payload: nil, stream: nil, hold: false, drop: false}
+	server, s, _ := movedServer(t, movedRows(oldTSID, newTSID), busy)
+	s.replies[1021] = reply{status: 1, payload: vector(), stream: nil, hold: false, drop: false}
+	_, err := server.Services(t.Context())
+	require.ErrorIs(t, err, edcb.ErrBusy)
+}
+
+// TestTunerServerChannelStreamSkipsMovedService は、TSID を指定して開くとき、別の TSID へ移ったサービスの行が先にあっても、
+// その TSID に残っているサービスを開くことを確認する。
+func TestTunerServerChannelStreamSkipsMovedService(t *testing.T) {
+	t.Parallel()
+
+	settings := movedRows(oldTSID, newTSID)
+	settings.payload = append(settings.payload, fmt.Sprintf("こたつBS2\tBS Digital\t4\t%d\t102\t1\t0\t1\t1\r\n", oldTSID)...)
+	server, _, ids := movedServer(t, settings, lastStarts(100, 200))
+	stream, err := server.OpenChannelStream(t.Context(), "BS", strconv.Itoa(oldTSID), nil)
+	require.NoError(t, err)
+	require.NoError(t, stream.Close())
+	acquired, _ := ids.state()
+	assert.Equal(t, []edcb.ServiceKey{{ONID: 4, TSID: oldTSID, SID: 102}}, acquired)
 }
 
 func TestTunerServerServicesWhenBusy(t *testing.T) {

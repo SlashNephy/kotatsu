@@ -27,6 +27,7 @@ const (
 	cmdRelayViewStream  = 301
 	cmdEnumTunerReserve = 1016
 	cmdEnumService      = 1021
+	cmdGetPGInfoMinMax  = 1028
 	cmdEnumPGInfoEx     = 1029
 	cmdFileCopy         = 1060
 	cmdEnumTunerProcess = 1066
@@ -241,6 +242,43 @@ func (c *Client) Events(ctx context.Context, query *EventsQuery) ([]*ServiceEven
 	return decode(cmdEnumPGInfoEx, payload, decodeServiceEvents)
 }
 
+// LastStarts は、サービスごとに、EPG にある番組のうち最も遅い開始時刻を、FILETIME の値で返す (GET_PG_INFO_MINMAX)。
+// 並びは services と同じ。番組のないサービスは、どの時刻よりも小さい値になる。
+// EpgTimerSrv が EPG のデータを読み込み終えていなければ ErrBusy を返す。
+func (c *Client) LastStarts(ctx context.Context, services []ServiceKey) ([]int64, error) {
+	var e encoder
+	// 要求は (マスク, 値) の組、応答は (最も早い開始時刻, 最も遅い開始時刻) の組を並べる。
+	e.vector(2*len(services), func(e *encoder, i int) {
+		if i%2 == 0 {
+			e.i64(0)
+		} else {
+			e.i64(services[i/2].key())
+		}
+	})
+	payload, err := c.send(ctx, cmdGetPGInfoMinMax, e.buf, c.requestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	values, err := decode(cmdGetPGInfoMinMax, payload, func(d *decoder) []int64 {
+		values := make([]int64, 0, 2*len(services))
+		d.vectorOf(8, func(d *decoder) { values = append(values, d.i64()) })
+
+		return values
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != 2*len(services) {
+		return nil, fmt.Errorf("EpgTimerSrv returned %d values for %d services", len(values), len(services))
+	}
+	lasts := make([]int64, 0, len(services))
+	for i := range services {
+		lasts = append(lasts, values[2*i+1])
+	}
+
+	return lasts, nil
+}
+
 const (
 	// allServicesMask は、すべてのサービスに当たるマスク (ONID、TSID、SID の 48 ビット)。
 	allServicesMask = 0xFFFF_FFFF_FFFF
@@ -336,12 +374,22 @@ func boolInt32(v bool) int32 {
 
 // CloseNetworkTV は、NetworkTV の ID id のチューナーを閉じる (NWTV_ID_CLOSE)。
 // TS の中継の接続を切っても、EpgTimerSrv はチューナーを閉じないので、使い終えたら必ず呼ぶ。
+// もう閉じていれば (EpgTimerSrv の再起動や、EDCB の予約にチューナーを取られたとき)、成功とする。EpgTimerSrv は、開いていない ID にも、
+// 閉じられなかったときと同じ CMD_ERR を返すので、開いているかを問い合わせて見分ける。見分けないと、呼び出し側が ID をいつまでも消せない。
 func (c *Client) CloseNetworkTV(ctx context.Context, id int32) error {
 	var e encoder
 	e.i32(id)
 	_, err := c.send(ctx, cmdNWTVIDClose, e.buf, c.requestTimeout)
+	if status, ok := errors.AsType[*StatusError](err); !ok || status.Status != statusError {
+		return err
+	}
+	if _, open, processErr := c.NetworkTVProcess(ctx, id); processErr != nil {
+		return errors.Join(err, processErr)
+	} else if open {
+		return err
+	}
 
-	return err
+	return nil
 }
 
 // RelayStream は、チューナーのプロセス processID の TS を受け取る (RELAY_VIEW_STREAM)。

@@ -127,7 +127,11 @@ func (h *OtherFileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
+// internalError は、流せなかったことを記録して 500 を返す。クライアントが切断したときは、何もしない。
 func (h *OtherFileHandler) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if disconnected(r, err) {
+		return
+	}
 	h.logger.ErrorContext(r.Context(), "failed to serve the recording file", slog.Any("error", err))
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 }

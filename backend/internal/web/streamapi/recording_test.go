@@ -37,6 +37,8 @@ const (
 	poolID = "main"
 	// recordingPattern は、録画の再生のパス。
 	recordingPattern = "GET /internal/streams/recordings/{id}"
+	// rangesInProgressPath は、録画中でも Range に答える配信 (EPGStation 互換の API) のパス。後ろに録画の ID が付く。
+	rangesInProgressPath = "/ranges-in-progress/"
 	// pollInterval は、追っかけ再生のテストで、ファイルが伸びるのを確認する間隔。
 	pollInterval = 10 * time.Millisecond
 )
@@ -98,7 +100,9 @@ func (f *recordingFixture) serve(t *testing.T, db *pgxpool.Pool) *httptest.Serve
 	t.Helper()
 
 	mux := http.NewServeMux()
-	mux.Handle(recordingPattern, streamapi.NewRecordingHandler(db, kago.New(f.pools, nil).WithDataDir(f.dir), &f.downloads, slog.New(slog.DiscardHandler), pollInterval))
+	handler := streamapi.NewRecordingHandler(db, kago.New(f.pools, nil).WithDataDir(f.dir), &f.downloads, slog.New(slog.DiscardHandler), pollInterval)
+	mux.Handle(recordingPattern, handler)
+	mux.Handle("GET "+rangesInProgressPath+"{id}", handler.WithRangesInProgress())
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
@@ -123,7 +127,6 @@ func (f *recordingFixture) recording(t *testing.T, state string) uuid.UUID {
 func (f *recordingFixture) segment(t *testing.T, recordingID uuid.UUID, name string, data []byte, offset time.Duration, open bool) uuid.UUID {
 	t.Helper()
 
-	require.NoError(t, os.WriteFile(filepath.Join(f.dir, name), data, 0o600))
 	var index bytes.Buffer
 	writer, err := ts.NewIndexWriter(&index)
 	require.NoError(t, err)
@@ -134,18 +137,33 @@ func (f *recordingFixture) segment(t *testing.T, recordingID uuid.UUID, name str
 	indexLocation := kago.IndexLocation(segmentID)
 	require.NoError(t, os.MkdirAll(filepath.Join(f.dir, segmentID.String()), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, indexLocation.Path), index.Bytes(), 0o600))
+	f.insertSegment(t, recordingID, segmentID, name, data, offset, open)
 
+	return segmentID
+}
+
+// unindexedSegment は書き終えた data のセグメントを、インデックスを作れなかった録画ファイルとして置く。
+// 流している間に足したセグメントは、DB に足した直後に読まれることがある。後からインデックスを消すのでは間に合わない。
+func (f *recordingFixture) unindexedSegment(t *testing.T, recordingID uuid.UUID, name string, data []byte, offset time.Duration) {
+	t.Helper()
+
+	f.insertSegment(t, recordingID, id.New(), name, data, offset, false)
+}
+
+// insertSegment は data をファイルに書いてから、録画ファイルの行を作る。インデックスのファイルは呼ぶ前に置いておく。
+func (f *recordingFixture) insertSegment(t *testing.T, recordingID, segmentID uuid.UUID, name string, data []byte, offset time.Duration, open bool) {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, name), data, 0o600))
 	startedAt := f.startedAt.Add(offset)
 	var endedAt *time.Time
 	if !open {
 		endedAt = new(startedAt.Add(time.Minute))
 	}
-	_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
 		VALUES ($1, $2, 'segment', $3, $4, 0, $5, $6, $5)`,
 		segmentID, recordingID, poolID, name, startedAt, endedAt)
 	require.NoError(t, err)
-
-	return segmentID
 }
 
 // fetched は、取得した応答。
@@ -258,7 +276,14 @@ func TestRecordingHandler(t *testing.T) {
 func (f *recordingFixture) getRange(t *testing.T, recordingID uuid.UUID, rangeHeader string) (*fetched, http.Header) {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.server.URL+"/internal/streams/recordings/"+recordingID.String(), nil)
+	return f.requestRange(t, http.MethodGet, "/internal/streams/recordings/"+recordingID.String(), rangeHeader)
+}
+
+// requestRange は、パス path を、Range ヘッダー rangeHeader を付けて要求する。応答のヘッダーも返す。
+func (f *recordingFixture) requestRange(t *testing.T, method, path, rangeHeader string) (*fetched, http.Header) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), method, f.server.URL+path, nil)
 	require.NoError(t, err)
 	if rangeHeader != "" {
 		req.Header.Set("Range", rangeHeader)
@@ -444,6 +469,134 @@ func TestRecordingHandlerStreamsRecordingInProgress(t *testing.T) {
 	_, err = io.ReadFull(resp.Body, head)
 	require.NoError(t, err)
 	assert.Equal(t, data[:ts.PacketSize], head)
+}
+
+// TestRecordingHandlerServesRangesInProgress は、WithRangesInProgress のハンドラーが、録画中の録画でも、要求を受けた時点の
+// 末尾までの範囲に答えることを確認する (#3348)。ファイルが伸びても、録画を終えても、同じ位置から同じ内容を返す。
+func TestRecordingHandlerServesRangesInProgress(t *testing.T) {
+	t.Parallel()
+
+	data := loadTestTS(t)
+	size := packetAligned(700000)
+	f := newRecordingFixture(t, nil)
+	recordingID := f.recording(t, "recording")
+	segmentID := f.segment(t, recordingID, "a.m2ts", data, 0, true)
+	file := filepath.Join(f.dir, "a.m2ts")
+	require.NoError(t, os.Truncate(file, int64(size)))
+	path := rangesInProgressPath + recordingID.String()
+
+	// 書いている途中の PES は、書き終えるまで含めないので、末尾は、ファイルの大きさより少し手前になる。
+	first, header := f.requestRange(t, http.MethodGet, path, "bytes=0-")
+	require.Equal(t, http.StatusPartialContent, first.status)
+	total := len(first.body)
+	assert.LessOrEqual(t, total, size)
+	assert.Greater(t, total, size-100*ts.PacketSize)
+	assert.Equal(t, data[:total], first.body)
+	assert.Equal(t, "video/mp2t", first.contentType)
+	assert.Equal(t, "bytes", header.Get("Accept-Ranges"))
+
+	tests := []struct {
+		name        string
+		method      string
+		rangeHeader string
+		wantStatus  int
+		wantRange   string
+		wantBody    []byte
+	}{
+		{
+			name: "範囲の指定", method: http.MethodGet, rangeHeader: "bytes=1000-1015",
+			wantStatus: http.StatusPartialContent, wantRange: fmt.Sprintf("bytes 1000-1015/%d", total), wantBody: data[1000:1016],
+		},
+		{
+			name: "途中から末尾まで", method: http.MethodGet, rangeHeader: "bytes=500000-",
+			wantStatus: http.StatusPartialContent, wantRange: fmt.Sprintf("bytes 500000-%d/%d", total-1, total), wantBody: data[500000:total],
+		},
+		{
+			name: "末尾より先で終わる範囲は、末尾まで", method: http.MethodGet, rangeHeader: "bytes=500000-99999999",
+			wantStatus: http.StatusPartialContent, wantRange: fmt.Sprintf("bytes 500000-%d/%d", total-1, total), wantBody: data[500000:total],
+		},
+		{
+			name: "HEAD", method: http.MethodHead, rangeHeader: "bytes=1000-1015",
+			wantStatus: http.StatusPartialContent, wantRange: fmt.Sprintf("bytes 1000-1015/%d", total), wantBody: []byte{},
+		},
+		{
+			name: "録画済みの範囲の外", method: http.MethodGet, rangeHeader: fmt.Sprintf("bytes=%d-", total),
+			wantStatus: http.StatusRequestedRangeNotSatisfiable, wantRange: fmt.Sprintf("bytes */%d", total), wantBody: nil,
+		},
+	}
+	for _, tt := range tests {
+		got, header := f.requestRange(t, tt.method, path, tt.rangeHeader)
+		assert.Equal(t, tt.wantStatus, got.status, tt.name)
+		assert.Equal(t, tt.wantRange, header.Get("Content-Range"), tt.name)
+		if tt.wantBody != nil {
+			assert.Equal(t, tt.wantBody, got.body, tt.name)
+		}
+	}
+
+	// 開始位置を指定した要求には、Range があっても、その位置から流す。録画中の録画は、Range があっても保存させない。
+	started, header := f.requestRange(t, http.MethodHead, path+"?start=0", "bytes=0-15")
+	assert.Equal(t, http.StatusOK, started.status)
+	assert.Equal(t, "0.000", header.Get(streamapi.StartHeader))
+	download, _ := f.requestRange(t, http.MethodGet, path+downloadQuery, "bytes=0-15")
+	assert.Equal(t, http.StatusConflict, download.status)
+
+	// ファイルが伸びたら、前の末尾の続きを読める。
+	require.NoError(t, os.WriteFile(file, data, 0o600))
+	rest, _ := f.requestRange(t, http.MethodGet, path, fmt.Sprintf("bytes=%d-", total))
+	require.Equal(t, http.StatusPartialContent, rest.status)
+	assert.Equal(t, data[total:total+len(rest.body)], rest.body)
+	assert.NotEmpty(t, rest.body)
+
+	// 録画を終えても、位置は変わらない。
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET ended_at = $1, size = $2 WHERE id = $3", f.clock.Now(), len(data), segmentID)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET state = 'completed' WHERE id = $1", recordingID)
+	require.NoError(t, err)
+	finished, _ := f.requestRange(t, http.MethodGet, path, "")
+	require.Equal(t, http.StatusOK, finished.status)
+	assert.Equal(t, append(append([]byte{}, first.body...), rest.body...), finished.body[:total+len(rest.body)])
+}
+
+// TestRecordingHandlerFollowsWithoutRange は、WithRangesInProgress のハンドラーでも、Range のない要求には、
+// 今までどおり、録画が終わるまで流し続けることを確認する (#3348)。
+func TestRecordingHandlerFollowsWithoutRange(t *testing.T) {
+	t.Parallel()
+
+	data := loadTestTS(t)
+	half := packetAligned(len(data) / 2)
+	f := newRecordingFixture(t, nil)
+	recordingID := f.recording(t, "recording")
+	f.segment(t, recordingID, "a.m2ts", data[:half], 0, true)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.server.URL+rangesInProgressPath+recordingID.String(), nil)
+	require.NoError(t, err)
+	resp, err := httpclienttest.New(t).Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, int64(-1), resp.ContentLength)
+	_, err = io.ReadFull(resp.Body, make([]byte, half))
+	require.NoError(t, err)
+	// 末尾まで読んだ後に書いた分も届く。
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "a.m2ts"), data, 0o600))
+	next := make([]byte, ts.PacketSize)
+	_, err = io.ReadFull(resp.Body, next)
+	require.NoError(t, err)
+	assert.Equal(t, data[half:half+ts.PacketSize], next)
+}
+
+// TestRecordingHandlerRejectsRangeBeforeFirstWrite は、録画を始めた直後で、まだ何も書いていない録画への Range に、
+// 空の 200 ではなく 416 を返すことを確認する (#3348)。
+func TestRecordingHandlerRejectsRangeBeforeFirstWrite(t *testing.T) {
+	t.Parallel()
+
+	f := newRecordingFixture(t, nil)
+	recordingID := f.recording(t, "recording")
+	f.segment(t, recordingID, "a.m2ts", []byte{}, 0, true)
+
+	got, header := f.requestRange(t, http.MethodGet, rangesInProgressPath+recordingID.String(), "bytes=0-")
+	assert.Equal(t, http.StatusRequestedRangeNotSatisfiable, got.status)
+	assert.Equal(t, "bytes */0", header.Get("Content-Range"))
 }
 
 // TestRecordingHandlerStartsAtIndexedOffset は、指定した位置から流すとき、インデックスが指す I フレームのパケットから流すことを確認する。
@@ -636,6 +789,7 @@ func TestRecordingHandlerEndsWhenSegmentClosesShort(t *testing.T) {
 func TestRecordingHandlerErrors(t *testing.T) {
 	t.Parallel()
 
+	const invalidStart = "start must be a non-negative number of seconds"
 	tests := []struct {
 		name       string
 		pools      map[string]string
@@ -649,11 +803,15 @@ func TestRecordingHandlerErrors(t *testing.T) {
 		{name: "セグメントがない", recording: true, segment: false, wantStatus: http.StatusNotFound, wantBody: "the recording has no segment to play"},
 		{
 			name: "開始位置が負", recording: true, segment: true, query: "?start=-1",
-			wantStatus: http.StatusBadRequest, wantBody: "start must be a non-negative number of seconds",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
 		},
 		{
 			name: "開始位置が数でない", recording: true, segment: true, query: "?start=NaN",
-			wantStatus: http.StatusBadRequest, wantBody: "start must be a non-negative number of seconds",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
+		},
+		{
+			name: "開始位置が上限を超える", recording: true, segment: true, query: "?start=86400.1",
+			wantStatus: http.StatusBadRequest, wantBody: invalidStart,
 		},
 		{
 			name: "プールをマウントしていない", pools: map[string]string{"sub": os.TempDir()}, recording: true, segment: true,
@@ -789,8 +947,7 @@ func TestRecordingHandlerFollowsUnindexedSegment(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// 流している間に、インデックスを作れなかったセグメントと、その後のセグメントを書き終え、録画が終わる。
-	unindexed := f.segment(t, recordingID, "b.m2ts", data[second:third], 2*time.Minute, false)
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dir, unindexed.String())))
+	f.unindexedSegment(t, recordingID, "b.m2ts", data[second:third], 2*time.Minute)
 	f.segment(t, recordingID, "c.m2ts", data[third:], 4*time.Minute, false)
 	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET state = 'completed' WHERE id = $1", recordingID)
 	require.NoError(t, err)

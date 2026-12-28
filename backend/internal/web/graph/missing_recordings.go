@@ -59,13 +59,16 @@ func (r *Resolver) cleanUpMissingRecordings(ctx context.Context, ids []string) (
 	if len(ids) > maxCleanUpRecordings {
 		return nil, NewError(CodeBadUserInput, fmt.Sprintf("ids must be at most %d", maxCleanUpRecordings))
 	}
+	if r.jobs == nil {
+		return nil, errors.New("the job client is not configured")
+	}
 	payload := &model.CleanUpMissingRecordingsPayload{DeletedRecordings: 0, PrunedSegments: 0, Skipped: 0}
 	for _, globalID := range ids {
 		recordingID, err := parseRecordingID(globalID)
 		if err != nil {
 			return nil, err
 		}
-		result, err := r.library.CleanUpMissing(ctx, r.db, actor, recordingID)
+		result, err := r.library.CleanUpMissing(ctx, r.db, r.jobs, actor, recordingID)
 		switch {
 		case errors.Is(err, library.ErrProtected), errors.Is(err, library.ErrRecording), errors.Is(err, library.ErrNotFound):
 			payload.Skipped++

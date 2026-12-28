@@ -134,6 +134,30 @@ describe('CmAutoSkipper', () => {
     expect(events.filter((event) => event.startsWith('jump'))).toEqual(['jump:645']);
   });
 
+  test('待っている間に利用者が手前へ移ったら、移った先のフレームが続けて映ったところで蓋を外す', () => {
+    const { host, events } = fakeHost();
+    const skipper = new CmAutoSkipper(host);
+    skipper.frame(playing(610));
+    skipper.frame(playing(645));
+    events.length = 0;
+    skipper.retarget(300);
+    // 移る前に映ったフレームは数えない。
+    for (let i = 0; i < uncoverFrames - 1; i++) {
+      skipper.frame(playing(300 + i / 30));
+    }
+    expect(events).toEqual([]);
+    skipper.frame(playing(300 + uncoverFrames / 30));
+    expect(events).toEqual(['uncover']);
+  });
+
+  test('待っていないときに利用者が移っても、蓋を出さない', () => {
+    const { host, events } = fakeHost();
+    const skipper = new CmAutoSkipper(host);
+    skipper.retarget(300);
+    skipper.frame(playing(300));
+    expect(events).toEqual([]);
+  });
+
   test('外す条件を満たさないまま上限の時間がたったら、蓋を外す', () => {
     const { host, events, timers } = fakeHost();
     const skipper = new CmAutoSkipper(host);

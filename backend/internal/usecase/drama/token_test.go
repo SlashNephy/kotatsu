@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/secretbox"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/drama"
@@ -68,6 +69,30 @@ func TestTokens(t *testing.T) {
 	assert.Equal(t, []string{
 		"drama.tmdb_token_updated {}", "drama.tmdb_token_updated {}", "drama.tmdb_token_deleted {}",
 	}, actions, "deleting a missing token is not recorded")
+}
+
+// TestTokensAfterSecretChange は、アプリの秘密キーを変えてトークンを復号できなくなったら、設定していないものとして状態を返し、
+// 登録し直せることを確認する。
+func TestTokensAfterSecretChange(t *testing.T) {
+	t.Parallel()
+
+	db := newDB(t)
+	clk := clocktest.NewFake(jst(15, 0, 0))
+	setToken(t, db, newTokens(t, clk), "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.signature-abcd")
+	changed, err := drama.NewTokens(clk, audit.NewRecorder(clk), strings.Repeat("c", 32))
+	require.NoError(t, err)
+
+	status, err := changed.Status(t.Context(), db)
+	require.NoError(t, err)
+	assert.Equal(t, &drama.TokenStatus{Configured: false, Hint: "", UpdatedAt: nil}, status)
+	// 照合には、トークンがないのではなく、読めないことを伝える。
+	_, err = changed.Token(t.Context(), db)
+	require.ErrorIs(t, err, secretbox.ErrDecrypt)
+
+	setToken(t, db, changed, "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.signature-wxyz")
+	status, err = changed.Status(t.Context(), db)
+	require.NoError(t, err)
+	assert.Equal(t, &drama.TokenStatus{Configured: true, Hint: "wxyz", UpdatedAt: new(clk.Now())}, status)
 }
 
 // TestTokensInvalid は、Authorization ヘッダーに入れられないトークンと、長すぎるトークンを拒否し、前のトークンを残すことを確認する。

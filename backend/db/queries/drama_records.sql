@@ -151,9 +151,10 @@ WHERE i.user_id = @user_id AND i.destination = @destination AND i.tmdb_series_id
 DELETE FROM drama_watchlist_imports WHERE user_id = @user_id AND destination = @destination AND tmdb_series_id = @tmdb_series_id;
 
 -- name: ListPendingDramaWatchlistImports :many
--- まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうかも返す。
+-- まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうか (linked) と、既に見ている作品にあるかどうか (listed) も返す。
 SELECT i.*, (EXISTS (SELECT 1 FROM program_drama_matches p WHERE p.tmdb_series_id = i.tmdb_series_id)
-  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked
+  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked,
+  EXISTS (SELECT 1 FROM drama_watchlist_entries e WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id) AS listed
 FROM drama_watchlist_imports i
 WHERE i.user_id = @user_id AND i.destination = @destination AND NOT i.applied
 ORDER BY i.tmdb_series_id;

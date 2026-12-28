@@ -50,6 +50,22 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Nil(t, got.UpdatedAt)
 }
 
+// TestDefaultsMatchDatabase は、何も変えずに設定の行を作っても、行がないときの既定値と同じ設定になることを確認する (#2960)。
+// 行を作ると、書いていない項目は DB の既定値になるので、Go の既定値と違えば、ほかの項目を変えただけで設定が変わる。
+func TestDefaultsMatchDatabase(t *testing.T) {
+	t.Parallel()
+
+	db := newDB(t)
+	_, err := newStore().Update(t.Context(), db, audit.System("test"), new(settings.Changes))
+	require.NoError(t, err)
+
+	got, err := settings.Load(t.Context(), db)
+	require.NoError(t, err)
+	want := settings.Defaults()
+	want.UpdatedAt = got.UpdatedAt
+	assert.Equal(t, want, got)
+}
+
 // TestUpdate は、変えた項目だけを、既定値や前の変更に重ねることを確認する。
 func TestUpdate(t *testing.T) {
 	t.Parallel()

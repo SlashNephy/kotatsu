@@ -49,10 +49,15 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
   // passkeyError と oidcError は、それぞれのボタンの近くに出す。
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [oidcError, setOIDCError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  // submitting は、返事を待っている方法。押したボタンだけにスピナーを出し、ほかは押せなくする。
+  const [submitting, setSubmitting] = useState<'code' | 'passkey' | 'oidc' | null>(null);
 
-  const run = async (verify: () => Promise<unknown>, report: (message: string) => void) => {
-    setSubmitting(true);
+  const run = async (
+    method: 'code' | 'passkey',
+    verify: () => Promise<unknown>,
+    report: (message: string) => void,
+  ) => {
+    setSubmitting(method);
     setError(null);
     setPasskeyError(null);
     setOIDCError(null);
@@ -63,13 +68,14 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
       report(authErrorMessage(t, caught));
       setCode('');
     } finally {
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void run(
+      'code',
       () =>
         authApi.reauthenticate(
           password,
@@ -82,6 +88,7 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
 
   const verifyPasskey = () =>
     void run(
+      'passkey',
       () =>
         verifyWithPasskey(
           authApi.beginPasskeyReauthentication,
@@ -92,14 +99,14 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
 
   // IdP から戻ると、画面を読み直すことになるので、ここでは onDone を呼ばない。
   const verifyWithOIDC = async () => {
-    setSubmitting(true);
+    setSubmitting('oidc');
     setOIDCError(null);
     try {
       const { authorizationUrl } = await authApi.beginOIDCReauthentication(returnTo);
       window.location.assign(authorizationUrl);
     } catch (caught) {
       setOIDCError(authErrorMessage(t, caught));
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
@@ -116,7 +123,11 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
       <Text size="sm">{description ?? t('auth.reauth.description')}</Text>
       {methods.passkey && (
         <Stack gap="xs">
-          <Button loading={submitting} disabled={!passkeyAvailable()} onClick={verifyPasskey}>
+          <Button
+            loading={submitting === 'passkey'}
+            disabled={!passkeyAvailable() || submitting !== null}
+            onClick={verifyPasskey}
+          >
             {t('auth.reauth.passkey')}
           </Button>
           {!passkeyAvailable() && (
@@ -133,7 +144,12 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
       )}
       {oidc && (
         <Stack gap="xs">
-          <Button variant="default" loading={submitting} onClick={() => void verifyWithOIDC()}>
+          <Button
+            variant="default"
+            loading={submitting === 'oidc'}
+            disabled={submitting !== null}
+            onClick={() => void verifyWithOIDC()}
+          >
             {t('auth.reauth.oidc', { name: methods.oidc.displayName })}
           </Button>
           {oidcError !== null && (
@@ -183,8 +199,12 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
             )}
             <Button
               type="submit"
-              loading={submitting}
-              disabled={password === '' || (useRecovery ? code.trim() === '' : code.length < 6)}
+              loading={submitting === 'code'}
+              disabled={
+                password === '' ||
+                (useRecovery ? code.trim() === '' : code.length < 6) ||
+                submitting !== null
+              }
             >
               {t('auth.reauth.submit')}
             </Button>
@@ -193,6 +213,7 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
                 component="button"
                 type="button"
                 size="sm"
+                style={{ alignSelf: 'center' }}
                 onClick={() => {
                   setUseRecovery(!useRecovery);
                   setCode('');

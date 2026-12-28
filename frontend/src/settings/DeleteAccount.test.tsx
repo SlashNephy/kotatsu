@@ -29,7 +29,7 @@ const run: ReauthRun = (operation, onError) => {
 
 async function openConfirmation(fail: (error: unknown) => void) {
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <DeleteAccount username={username} run={run} fail={fail} />
     </MantineProvider>,
   );
@@ -40,7 +40,7 @@ async function openConfirmation(fail: (error: unknown) => void) {
 
 function confirmButton(): HTMLButtonElement {
   return within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', {
-    name: action,
+    name: '削除',
   });
 }
 

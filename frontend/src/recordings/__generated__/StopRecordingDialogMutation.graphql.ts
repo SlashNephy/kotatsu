@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<33366661a4c0508a48f96b79672b2b83>>
- * @relayHash a63b3520c421cd16b78a0ea0377fae42
+ * @generated SignedSource<<2a9e734ef7fb4e58df12bbfd522b2829>>
+ * @relayHash b49fba5fed1c2c9df6072d8aee8c42d2
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID e2102582609d081d93343ef1e0e70d72b4833273b6e6a32b2e6ed58feed70f0a
+// @relayRequestID 61a6ea2d895039ca22a4d59b4fbe6900256759c38ecb6926bf1b92fd81d944c2
 
 import { ConcreteRequest } from 'relay-runtime';
+export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
 export type StopRecordingDialogMutation$variables = {
   id: string;
 };
@@ -20,6 +21,7 @@ export type StopRecordingDialogMutation$data = {
     readonly reservation: {
       readonly enabled: boolean;
       readonly id: string;
+      readonly kind: ReservationKind;
     } | null | undefined;
   };
 };
@@ -72,6 +74,13 @@ v2 = [
             "alias": null,
             "args": null,
             "kind": "ScalarField",
+            "name": "kind",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
             "name": "enabled",
             "storageKey": null
           }
@@ -100,7 +109,7 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "id": "e2102582609d081d93343ef1e0e70d72b4833273b6e6a32b2e6ed58feed70f0a",
+    "id": "61a6ea2d895039ca22a4d59b4fbe6900256759c38ecb6926bf1b92fd81d944c2",
     "metadata": {},
     "name": "StopRecordingDialogMutation",
     "operationKind": "mutation",
@@ -109,6 +118,6 @@ return {
 };
 })();
 
-(node as any).hash = "237e3693a8fb0fd592f541fc29f38fd3";
+(node as any).hash = "e1102e3d34cd974c94b4030b6ebd43b9";
 
 export default node;

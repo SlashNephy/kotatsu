@@ -27,6 +27,8 @@ const (
 	recordMaxAttempts = 8
 	// recordTimeout は、記録を送るジョブの時間の上限。
 	recordTimeout = 5 * time.Minute
+	// saveTimeout は、送る記録を読むか、送った結果を書くのを待つ時間。DB が少し止まっても、送った結果を残せるようにする。
+	saveTimeout = time.Minute
 	// 記録の状態 (drama_records の state)。
 	stateRecorded = "recorded"
 	stateFailed   = "failed"
@@ -154,7 +156,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 	var retry error
 	var c *session
 	for {
-		rows, err := s.untried(ctx, db, args, attempted)
+		rows, err := s.untried(ctx, db, args, last, attempted)
 		if err != nil {
 			retry = err
 
@@ -186,7 +188,13 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 }
 
 // untried は、args の番組と記録先の、まだ送っていない記録のうち、このジョブで送ろうとしていないものを返し、送ろうとしたものに足す。
-func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, attempted map[uuid.UUID]bool) ([]sqlc.DramaRecord, error) {
+// last なら、送れなかったことを残すのに使うので、ジョブの期限が来ていても読む。そうでなければ、次の試行に任せる。
+func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, last bool, attempted map[uuid.UUID]bool) ([]sqlc.DramaRecord, error) {
+	if last {
+		var cancel context.CancelFunc
+		ctx, cancel = saveContext(ctx)
+		defer cancel()
+	}
 	rows, err := sqlc.New(db).ListPendingDramaRecords(ctx, sqlc.ListPendingDramaRecordsParams{
 		UserID: args.UserID, ServiceID: args.ServiceID, StartAt: args.StartAt, Destination: args.Destination,
 	})
@@ -318,12 +326,20 @@ func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs
 	return nil
 }
 
+// saveContext は、記録の行を読み書きする context を返す。最後の試行でジョブの期限が来るか、プロセスが止まるときも、
+// 送れなかったことを残せるよう、ctx の取り消しは引き継がず、saveTimeout で打ち切る。残せないと、送る前のまま残る。
+func saveContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+}
+
 // finish は、記録 row を state にし、結果を outcome に足す。
 func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.DramaRecord, state string, url *string, cause error, outcome *recordOutcome) error {
 	var reason *string
 	if cause != nil {
 		reason = new(failureReason(cause))
 	}
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
 	if err := sqlc.New(db).FinishDramaRecord(ctx, sqlc.FinishDramaRecordParams{State: state, URL: url, Error: reason, Now: s.clock.Now(), ID: row.ID}); err != nil {
 		return fmt.Errorf("failed to finish the drama record: %w", err)
 	}

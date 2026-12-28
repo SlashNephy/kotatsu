@@ -48,7 +48,7 @@ CIの`checks`のジョブが、参照する先の章と見出しがあるかと�
 章を消したときや見出しを変えたときは、手元で次のコマンドを流し、出てきた参照を修正します。
 
 ```bash
-mise run check spec-references
+mise run check:rules spec-references
 ```
 
 章の番号を付け替えたときは、古い番号の章が別の内容で残っていると検出できません。古い番号を検索し、参照を1つずつ確認します。

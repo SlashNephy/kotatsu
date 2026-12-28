@@ -63,6 +63,9 @@ type Checker struct {
 	known string
 	// terrestrial は、地上波のネットワークごとの、通知した食い違い。同じ食い違いを繰り返し通知しない。
 	terrestrial map[uint16]string
+	// terrestrialAddedAt は、チューナーサーバーの地上波のテレビのサービスごとの、増えたのに気づいた時刻。
+	// 初めて比較したときからあれば零値。まだ比較していなければ nil。
+	terrestrialAddedAt map[Known]time.Time
 	// tuningRule は、続けて選局できないチャンネルを決める規則。
 	tuningRule UnreachableRule
 	// unreachable は、チャンネル種別ごとの、通知した続けて選局できないチャンネルの組。同じ組を繰り返し通知しない。
@@ -77,7 +80,7 @@ func NewChecker(pool *pgxpool.Pool, services ServiceLister, clk clock.Clock, log
 
 	return &Checker{
 		pool: pool, services: services, clock: clk, logger: logger, interval: interval,
-		comparer: NewComparer(clk, DefaultRecheckInterval), known: "", terrestrial: map[uint16]string{},
+		comparer: NewComparer(clk, DefaultRecheckInterval), known: "", terrestrial: map[uint16]string{}, terrestrialAddedAt: nil,
 		tuningRule:  UnreachableRule{SameRoundInterval: DefaultSameRoundInterval, Threshold: DefaultUnreachableThreshold},
 		unreachable: map[string]string{},
 	}
@@ -171,6 +174,7 @@ func (c *Checker) checkTerrestrial(ctx context.Context, q *sqlc.Queries, service
 		return fmt.Errorf("failed to load the terrestrial lineups: %w", err)
 	}
 	registered, channels := registeredTerrestrial(services)
+	c.trackTerrestrial(registered)
 	names := namesOf(services)
 	for _, obs := range observations {
 		known, ok := registered[obs.NetworkID]
@@ -180,6 +184,10 @@ func (c *Checker) checkTerrestrial(ctx context.Context, q *sqlc.Queries, service
 			continue
 		}
 		added, removed := diffServices(obs.Services, known)
+		// スキャンし直して増えた局は、その後に放送を読むまで、終わった局と見分けられないので数えない。
+		removed = slices.DeleteFunc(removed, func(serviceID uint16) bool {
+			return !obs.ObservedAt.After(c.terrestrialAddedAt[Known{NetworkID: obs.NetworkID, ServiceID: serviceID}])
+		})
 		if len(added) == 0 && len(removed) == 0 {
 			delete(c.terrestrial, obs.NetworkID)
 
@@ -205,6 +213,27 @@ func (c *Checker) checkTerrestrial(ctx context.Context, q *sqlc.Queries, service
 	}
 
 	return nil
+}
+
+// trackTerrestrial は、チューナーサーバーの地上波のテレビのサービス registered に増えたサービスを、気づいた時刻とともに保持し、
+// なくなったサービスを忘れる。初めて比較するときは、いつ増えたか分からないので、零値にする。
+func (c *Checker) trackTerrestrial(registered map[uint16]map[uint16]bool) {
+	addedAt := c.clock.Now()
+	if c.terrestrialAddedAt == nil {
+		addedAt = time.Time{}
+	}
+	tracked := map[Known]time.Time{}
+	for networkID, services := range registered {
+		for serviceID := range services {
+			service := Known{NetworkID: networkID, ServiceID: serviceID}
+			at, ok := c.terrestrialAddedAt[service]
+			if !ok {
+				at = addedAt
+			}
+			tracked[service] = at
+		}
+	}
+	c.terrestrialAddedAt = tracked
 }
 
 // registeredTerrestrial は、チューナーサーバーの地上波のサービスを、ネットワークごとのテレビのサービスの集合と、

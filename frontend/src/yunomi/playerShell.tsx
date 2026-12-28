@@ -165,11 +165,11 @@ export function usePlayerShell(): PlayerShell {
   const autoplay = useAutoplayBlocked(media);
   const videoLoading = useVideoLoading(media);
   // プレイヤーを別のウィンドウに移している間は、そのウィンドウの全画面を見る。
-  // 並べた画面の枚は、視聴の画面の外枠でなく、その枚を全画面にする。
+  // 並べた画面の枚は、視聴の画面の外枠でなく、その枚の外枠を全画面にする。
   const hostFullscreenTarget = useWatchFullscreenTarget();
   const fullscreen = useFullscreen(
     playerBoxRef,
-    tile === null ? hostFullscreenTarget : null,
+    tile === null ? hostFullscreenTarget : tile.fullscreenTarget,
     pip.window?.document ?? document,
   );
   const overlaid = fullscreen.active || pip.container !== null;
