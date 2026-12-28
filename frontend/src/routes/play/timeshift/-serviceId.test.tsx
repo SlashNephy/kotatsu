@@ -48,9 +48,7 @@ afterEach(() => {
 
 const startAt = '2026-11-11T00:00:00+09:00';
 
-// 画面はプレイヤー (VodPlayer) をまるごと描くので、CI のランナーでは 1 つのテストに 4〜5 秒かかり、
-// 既定の上限 (5 秒) を超えることがある。手元では 1 秒かからない。
-describe('timeshift PlayPage', { timeout: 15_000 }, () => {
+describe('timeshift PlayPage', () => {
   test('右の枠に、録画の再生にある番組表の見出しを出さない', async () => {
     const environment = createDemoEnvironment({
       timeshiftProgram: () => ({

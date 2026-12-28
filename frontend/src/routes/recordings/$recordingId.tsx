@@ -588,6 +588,12 @@ function Recording({ recordingId }: { recordingId: string }) {
   const others = recording.files.filter((file) => file.kind === 'OTHER' && file.url != null);
   const failed = (errors: readonly unknown[] | null | undefined) =>
     errors != null && errors.length > 0;
+  // start は、操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
+  const start = () => {
+    setFailure(null);
+    setRegenerated(null);
+    clearActionNotice();
+  };
   // saveSource は、端末に保存する録画 (#480)。録画を終えた録画だけを保存できる。
   const saveSource: SaveSource | null =
     segments.length > 0 && recording.state !== 'RECORDING' && recording.recordedUntil != null
@@ -616,7 +622,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   const cmDetected = recording.cmDetection.detectedAt != null;
   const canRequestCm = canEdit && (cmDetected || !cmDetectionActive(recording.cmDetection.state));
   // 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。
-  const requestCmDetection = () =>
+  const requestCmDetection = () => {
+    start();
     detectCm({
       variables: { id: recording.id },
       onCompleted: (_response, errors) => {
@@ -625,13 +632,12 @@ function Recording({ recordingId }: { recordingId: string }) {
 
           return;
         }
-        setRegenerated(null);
-        setFailure(null);
         // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
         refreshCm();
       },
       onError: () => actionFailed('cm'),
     });
+  };
 
   // 字幕の生成とやり直しも、CM の区間と同じ形で頼む。
   // モデルが置かれていなかった後も出す。この状態は前に失敗したジョブから決まり、モデルを置いても 24 時間は変わらないため。
@@ -639,7 +645,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   const canRequestCaptions =
     canEdit && (captionsGenerated || !autoCaptionsActive(recording.autoCaptionsStatus.state));
   // 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。
-  const requestCaptions = () =>
+  const requestCaptions = () => {
+    start();
     generateCaptions({
       variables: { id: recording.id },
       onCompleted: (_response, errors) => {
@@ -648,13 +655,12 @@ function Recording({ recordingId }: { recordingId: string }) {
 
           return;
         }
-        setRegenerated(null);
-        setFailure(null);
         // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
         refreshCaptions();
       },
       onError: () => actionFailed('captions'),
     });
+  };
 
   // failureAlert は、カード at の操作に失敗していれば、その理由を返す。
   const failureAlert = (at: FailedAt) =>
@@ -823,7 +829,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                     {/* 画像の不具合を修正したときなどに、代表画像とプレビュー画像を作り直す (#476)。作り直すまでは、今の画像を出す。 */}
                     <Menu.Item
                       leftSection={<RefreshCw size={14} aria-hidden />}
-                      onClick={() =>
+                      onClick={() => {
+                        start();
                         regenerate({
                           variables: { id: recording.id },
                           onCompleted: (response, errors) => {
@@ -838,15 +845,16 @@ function Recording({ recordingId }: { recordingId: string }) {
                             });
                           },
                           onError: () => actionFailed('quality'),
-                        })
-                      }
+                        });
+                      }}
                     >
                       {t('recordings.regenerateImages')}
                     </Menu.Item>
                     {/* インデックスとドロップなどの集計を、録画ファイルから作り直す。終われば画像も作り直す (#476)。 */}
                     <Menu.Item
                       leftSection={<ScanSearch size={14} aria-hidden />}
-                      onClick={() =>
+                      onClick={() => {
+                        start();
                         reanalyze({
                           variables: { id: recording.id },
                           onCompleted: (response, errors) => {
@@ -861,8 +869,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                             });
                           },
                           onError: () => actionFailed('quality'),
-                        })
-                      }
+                        });
+                      }}
                     >
                       {t('recordings.reanalyze')}
                     </Menu.Item>
@@ -1300,7 +1308,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                     variant="default"
                     disabled={!tagsChanged}
                     loading={savingTags}
-                    onClick={() =>
+                    onClick={() => {
+                      start();
                       saveTags({
                         variables: { id: recording.id, tags },
                         onCompleted: (_response, errors) => {
@@ -1310,12 +1319,11 @@ function Recording({ recordingId }: { recordingId: string }) {
                             return;
                           }
                           // 保存したら、サーバーが返したタグを出す。応答を待つ間に続けて変えたタグは、保存していないので残す。
-                          setFailure(null);
                           setEditedTags((current) => (current === tags ? null : current));
                         },
                         onError: () => actionFailed('tags'),
-                      })
-                    }
+                      });
+                    }}
                   >
                     {t('recordings.saveTags')}
                   </Button>
@@ -1336,14 +1344,18 @@ function Recording({ recordingId }: { recordingId: string }) {
               description={t('recordings.protectDescription')}
               checked={recording.protected}
               disabled={protecting}
-              onChange={(e) =>
+              onChange={(e) => {
+                start();
                 protect({
                   variables: { id: recording.id, protected: e.currentTarget.checked },
-                  onCompleted: (_response, errors) =>
-                    failed(errors) ? actionFailed('protect') : setFailure(null),
+                  onCompleted: (_response, errors) => {
+                    if (failed(errors)) {
+                      actionFailed('protect');
+                    }
+                  },
                   onError: () => actionFailed('protect'),
-                })
-              }
+                });
+              }}
             />
           )}
           {failureAlert('protect')}
@@ -1365,7 +1377,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 leftSection={<EyeOff size={16} aria-hidden />}
                 loading={settingWatched}
                 onClick={() => {
-                  clearActionNotice();
+                  start();
                   setWatched({
                     variables: { id: recording.id, watched: false },
                     onCompleted: (_response, errors) => {
@@ -1412,7 +1424,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 leftSection={<Trash2 size={16} aria-hidden />}
                 loading={removing}
                 onClick={() => {
-                  clearActionNotice();
+                  start();
                   remove({
                     variables: { id: recording.id },
                     onCompleted: (_response, errors) => {

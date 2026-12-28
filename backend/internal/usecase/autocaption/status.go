@@ -132,6 +132,7 @@ func withJob(ctx context.Context, db sqlc.DBTX, kind string, match map[string]st
 }
 
 // lastJob は、kind のジョブのうち、引数が match を含む最後に入れたジョブと、今の試行の進み具合を返す。ジョブがなければ false を返す。
+// 止めて試した回数に数えなかったジョブは、同じ試行の番号でやり直すので、今の試行を始める前に書いた進み具合は返さない。
 // River のテーブルは sqlc のスキーマにないので、直接読む。
 func lastJob(ctx context.Context, db sqlc.DBTX, kind string, match map[string]string) (*latestJob, bool, error) {
 	args, err := json.Marshal(match)
@@ -147,7 +148,7 @@ func lastJob(ctx context.Context, db sqlc.DBTX, kind string, match map[string]st
 	)
 	err = db.QueryRow(ctx, `SELECT j.state::text, j.attempted_at, j.errors[array_length(j.errors, 1)]->>'error', p.ratio, p.remaining_ms, p.updated_at
 		FROM river_job j
-		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt
+		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt AND p.updated_at >= j.attempted_at
 		WHERE j.kind = $1 AND j.args @> $2::jsonb
 		ORDER BY j.id DESC
 		LIMIT 1`, kind, string(args)).Scan(&job.state, &job.attemptedAt, &lastError, &ratio, &remainingMs, &updatedAt)

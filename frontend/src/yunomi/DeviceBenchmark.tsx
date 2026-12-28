@@ -1,17 +1,7 @@
 import type { DeinterlaceStats } from '@mpeg2toh264/yadif';
-import { Gauge, Check, Copy } from 'lucide-react';
-import {
-  Alert,
-  Button,
-  Card,
-  CopyButton,
-  Modal,
-  Progress,
-  Stack,
-  Table,
-  Text,
-} from '@mantine/core';
-import { DataTable, CardTitle } from '../futon';
+import { Gauge } from 'lucide-react';
+import { Alert, Button, Card, Modal, Progress, Stack, Table, Text } from '@mantine/core';
+import { CopyField, DataTable, CardTitle } from '../futon';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -423,22 +413,13 @@ export function DeviceBenchmark() {
                       }),
               })}
             </Text>
-            <CopyButton value={formatReport(report, label)}>
-              {({ copied, copy }) => (
-                <Button
-                  leftSection={
-                    copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />
-                  }
-                  variant="default"
-                  size="xs"
-                  onClick={copy}
-                >
-                  {copied
-                    ? t('settings.account.benchmark.copied')
-                    : t('settings.account.benchmark.copy')}
-                </Button>
-              )}
-            </CopyButton>
+            <CopyField
+              value={formatReport(report, label)}
+              copyLabel={t('settings.account.benchmark.copy')}
+              copiedLabel={t('settings.account.benchmark.copied')}
+              button={{ size: 'xs' }}
+              showValueOnFailure
+            />
           </Stack>
         )}
       </Stack>

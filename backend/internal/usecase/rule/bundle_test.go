@@ -103,6 +103,45 @@ func TestEngineBundlesSameEpisodes(t *testing.T) {
 	}
 }
 
+// TestEngineBundlesSeveralEpisodes は、複数の話数を書いた放送を、同じ話数を書いた放送とだけ、同じエピソードとしてまとめることを確認する。
+func TestEngineBundlesSeveralEpisodes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// recorded は、録画済みの番組名。空なら録画がない。
+		recorded string
+		want     map[int64]bool
+	}{
+		{name: "再放送は予約しない", recorded: "", want: map[int64]bool{300: true, 302: true}},
+		{name: "同じ話数を録画済みなら、どの放送も予約しない", recorded: "灯台の地図 第1話~第3話", want: map[int64]bool{302: true}},
+		{name: "最初の話数だけを録画済みなら、予約する", recorded: "灯台の地図 #1", want: map[int64]bool{300: true, 302: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t,
+				episodeProgram(grNetworkID, grServiceID, 300, 5*time.Hour, "灯台の地図　＃１～＃３"),
+				episodeProgram(grNetworkID, grServiceID, 301, 29*time.Hour, "灯台の地図　＃１～３【一挙放送】"),
+				episodeProgram(grNetworkID, grServiceID, 302, 53*time.Hour, "灯台の地図　＃４～＃６"),
+			)
+			if tt.recorded != "" {
+				start := testNow().Add(-24 * time.Hour)
+				_, err := f.pool.Exec(t.Context(),
+					`INSERT INTO recording_history (id, service_id, title_key, name, imported, start_at, end_at, created_at)
+					VALUES ($1, $2, $3, $4, false, $5, $6, $6)`,
+					id.New(), faketuner.ServiceItemID(grNetworkID, subServiceID), rule.TitleKey(tt.recorded), tt.recorded, start, start.Add(time.Hour))
+				require.NoError(t, err)
+			}
+			f.createEpisodeRule(t, true)
+			f.run(t)
+
+			assert.Equal(t, tt.want, f.reservedEpisodes(t))
+		})
+	}
+}
+
 // TestEngineSkipsRecordedEpisodes は、同じエピソードを「録画済みのエピソードを見る期間」の内に録っていれば、どの放送も予約しないことを確認する (#1498)。
 // 録画履歴は、自分で録ったものを期間で切り、ほかの録画ソフトからインポートしたものは切らない。録画中の録画も数える。
 func TestEngineSkipsRecordedEpisodes(t *testing.T) {

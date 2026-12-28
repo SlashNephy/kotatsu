@@ -14,6 +14,7 @@ import {
   timeshiftStartPosition,
 } from '../../../yunomi/shareUrl';
 import type { ServiceIdPlayTimeshiftQuery } from './__generated__/ServiceIdPlayTimeshiftQuery.graphql';
+import { PlayerFallback } from '../../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
@@ -91,14 +92,18 @@ function PlayWatch({
       <ErrorBoundary
         resetKey={`${serviceId}:${program}`}
         fallback={(error, retry) => (
-          <LoadErrorAlert
-            error={error}
-            retry={retry}
-            reason={
-              graphQLErrorDetails(error).code === 'NOT_FOUND' ? t('timeshift.notFound') : undefined
-            }
-            rememberReturn
-          />
+          <PlayerFallback>
+            <LoadErrorAlert
+              error={error}
+              retry={retry}
+              reason={
+                graphQLErrorDetails(error).code === 'NOT_FOUND'
+                  ? t('timeshift.notFound')
+                  : undefined
+              }
+              rememberReturn
+            />
+          </PlayerFallback>
         )}
       >
         <Suspense fallback={<PageLoader />}>

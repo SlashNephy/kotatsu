@@ -1,20 +1,10 @@
-import {
-  Alert,
-  Button,
-  Code,
-  CopyButton,
-  Loader,
-  PinInput,
-  SimpleGrid,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Button, Code, Loader, PinInput, SimpleGrid, Stack, Text } from '@mantine/core';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { Check, Copy } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TotpSecret } from '../../auth/TotpSecret';
 
+import { CopyField } from '../../futon';
 import { AuthError, authApi, type TOTPEnrollment } from '../../auth/api';
 import { AuthCard } from '../../auth/AuthCard';
 import { afterLoginURL } from '../../auth/returnTo';
@@ -74,19 +64,12 @@ function Enroll() {
             </Code>
           ))}
         </SimpleGrid>
-        <CopyButton value={recoveryCodes.join('\n')}>
-          {({ copied, copy }) => (
-            <Button
-              leftSection={
-                copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />
-              }
-              variant="light"
-              onClick={copy}
-            >
-              {copied ? t('auth.enroll.copied') : t('auth.enroll.copy')}
-            </Button>
-          )}
-        </CopyButton>
+        <CopyField
+          value={recoveryCodes.join('\n')}
+          copyLabel={t('auth.enroll.copy')}
+          copiedLabel={t('auth.enroll.copied')}
+          button={{ variant: 'light' }}
+        />
         <Button onClick={() => window.location.assign(afterLoginURL())}>
           {t('auth.enroll.continue')}
         </Button>
