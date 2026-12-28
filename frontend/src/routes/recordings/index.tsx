@@ -80,7 +80,7 @@ import {
   type RecordingFilterForm,
   type RecordingListSearch,
 } from '../../recordings/listSearch';
-import { recordingCellRows } from '../../recordings/cardRows';
+import cardClasses from '../../recordings/RecordingCard.module.css';
 import { RecordingCard } from '../../recordings/RecordingCard';
 import { recordingStates, stateKey } from '../../recordings/states';
 import { graphQLErrorDetails } from '../../relay/environment';
@@ -920,9 +920,9 @@ function RecordingItem({
   const locked = recording.protected || recording.state === 'RECORDING';
 
   return (
-    <Box pos="relative" mb="sm" style={recordingCellRows} data-watched-card>
+    <Box pos="relative" mb="sm" className={cardClasses.cell} data-watched-card>
       {/* 選んでいる間は、カードのリンクにキーボードでも移れないようにし、選ぶ操作だけを受ける。 */}
-      <Box inert={selecting} style={recordingCellRows}>
+      <Box inert={selecting} className={cardClasses.cell}>
         <RecordingCard
           recording={recording}
           aligned

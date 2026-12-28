@@ -110,6 +110,35 @@ for (const { story, width } of [
   });
 }
 
+// 最近の録画は、カラムの数によらず 2 行に並べ、最後の行に空きを作らない。
+for (const { width, columns } of [
+  { width: 390, columns: 2 },
+  { width: 800, columns: 3 },
+  { width: 1280, columns: 4 },
+]) {
+  test(`幅 ${width}px のホームで、最近の録画が ${columns} カラム × 2 行に並ぶ`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.clock.setFixedTime(fixedTime);
+    await page.goto(
+      `/iframe.html?id=${encodeURIComponent('ページ-ホーム--no-continue-watching')}&viewMode=story`,
+    );
+    const cards = page.locator('[data-recording-id]:visible');
+    await expect(cards.first()).toBeVisible();
+
+    // rows は、カードの上端の位置ごとに、並んだカードを数えたもの。
+    const rows = await cards.evaluateAll((elements) => {
+      const found: Record<string, number> = {};
+      for (const element of elements) {
+        const top = Math.round(element.getBoundingClientRect().top);
+        found[top] = (found[top] ?? 0) + 1;
+      }
+
+      return Object.values(found);
+    });
+    expect(rows).toEqual([columns, columns]);
+  });
+}
+
 // 検査の関数が崩れを見つけ、意図した表示を崩れとしないことを確認する。
 test.describe('はみ出しと重なりの検出', () => {
   const word = 'KOTATSU'.repeat(10);
