@@ -7,7 +7,7 @@ import { ProgramTitle, useNow, type HighlightKeyword } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { RecordingPreviewThumbnail } from './RecordingPreviewThumbnail';
 import type { FramePosition } from './previewFrame';
-import { cardRows } from './cardRows';
+import classes from './RecordingCard.module.css';
 import { recordedRatio, watchProgress } from './watchProgress';
 import type { RecordingListSearch } from './listSearch';
 import { RecordingStateBadge } from './RecordingStateBadge';
@@ -94,7 +94,7 @@ export function RecordingCard({
   recording: RecordingCardData;
   highlights?: readonly HighlightKeyword[];
   listSearch?: RecordingListSearch;
-  // aligned は、親のグリッドの行 (cardRows.ts) に、日時まで、局名、タグの 3 行を合わせるか。
+  // aligned は、親のグリッドの行 (RecordingCard.module.css) に、日時まで、局名、タグの 3 行を合わせるか。
   // 横に並ぶ録画の日時の折り返しやタグの有無が違っても、局名の高さをそろえる。
   aligned?: boolean;
   // onOpen は、詳細を開くときに呼ぶ。一覧が、戻ったときにフォーカスを戻す録画を保存するのに使う (#2538)。
@@ -138,8 +138,9 @@ export function RecordingCard({
       withBorder
       padding={0}
       flex={1}
+      className={aligned ? classes.alignedCard : classes.card}
       // 切れ目のない英字の番組名、局名、タグも、カードの幅で折り返す (#2967)。
-      style={{ ...cardRows(aligned), overflowWrap: 'anywhere' }}
+      style={{ overflowWrap: 'anywhere' }}
       renderRoot={(props) => (
         <Link
           {...props}
