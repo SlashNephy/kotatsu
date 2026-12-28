@@ -75,7 +75,7 @@ func TestAnimeChannels(t *testing.T) {
 	assert.Nil(t, updated.UpdateAnimeChannel.SyobocalChannelID)
 }
 
-// TestAnimeEpisodes は、番組と録画に結びついた話を、TID に対応する作品のページへのリンクとともに返すことを確認する (設計書 3.8)。
+// TestAnimeEpisodes は、番組と録画に結びついたエピソードを、TID に対応する作品のページへのリンクとともに返すことを確認する (設計書 3.8)。
 func TestAnimeEpisodes(t *testing.T) {
 	t.Parallel()
 
@@ -150,8 +150,8 @@ func TestAnimeEpisodes(t *testing.T) {
 	}, got.Recording.AnimeEpisodes)
 }
 
-// TestProgramAnimeEpisodesInGuide は、番組表の一覧で結びついた話を選んでも、番組ごとにその番組の話だけを返すことを確認する (設計書 3.8)。
-// 一覧の番組の話は、番組ごとに DB に問い合わせず、ローダーでまとめて引くので、まとめた結果を番組に正しく分けるかを見る。
+// TestProgramAnimeEpisodesInGuide は、番組表の一覧で結びついたエピソードを選んでも、番組ごとにその番組のエピソードだけを返すことを確認する (設計書 3.8)。
+// 一覧の番組のエピソードは、番組ごとに DB に問い合わせず、ローダーでまとめて引くので、まとめた結果を番組に正しく分けるかを見る。
 func TestProgramAnimeEpisodesInGuide(t *testing.T) {
 	t.Parallel()
 
@@ -161,7 +161,7 @@ func TestProgramAnimeEpisodesInGuide(t *testing.T) {
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT id FROM services WHERE name = 'こたつテスト2'`).Scan(&otherServiceID))
 	var from, to time.Time
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT min(start_at), max(end_at) FROM programs`).Scan(&from, &to))
-	// 話を結びつける番組。同じサービスのほかの番組にも、ほかのサービスの番組にも、その番組の話は返さない。
+	// エピソードを結びつける番組。同じサービスのほかの番組にも、ほかのサービスの番組にも、その番組のエピソードは返さない。
 	linked := []struct {
 		serviceID, eventID int64
 		subtitle           string

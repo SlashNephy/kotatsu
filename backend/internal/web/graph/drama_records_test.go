@@ -9,7 +9,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 )
 
-// TestDramaRecordSettings は、見たドラマの話にする割合を、Simkl と連携していなくても、TMDB との連携が有効なら
+// TestDramaRecordSettings は、見たドラマのエピソードにする割合を、Simkl と連携していなくても、TMDB との連携が有効なら
 // ユーザーごとに変えられ、見たアニメを記録する割合とは別に持つことを確認する (#1649)。
 func TestDramaRecordSettings(t *testing.T) {
 	t.Parallel()

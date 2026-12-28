@@ -20,7 +20,7 @@ const (
 )
 
 // ruleInput は、EDCB のキーワード予約を Kotatsu のルールの内容にする。services は、Kotatsu にあるサービスの ID の集合。
-// 変換できない条件があれば、取り込まずに飛ばす理由を返す。変換できたが破棄した項目は、メモに残す。
+// 変換できない条件があれば、インポートせずに飛ばす理由を返す。変換できたが破棄した項目は、メモに残す。
 func ruleInput(a *edcb.AutoAdd, services map[int64]bool) (*rule.Input, error) {
 	notes := []string{}
 	and := parseAndKey(a.Search.AndKey)
@@ -77,11 +77,11 @@ func ruleInput(a *edcb.AutoAdd, services map[int64]bool) (*rule.Input, error) {
 		return nil, unsupported("paid programs only")
 	}
 	if a.Search.Fuzzy {
-		notes = append(notes, "あいまい検索 (普通の検索として取り込んだ)")
+		notes = append(notes, "あいまい検索 (普通の検索としてインポートした)")
 	}
 	enabled := !and.disabled && a.RecSetting.Records()
 	if !enabled {
-		notes = append(notes, "無効 (無効のルールとして取り込んだ)")
+		notes = append(notes, "無効 (無効のルールとしてインポートした)")
 	}
 
 	return &rule.Input{
@@ -91,13 +91,13 @@ func ruleInput(a *edcb.AutoAdd, services map[int64]bool) (*rule.Input, error) {
 		Conditions: conditions,
 		Overrides:  new(domain.RecordingOverrides),
 		ValidFrom:  nil, ValidUntil: nil,
-		// 録画済みかのチェックは、録画履歴による重複の回避と、同じ回のまとめにする (#1498)。期間はコピーしない。
+		// 録画済みかのチェックは、録画履歴による重複の回避と、エピソードのグループ化にする (#1498)。期間はコピーしない。
 		AvoidDuplicates:     a.Search.CheckRecorded,
 		DuplicateWindowDays: nil,
 		FollowEventRelay:    false,
 		BundleSameEpisodes:  a.Search.CheckRecorded,
 		SkipEarlierEpisodes: false,
-		// 取り込んだルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
+		// インポートしたルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
 		GroupID:   nil,
 		KeepGroup: false,
 	}, nil
@@ -125,7 +125,7 @@ func applyServices(conditions *match.Conditions, packed []uint64, services map[i
 		return unsupported("none of the services are in Kotatsu")
 	}
 	if len(missing) > 0 {
-		*notes = append(*notes, "Kotatsu にない局 "+strings.Join(missing, "、"))
+		*notes = append(*notes, "Kotatsu にない放送局 "+strings.Join(missing, "、"))
 	}
 
 	return nil
@@ -162,11 +162,11 @@ func applyGenres(conditions *match.Conditions, search edcb.SearchKey, notes *[]s
 	return nil
 }
 
-// memo は、取り込み元と、取り込めなかった項目をメモにする。
+// memo は、インポート元と、インポートできなかった項目をメモにする。
 func memo(kind string, sourceID int64, notes []string) string {
-	text := fmt.Sprintf("EDCB の%s #%d から取り込みました。", kind, sourceID)
+	text := fmt.Sprintf("EDCB の%s #%d からインポートしました。", kind, sourceID)
 	if len(notes) > 0 {
-		text += "\n取り込めなかった項目: " + strings.Join(notes, "、")
+		text += "\nインポートできなかった項目: " + strings.Join(notes, "、")
 	}
 
 	return text

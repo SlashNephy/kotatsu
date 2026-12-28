@@ -1,4 +1,5 @@
 import { ActionIcon, Tooltip } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -13,12 +14,14 @@ type Props = {
   recording: RecordingCardData;
   // first は、ホームが読んだ続きから見るの数。外した録画を、同じ引数の一覧から除く。
   first: number;
+  // onRemoved は、外した後に呼ぶ。上限より後ろの分を補うよう、ホームを読み直すのに使う。
+  onRemoved: () => void;
 };
 
 // ContinueWatchingCard は、続きから見るの録画のカードに、一覧から外すボタンを重ねる (#1074)。
 // 外すと、ユーザーの再生位置を消すので、次は始まりから再生する。
 // カードはリンクなので、ボタンはカードの中ではなく上に重ねる (PinnableCard と同じ)。
-export function ContinueWatchingCard({ recording, first }: Props) {
+export function ContinueWatchingCard({ recording, first, onRemoved }: Props) {
   const { t } = useTranslation();
   const [commit, inFlight] = useMutation<ContinueWatchingCardMutation>(graphql`
     mutation ContinueWatchingCardMutation($id: ID!) {
@@ -31,6 +34,9 @@ export function ContinueWatchingCard({ recording, first }: Props) {
       }
     }
   `);
+  const fail = () => {
+    notifications.show({ message: t('recordings.actionError'), color: 'red', role: 'alert' });
+  };
   const label = t('home.removeContinueWatching', {
     name: toHalfWidth(splitProgramMarks(recording.name).name),
   });
@@ -50,6 +56,15 @@ export function ContinueWatchingCard({ recording, first }: Props) {
             onClick={() =>
               commit({
                 variables: { id: recording.id },
+                onCompleted: (_, errors) => {
+                  if (errors != null && errors.length > 0) {
+                    fail();
+
+                    return;
+                  }
+                  onRemoved();
+                },
+                onError: fail,
                 updater: (store) => {
                   const root = store.getRoot();
                   const records = root.getLinkedRecords('continueWatching', { first });

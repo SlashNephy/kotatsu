@@ -24,7 +24,7 @@ const (
 	RulesNotifyChannel = "watch_rules"
 	// MaxRulesPerUser は、1 ユーザーが持てる視聴ルールの数の上限 (設計書 4.8)。照合は、ルールの数に比例して重くなる。
 	MaxRulesPerUser = 50
-	// maxRuleNameLength は、視聴ルールの名前の長さの上限。録画のルールとそろえる。
+	// maxRuleNameLength は、視聴ルールの名前の長さの上限。録画ルールとそろえる。
 	maxRuleNameLength = 200
 )
 
@@ -55,7 +55,7 @@ type RuleInput struct {
 	Conditions *match.Conditions
 }
 
-// encode は、内容を検証し、条件を保存する形にする。条件の検証は、録画のルールと同じ。
+// encode は、内容を検証し、条件を保存する形にする。条件の検証は、録画ルールと同じ。
 func (in *RuleInput) encode() ([]byte, error) {
 	if in == nil {
 		return nil, fmt.Errorf("%w: rule must not be nil", ErrInvalidRule)
@@ -233,7 +233,7 @@ func getRule(ctx context.Context, q *sqlc.Queries, userID, ruleID uuid.UUID) (*R
 }
 
 // changeRules は、1 つのトランザクションで視聴ルールを change で変え、ルールの照合を走らせ、同じユーザーのほかの端末に通知する。
-// 視聴ルールは個人のものなので、録画のルールと違って監査ログには残さない。
+// 視聴ルールは個人のものなので、録画ルールと違って監査ログには残さない。
 func changeRules(ctx context.Context, db usersettings.Beginner, clk clock.Clock, userID uuid.UUID, change func(q *sqlc.Queries) error) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if err := change(sqlc.New(tx)); err != nil {

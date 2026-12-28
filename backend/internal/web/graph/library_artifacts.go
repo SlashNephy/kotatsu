@@ -9,7 +9,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
-// libraryArtifacts は、データディレクトリの、ライブラリのファイルの生成物の量を返す。
+// libraryArtifacts は、データディレクトリの、ライブラリのファイルの生成ファイルの量を返す。
 func (r *Resolver) libraryArtifacts(ctx context.Context) (*model.LibraryArtifacts, error) {
 	if err := administer(ctx); err != nil {
 		return nil, err
@@ -25,7 +25,7 @@ func (r *Resolver) libraryArtifacts(ctx context.Context) (*model.LibraryArtifact
 	return &model.LibraryArtifacts{Size: usage.Size, Files: usage.Files}, nil
 }
 
-// clearLibraryArtifacts は、データディレクトリの、ライブラリのファイルの生成物を丸ごと消す (設計書 5.8、#1896)。
+// clearLibraryArtifacts は、データディレクトリの、ライブラリのファイルの生成ファイルを丸ごと消す (設計書 5.8、#1896)。
 // 同じデータディレクトリをマウントした tenban が消す。nekonote のジョブにしないのは、この tenban が作っている途中のインデックスを、
 // 取りやめてから消すためである。まだ動いていないライブラリのジョブの行も消す。
 // 家族の中で完結する管理の操作なので、再認証は求めない (設計書 9.5)。

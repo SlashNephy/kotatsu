@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<0fea0d043f3eb3a5453fdc2cb4ef7e7d>>
+ * @generated SignedSource<<525609dbafd32910a002c7fb41bb0c8e>>
+ * @relayHash 1cbad99b030edfd1e04152d34d8dc179
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 5c750fc3cfd731327f0b1885c099659f162c4a8005f19a8ff4dadfac0c4cda48
 
 import { ConcreteRequest } from 'relay-runtime';
 export type usersResetPasswordMutation$variables = {
@@ -84,12 +87,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "1cbad99b030edfd1e04152d34d8dc179",
-    "id": null,
+    "id": "5c750fc3cfd731327f0b1885c099659f162c4a8005f19a8ff4dadfac0c4cda48",
     "metadata": {},
     "name": "usersResetPasswordMutation",
     "operationKind": "mutation",
-    "text": "mutation usersResetPasswordMutation(\n  $id: ID!\n  $password: String!\n) {\n  resetUserPassword(id: $id, password: $password) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

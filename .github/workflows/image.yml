@@ -96,7 +96,7 @@ jobs:
             # 字幕の自動生成に使う whisper.cpp (#1682)。静的にリンクしたものが、共有ライブラリなしで起動できればよい。
             docker run --rm --read-only --entrypoint whisper-cli kotatsu:smoke --help
             docker run --rm --read-only --entrypoint whisper-vad-speech-segments kotatsu:smoke --help
-            # ライセンス文書とソースの入手先 (設計書の付録 B)。イメージに test がないので、ランナーに取り出して test する。
+            # ライセンス文書とソースの入手先 (設計書 付録 B)。イメージに test がないので、ランナーに取り出して test する。
             container="$(docker create kotatsu:smoke)"
             docker cp "$container:/usr/share/doc/kotatsu/third-party" "$RUNNER_TEMP/third-party"
             docker rm "$container"
@@ -140,7 +140,7 @@ jobs:
       # 起動を確認した amd64 のイメージを Trivy で検査し、修正バージョンのある、重さが HIGH 以上の脆弱性があれば失敗にする (#1918)。
       # 修正バージョンのない脆弱性は、対処のしようがないので除く (scan.yml と同じ)。
       - if: github.ref_type != 'tag'
-        uses: jdx/mise-action@v5.6.0
+        uses: jdx/mise-action@v5.6.2
         with:
           install_args: trivy
       - name: Scan the image

@@ -21,7 +21,7 @@ type Section struct {
 	End   time.Duration
 }
 
-// Input は、Detector に渡す録画のファイル。
+// Input は、Detector に渡す録画ファイル。
 type Input struct {
 	// Path は、TS のファイルのパス。
 	Path string
@@ -38,6 +38,9 @@ type Input struct {
 	Open func() (io.ReadSeekCloser, error)
 	// Duration は、TS の長さ。Open で渡すファイルは、ffprobe が終わりまで読めないので、インデックスから求めて渡す。Open が nil なら使わない。
 	Duration time.Duration
+	// Gaps は、録画の途切れた区間のうち、ファイルの途中に入るもの。時刻はファイルを書き始めた日時からの時間。
+	// 引き継ぎや再起動で分かれたセグメントをつないだファイルでは、途中に入る (設計書 5.4)。なければ空。
+	Gaps []Section
 }
 
 // streams は、FFmpeg に読ませる映像と音声のストリームの指定 (入力の番号を除いたもの)。録画は、録画したサービスだけの TS なので
@@ -82,7 +85,7 @@ func (in *Input) open() (io.ReadCloser, error) {
 
 //go:generate go tool mockgen -typed -destination=mock_detector_test.go -package=cmdetect_test . Detector
 
-// Detector は、録画のファイルから CM の区間を見分ける。
+// Detector は、録画ファイルから CM の区間を見分ける。
 type Detector interface {
 	// Name は、DB に残す、見分け方の名前。
 	Name() string

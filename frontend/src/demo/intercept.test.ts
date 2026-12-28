@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { interceptFetch } from '.';
+import timeZoneQuery from '../futon/__generated__/timeZoneQuery.graphql';
+import { requestBody } from '../relay/requestBody';
 import { createDemoCaptures } from './captures';
 import type { Executor } from './executor';
 
@@ -14,7 +16,7 @@ function fakeExecutor(name: string): Executor {
 async function graphql(): Promise<unknown> {
   const response = await window.fetch(`${window.location.origin}/internal/graphql`, {
     method: 'POST',
-    body: JSON.stringify({ query: '{ name }' }),
+    body: requestBody(timeZoneQuery),
   });
 
   return response.json();

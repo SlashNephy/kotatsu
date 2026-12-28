@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a4b54c2422bde9d77dd280ff0ec8e83a>>
+ * @generated SignedSource<<360171139c01dde1d701b12f84c01b80>>
+ * @relayHash a02e1bf2dbd48c194ea3e8ec5728882d
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID d9e6529291c9ffb05463f28c8dd9788a49f6268e8129cc6362421934c46f2f4a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type rulesSetManyGroupMutation$variables = {
@@ -96,12 +99,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "a02e1bf2dbd48c194ea3e8ec5728882d",
-    "id": null,
+    "id": "d9e6529291c9ffb05463f28c8dd9788a49f6268e8129cc6362421934c46f2f4a",
     "metadata": {},
     "name": "rulesSetManyGroupMutation",
     "operationKind": "mutation",
-    "text": "mutation rulesSetManyGroupMutation(\n  $ids: [ID!]!\n  $groupId: ID\n) {\n  setRulesGroup(ids: $ids, groupId: $groupId) {\n    processed\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

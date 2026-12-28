@@ -452,8 +452,8 @@ func (s *Service) fetchFollowing(ctx context.Context, db sqlc.DBTX, userID uuid.
 	name := target.destination.Name()
 	s.wishlistMu.Lock()
 	defer s.wishlistMu.Unlock()
-	if until := s.followingLimited[name]; time.Now().Before(until) {
-		return nil, &RateLimitError{RetryAfter: time.Until(until)}
+	if wait := s.limitedForLocked(name); wait > 0 {
+		return nil, &RateLimitError{RetryAfter: wait}
 	}
 	viewings := []*FollowingViewing{}
 	cursor := ""
@@ -462,10 +462,10 @@ func (s *Service) fetchFollowing(ctx context.Context, db sqlc.DBTX, userID uuid.
 			return nil, err
 		}
 		page, err := target.destination.FollowingViewings(ctx, token, target.workIDs, cursor)
-		s.wishlistLast[name] = time.Now()
+		s.wishlistLast[name] = s.clock.StartStopwatch()
 		if err != nil {
 			if errors.Is(err, ErrRateLimited) {
-				s.followingLimited[name] = time.Now().Add(retryDelay(err))
+				s.followingLimited[name] = &rateLimit{since: s.clock.StartStopwatch(), wait: retryDelay(err)}
 			}
 
 			return nil, err

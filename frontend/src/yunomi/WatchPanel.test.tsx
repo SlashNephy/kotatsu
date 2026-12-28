@@ -1,12 +1,14 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { WatchPanel, type WatchPanelTab } from './WatchPanel';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 const jikkyo: WatchPanelTab = { value: 'jikkyo', label: '実況', content: <p>コメント</p> };
@@ -62,11 +64,64 @@ describe('WatchPanel', () => {
     expect(screen.getByText('字幕の行')).toBeDefined();
   });
 
-  test('選んだ内容がなくなったら、先頭に戻る', async () => {
+  test('選んだ内容がない間は先頭を出し、内容が戻ったら、選んだ内容に戻る', async () => {
     const { rerender } = render(panel([jikkyo, captions]));
     await userEvent.click(screen.getByText('実況'));
     // ライブ視聴で、実況を切ったとき。
     rerender(panel([captions]));
+    expect(screen.getByText('字幕の行')).toBeDefined();
+
+    rerender(panel([jikkyo, captions]));
+    expect(screen.getByText('コメント')).toBeDefined();
+  });
+
+  test('選んだ内容は、開き直しても、ほかの画面でも選ぶ', async () => {
+    render(panel([jikkyo, captions, info]));
+    await userEvent.click(screen.getByText('情報'));
+    cleanup();
+
+    // 選んだ内容がない画面では先頭を出し、選択は解かない。
+    render(panel([guide, captions]));
+    expect(screen.getByText('番組の行')).toBeDefined();
+    cleanup();
+
+    render(panel([guide, captions, info]));
+    expect(screen.getByText('情報の内容')).toBeDefined();
+  });
+
+  test('開き直したとき、選んだ内容が後から足されたら、その内容に移る', async () => {
+    render(panel([jikkyo, captions]));
+    await userEvent.click(screen.getByText('実況'));
+    cleanup();
+
+    // 録画の再生で、実況の過去ログを読み込む前。
+    const { rerender } = render(panel([captions, guide]));
+    expect(screen.getByText('番組の行')).toBeDefined();
+    rerender(panel([captions, guide, jikkyo]));
+    expect(screen.getByText('コメント')).toBeDefined();
+  });
+
+  test('端末に保存できなくても、選んだ内容に切り替える', async () => {
+    render(panel([jikkyo, captions]));
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    // 並びの先頭は字幕なので、実況を選ぶ。
+    await userEvent.click(screen.getByText('実況'));
+    expect(screen.getByText('コメント')).toBeDefined();
+
+    // 保存できるようになったら、選んだ内容を保存する。
+    setItem.mockRestore();
+    await userEvent.click(screen.getByText('字幕'));
+    expect(localStorage.getItem('kotatsu.player.panelTab')).toBe('captions');
+  });
+
+  test('ほかのタブで選んだ内容に移る', () => {
+    render(panel([jikkyo, captions]));
+    act(() => {
+      localStorage.setItem('kotatsu.player.panelTab', 'captions');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'kotatsu.player.panelTab' }));
+    });
     expect(screen.getByText('字幕の行')).toBeDefined();
   });
 

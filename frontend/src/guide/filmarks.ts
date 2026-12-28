@@ -10,7 +10,7 @@ const movieGenre = 0x6;
 const animeMovieSubGenre = 0x2;
 
 // filmarksSearchURL は、ドラマか映画の番組の作品名 title を、Filmarks で探す URL を返す。
-// ジャンルは並びの順に見て、先に当たったほうで探す。アニメの映画と、しょぼいカレンダーの話に結びついたアニメ (anime) では、
+// ジャンルは並びの順に見て、先に当たったほうで探す。アニメの映画と、しょぼいカレンダーのエピソードに結びついたアニメ (anime) では、
 // アニメの記録先へのリンクがあるので、null を返す。ドラマでも映画でもないときと、作品名が空のときも null を返す。
 export function filmarksSearchURL(
   genres: readonly Genre[],

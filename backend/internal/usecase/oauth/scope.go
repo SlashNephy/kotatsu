@@ -37,7 +37,7 @@ func parseScopes(raw string) []string {
 	return scopes
 }
 
-// AllowedScopes は、ロールに許すスコープを返す。視聴者は予約とルールを変えられないので、書くスコープを持てない (設計書 9.7)。
+// AllowedScopes は、ロールに許すスコープを返す。視聴者ロールのユーザーは予約とルールを変えられないので、書くスコープを持てない (設計書 9.7)。
 func AllowedScopes(role domain.Role) []string {
 	if role.Can(domain.PermissionManageSchedule) {
 		return supportedScopes()
@@ -48,7 +48,7 @@ func AllowedScopes(role domain.Role) []string {
 
 // narrowScopes は、連携のスコープを、ユーザーの今のロールに許すものに絞る。
 // 同意した後にロールを下げられたユーザーの連携が、下げる前のスコープのまま使われないようにする。
-// 書くスコープだけの連携でも、読むスコープを含むので、視聴者に下げたら読むスコープを残す。
+// 書くスコープだけの連携でも、読むスコープを含むので、視聴者ロールに下げたら読むスコープを残す。
 func narrowScopes(scopes []string, role domain.Role) []string {
 	allowed := AllowedScopes(role)
 	narrowed := make([]string, 0, len(allowed))

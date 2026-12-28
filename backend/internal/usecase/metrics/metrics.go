@@ -35,7 +35,7 @@ func FailureCountsCreated() time.Time {
 	return time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
 }
 
-// DBCollector は、DB から、録画、予約、割り振り、チューナー、保存先プール、River のキュー、タイムシフトのバッファの状態を、収集のたびに読む。
+// DBCollector は、DB から、録画、予約、担当、チューナー、保存先プール、River のキュー、タイムシフトのバッファの状態を、収集のたびに読む。
 // どのインスタンスでも同じ値になるものだけを集める。neko のリースを持っているかは、LeaderCollector で集める。
 type DBCollector struct {
 	pool   *pgxpool.Pool

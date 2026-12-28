@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<8acbbb3066ff0abf715dce4c04345ba0>>
+ * @generated SignedSource<<fcaadb61afd1282ab071248857ac506f>>
+ * @relayHash db1249fb17076e518fe1401c5596a179
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 74679a4fc9d45a6713b9c419cd368fc12a0a7a1078b6aef8da0bfd0381193e75
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -17,6 +20,7 @@ export type SystemSettingsInput = {
   auditClientInfoRetentionDays?: number | null | undefined;
   auditRetentionDays?: number | null | undefined;
   captionThreads?: number | null | undefined;
+  captureMinFreeBytes?: number | null | undefined;
   cmDetector?: CMDetector | null | undefined;
   commentSources?: ReadonlyArray<CommentSource> | null | undefined;
   dataBroadcastIpEnabled?: boolean | null | undefined;
@@ -151,12 +155,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "db1249fb17076e518fe1401c5596a179",
-    "id": null,
+    "id": "74679a4fc9d45a6713b9c419cd368fc12a0a7a1078b6aef8da0bfd0381193e75",
     "metadata": {},
     "name": "timeshiftWhileWatchingMutation",
     "operationKind": "mutation",
-    "text": "mutation timeshiftWhileWatchingMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    timeshiftWhileWatching\n    timeshiftWhileWatchingRetentionSeconds\n  }\n}\n"
+    "text": null
   }
 };
 })();

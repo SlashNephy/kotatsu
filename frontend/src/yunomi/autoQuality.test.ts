@@ -10,7 +10,7 @@ import {
   lowerDecodeCap,
   resetDecodeCapForTest,
 } from './autoQuality';
-import { original, type PlaybackRoute, type Preset } from './route';
+import { decoded, original, type PlaybackRoute, type Preset } from './route';
 
 const presets: Preset[] = [
   { name: '1080p', codec: 'H264', passthrough: false },
@@ -52,6 +52,38 @@ describe('ladder', () => {
     },
   ])('$name', ({ choices, want }) => {
     expect(ladder(choices, presets).map((rung) => rung.name)).toEqual(want);
+  });
+});
+
+describe('オリジナルの段階を、ブラウザの中でデコードする経路にする (#2164)', () => {
+  const withDecoded = [original, decoded, ...presets.map((preset) => preset.name)];
+  const rungs = ladder(withDecoded, presets, decoded);
+  const decode: PlaybackRoute = { kind: 'decode' };
+
+  test('オリジナルの段階はデコードの 1 つだけにする', () => {
+    expect(rungs.map((rung) => rung.name)).toEqual([decoded, '1080p', '720p', '540p', '360p']);
+  });
+
+  test('変換の段階にすれば、デコードの段階は載せない', () => {
+    expect(ladder(withDecoded, presets).map((rung) => rung.name)).toEqual([
+      original,
+      '1080p',
+      '720p',
+      '540p',
+      '360p',
+    ]);
+  });
+
+  test('デコードからは、変換と同じく 720p へ移す', () => {
+    expect(decodeStepDown(decoded, rungs)?.name).toBe('720p');
+  });
+
+  test.each([
+    { name: '上限が無ければそのまま', cap: null, want: decode },
+    { name: 'オリジナルの高さの上限ならそのまま', cap: 1081, want: decode },
+    { name: '上限 540 で 540p へ収める', cap: 540, want: { kind: 'kyusu', preset: '540p' } },
+  ])('capRoute: $name', ({ cap, want }) => {
+    expect(capRoute(decode, cap, rungs)).toEqual(want);
   });
 });
 

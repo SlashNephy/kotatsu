@@ -7,7 +7,7 @@ import babel from '@rolldown/plugin-babel';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { defineConfig, lazyPlugins, type Plugin, type ProxyOptions } from 'vite-plus';
+import { defineConfig, lazyPlugins, type Connect, type Plugin, type ProxyOptions } from 'vite-plus';
 
 import { demoStream } from './demo/plugin';
 
@@ -66,6 +66,47 @@ function inlineAppleTouchIcon(): Plugin {
       );
 
       return html.replace(placeholder, `data:image/png;base64,${icon.toString('base64')}`);
+    },
+  };
+}
+
+// preloadLatinFont は、本文のフォントのうち、英数字のファイル (太さ 400 と 700。1 つ 22 KB ほど) を先に読み込む link を index.html に足す。
+// 英数字の幅はフォントごとに違うので、端末のフォントで描いた後に替わると、折り返しが変わって下の内容が動く。
+// 日本語の文字の幅はどのフォントでもほぼ同じなので、先に読み込まない。
+function preloadLatinFont(): Plugin {
+  return {
+    name: 'kotatsu:preload-latin-font',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle, path }) {
+        // Storybook の画面 (iframe.html) は、本文のフォントを読まない。
+        if (path !== '/index.html') {
+          return [];
+        }
+
+        return ['400', '700'].map((weight) => {
+          const name = `m-plus-rounded-1c-latin-${weight}-normal.woff2`;
+          const file = Object.values(bundle ?? {}).find(
+            (output) => output.type === 'asset' && output.names.includes(name),
+          );
+          if (file === undefined) {
+            throw new Error(`the font to preload is not in the bundle: ${name}`);
+          }
+
+          return {
+            tag: 'link',
+            attrs: {
+              rel: 'preload',
+              as: 'font',
+              type: 'font/woff2',
+              href: `/${file.fileName}`,
+              crossorigin: true,
+            },
+            injectTo: 'head' as const,
+          };
+        });
+      },
     },
   };
 }
@@ -197,36 +238,35 @@ function bundledLicenses(): Plugin {
   };
 }
 
-// mpeg2toh264Sources は、mpeg2toh264 とそのフォークの、上流に加えた修正 (patches/) とライセンスの文書を、WebAssembly の隣
-// (/<名前>/) に配信する (設計書 7.2、付録 B)。yadif は LGPL なので、ライセンスの文書とソースの入手先と一緒に置く。
+// mpeg2toh264Sources は、mpeg2toh264 の、上流に加えた修正 (patches/) とライセンスの文書を、WebAssembly の隣
+// (/mpeg2toh264/) に配信する (設計書 7.2、付録 B)。yadif は LGPL なので、ライセンスの文書とソースの入手先と一緒に置く。
 // vendor/ と同じファイルを public/ にもコミットしないよう、vendor/ から読んで、ビルドの出力に置き、開発サーバーでも配信する (#2652)。
 // WebAssembly と yadif-SOURCE は、scripts/build-mpeg2toh264.sh が public/ に作る。
 function mpeg2toh264Sources(): Plugin {
-  const vendor = fileURLToPath(new URL('./vendor', import.meta.url));
+  const vendor = fileURLToPath(new URL('./vendor/mpeg2toh264', import.meta.url));
   const broadcastRatesSource = fileURLToPath(
     new URL('./src/yunomi/broadcastRates.ts', import.meta.url),
   );
-  // files は、配信するパス (名前/ファイル名) と、vendor/ の中のファイル。
+  // files は、配信するパスと、vendor/mpeg2toh264/ の中のファイル。
   // 修正がすべて上流に入ると、patches/ はなくなる (git は空のディレクトリを持たない) ので、なければ修正はないものとする。
-  const patches = (name: string) => {
-    const dir = join(vendor, name, 'patches');
+  const patches = () => {
+    const dir = join(vendor, 'patches');
 
     return existsSync(dir)
       ? readdirSync(dir, { withFileTypes: true })
           .filter((entry) => entry.isFile() && entry.name.endsWith('.patch'))
-          .map((entry) => [`${name}/${entry.name}`, join(dir, entry.name)] as const)
+          .map((entry) => [`mpeg2toh264/${entry.name}`, join(dir, entry.name)] as const)
       : [];
   };
   const files = () =>
-    new Map(
-      ['mpeg2toh264', 'mpeg2toh264-fork'].flatMap((name) => [
-        [`${name}/LICENSE`, join(vendor, name, 'player', 'LICENSE')],
-        [`${name}/yadif-LICENSE`, join(vendor, name, 'yadif', 'LICENSE')],
-        ...patches(name),
-        // ビルドのときにプレイヤーへ取り込む、放送の TS を数える処理 (#2665)。上流に加えた修正の一部なので、パッチと一緒に置く。
-        [`${name}/broadcast-rates.ts`, broadcastRatesSource],
-      ]),
-    );
+    new Map([
+      ['mpeg2toh264/LICENSE', join(vendor, 'player', 'LICENSE')],
+      ['mpeg2toh264/LICENSE-third-party', join(vendor, 'player', 'LICENSE-third-party')],
+      ['mpeg2toh264/yadif-LICENSE', join(vendor, 'yadif', 'LICENSE')],
+      ...patches(),
+      // ビルドのときにプレイヤーへ取り込む、放送の TS を数える処理 (#2665)。上流に加えた修正の一部なので、パッチと一緒に置く。
+      ['mpeg2toh264/broadcast-rates.ts', broadcastRatesSource],
+    ]);
 
   return {
     name: 'kotatsu:mpeg2toh264-sources',
@@ -252,16 +292,41 @@ function mpeg2toh264Sources(): Plugin {
   };
 }
 
+// workerDirectory は、worker のスクリプトを置くディレクトリ。画面が COEP を返すようになる前は assets/ の直下に置いていた。
+// そのころにブラウザが 1 年の間キャッシュしたスクリプトには COEP がなく、同じ URL のまま使うと、ブラウザが worker を起動しない (設計書 10.4)。
+const workerDirectory = 'assets/workers';
+
+// crossOriginIsolation は、画面を crossOriginIsolated にするヘッダー (設計書 10.4) を、開発サーバーと vp preview でも返す。
+// tenban (internal/web/spa) と同じく、ポップアップで開かれることのある認可とログインの画面には、COOP を付けない。
+function crossOriginIsolation(): Plugin {
+  const setHeaders: Connect.NextHandleFunction = (req, res, next) => {
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    if (!/^\/(authorize|login)(\/|\?|$)/.test(req.url ?? '')) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    }
+    next();
+  };
+
+  return {
+    name: 'kotatsu:cross-origin-isolation',
+    configureServer: ({ middlewares }) => void middlewares.use(setHeaders),
+    configurePreviewServer: ({ middlewares }) => void middlewares.use(setHeaders),
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: lazyPlugins(() => [
+    crossOriginIsolation(),
     // Relay のコンパイラが routes/ に生成する __generated__ は、ルートではない。
     tanstackRouter({
       target: 'react',
-      autoCodeSplitting: true,
+      // テストでは、画面の部品を別のファイルに分けない。分けると、最初のテストの中で読み込むので、テストの時間の上限を超えることがある。
+      autoCodeSplitting: process.env.VITEST === undefined,
       routeFileIgnorePattern: '__generated__',
     }),
     react(),
     inlineAppleTouchIcon(),
+    preloadLatinFont(),
     bundledLicenses(),
     mpeg2toh264Sources(),
     ...(mode === 'demo' ? [demoStream()] : []),
@@ -279,7 +344,7 @@ export default defineConfig(({ mode }) => ({
       injectManifest: {
         // 外枠だけを対象にする。見出しのフォントは、unicode-range ごとに 100 以上のファイルに分かれて
         // 3 MB ほどになるので含めない。オフラインでは、見出しもシステムフォントで出る。
-        // ブラウザの中での変換の WebAssembly (500 KB ほど) と、ブラウザの中でデコードする経路の WebAssembly (900 KB ほど、#1516) は、
+        // ブラウザの中での変換の WebAssembly (500 KB ほど) と、ブラウザの中でデコードする経路の WebAssembly (1.3 MB ほど、#1516) は、
         // 端末に保存した録画 (#480) をオフラインで再生するのに要るので含める。どちらの経路も端末に保存した録画の再生で選べる (#2401)。
         // ffmpeg/ のライセンス文書とソースの入手先は、拡張子が当たらないので含めない。
         globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,wasm}'],
@@ -310,6 +375,13 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ]),
+  worker: {
+    rollupOptions: {
+      output: {
+        entryFileNames: `${workerDirectory}/[name]-[hash].js`,
+      },
+    },
+  },
   html: {
     // tenban が index.html を配信するたびに、リクエストごとの nonce に置き換える (設計書 10.4)。
     cspNonce: '__KOTATSU_CSP_NONCE__',
@@ -319,9 +391,18 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     // CSP の font-src は 'self' だけなので、小さいフォントも data: URL にせず、ファイルのまま配信する。
     assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+    rollupOptions: {
+      output: {
+        // vendor/mpeg2toh264 の worker はビルド済みなので、Vite は worker ではなくファイルとして扱う。
+        assetFileNames: ({ names }) =>
+          `${names.some((name) => /^worker-.*\.js$/.test(name)) ? workerDirectory : 'assets'}/[name]-[hash][extname]`,
+      },
+    },
   },
   server: {
     https: devServerHttps,
+    // デモは、画面のクエリの本文を、Go のバイナリに埋め込む対応表から読む (src/demo/documents.ts)。frontend/ の外にあるので、許可しておく。
+    fs: { allow: ['.', '../backend/internal/web/graph/persisted'] },
     // 開発中は、API を手元の tenban にプロキシする。compose.yaml と同じく、KOTATSU_DEV_PORT でポートを変えられる。
     // Host は書き換えない。tenban は、Host から求めたオリジンと Origin を比較して /internal/auth/* の CSRF を防ぎ、
     // OIDC のリダイレクト URI も Host から作る。文字列で書くと changeOrigin が有効になり、どちらも食い違う。

@@ -49,6 +49,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/logring"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
@@ -70,6 +71,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/networkactivity"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/oauth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/persistedquery"
 	"github.com/SlashNephy/kotatsu/internal/usecase/player"
 	"github.com/SlashNephy/kotatsu/internal/usecase/postprocess"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
@@ -89,6 +91,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/epgstationapi"
 	"github.com/SlashNephy/kotatsu/internal/web/googleapi"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
+	"github.com/SlashNephy/kotatsu/internal/web/graph/persisted"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 	"github.com/SlashNephy/kotatsu/internal/web/iptvapi"
 	"github.com/SlashNephy/kotatsu/internal/web/jikkyoapi"
@@ -118,7 +121,7 @@ type Options struct {
 	// CheckSchema は、ロールを起動する前に、DB のスキーマでこのバイナリが動けるかを確認する。
 	CheckSchema func(ctx context.Context, pool *pgxpool.Pool) error
 	// Migrate は kotatsu migrate の本体。
-	Migrate func(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error
+	Migrate func(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error
 	// RunRegistry は、ctx が終わるまで roles のインスタンスを登録簿に載せておく。
 	// listenAddr は API の HTTP サーバーが実際に待ち受けているアドレス。
 	RunRegistry func(ctx context.Context, logger *slog.Logger, deps *Deps, roles []string, listenAddr string) error
@@ -126,6 +129,8 @@ type Options struct {
 	JobWorkers func(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.PeriodicJob, error)
 	// WatchChanges は、tenban が subscription に通知する変更の通知を見張るものを作る。
 	WatchChanges func(ctx context.Context, logger *slog.Logger, deps *Deps) (ChangeFeed, error)
+	// RegisterPersistedQueries は、画面のクエリの対応表を DB に登録し、登録した時刻を返す (#2830、設計書 9.1)。
+	RegisterPersistedQueries func(ctx context.Context, deps *Deps, queries map[string]string) (time.Time, error)
 	// LogSetupToken は、all の起動時に、管理者がいなければセットアップトークンを発行してログに出す (設計書 9.2)。
 	LogSetupToken func(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error
 	// SleepSystem は、all の構成で、OS にスリープの抑止と起こす予約を伝える口を作る (#1522、設計書 11.7)。
@@ -152,6 +157,8 @@ func DefaultOptions(logger *slog.Logger) *Options {
 		JobWorkers:   jobWorkers,
 		WatchChanges: watchChanges,
 		SleepSystem:  newSleepSystem,
+
+		RegisterPersistedQueries: registerPersistedQueries,
 
 		LogSetupToken: logSetupToken,
 		// main で、ログをコピーするよう包んだ logger を渡す (#1521)。
@@ -228,9 +235,9 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	libraryLowerer := newLowerer(logger)
 	river.AddWorker(workers, filelib.NewCMWorker(libraryParts.libraries, libraryParts.indexer, poolOf(deps), libraryLowerer))
 	// 字幕の自動生成も、録画と同じ部品で、頼まれたときに生成する。
-	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer))
+	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer, logger))
 	// 管理者が連携を有効にしていれば、アニメの番組と作品を結びつけるための連携先の情報を、1 日ごとに取り込む (設計書 3.8)。
-	// 番組を、しょぼいカレンダーで作品と話に結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
+	// 番組を、しょぼいカレンダーで作品とエピソードに結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
 	// Annict と AniList に記録する (#927)。
 	animeJobs, err := newAnimeJobParts(deps, logger, inserter)
 	if err != nil {
@@ -245,7 +252,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, animerecord.NewWishlistWorker(animeJobs.records, deps.DB))
 	// フォロー中のユーザーの視聴状況を、画面を開いたときに、記録の連携のトークンで取得する (#1372)。
 	river.AddWorker(workers, animerecord.NewFollowingWorker(animeJobs.records, deps.DB))
-	// 管理者が連携を有効にし、連携の画面で TMDB のトークンを入れていれば、ドラマの番組を TMDB の作品と話に結びつける (#1651、設計書 3.9)。
+	// 管理者が連携を有効にし、連携の画面で TMDB のトークンを入れていれば、ドラマの番組を TMDB の作品とエピソードに結びつける (#1651、設計書 3.9)。
 	dramaMatcher, err := newDramaMatcher(deps, logger)
 	if err != nil {
 		return nil, nil, err
@@ -279,8 +286,8 @@ func newAnimeRecords(deps *Deps, logger *slog.Logger, inserter anime.Inserter, p
 	return animerecord.NewService(&animerecord.Options{
 		Clock: deps.Clock, Recorder: audit.NewRecorder(deps.Clock), AppSecret: deps.Config.Auth.SecretKey.Value(),
 		Destinations: []animerecord.Destination{
-			animerecord.NewAnnict(client, deps.Config.AnimeRecords.AnnictURL),
-			animerecord.NewAniList(client, deps.Config.AnimeRecords.AniListURL),
+			animerecord.NewAnnict(client, deps.Clock, deps.Config.AnimeRecords.AnnictURL),
+			animerecord.NewAniList(client, deps.Clock, deps.Config.AnimeRecords.AniListURL),
 		},
 		Logger:           logger.With(slog.String("component", "anime_record")),
 		Inserter:         inserter,
@@ -322,9 +329,9 @@ func warnIgnoredSettings(ctx context.Context, logger *slog.Logger, ignored []con
 
 // migrate は、Kotatsu のスキーマと River のテーブルのマイグレーションを適用し、番組名から計算して保存したキーを作り直す (keyrebuild)。
 // 同時に実行されても安全なよう、どれもマイグレーションのロックの中で行う。
-func migrate(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error {
+func migrate(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error {
 	return database.WithMigrationLock(ctx, logger, pool, func(ctx context.Context) error {
-		if err := database.Migrate(ctx, logger, pool); err != nil {
+		if err := database.Migrate(ctx, logger, clk, pool); err != nil {
 			return err
 		}
 		if err := keyrebuild.Run(ctx, logger, pool); err != nil {
@@ -465,6 +472,7 @@ func NewCommand(opts *Options) *cobra.Command {
 			ClusterMetrics: prometheus.NewRegistry(),
 			Clock:          opts.Clock,
 			Network:        netactivity.NewRecorder(opts.Clock),
+			PublicNetwork:  publicnet.NewGuard(opts.Logger.With(slog.String("component", "public_network"))),
 			InstanceID:     id.New(),
 			Jobs:           nil,
 			JobWorkers:     nil,
@@ -570,7 +578,7 @@ func newMigrateCommand(opts *Options, connect func(ctx context.Context) (*config
 				return migrateUpTo(cmd.Context(), opts.Logger, pool, migrateTo)
 			}
 
-			return opts.Migrate(cmd.Context(), opts.Logger, pool)
+			return opts.Migrate(cmd.Context(), opts.Logger, opts.Clock, pool)
 		},
 	}
 	migrateCmd.Flags().Int64Var(&migrateTo, "to", 0, "apply the migrations of Kotatsu only up to this version (the River tables are always migrated to the latest)")
@@ -649,14 +657,14 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	}
 
 	// DB が止まっても、キャッシュした結果で視聴を続けられる間は、Service から外さない (#1084)。
-	health := httpserver.HealthHandlers(logger, deps.DB, database.FallbackTTL)
+	health := httpserver.HealthHandlers(logger, deps.Clock, deps.DB, database.FallbackTTL)
 	// kyusu と nabe は、パスの先頭の下を受け持つ。
 	subtrees := map[string]http.Handler{}
 	var app http.Handler
 	var api *apiHandler
 	// API は tenban が受け持つ (設計書 1.2、9.1)。
 	if slices.ContainsFunc(roles, func(role *Role) bool { return role.Name == tenbanRoleName }) {
-		api, err = newAPI(ctx, logger, deps, opts.WatchChanges)
+		api, err = newTenban(ctx, logger, deps, opts)
 		if err != nil {
 			_ = apiListener.Close()
 			_ = metricsListener.Close()
@@ -699,7 +707,11 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	router := httpserver.NewAPIRouter(logger.With(slog.String("server", "api")), health, subtrees, app)
 	handler := otelhttp.NewHandler(router, "kotatsu", otelhttp.WithTracerProvider(tracerProvider), otelhttp.WithFilter(traceable))
 	metricsLogger := logger.With(slog.String("server", "metrics"))
-	metricsHandler := metricsapi.NewHandler(metricsLogger, prometheus.Gatherers{deps.Metrics, deps.ClusterMetrics}, deps.Metrics, deps.Config.Metrics.Pprof)
+	// 同じホストからしか読めない待ち受けでは、server.allowed_hosts が空でも、DNS リバインディングで外部のサイトに読ませない (#2829)。
+	// ほかのホストに公開する待ち受けは、Prometheus が Service の名前などで読むことがあるので、server.allowed_hosts を書いたときだけ確認する。
+	metricsHosts := httpserver.NewHostFilter(deps.Config.Server.AllowedHosts, deps.Config.Metrics.ListensOnLoopback(), metricsLogger)
+	metricsHandler := metricsapi.NewHandler(
+		metricsLogger, prometheus.Gatherers{deps.Metrics, deps.ClusterMetrics}, deps.Metrics, metricsHosts, deps.Config.Metrics.Pprof)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -720,6 +732,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	}
 	// tenban は、止まる前に、流している視聴者に、新しい接続を張ってから切り替えてもらう (設計書 11.4、#1085)。
 	// 通知は変更の購読 (SSE) で届けるので、HTTP サーバーと変更の購読は、視聴者がつなぎ直すまで止めない。
+	apiServer := httpserver.NewServer(logger.With(slog.String("server", "api")), handler)
 	apiCtx := ctx
 	if api != nil {
 		var stopAPI context.CancelFunc
@@ -728,13 +741,15 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 			defer stopAPI()
 			<-ctx.Done()
 			logger.InfoContext(apiCtx, "asking viewers to reconnect before stopping")
+			// 開けたままの接続を使い回すと、つなぎ直しても、この tenban にまたつながる。通知する前に閉じる。
+			apiServer.DisableKeepAlives()
 			api.drainer.Drain(apiCtx, streamapi.DrainTimeout)
 
 			return nil
 		})
 	}
 	eg.Go(func() error {
-		return httpserver.Serve(apiCtx, logger.With(slog.String("server", "api")), apiListener, handler)
+		return apiServer.Serve(apiCtx, apiListener)
 	})
 	if api != nil {
 		eg.Go(func() error {
@@ -760,7 +775,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	eg.Go(func() error {
 		names := registeredRoles(deps, roles, live)
 
-		return opts.RunRegistry(ctx, logger, deps, names, apiListener.Addr().String())
+		return opts.RunRegistry(ctx, logger.With(slog.Any("roles", displayNames(roles, names))), deps, names, apiListener.Addr().String())
 	})
 	eg.Go(func() error {
 		return httpserver.Serve(ctx, metricsLogger, metricsListener, metricsHandler)
@@ -794,6 +809,18 @@ func registeredRoles(deps *Deps, roles []*Role, live *kyusu.Live) []string {
 	}
 
 	return names
+}
+
+// displayNames は、roles のうち names にあるロールの、ログに出す名前を返す。
+func displayNames(roles []*Role, names []string) []string {
+	result := make([]string, 0, len(names))
+	for _, role := range roles {
+		if slices.Contains(names, role.Name) {
+			result = append(result, role.DisplayName())
+		}
+	}
+
+	return result
 }
 
 // newAPI は、tenban の API と SPA のハンドラーを返す。
@@ -854,7 +881,37 @@ func watchChanges(ctx context.Context, logger *slog.Logger, deps *Deps) (ChangeF
 	return notify.NewBroadcaster(watcher), nil
 }
 
-func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(context.Context, *slog.Logger, *Deps) (ChangeFeed, error)) (*apiHandler, error) {
+// registerPersistedQueries は、画面のクエリの対応表を DB に登録する。
+func registerPersistedQueries(ctx context.Context, deps *Deps, queries map[string]string) (time.Time, error) {
+	return persistedquery.Register(ctx, deps.DB, queries)
+}
+
+// newPersistedQueries は、バイナリに埋め込んだ、画面のクエリの対応表を DB に登録する (#2830、設計書 9.1)。
+// この画面がほかのバージョンの tenban に ID を送っても引けるよう、リクエストを受け始める前に済ませる。
+func newPersistedQueries(ctx context.Context, deps *Deps, opts *Options) (*graph.PersistedQueries, error) {
+	bodies, err := persisted.Queries()
+	if err != nil {
+		return nil, err
+	}
+	registeredAt, err := opts.RegisterPersistedQueries(ctx, deps, bodies)
+	if err != nil {
+		return nil, err
+	}
+
+	return &graph.PersistedQueries{Bodies: bodies, RegisteredAt: registeredAt, Path: deps.Config.Server.PersistedQueriesPath}, nil
+}
+
+// newTenban は、画面のクエリの対応表を登録してから、tenban のハンドラーを作る。
+func newTenban(ctx context.Context, logger *slog.Logger, deps *Deps, opts *Options) (*apiHandler, error) {
+	persistedQueries, err := newPersistedQueries(ctx, deps, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return newAPI(ctx, logger, deps, opts.WatchChanges, persistedQueries)
+}
+
+func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(context.Context, *slog.Logger, *Deps) (ChangeFeed, error), persistedQueries *graph.PersistedQueries) (*apiHandler, error) {
 	policy, err := httpserver.NewAccessPolicy(&deps.Config.Server, logger.With(slog.String("component", "access")))
 	if err != nil {
 		return nil, err
@@ -913,7 +970,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	}
 	opener, logos := tuner.opener, tuner.logos
 	libraries := newLibraryParts(deps, logger, true)
-	graphQL := graph.NewHandler(&graph.Options{
+	graphQL := graph.NewHandlers(&graph.Options{
 		DB:                deps.DB,
 		Recorder:          audit.NewRecorder(deps.Clock),
 		SecondFactors:     factors,
@@ -960,9 +1017,12 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		HeartbeatInterval: 0,
 		Updates:           graphUpdates,
 		Logs:              newLogReport(deps, sealed, libraries.google, location, tuner.logs),
+		PersistedQueries:  persistedQueries,
+		// neko の割り当てと同じく、EDCB では相乗りの単位をサービスにする (#1536)。
+		ShareTunersByService: deps.Config.Tuner.Kind == config.TunerKindEDCB,
 	})
 	// 変更の購読 (SSE) は終わらないので、停止を始めたら打ち切る。
-	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL)
+	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL.Screen)
 	// ログインやログアウトなどの手続き (/internal/auth/*) は、echo のルーターで受ける (#1606)。
 	authRoutes := sessionRoutes{}
 	authRoutes.add(http.MethodPost, "/internal/auth/logout", sessions.LogoutHandler(deps.DB))
@@ -1042,7 +1102,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	// kyusu のロールの間の経路 (/internal/kyusu/*) は、外側の mux に登録するので、ここには届かない。
 	root := notFoundOrApp(app)
 	router := newRouter(logger, root, deps, access.calendarFeeds.Feeds, public)
-	handleOAuth(router, authorizationServer, graphQL, logger)
+	handleOAuth(router, authorizationServer, graphQL.Internal, logger)
 	handleAuth(router, sessions.Middleware(deps.DB), authRoutes)
 	handleSessionRoutes(router, sessions.Middleware(deps.DB), mediaRoutes, "media")
 	// 映像の配信は GET だけでチューナーを開くので、ほかのサイトからの遷移は、セッションを確認する前に拒否する (設計書 9.5、#2372)。
@@ -1199,7 +1259,7 @@ func newStreamRoutes(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
 	// 画質を上げる前に回線の余裕を確認する、プローブのデータ (設計書 7.3、#1513)。配信ではないので、streams に数えない。
 	routes.add(http.MethodGet, streamapi.ProbePath, authorizer.SessionStream(streamapi.NewProbeHandler(deps.Clock)))
-	// 取り込んだ録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
+	// インポートした録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/files/:file", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindRecording, streamapi.NewOtherFileHandler(deps.DB, storeOf(deps.Config), streamLogger)))))
 
@@ -1291,7 +1351,7 @@ func newMediaRoutes(
 	// ライブラリのファイルの代表画像とプレビュー画像も、データディレクトリから配信する (設計書 5.8)。
 	routes.add(http.MethodGet, "/internal/media/library/:id/:file",
 		authorizer.Session(filelib.NewImageHandler(libraries.source, libraries.indexer, streamLogger)))
-	// 同じ話の別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
+	// 同じエピソードの別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
 	// 上映会のコメント (NICOLOG) も、tenban が取得してプロキシする (#1363)。
 	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.NicologCommentsFileName, authorizer.Session(jikkyoapi.NewNicologCommentsHandler(jikkyoComments,
 		nicolog.NewClient(&nicolog.Options{HTTPClient: nicolog.NewHTTPClient(deps.Network), URL: ""}))))
@@ -1317,7 +1377,7 @@ func newMediaRoutes(
 
 // handleOAuth は、MCP のクライアントにトークンを発行する認可サーバーのエンドポイント (#963、設計書 9.9) と、
 // MCP サーバー (/mcp、#964、設計書 9.10) を、echo のルーターに登録する (#1606)。どれもセッションの Cookie を使わない。
-// 同意は、ログインした後の GraphQL で行う。MCP のツールは、ログイン中のユーザーとして、同じ GraphQL のハンドラーで操作する。
+// 同意は、ログインした後の GraphQL で行う。MCP のツールは、ログイン中のユーザーとして、クエリの本文を受け付ける内部の GraphQL のハンドラー (graph.Handlers.Internal) で操作する。
 // メソッドの違うリクエストは、http.ServeMux のときと同じく、405 にせずに画面のハンドラー (notFound) に渡す。
 func handleOAuth(router *echo.Echo, server *oauth.Server, graphQL http.Handler, logger *slog.Logger) {
 	oauthLogger := logger.With(slog.String("component", "oauth"))
@@ -1477,10 +1537,10 @@ func handleEPGStationAPI(
 			epgstationapi.StopWhenRevoked(urlGate, tokens, streamapi.NewLiveHandler(opener, streamLogger)))),
 		"recorded":     http.HandlerFunc(h.Recorded),
 		"recorded/:id": http.HandlerFunc(h.RecordedItem),
-		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は Range に答える。
+		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は、録画中でも Range に答える (#3348)。
 		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
 		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
-			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0), "")))),
+			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0).WithRangesInProgress(), "")))),
 		"thumbnails/:id": h.WithRecording(thumbnail.NewImageHandler(deps.DB, storeOf(deps.Config), streamLogger), thumbnail.ThumbnailFileName),
 	}
 	for path, handler := range routes {

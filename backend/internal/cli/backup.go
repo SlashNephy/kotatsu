@@ -100,7 +100,7 @@ func newRestoreCommand(opts *Options, connect func(ctx context.Context) (*config
 			}
 			defer f.Close()
 			manifest, err := backup.Restore(cmd.Context(), &backup.RestoreOptions{
-				DB: pool, Store: storeOf(cfg), Logger: opts.Logger, CheckSecretKey: keyOut.check(cfg.Auth.SecretKey.Value()),
+				DB: pool, Store: storeOf(cfg), Logger: opts.Logger, Clock: opts.Clock, CheckSecretKey: keyOut.check(cfg.Auth.SecretKey.Value()),
 			}, f, identities)
 			if err != nil {
 				return err

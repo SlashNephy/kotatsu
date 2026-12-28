@@ -31,6 +31,7 @@ import { runCommand, type PlayerCommands } from './commands';
 import { DataBroadcastRemote, DataBroadcastRemoteOverlay } from './DataBroadcastRemote';
 import { useDataBroadcastFeature } from './useDataBroadcastFeature';
 import { useFastForward } from './fastForward';
+import { latestPosition } from './latestPosition';
 import { DecodePlayer } from './DecodePlayer';
 import { HlsPlayer } from './HlsPlayer';
 import {
@@ -74,6 +75,7 @@ import { replayBackSeconds, replayRate, replaying, useReplaySlowly } from './rep
 import { hlsURL, type Transcoding, type VideoFormat, vodDataBroadcastURL } from './route';
 import { SeekBar } from './SeekBar';
 import type { SeekBand } from './seekHover';
+import { decodeVideoLag } from './decodeReading';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { browserStorage } from './volume';
 import { TsPlayer } from './TsPlayer';
@@ -89,6 +91,7 @@ import type { ResolvedStream } from './useSeekableStream';
 import { useVodTimeline } from './useVodTimeline';
 import { WatchDescription, WatchHeading, WatchLayout, watchCommentsHeight } from './WatchLayout';
 import { WatchPanel } from './WatchPanel';
+import { RecordingServiceGuide, type GuideRecording } from '../guide/RecordingServiceGuide';
 
 // 録画、タイムシフトのバッファ、ライブラリのファイルのように、位置を指定して読み直せる再生元を再生するプレイヤー (#2244)。
 // 画面は、再生元の情報と、使える機能を VodSource にまとめて渡すだけにする。使えない機能は、null を渡して入れない。
@@ -120,6 +123,8 @@ export type VodSource = {
   autoCaptionsControl?: AutoCaptionsControl | null;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
+  // guide は、録画の局と放送の時間。渡されたときだけ、放送当時の同じ局の番組表のタブを足す。録画とライブラリのファイルの再生が渡す。
+  guide?: (GuideRecording & { serviceId: string }) | null;
   artwork: string | null;
   // previewUrl は、シークバー用のプレビュー画像。なければ null。
   previewUrl: string | null;
@@ -162,7 +167,7 @@ export type VodSource = {
     url: string | null;
     // live は、録画中の追っかけ再生で流すリアルタイムのコメント (#667)。
     live: RecordedJikkyoLive | null;
-    // others は、同じ話の別の放送の過去ログ (#1361)。
+    // others は、同じエピソードの別の放送の過去ログ (#1361)。
     others: string | null;
     // nicolog は、上映会のコメント (#1363)。設定でオプトインしていれば読む。
     nicolog: { url: string; cmSections: readonly CmSection[] } | null;
@@ -182,7 +187,9 @@ export type VodSource = {
   streamInfo: Pick<ComponentProps<typeof StreamInfo>, 'average' | 'recordedKinds' | 'transport'>;
   // recordingId は、キャプチャに添える録画 (#457)。録画でなければ null。
   recordingId: string | null;
-  // stop は、スリープタイマーと「再生をやめる」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
+  // libraryFile は、キャプチャに添えるライブラリのファイルの ID (#2931)。ライブラリのファイルでなければ省くか null。
+  libraryFile?: string | null;
+  // stop は、スリープタイマーと「再生を停止」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
   // side は、右の欄の下に足す、再生元ごとの部品。
   side?: ReactNode;
@@ -289,9 +296,14 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     inheritCap: source.inheritCap,
   });
   const { route, choices, quality, setQuality } = playback;
-  // decoding は、ブラウザの中でデコードする経路か。この経路は等速だけで、映像の要素は自分でシークできないので、
+  // decoding は、ブラウザの中でデコードする経路か。この経路の映像の要素は自分でシークできないので、
   // シークしたときと、止めた後に再開するときは、その位置から配信を読み直す (設計書 7.2、#2166)。
   const decoding = route.kind === 'decode';
+  // remuxing は、ブラウザの中で HEVC を詰め替える経路か。再生しながら裏でもう 1 本 4K の映像をデコードできない端末があると見込んで、
+  // 裏で読み込んで切り替えることはしない。
+  const remuxing = route.kind === 'remux';
+  // selfSeeking は、端末に保存した録画で、映像の要素が自分でシークする経路か。変換のプレイヤーだけが、ファイルの途中から読める。
+  const selfSeeking = local && !decoding && !remuxing;
   const hls = route.kind === 'kyusu';
   const {
     captionsEnabled: captions,
@@ -311,14 +323,16 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     streamUrl: source.streamUrl,
     media,
     mediaRef,
-    convert: route.kind === 'convert' || decoding,
+    convert: route.kind === 'convert' || decoding || remuxing,
     hls,
-    // 端末に保存した録画は、変換の経路では映像の要素が自分でシークし、この端末でデコードする経路では切り出して読み直す。
-    native: local && !decoding,
+    // 端末に保存した録画は、変換の経路では映像の要素が自分でシークし、この端末でデコードする経路と詰め替える経路では切り出して読み直す。
+    native: selfSeeking,
     local,
-    ...(local && decoding && source.streamFrom !== undefined ? { resolve: source.streamFrom } : {}),
-    // この端末でデコードする経路は、裏で読み込んで切り替えられないので、配信が止まる前の通知でも、すぐ読み直す。
-    handover: !decoding,
+    ...(local && !selfSeeking && source.streamFrom !== undefined
+      ? { resolve: source.streamFrom }
+      : {}),
+    // この端末でデコードする経路と詰め替える経路は、裏で読み込んで切り替えないので、配信が止まる前の通知でも、すぐ読み直す。
+    handover: !decoding && !remuxing,
     initial: source.initial,
     duration,
     clampSeek,
@@ -337,7 +351,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     error,
   } = timeline;
   // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、今の位置から読み直す (#2611)。
-  // エラーで止まっている間は、「やり直す」に任せる。
+  // エラーで止まっている間は、「再試行」に任せる。
   usePictureInPictureReturn(shell.pip.container !== null, () => {
     if (error === null) {
       restartAt(positionRef.current);
@@ -350,7 +364,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     media,
     mediaRef,
     framePosition: (time) =>
-      hls || (local && !decoding) ? hlsStream.framePosition(time) : stream.framePosition(time),
+      hls || selfSeeking ? hlsStream.framePosition(time) : stream.framePosition(time),
     jumpTo,
     currentPosition,
     scrubbing: seeking !== null,
@@ -407,10 +421,9 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const jikkyoLabel = recordedJikkyoLabel(t, jikkyo.state);
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式をバッファに保持する (#828)。
   const streamMeter = useStreamMeter(playback.current);
-  // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換で見ているときだけ使える。
-  // フォーク (#2287) は音を自分の AudioContext で鳴らし、音の処理 (PlayerMedia.audioPort) を通らないので、出さない。
+  // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換か詰め替えで見ているときだけ使える。
   const surroundAvailable =
-    route.kind === 'convert' && route.engine !== 'fork' && isSurroundAudio(source.audios);
+    (route.kind === 'convert' || remuxing) && isSurroundAudio(source.audios);
   useVirtualSurround(media, surroundAvailable);
   // captionHistory は、字幕の履歴 (#450) と、キャプチャに書き込む今の字幕の文 (#458)。
   const captionHistory = useRecordedCaptions(currentPosition, !local);
@@ -462,7 +475,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       // 先に読むので、受け取りの速さで余裕を確認して上げる。終わりが伸びている間は、端に追いつくと伸びるのを待つので、終わりがない。
       network: {
         mode: 'rate',
-        convert: route.kind === 'convert',
+        convert: route.kind === 'convert' || remuxing,
         topBitrate: source.topBitrate,
         ends: !source.growing,
       },
@@ -530,11 +543,11 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     chooseRate(next);
     showFlash(t('player.flash.playbackRate', { rate: next }));
   };
-  // この端末でデコードする経路は等速だけなので、選んだ速さは、ほかの経路へ移ったときのために残しておく。
-  const rate = decoding ? 1 : chosenRate;
+  // この端末でデコードする経路も、音程を保ったまま速さを変えられる (#2884)。
+  const rate = chosenRate;
   const fastForward = useFastForward(rate, { growing: source.growing, position, duration });
   // 聞き直し (#2614) の区間の中では、ゆっくり再生する。早回しを押している間は、早回しを優先する。
-  const slow = !decoding && !fastForward.active && replaying(replay.range, position);
+  const slow = !fastForward.active && replaying(replay.range, position);
   const playbackRate = slow ? replayRate(rate) : fastForward.playbackRate;
   useEffect(() => {
     if (media !== null) {
@@ -558,9 +571,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     programName: source.program.name,
     captureTime: () => source.clockAt(currentPosition()) ?? Date.now(),
     recordingId: source.recordingId,
-    ...(source.recordingId === null ? {} : { position: currentPosition }),
+    libraryFile: source.libraryFile ?? null,
+    ...(source.recordingId === null && (source.libraryFile ?? null) === null
+      ? {}
+      : { position: currentPosition }),
     caption: captionHistory.currentCaption,
     upload: !local,
+    showFlash,
   });
   const saveCapture = async () => {
     if ((await capture.capture('save')) === 'saved') {
@@ -585,8 +602,8 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     restart,
     // 端末に保存した録画の位置は、ほかの端末では開けないので、共有しない。
     ...(local ? {} : { copyPositionUrl }),
-    // この端末でデコードする経路は等速だけなので、聞き直し (#2614) は出さない。シークできない間も出さない。
-    ...(decoding || source.seekLimit <= 0
+    // シークできない間は、聞き直し (#2614) を出さない。
+    ...(source.seekLimit <= 0
       ? {}
       : {
           replaySlowly: () => {
@@ -596,10 +613,8 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             cm.seek(from);
           },
         }),
-    // この端末でデコードする経路は等速だけなので、再生速度の操作 (#2615) は出さない。
-    ...(decoding
-      ? {}
-      : { playbackRateUp: () => stepRate(1), playbackRateDown: () => stepRate(-1) }),
+    playbackRateUp: () => stepRate(1),
+    playbackRateDown: () => stepRate(-1),
     ...(jikkyoOn ? commentOffsetCommands : {}),
     toggleCaptions: () => setCaptions(!captions),
     ...(jikkyoSource === null ? {} : { toggleJikkyo: () => setJikkyoEnabled(!jikkyoEnabled) }),
@@ -695,11 +710,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       start={
         <>
           <PlayButton video={videoState} commands={commands} />
-          <SeekStepButtons
-            commands={commands}
-            // この端末でデコードする経路は等速だけなので、押し続けても早回ししない。
-            {...(decoding ? {} : { onFastForward: fastForward.setHeld })}
-          />
+          <SeekStepButtons commands={commands} onFastForward={fastForward.setHeld} />
           {/* 狭い画面 (スマートフォン) では、再生位置を出す幅を空けるため、ミュートのボタンを外す。本体の音量キーで操作できる。 */}
           <VolumeControl video={videoState} commands={commands} optional />
         </>
@@ -710,6 +721,18 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           rest={`${duration > 0 ? ` / ${formatDuration(duration)}` : ''}${
             shownClock === null ? '' : ` · ${formatClock(shownClock, zone)}`
           }`}
+          // 伸び続けている再生では再生位置を押すと、最新の位置へ移る (#2904)。行き先はシークできる範囲に収め、
+          // 今の位置より先のときだけ移る。シークできない間は、押せる所にしない。
+          onLatest={
+            source.growing && source.seekLimit > 0
+              ? () => {
+                  const target = clampSeek(latestPosition(duration));
+                  if (currentPosition() < target) {
+                    seek(target);
+                  }
+                }
+              : undefined
+          }
         />
       }
       end={
@@ -758,7 +781,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               value={captionTrack}
               onChange={chooseCaptionTrack}
             />
-            {!decoding && <RateSelect value={chosenRate} onChange={chooseRate} />}
+            <RateSelect value={chosenRate} onChange={chooseRate} />
             {commands.replaySlowly !== undefined && (
               <Button variant="default" size="xs" onClick={commands.replaySlowly}>
                 {t('player.commands.replaySlowly')}
@@ -781,12 +804,18 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       }
     />
   );
-  const overlay = (
+  // underlay は、CM を飛ぶ間の蓋 (#1512) より下に重ねるもの。データ放送を出すと、映像はデータ放送の層の中へ移るので、
+  // 蓋をその層より上に重ねて、小さなウィンドウの中の映像も隠す。自動生成の字幕も、放送の字幕と同じく、蓋を出している間は見せない。
+  const underlay = (
     <>
       {autoCaptionsShown && (
         <PositionedAutoCaptionOverlay captions={source.autoCaptions} clock={currentPosition} />
       )}
       {dataBroadcast.layer}
+    </>
+  );
+  const overlay = (
+    <>
       {jikkyo.overlay}
       <PlayerFeedback
         shell={shell}
@@ -825,14 +854,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       clickToPlay={!dataBroadcast.enabled}
       doubleClickFullscreen={!dataBroadcast.enabled}
     >
-      {route.kind === 'convert' && (
+      {(route.kind === 'convert' || remuxing) && (
         <TsPlayer
-          // プレイヤーの種類を替えたら、部品ごと作り直す (#2287)。
-          key={route.engine ?? 'transcode'}
-          engine={route.engine ?? 'transcode'}
+          key={route.kind}
+          engine={route.kind === 'convert' ? 'convert' : 'remux'}
           // 端末に保存した録画は、ファイルをそのまま読む。読み直すたびに fragment を変え、TsPlayer に読み直させる。
-          url={local ? `${source.streamUrl}#${hlsStream.loads}` : stream.url}
-          handover={!local && timeline.handover}
+          url={selfSeeking ? `${source.streamUrl}#${hlsStream.loads}` : stream.url}
+          handover={!local && !remuxing && timeline.handover}
           keepPaused
           mediaRef={mediaRef}
           onMedia={setMedia}
@@ -849,11 +877,18 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onError={timeline.onError}
           onState={timeline.onConvertState}
           onAudio={audio.onAudio}
+          // 詰め替えでは鳴らせない音声なら、鳴らせる kyusu に移し、それまでの位置から続ける。
+          onUnsupportedAudio={() => {
+            if (playback.abandonRemux()) {
+              restartAt(positionRef.current);
+            }
+          }}
           onReading={(reading) => {
             streamMeter.onReading(reading);
             adaptive.network.onReading(reading);
           }}
           audio={audio.playerAudio}
+          underlay={underlay}
           overlay={overlay}
           coverRef={cm.coverRef}
         />
@@ -875,10 +910,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onError={timeline.onError}
           onState={timeline.onConvertState}
           onFallback={adaptive.decodeFallback}
+          onReading={streamMeter.onReading}
           onResume={() => restartAt(positionRef.current)}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
+          underlay={underlay}
           overlay={overlay}
+          coverRef={cm.coverRef}
         />
       )}
       {route.kind === 'kyusu' && (
@@ -905,6 +943,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onCaptionText={captionHistory.onCaptionText}
           live={false}
           startPosition={hlsStream.start}
+          underlay={underlay}
           overlay={overlay}
           onLoaded={timeline.onHlsLoaded}
           onError={timeline.onError}
@@ -959,18 +998,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             />
             {/* エラーは、説明が長くても気づけるよう、説明のカードの上に出す (#2835)。 */}
             {error !== null && (
-              <Alert color="red" role="alert">
-                <Group justify="space-between" gap="xs">
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
                   <Text size="sm">{error}</Text>
-                  <Button size="compact-sm" variant="light" color="red" onClick={retry}>
+                  <Button size="xs" variant="default" flex="none" onClick={retry}>
                     {t('player.retry')}
                   </Button>
                 </Group>
-              </Alert>
-            )}
-            {autoCaptionsControl?.failed === true && (
-              <Alert color="red" role="alert">
-                {t('recordings.actionError')}
               </Alert>
             )}
             <WatchDescription
@@ -980,11 +1014,27 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             />
           </>
         }
-        // 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。
+        // 録画した局の放送当時の番組表と、実況の過去ログのうち再生位置までに流れたもの (#489)、字幕の履歴、再生の情報 (#828)、
+        // データ放送のリモコンを、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。
         panel={
           <WatchPanel
             label={t('player.sidePanel')}
             tabs={[
+              ...(source.guide == null
+                ? []
+                : [
+                    {
+                      value: 'guide',
+                      label: t('live.guide.tab'),
+                      content: (
+                        <RecordingServiceGuide
+                          serviceId={source.guide.serviceId}
+                          recording={source.guide}
+                          height={watchCommentsHeight}
+                        />
+                      ),
+                    },
+                  ]),
               ...(commentsShown && jikkyo.comments !== null
                 ? [
                     {
@@ -1028,12 +1078,12 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                 label: t('player.streamInfo.tab'),
                 content: (
                   <StreamInfo
-                    videoLag={adaptive.videoLag}
+                    videoLag={route.kind === 'decode' ? decodeVideoLag(media) : adaptive.videoLag}
                     network={adaptive.network}
                     meter={streamMeter.meter}
                     media={media}
                     quality={playback.current}
-                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    kind={route.kind === 'unavailable' ? null : route.kind}
                     audios={source.audios}
                     {...source.streamInfo}
                     height={watchCommentsHeight}

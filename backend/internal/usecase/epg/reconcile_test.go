@@ -3,7 +3,7 @@ package epg_test
 import (
 	"context"
 	"fmt"
-	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -14,10 +14,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/lease"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
@@ -25,6 +27,8 @@ import (
 )
 
 const (
+	// newsName は、局が差し替えた番組の番組名。
+	newsName = "ニュース"
 	// fixtureServices と fixturePrograms は、faketuner.DefaultOptions のサービスと番組の数。
 	fixtureServices = 5
 	fixturePrograms = fixtureServices * 14
@@ -50,10 +54,9 @@ type fixture struct {
 func newFixture(t *testing.T, guard epg.Guard) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 
 	fake := faketuner.New(faketuner.DefaultOptions(testNow(), nil))
 	server := httptest.NewServer(fake)
@@ -161,16 +164,20 @@ func TestSyncAllReflectsChangesWithoutEvents(t *testing.T) {
 			wantEnd:   programStart(6),
 		},
 		{
-			name: "program on air is kept until archived",
+			// 放送中の番組は、消えた時刻に終わったものとし、アーカイブへ移すまで残す。
+			name: "program on air ends and is kept until archived",
 			change: func(t *testing.T, fake *faketuner.Server) {
 				t.Helper()
 				require.NoError(t, fake.ForgetProgram(programID(3)))
 			},
-			want: &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0},
+			want: &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 1},
 			wantProgram: func(t *testing.T, f *fixture) {
 				t.Helper()
-				assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()))
+				assert.Equal(t, 1, f.count(t,
+					"SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3 AND end_at = $2", serviceID(), testNow()))
 			},
+			wantStart: programStart(3),
+			wantEnd:   programStart(4),
 		},
 		{
 			name: "rescheduled program is updated in place",
@@ -383,9 +390,9 @@ func TestSyncRejectsWritesFromOldLeader(t *testing.T) {
 	require.True(t, acquired)
 
 	_, err = f.reconciler.SyncAll(t.Context())
-	require.ErrorIs(t, err, lease.ErrLost)
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM programs"))
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM services"))
+	require.ErrorIs(t, err, lease.ErrLost, domain.InvariantStaleGenerationRejected)
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM programs"), domain.InvariantStaleGenerationRejected)
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM services"), domain.InvariantStaleGenerationRejected)
 }
 
 // TestSyncAllMarksUndecidedEnd は、終了時刻が未定の番組を、上流ごとの表し方によらず未定として記録することを確認する。
@@ -535,6 +542,41 @@ func TestSyncReflectsOnAirPrograms(t *testing.T) {
 			assert.Equal(t, tt.wantOther, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 901", otherService))
 		})
 	}
+}
+
+// TestSyncServicesKeepsOnAirProgramsOfOtherServices は、上流が番組の絞り込みを無視してすべての番組を返しても (mirakc)、
+// SyncServices が、指定していないサービスの延長した番組を、番組表 (EIT[schedule]) の時刻に戻さないことを確認する (設計書 3.3)。
+func TestSyncServicesKeepsOnAirProgramsOfOtherServices(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.RawQuery = ""
+		f.fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
+	require.NoError(t, err)
+
+	otherService := faketuner.ServiceItemID(grNetworkID+1, 0x0408)
+	extendedEnd := programStart(4).Add(15 * time.Minute)
+	upstream := &onAirUpstream{Client: client, onair: []*tunerserver.OnAirProgram{{
+		ServiceID: otherService,
+		Current: &tunerserver.Program{
+			ID: faketuner.ProgramID(grNetworkID+1, 0x0408, 3), EventID: 3, ServiceID: 0x0408, NetworkID: grNetworkID + 1,
+			StartAt: programStart(3).UnixMilli(), Duration: extendedEnd.Sub(programStart(3)).Milliseconds(), IsFree: true, Name: "延長した番組",
+		},
+		Next: nil,
+	}}}
+	reconciler := epg.NewReconciler(f.pool, upstream, clocktest.NewFake(testNow()), func(context.Context, pgx.Tx) error { return nil })
+	_, err = reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+
+	result, err := reconciler.SyncServices(t.Context(), []int64{serviceID()})
+	require.NoError(t, err)
+
+	assert.Equal(t, 0, result.ProgramsUpserted)
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3 AND end_at = $2", otherService, extendedEnd))
 }
 
 // extraServiceUpstream は、faketuner のサービスに、サービスを 1 つ足した上流。
@@ -746,6 +788,7 @@ func TestSyncKeepsProgramsWhenOnlyOnAirProgramsRemain(t *testing.T) {
 // TestSyncInfersSharedEventsWithoutDescriptor は、同じ TS のサブチャンネルで、イベント共有の記述子がなくても、
 // 開始、長さ、番組名が同じ番組を、イベント共有として取り込むことを確認する (#1024)。
 // 放送の EIT には、event_id が違い、event_group_descriptor もない同じ番組がある (2026 年 10 月に NHK 総合 1 と 2 で確認した)。
+// 同じ番組とみなす条件は、TestInferSharedEvents で確認する。
 func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 	t.Parallel()
 
@@ -801,16 +844,6 @@ func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 			wantSub:  shared(grServiceID, mainEventID),
 		},
 		{
-			name: "番組名が違えば、足さない",
-			programs: []*faketuner.Program{
-				newProgram(grNetworkID, grServiceID, mainEventID, name, nil),
-				newProgram(grNetworkID, subServiceID, subEventID, "この時間はメインチャンネルをご覧ください", nil),
-			},
-			sync:     syncAll,
-			wantMain: "[]",
-			wantSub:  "[]",
-		},
-		{
 			name: "記述子があれば、上流のとおりにする",
 			programs: []*faketuner.Program{
 				newProgram(grNetworkID, grServiceID, mainEventID, name, nil),
@@ -853,41 +886,6 @@ func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 			assert.Zero(t, result.ProgramsUpserted)
 		})
 	}
-}
-
-// TestSyncDoesNotInferSharedEventsAcrossChannels は、別のチャンネルの番組は、開始、長さ、番組名が同じでも、
-// イベント共有とみなさないことを確認する (#1024)。同じネットワークの別のチャンネル (中継局など) も、同じ TS ではないのでまとめない。
-func TestSyncDoesNotInferSharedEventsAcrossChannels(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, nil)
-	services, err := f.client.Services(t.Context())
-	require.NoError(t, err)
-	main := services[slices.IndexFunc(services, func(s *tunerserver.Service) bool { return s.ID == serviceID() })]
-	relayServiceID := grServiceID + 2
-	relay := &tunerserver.Service{
-		ID: faketuner.ServiceItemID(grNetworkID, relayServiceID), ServiceID: relayServiceID, NetworkID: grNetworkID,
-		Name: "中継局", Type: main.Type, LogoID: nil, RemoteControlKeyID: nil,
-		Channel: &tunerserver.ChannelRef{Type: main.Channel.Type, Channel: "28"},
-	}
-	start := programStart(6).Add(10 * time.Minute)
-	for _, p := range []struct{ networkID, serviceID, eventID int }{
-		{grNetworkID, grServiceID, 2410},
-		// 別のネットワークの別のチャンネル。
-		{grNetworkID + 1, 0x0408, 2538},
-		// 同じネットワークの別のチャンネル。
-		{grNetworkID, relayServiceID, 2539},
-	} {
-		f.fake.AddProgram(&faketuner.Program{
-			ID: faketuner.ProgramID(p.networkID, p.serviceID, p.eventID), EventID: p.eventID, ServiceID: p.serviceID, NetworkID: p.networkID,
-			StartAt: start.UnixMilli(), Duration: (3 * time.Minute).Milliseconds(), IsFree: true, Name: "同じ番組名",
-		})
-	}
-	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: relay}, clocktest.NewFake(testNow()),
-		func(context.Context, pgx.Tx) error { return nil })
-	_, err = reconciler.SyncAll(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 3, f.count(t, "SELECT count(*) FROM programs WHERE name = '同じ番組名' AND related_items = '[]'::jsonb"))
 }
 
 func syncAll(t *testing.T, r *epg.Reconciler) {
@@ -1027,22 +1025,24 @@ func TestSyncServiceListRecordsServicesMissingFromUpstream(t *testing.T) {
 	assert.Equal(t, fixtureServices-1, f.count(t, "SELECT count(*) FROM services WHERE gone_at IS NULL"))
 }
 
-// TestSyncAllEndsVanishedUndecidedProgramOnAir は、放送の始まった、終了時刻が未定の番組を上流が消したら、
-// 消えたと分かった時刻に終わったものとすることを確認する (#2607)。放送の始まった、終了時刻の決まった番組は今までどおり残し、
-// 放送の始まる前の番組は、終了時刻が未定でも今までどおり消す。
-func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
+// TestSyncAllEndsVanishedProgramOnAir は、放送中の番組を上流が消したら、終了時刻が未定でも決まっていても、
+// 消えたと分かった時刻に終わったものとすることを確認する (#2607)。終了時刻の決まった番組は、差し替えで消える。
+// 放送が終わった番組はそのまま残し、放送の始まる前の番組は、終了時刻が未定でも今までどおり消す。
+func TestSyncAllEndsVanishedProgramOnAir(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// eventID は、終了時刻を未定にして (undecided のとき)、上流から消す番組。3 は放送中、5 はこれから放送される。
+		// eventID は、終了時刻を未定にして (undecided のとき)、上流から消す番組。2 は放送が終わった、3 は放送中、5 はこれから放送される。
 		eventID   int
 		undecided bool
 		want      *epg.Result
-		// wantKept は、番組が DB に残るかどうか。残るときは、wantEndAt と wantUndecided を確認する。
+		// wantKept は、番組が DB に残るかどうか。残るときは、wantEndAt、wantUndecided、wantVanished を確認する。
 		wantKept      bool
 		wantEndAt     time.Time
 		wantUndecided bool
+		// wantVanished は、消えた時刻 (vanished_at) を残すかどうか。残すときは testNow になる。
+		wantVanished bool
 		// wantNotify は、変更を通知するかどうか。通知するときは、wantStart から wantEnd までを変わった時間帯として記録する。
 		wantNotify bool
 		wantStart  time.Time
@@ -1057,11 +1057,20 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 			wantNotify: true, wantStart: programStart(3), wantEnd: testNow(),
 		},
 		{
-			name:      "decided program on air is kept as it is",
+			// ニュースの延長などで差し替えた番組。元の終わりまでの番組表を読み直させる。
+			name:      "decided program on air ends when it vanishes",
 			eventID:   3,
 			undecided: false,
+			want:      &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 1},
+			wantKept:  true, wantEndAt: testNow(), wantUndecided: false, wantVanished: true,
+			wantNotify: true, wantStart: programStart(3), wantEnd: programStart(4),
+		},
+		{
+			name:      "ended program is kept as it is",
+			eventID:   2,
+			undecided: false,
 			want:      &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 0},
-			wantKept:  true, wantEndAt: programStart(4), wantUndecided: false,
+			wantKept:  true, wantEndAt: programStart(3), wantUndecided: false,
 		},
 		{
 			name:       "undecided future program is deleted",
@@ -1099,11 +1108,20 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 			} else {
 				var endAt, updatedAt time.Time
 				var undecided bool
+				var vanishedAt *time.Time
 				require.NoError(t, f.pool.QueryRow(t.Context(),
-					"SELECT end_at, end_undecided, updated_at FROM programs WHERE service_id = $1 AND event_id = $2", serviceID(), tt.eventID).
-					Scan(&endAt, &undecided, &updatedAt))
+					"SELECT end_at, end_undecided, vanished_at, updated_at FROM programs WHERE service_id = $1 AND event_id = $2",
+					serviceID(), tt.eventID).
+					Scan(&endAt, &undecided, &vanishedAt, &updatedAt))
 				assert.Equal(t, tt.wantEndAt, endAt.UTC())
 				assert.Equal(t, tt.wantUndecided, undecided)
+				if tt.wantVanished {
+					require.NotNil(t, vanishedAt)
+					assert.Equal(t, testNow(), vanishedAt.UTC())
+				} else {
+					// 終了時刻が未定の番組は、終わったことを表すので、消えた時刻を残さない。予約と録画も、消えた時刻で終える (#2607)。
+					assert.Nil(t, vanishedAt)
+				}
 				if tt.wantNotify {
 					assert.Equal(t, testNow(), updatedAt.UTC())
 				}
@@ -1122,4 +1140,393 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 			assert.Zero(t, again.Version)
 		})
 	}
+}
+
+// TestSyncAllRestoresVanishedProgramOnAir は、放送中に上流から消えた番組が上流に戻ったら、上流の終了時刻に戻し、消えた時刻を消すことを確認する。
+// 戻った番組の終わりが、消えた時刻で終わらせた終わりと同じでも、消えた時刻を消す。
+func TestSyncAllRestoresVanishedProgramOnAir(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// restoredEnd は、上流が戻した番組の終わり。
+		restoredEnd time.Time
+	}{
+		{name: "restored with the original end", restoredEnd: programStart(4)},
+		{name: "restored with the end at the vanishing time", restoredEnd: testNow()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			program := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
+			require.NotNil(t, program)
+			require.Equal(t, programID(3), program.ID)
+			require.NoError(t, f.fake.ForgetProgram(programID(3)))
+			ended, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, 1, ended.ProgramsEnded)
+
+			program.Duration = tt.restoredEnd.Sub(programStart(3)).Milliseconds()
+			f.fake.AddProgram(program)
+			result, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 1, result.ProgramsUpserted)
+			var endAt time.Time
+			var vanishedAt *time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).Scan(&endAt, &vanishedAt))
+			assert.Equal(t, tt.restoredEnd, endAt.UTC())
+			assert.Nil(t, vanishedAt)
+		})
+	}
+}
+
+// TestSyncAllKeepsEndedPrograms は、放送の終わった番組を、上流が後から返す値で書き換えないことを確認する (設計書 3.3、#2909)。
+// 書き換える前の終わりか、新しい終わりが今より後なら、放送中の更新として、今までどおり書き換える。
+func TestSyncAllKeepsEndedPrograms(t *testing.T) {
+	t.Parallel()
+
+	// endedName は、eventId 2 の番組の番組名。faketuner の DefaultOptions は、番組名を「<サービス名> テスト番組 <eventId>」にする。
+	const endedName = "こたつテスト1 テスト番組 2"
+
+	tests := []struct {
+		name string
+		// eventID は、上流で変える番組。2 は 11:30〜12:00 で放送が終わり、3 は 12:00〜12:30 で放送中 (testNow は 12:10)。
+		eventID int
+		// undecided は、最初に照合する前に、番組の終わりを未定にしておくかどうか。
+		undecided bool
+		change    func(f *faketuner.Server, id int64) error
+		// wantName と wantEndAt は、照合した後の DB の番組名と終わり。
+		wantName  string
+		wantEndAt time.Time
+	}{
+		{
+			name:      "renaming an ended program is ignored",
+			eventID:   2,
+			change:    func(f *faketuner.Server, id int64) error { return f.RenameProgram(id, "訂正した番組") },
+			wantName:  endedName,
+			wantEndAt: programStart(3),
+		},
+		{
+			name:    "moving an ended program within the past is ignored",
+			eventID: 2,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), 20*time.Minute)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(3),
+		},
+		{
+			name:    "extending an ended program into the future is applied",
+			eventID: 2,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), 45*time.Minute)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(2).Add(45 * time.Minute),
+		},
+		{
+			name:      "renaming a program on air is applied",
+			eventID:   3,
+			change:    func(f *faketuner.Server, id int64) error { return f.RenameProgram(id, newsName) },
+			wantName:  newsName,
+			wantEndAt: programStart(4),
+		},
+		{
+			name:    "shortening a program on air into the past is applied",
+			eventID: 3,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(3), 5*time.Minute)
+			},
+			wantName:  "こたつテスト1 テスト番組 3",
+			wantEndAt: programStart(3).Add(5 * time.Minute),
+		},
+		{
+			// 終わりが未定の番組は、放送の後に決まった終わりを受ける。
+			name:      "deciding the end of an undecided program is applied",
+			eventID:   2,
+			undecided: true,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), 20*time.Minute)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(2).Add(20 * time.Minute),
+		},
+		{
+			// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
+			name:    "making an ended program undecided is applied",
+			eventID: 2,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), time.Millisecond)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(2).Add(time.Millisecond),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			if tt.undecided {
+				require.NoError(t, f.fake.RescheduleProgram(programID(tt.eventID), programStart(tt.eventID), time.Millisecond))
+			}
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, tt.change(f.fake, programID(tt.eventID)))
+			_, err = f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+
+			var name string
+			var endAt time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT name, end_at FROM programs WHERE service_id = $1 AND event_id = $2", serviceID(), tt.eventID).
+				Scan(&name, &endAt))
+			assert.Equal(t, tt.wantName, name)
+			assert.Equal(t, tt.wantEndAt, endAt.UTC())
+		})
+	}
+}
+
+// TestSyncAllKeepsReplacedProgramAfterBroadcast は、局が差し替えて終わった番組を、
+// 上流が後から予定の番組名と時刻で入れ直しても、差し替えた後の値のまま残すことを確認する (#2909 の 2026年12月18日の放送)。
+func TestSyncAllKeepsReplacedProgramAfterBroadcast(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	_, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	scheduled := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
+	require.NotNil(t, scheduled)
+	require.Equal(t, programID(3), scheduled.ID)
+
+	// 局が、放送中の番組の番組名をニュースに変え、終わりを未定にする。
+	require.NoError(t, f.fake.RenameProgram(programID(3), newsName))
+	require.NoError(t, f.fake.RescheduleProgram(programID(3), programStart(3), time.Millisecond))
+	_, err = f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	// 番組が放送中から外れ、上流から消えたので、消えたと分かった時刻で終わらせる (#2607)。
+	require.NoError(t, f.fake.ForgetProgram(programID(3)))
+	ended, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, ended.ProgramsEnded)
+
+	// 後から、上流が予定の情報で、元の番組名と時刻の番組を入れ直す。
+	f.clock.Advance(time.Hour)
+	f.fake.AddProgram(scheduled)
+	result, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, result.ProgramsUpserted)
+
+	var name string
+	var endAt time.Time
+	var undecided bool
+	require.NoError(t, f.pool.QueryRow(t.Context(),
+		"SELECT name, end_at, end_undecided FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).
+		Scan(&name, &endAt, &undecided))
+	assert.Equal(t, newsName, name)
+	assert.Equal(t, testNow(), endAt.UTC())
+	assert.False(t, undecided)
+}
+
+// TestSyncAllDeletesVanishedProgramsNotBroadcast は、局が緊急のニュースの後に番組表を組み直したときに、放送されなかった番組を消し、
+// ニュースの終わりを組み直した番組の開始にすることを確認する (設計書 3.3、#2910)。2026年12月の事故を、テストの番組表に置き換えたもの。
+// eventId 2 (11:30〜) を終わりの未定なニュースにし、12:15 から別のイベントの番組 (eventId 100、12:15〜12:45) を出し直す。
+// 12:40 に上流から、ニュース、取り消した eventId 3 (12:00〜12:30)、出し直しで消えた eventId 4 (12:30〜13:00)、放送の終わった eventId 1 が消える。
+func TestSyncAllDeletesVanishedProgramsNotBroadcast(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// reserveEventID は、予約を入れておく番組。0 なら入れない。
+		reserveEventID int
+		// recordEventID は、録画で放送のイベント ID (aired_event_id) として持つ番組。0 なら録画を入れない。
+		recordEventID int
+		want          *epg.Result
+		// wantKept は、残る番組の終わりと、消えた時刻 (vanished_at) を残すかどうか。
+		wantKept map[int]keptProgram
+		// wantDeleted は、消す番組。
+		wantDeleted []int
+	}{
+		{
+			name:           "programs not broadcast are deleted",
+			reserveEventID: 0,
+			recordEventID:  0,
+			want:           &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 1, ProgramsDeleted: 2, ProgramsEnded: 1},
+			wantKept: map[int]keptProgram{
+				1: {end: programStart(2), vanished: false},
+				// ニュースは、出し直した番組の開始で終わる。消えたと分かった時刻 (12:40) では終わらせない。
+				2: {end: replacedStart(), vanished: false},
+			},
+			wantDeleted: []int{3, 4},
+		},
+		{
+			// 予約のある番組は消さず、今までどおり消えたと分かった時刻で終わらせる。
+			name:           "a reserved program on air is ended instead",
+			reserveEventID: 4,
+			recordEventID:  0,
+			want:           &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 1, ProgramsDeleted: 1, ProgramsEnded: 2},
+			wantKept: map[int]keptProgram{
+				2: {end: replacedStart(), vanished: false},
+				4: {end: replacedNow(), vanished: true},
+			},
+			wantDeleted: []int{3},
+		},
+		{
+			name:           "a recorded program on air is ended instead",
+			reserveEventID: 0,
+			recordEventID:  4,
+			want:           &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 1, ProgramsDeleted: 1, ProgramsEnded: 2},
+			wantKept: map[int]keptProgram{
+				2: {end: replacedStart(), vanished: false},
+				4: {end: replacedNow(), vanished: true},
+			},
+			wantDeleted: []int{3},
+		},
+		{
+			// 予約のある、放送の終わった番組は、終わりを変えずに消えた時刻を残す。ニュースがアーカイブへ移った後も、
+			// 放送されなかった番組として、出し直した番組の判断に使わない。
+			name:           "a reserved program not broadcast is kept with the time it vanished",
+			reserveEventID: 3,
+			recordEventID:  0,
+			want:           &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 1, ProgramsDeleted: 1, ProgramsEnded: 1},
+			wantKept: map[int]keptProgram{
+				2: {end: replacedStart(), vanished: false},
+				3: {end: programStart(4), vanished: true},
+			},
+			wantDeleted: []int{4},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			require.NoError(t, f.fake.RenameProgram(programID(2), newsName))
+			require.NoError(t, f.fake.RescheduleProgram(programID(2), programStart(2), time.Millisecond))
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			if tt.reserveEventID != 0 {
+				f.reserve(t, tt.reserveEventID)
+			}
+			if tt.recordEventID != 0 {
+				f.record(t, tt.recordEventID)
+			}
+
+			f.clock.Set(replacedNow())
+			replaced := f.fake.AiringProgram(grNetworkID, grServiceID, programStart(4))
+			require.NotNil(t, replaced)
+			replaced.ID, replaced.EventID, replaced.Name = programID(100), 100, newsName
+			replaced.StartAt, replaced.Duration = replacedStart().UnixMilli(), (30 * time.Minute).Milliseconds()
+			f.fake.AddProgram(replaced)
+			for _, eventID := range []int{1, 2, 3, 4} {
+				require.NoError(t, f.fake.ForgetProgram(programID(eventID)))
+			}
+
+			result, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			tt.want.Version = result.Version
+			assert.Equal(t, tt.want, result)
+			for eventID, want := range tt.wantKept {
+				var endAt time.Time
+				var vanishedAt *time.Time
+				require.NoError(t, f.pool.QueryRow(t.Context(),
+					"SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = $2", serviceID(), eventID).
+					Scan(&endAt, &vanishedAt), "event %d", eventID)
+				assert.Equal(t, want.end, endAt.UTC(), "event %d", eventID)
+				assert.Equal(t, want.vanished, vanishedAt != nil, "event %d", eventID)
+			}
+			for _, eventID := range tt.wantDeleted {
+				assert.Zero(t, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = $2", serviceID(), eventID),
+					"event %d", eventID)
+			}
+			// 番組表を見ている画面が、消した番組の時間帯を読み直す。
+			assert.Equal(t, 1, f.count(t,
+				"SELECT count(*) FROM epg_changes WHERE version = $1 AND service_id = $2 AND start_at <= $3 AND end_at >= $4",
+				result.Version, serviceID(), programStart(2), programStart(5)))
+
+			// 放送された番組は、後で上流から消えても消さない。出し直した番組は、ニュースの終わりと重ならない。
+			f.clock.Set(replacedNow().Add(4 * time.Hour))
+			require.NoError(t, f.fake.ForgetProgram(programID(100)))
+			_, err = f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 100", serviceID()))
+			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 2", serviceID()))
+		})
+	}
+}
+
+// keptProgram は、残る番組の終わりと、消えた時刻 (vanished_at) を残すかどうか。
+type keptProgram struct {
+	end      time.Time
+	vanished bool
+}
+
+// replacedStart は、TestSyncAllDeletesVanishedProgramsNotBroadcast でニュースが終わり、出し直した番組が始まる時刻 (12:15)。
+func replacedStart() time.Time {
+	return programStart(3).Add(15 * time.Minute)
+}
+
+// replacedNow は、TestSyncAllDeletesVanishedProgramsNotBroadcast で、上流から番組が消えたと分かる時刻 (12:40)。
+func replacedNow() time.Time {
+	return programStart(4).Add(10 * time.Minute)
+}
+
+// record は、放送のイベント ID (aired_event_id) が eventID の、終わった録画を入れる。
+func (f *fixture) record(t *testing.T, eventID int) {
+	t.Helper()
+
+	start := programStart(eventID)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, aired_event_id, name, description, start_at, end_at, state,
+		recorded_from, created_at, updated_at)
+		VALUES ($1, $2, $3, '', '', $4, $5, 'completed', $4, $4, $4)`,
+		id.New(), serviceID(), eventID, start, start.Add(30*time.Minute))
+	require.NoError(t, err)
+}
+
+// reserve は、番組 eventID の手動予約を入れる。
+func (f *fixture) reserve(t *testing.T, eventID int) {
+	t.Helper()
+
+	start := programStart(eventID)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO reservations (id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
+		enabled, follow_event_relay, settings, created_at, updated_at)
+		VALUES ($1, 'program', $2, $3, $4, $5, '', '', '{}', '[]', true, false, '{}', $4, $4)`,
+		id.New(), serviceID(), eventID, start, start.Add(30*time.Minute))
+	require.NoError(t, err)
+}
+
+// TestSyncAllKeepsBroadcastProgramAfterRestoredSchedule は、放送中に上流から消えた番組を、上流が放送の後に予定の時刻で返し直しても、
+// 書き換えなかった (#2909) その予定の時刻で、放送された番組を放送されなかったとみなさないことを確認する (設計書 3.3、#2910)。
+func TestSyncAllKeepsBroadcastProgramAfterRestoredSchedule(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	_, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	scheduled := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
+	require.NotNil(t, scheduled)
+
+	// 12:10 に、局が放送中の eventId 3 (12:00〜12:30) を、今から 30 分の別のイベントの番組に差し替える。
+	require.NoError(t, f.fake.ForgetProgram(programID(3)))
+	replacement := *scheduled
+	replacement.ID, replacement.EventID, replacement.Name = programID(100), 100, newsName
+	replacement.StartAt, replacement.Duration = testNow().UnixMilli(), (30 * time.Minute).Milliseconds()
+	f.fake.AddProgram(&replacement)
+	result, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.ProgramsEnded)
+
+	// 放送の後に、上流が予定の情報で eventId 3 を元の時刻で返し直し、放送された eventId 100 を返さなくなる。
+	f.clock.Set(programStart(6))
+	f.fake.AddProgram(scheduled)
+	require.NoError(t, f.fake.ForgetProgram(programID(100)))
+	result, err = f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, result.ProgramsDeleted)
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 100", serviceID()))
 }

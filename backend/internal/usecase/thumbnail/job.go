@@ -86,7 +86,7 @@ type Inserter interface {
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
-// GenerateWorker は、録画の代表画像とプレビュー画像を作り、最初のセグメントの生成物のディレクトリに置く。
+// GenerateWorker は、録画の代表画像とプレビュー画像を作り、最初のセグメントの生成ファイルのディレクトリに置く。
 // FFmpeg が見つからなければ、理由を残して取りやめる。
 type GenerateWorker struct {
 	river.WorkerDefaults[GenerateArgs]
@@ -320,15 +320,15 @@ func ImageSegment(files []sqlc.RecordingFile) (uuid.UUID, bool) {
 	return uuid.Nil(), false
 }
 
-// HasContent は、録画のファイルが、書いたもののある TS のセグメントかどうかを返す。閉じたセグメントは大きさで、
+// HasContent は、録画ファイルが、書いたもののある TS のセグメントかどうかを返す。閉じたセグメントは大きさで、
 // 書いている最中のセグメント (終わりが NULL) は、大きさを閉じるときに書くので、書いたものがあるとみなす。
 func HasContent(kind string, size int64, endedAt *time.Time) bool {
 	return kind == kindSegment && (size > 0 || endedAt == nil)
 }
 
-// segments は、録画のファイルから、インデックスのあるセグメントを、始まりの順に読む。このインスタンスにマウントされていないプールのものは使えない。
+// segments は、録画ファイルから、インデックスのあるセグメントを、始まりの順に読む。このインスタンスにマウントされていないプールのものは使えない。
 // インデックスは、データディレクトリの、セグメントのファイルの ID のディレクトリにあるものを、そのセグメントのインデックスとする。
-// EPGStation から取り込んだ録画では、複数のセグメントの始まりが同じことがあるので、始まりでは対応付けない。
+// EPGStation からインポートした録画では、複数のセグメントの始まりが同じことがあるので、始まりでは対応付けない。
 // フレームの時間は、使える最初のセグメントの始まりからの時間にする。その始まりの日時も返す。
 func (w *GenerateWorker) segments(files []sqlc.RecordingFile) ([]Segment, time.Time, error) {
 	segments := []Segment{}

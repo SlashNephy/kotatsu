@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<e868ef007f4d9a200a8c29d9c2d47bf2>>
+ * @generated SignedSource<<c254b71c5032f54b831fc1a57a88ef01>>
+ * @relayHash c67deaf1cb544c65bd656cee0d9f1331
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 0b5eee7d02729556aeb39661013703b2355f9db30aff34438916c133dcf569b5
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaWatchControlsWatchedMutation$variables = {
@@ -101,12 +104,11 @@ return {
     "selections": (v4/*:: as any*/)
   },
   "params": {
-    "cacheID": "c67deaf1cb544c65bd656cee0d9f1331",
-    "id": null,
+    "id": "0b5eee7d02729556aeb39661013703b2355f9db30aff34438916c133dcf569b5",
     "metadata": {},
     "name": "DramaWatchControlsWatchedMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaWatchControlsWatchedMutation(\n  $seriesId: Int!\n  $seasonNumber: Int!\n  $episodeNumber: Int!\n  $watched: Boolean!\n) {\n  setDramaEpisodeWatched(seriesId: $seriesId, seasonNumber: $seasonNumber, episodeNumber: $episodeNumber, watched: $watched)\n}\n"
+    "text": null
   }
 };
 })();

@@ -129,7 +129,7 @@ func TestManageTOTPRequiresRecentAuthentication(t *testing.T) {
 	}
 }
 
-// TestViewerCanManageOwnTOTP は、視聴者も、自分の第二要素は扱えることを確認する (設計書 9.7 の「自分の設定」)。
+// TestViewerCanManageOwnTOTP は、視聴者ロールのユーザーも、自分の第二要素は扱えることを確認する (設計書 9.7 の「自分の設定」)。
 func TestViewerCanManageOwnTOTP(t *testing.T) {
 	t.Parallel()
 

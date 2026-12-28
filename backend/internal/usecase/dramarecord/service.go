@@ -409,12 +409,20 @@ func (s *Service) Complete(ctx context.Context, db Database, principal *auth.Pri
 	if err != nil {
 		return err
 	}
-	token, err := destination.Exchange(ctx, app, row.RedirectUri, callback.Code, row.CodeVerifier)
-	if err != nil {
+	var token *Token
+	if err := s.inTurn(ctx, func(ctx context.Context) error {
+		token, err = destination.Exchange(ctx, app, row.RedirectUri, callback.Code, row.CodeVerifier)
+
+		return err
+	}); err != nil {
 		return err
 	}
-	account, err := destination.AccountName(ctx, app, token.AccessToken)
-	if err != nil {
+	var account string
+	if err := s.inTurn(ctx, func(ctx context.Context) error {
+		account, err = destination.AccountName(ctx, app, token.AccessToken)
+
+		return err
+	}); err != nil {
 		return err
 	}
 	access, err := s.tokenBox.Seal([]byte(token.AccessToken))
@@ -437,7 +445,7 @@ func (s *Service) Complete(ctx context.Context, db Database, principal *auth.Pri
 			return err
 		}
 		// 連携したら、画面を開くのを待たずに、ウォッチリストを取り込む。
-		if err := EnqueueWatchlistImport(ctx, tx, s.inserter, principal.UserID, name); err != nil {
+		if err := EnqueueWatchlistImport(ctx, tx, s.inserter, principal.UserID, name, s.clock.Now()); err != nil {
 			return err
 		}
 
@@ -489,7 +497,7 @@ func (s *Service) Disconnect(ctx context.Context, db Database, actor *audit.Acto
 	// 連携を無効にしているか、アプリを消した後は、取り消せない。トークンは消したので、取り消せなくても外したことにする。
 	app, err := s.app(ctx, db, name)
 	if err == nil {
-		err = destination.Revoke(ctx, app, token)
+		err = s.inTurn(ctx, func(ctx context.Context) error { return destination.Revoke(ctx, app, token) })
 	}
 	if err != nil {
 		s.logger.WarnContext(ctx, "failed to revoke the token", logattr.String("destination", name), slog.Any("error", err))
@@ -527,7 +535,7 @@ func (s *Service) PrepareUserErasure(ctx context.Context, tx pgx.Tx, userID uuid
 			continue
 		}
 		revocations = append(revocations, func(ctx context.Context) error {
-			if err := destination.Revoke(ctx, app, string(plain)); err != nil {
+			if err := s.inTurn(ctx, func(ctx context.Context) error { return destination.Revoke(ctx, app, string(plain)) }); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 
@@ -624,6 +632,17 @@ func (s *Service) app(ctx context.Context, db sqlc.DBTX, name string) (*App, err
 	}
 
 	return &App{ClientID: row.ClientID, ClientSecret: string(secret)}, nil
+}
+
+// inTurn は、問い合わせの順番を待ち、前の問い合わせから間を空けてから、記録先に問い合わせる fn を呼ぶ。
+func (s *Service) inTurn(ctx context.Context, fn func(ctx context.Context) error) error {
+	done, err := s.wait(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	return fn(ctx)
 }
 
 // wait は、前の問い合わせから間を空けてから戻る。このプロセスの中で 1 つずつ問い合わせるよう、呼んだ側は、戻ったら問い合わせ、

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<997e1dcee47534c0f8d702bb2e55fb42>>
+ * @generated SignedSource<<2f5ab3efa9960796f4f065ca3c193464>>
+ * @relayHash ab3db28c20c69c75d9e5566a61c80ac4
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 6de1be7e1996a39e6cf67c2cfff5947c86fb61b4087d3c6ae368c56c4457e52f
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -319,12 +322,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "ab3db28c20c69c75d9e5566a61c80ac4",
-    "id": null,
+    "id": "6de1be7e1996a39e6cf67c2cfff5947c86fb61b4087d3c6ae368c56c4457e52f",
     "metadata": {},
     "name": "jobsQuery",
     "operationKind": "query",
-    "text": "query jobsQuery(\n  $state: JobState!\n  $first: Int!\n) {\n  jobCounts {\n    state\n    count\n  }\n  jobs(state: $state, first: $first) {\n    nodes {\n      ...jobsRow\n      id\n    }\n    endCursor\n  }\n}\n\nfragment jobsRow on Job {\n  id\n  kind\n  state\n  queue\n  attempt\n  maxAttempts\n  createdAt\n  scheduledAt\n  attemptedAt\n  finalizedAt\n  retryable\n  cancellable\n  errors {\n    at\n    attempt\n    message\n  }\n  recording {\n    id\n    name\n  }\n  progress {\n    ratio\n    remainingSeconds\n  }\n}\n"
+    "text": null
   }
 };
 })();

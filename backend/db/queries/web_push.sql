@@ -73,6 +73,16 @@ ON CONFLICT (id) DO NOTHING;
 -- name: GetVAPIDKeys :one
 SELECT * FROM vapid_keys WHERE id;
 
+-- name: GetVAPIDKeysForUpdate :one
+SELECT * FROM vapid_keys WHERE id FOR UPDATE;
+
+-- name: DeleteVAPIDKeys :exec
+DELETE FROM vapid_keys WHERE id;
+
+-- name: DeleteAllWebPushSubscriptions :execrows
+-- 全ユーザーの購読を消す。VAPID のキーを作り直すと、前のキーでの購読には送れなくなる。
+DELETE FROM web_push_subscriptions;
+
 -- name: ListWebPushSecrets :many
 -- ログの報告でマスクするため、全ユーザーの購読の送り先と秘密を返す (#1521)。
 SELECT endpoint, auth FROM web_push_subscriptions ORDER BY id;

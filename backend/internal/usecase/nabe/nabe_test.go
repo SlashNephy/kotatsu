@@ -89,7 +89,7 @@ func startNabe(t *testing.T, remote tunerserver.Client, secret string) string {
 
 	token, err := nabe.NewToken(secret)
 	require.NoError(t, err)
-	server := httptest.NewServer(mirakurunapi.NabeHandler(remote, token, "test", slog.New(slog.DiscardHandler)))
+	server := httptest.NewServer(mirakurunapi.NabeHandler(remote, token, new(clock.Real), "test", slog.New(slog.DiscardHandler)))
 	t.Cleanup(server.Close)
 
 	return strings.TrimPrefix(server.URL, "http://")

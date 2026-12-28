@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<59a1e6072cc05724eba7813da608d5ee>>
+ * @generated SignedSource<<05ed8251d790d3618170c1677c76128e>>
+ * @relayHash 801d0c4f46902ce851603b11f79c63df
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID c664f91dbd63ce36dfcb417e9c8955b0b3221807f6e9bc78a2c1c4e44703498a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type securityConfirmTotpMutation$variables = {
@@ -73,12 +76,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "801d0c4f46902ce851603b11f79c63df",
-    "id": null,
+    "id": "c664f91dbd63ce36dfcb417e9c8955b0b3221807f6e9bc78a2c1c4e44703498a",
     "metadata": {},
     "name": "securityConfirmTotpMutation",
     "operationKind": "mutation",
-    "text": "mutation securityConfirmTotpMutation(\n  $code: String!\n) {\n  confirmTotpEnrollment(code: $code) {\n    codes\n  }\n}\n"
+    "text": null
   }
 };
 })();

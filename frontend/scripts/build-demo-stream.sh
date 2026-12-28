@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 静的なデモ (#832) で、ライブ視聴と録画の再生に流す、64.064 秒の映像を作る (#1050)。
+# 静的なデモ (#832) で、ライブ視聴と録画の再生に流す、64.064 秒の映像を作る (#1050)。2K の局の映像と、4K の局の映像を作る。
 # 映像は、demo/stream-sw.js が繰り返して流すので、つなぎ目で絵も音も途切れないように作る。
 #
 #   MISE_ENV=demo-stream mise run //frontend:demo-stream
@@ -11,7 +11,8 @@
 # - 字幕: scripts/demo-stream-captions.mjs が、aribb24.js で ARIB 字幕の PES を作り、TS に差し込む。
 #
 # 放送と同じく、1440x1080 (横に縮めた 16:9) の MPEG-2 の映像と AAC の音声を MPEG-TS に入れる。
-# 作った demo/stream.m2ts はリポジトリに置く。作り直すときだけ、このスクリプトを動かす。
+# 4K の映像 (demo/stream-uhd.m2ts) は、BS4K と同じ形式の HEVC (Main10、2160p、59.94 fps) にする。字幕は入れない。
+# 作った demo/stream.m2ts と demo/stream-uhd.m2ts はリポジトリに置く。作り直すときだけ、このスクリプトを動かす。
 # ffmpeg は、mise.demo-stream.toml でバージョンを固定したものを使う。-bitexact を付け、同じバージョンからは同じファイルができるようにする。
 #
 # ffmpeg は、出力の拡張子が .m2ts だと、192 バイトのパケット (BDAV) で書く。
@@ -33,6 +34,7 @@ trap 'rm -rf "${work}"' EXIT
 mkdir "${work}/fonts"
 cp "${font}" "${work}/fonts/"
 node scripts/demo-stream-scene.mjs >"${work}/scene.ass"
+node scripts/demo-stream-scene.mjs --uhd >"${work}/scene-uhd.ass"
 
 # 長さは、映像の 1920 フレーム (29.97 fps) と AAC の 3003 フレーム (1024 標本) がちょうど収まる 64.064 秒にする。
 # 繰り返すときに、映像と音声の時刻を、どちらも同じ長さだけずらせば済む。
@@ -61,4 +63,22 @@ ffmpeg -hide_banner -loglevel error -y \
   -f mpegts -mpegts_m2ts_mode 0 "${work}/video.ts"
 
 node scripts/demo-stream-captions.mjs "${work}/video.ts" demo/stream.m2ts
-ls -l demo/stream.m2ts
+
+# 4K の映像。demo/stream-sw.js が、I フレームごとに切って HLS のセグメントとして返すので、kyusu のセグメントと同じ約 2 秒
+# (120 フレーム) ごとに I フレームを置き、GOP を閉じる。
+# hls の muxer に 1 つのファイルとして書かせると、どの区切りも PAT と PMT から始まり、前後の PES がまたがらない。
+# x265 の出力はフレームの並列の数で変わるので、CPU の数によらず同じファイルができるよう、数を固定する。
+# 絵を 4K で描くのと符号化で、数分かかる。
+ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i 'gradients=size=3840x2160:rate=60000/1001:duration=64.064:c0=0x3b82c4:c1=0xd6ecff:x0=1920:y0=0:x1=1920:y1=1520:speed=0' \
+  -itsoffset -0.0213333 -i "${work}/loop.aac" \
+  -filter_complex "[0:v]ass=${work}/scene-uhd.ass:fontsdir=${work}/fonts,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le[v]" \
+  -map '[v]' -map 1:a \
+  -c:v libx265 -preset medium -crf 26 -frames:v 3840 \
+  -x265-params 'log-level=error:info=0:frame-threads=4:keyint=120:min-keyint=120:scenecut=0:open-gop=0:level-idc=5.1:colorprim=bt709:transfer=bt709:colormatrix=bt709' \
+  -c:a copy \
+  -fflags +bitexact -flags:v +bitexact \
+  -f hls -hls_segment_type mpegts -hls_time 2 -hls_list_size 0 -hls_flags single_file \
+  -hls_segment_filename "${work}/uhd.ts" "${work}/uhd.m3u8"
+cp "${work}/uhd.ts" demo/stream-uhd.m2ts
+ls -l demo/stream.m2ts demo/stream-uhd.m2ts

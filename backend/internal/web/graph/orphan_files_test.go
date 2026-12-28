@@ -1,7 +1,6 @@
 package graph_test
 
 import (
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,24 +10,23 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 const (
 	orphanFilesQuery = `{ orphanFiles { poolId path segmentDir size } }`
 	orphanFileName   = "消し忘れ.m2ts"
-	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、データディレクトリの生成物のディレクトリ。
+	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、データディレクトリの生成ファイルのディレクトリ。
 	orphanSegmentDir     = "0199f0a0-0000-7000-8000-00000000dead"
 	deleteOrphanMutation = `mutation($files: [OrphanFileInput!]!) { deleteOrphanFiles(files: $files) { deleted skipped } }`
 	varFiles             = "files"
 )
 
-// TestOrphanFiles は、管理者が、DB にないファイルを探して消せ、録画のファイルは消さず、ほかのロールは使えないことを確認する。
+// TestOrphanFiles は、管理者が、DB にないファイルを探して消せ、録画ファイルは消さず、ほかのロールは使えないことを確認する。
 func TestOrphanFiles(t *testing.T) {
 	t.Parallel()
 
 	f, dir := newRecordingFixture(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	f.addRecording(t, dir, remainingRecordingName, "completed", time.Hour)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, orphanFileName), []byte("orphan"), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(dataRootOf(dir), orphanSegmentDir), 0o755))
@@ -76,4 +74,33 @@ func TestOrphanFiles(t *testing.T) {
 	var ignored struct{}
 	assert.Equal(t, []string{codeForbidden}, member.query(t, orphanFilesQuery, nil, &ignored))
 	assert.Equal(t, []string{codeForbidden}, member.query(t, deleteOrphanMutation, map[string]any{varFiles: files[:1]}, &ignored))
+}
+
+// TestOrphanFilesTimeshiftDirInPool は、タイムシフトのディレクトリがプールの中に見えていても、録り続けているチャンクを、
+// DB にないファイルとして出さず、消さないことを確認する。設定のパスが重ならなくても、バインドマウントで重なることがある。
+func TestOrphanFilesTimeshiftDirInPool(t *testing.T) {
+	t.Parallel()
+
+	const chunk = "timeshift/1/chunk.m2ts"
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "timeshift/1"), 0o755))
+	for _, path := range []string{chunk, orphanFileName} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, path), []byte("ts"), 0o600))
+	}
+	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, TimeshiftDir: filepath.Join(dir, "timeshift")})
+	f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
+	admin := f.as(t, adminName, domain.RoleAdmin)
+
+	var found struct {
+		OrphanFiles []struct {
+			Path string `json:"path"`
+		} `json:"orphanFiles"`
+	}
+	require.Empty(t, admin.query(t, orphanFilesQuery, nil, &found))
+	require.Len(t, found.OrphanFiles, 1)
+	assert.Equal(t, orphanFileName, found.OrphanFiles[0].Path)
+
+	var ignored struct{}
+	require.Empty(t, admin.query(t, deleteOrphanMutation, map[string]any{varFiles: []orphanFileInput{{PoolID: new(poolMain), Path: chunk, SegmentDir: false}}}, &ignored))
+	assert.FileExists(t, filepath.Join(dir, chunk))
 }

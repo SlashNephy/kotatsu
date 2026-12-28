@@ -133,8 +133,6 @@ func TestEnqueuerQueuesDeliveries(t *testing.T) {
 	_, err = f.pool.Exec(t.Context(), "UPDATE users SET disabled_at = now() WHERE username = 'sudachi'")
 	require.NoError(t, err)
 	eventID := f.emit(t, domain.NotificationKindRecordingFailed, map[string]any{nameKey: "こたつ特集"})
-
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	n, err := notification.NewDispatcher(f.pool, f.clock, webpush.NewEnqueuer(inserter)).DispatchOnce(t.Context())
@@ -259,6 +257,33 @@ func TestDeliverWorkerResponses(t *testing.T) {
 	}
 }
 
+// TestDeliverWorkerIgnoresTruncatedBody は、プッシュサービスが応答の本文の途中で接続を切っても、ステータスのとおりに扱うことを確認する。
+// 失敗とみなすと、届いた通知を送り直し、失効した購読を残す。
+func TestDeliverWorkerIgnoresTruncatedBody(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{http.StatusCreated, http.StatusGone} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				// 本文の長さより短く書くと、サーバーは接続を切る。
+				w.Header().Set("Content-Length", "10")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(server.Close)
+			subscriptionID := f.subscribe(t, "mikan", server.URL+"/send/mikan", newBrowser(t))
+
+			err := f.deliver(t, server.Client(), subscriptionID, f.emit(t, domain.NotificationKindRecordingStarted, nil))
+			accepted := status == http.StatusCreated
+			assert.Equal(t, accepted, err == nil, "%v", err)
+			assert.Equal(t, accepted, f.subscriptionExists(t, subscriptionID))
+		})
+	}
+}
+
 // TestDeliverWorkerKeepsResubscription は、送っている間に、同じ端末が新しい公開鍵で購読し直したら、失効が返っても、新しい購読を消さないことを確認する。
 func TestDeliverWorkerKeepsResubscription(t *testing.T) {
 	t.Parallel()
@@ -374,7 +399,7 @@ func TestDeliverWorkerCancelsNonPublicEndpoint(t *testing.T) {
 	eventID := f.emit(t, domain.NotificationKindRecordingStarted, nil)
 
 	var cancel *rivertype.JobCancelError
-	err := f.deliver(t, webpush.NewHTTPClient(nil), subscriptionID, eventID)
+	err := f.deliver(t, webpush.NewHTTPClient(publicnet.NewGuard(slog.New(slog.DiscardHandler)), nil), subscriptionID, eventID)
 	require.ErrorAs(t, err, &cancel)
 	assert.Empty(t, requests)
 	// 送り先は capability URL なので、エラーにはホストまでしか残さない (#1016)。
@@ -391,7 +416,7 @@ func TestNewHTTPClientRefusesNonPublicAddresses(t *testing.T) {
 	t.Cleanup(server.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, nil)
 	require.NoError(t, err)
-	resp, err := webpush.NewHTTPClient(nil).Do(req)
+	resp, err := webpush.NewHTTPClient(publicnet.NewGuard(slog.New(slog.DiscardHandler)), nil).Do(req)
 	if resp != nil {
 		resp.Body.Close()
 	}

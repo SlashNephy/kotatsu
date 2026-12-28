@@ -2,6 +2,7 @@ package graph_test
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/lib/password"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
@@ -42,13 +44,16 @@ import (
 )
 
 const (
-	contentTypeJSON = "application/json"
-	viewerQuery     = `{"query":"{ viewer { id username displayName role } }"}`
-	badUserInput    = `"code":"BAD_USER_INPUT"`
+	contentTypeJSON    = "application/json"
+	introspectionQuery = `{"query":"{ __schema { queryType { name } } }"}`
+	viewerQuery        = `{"query":"{ viewer { id username displayName role } }"}`
+	badUserInput       = `"code":"BAD_USER_INPUT"`
 	// complexityLimitExceeded は、複雑度が上限を超えたクエリを拒んだ応答の本文に含まれる文字列。
 	complexityLimitExceeded = `"code":"COMPLEXITY_LIMIT_EXCEEDED"`
 	// parseFailed は、クエリを構文解析できずに拒んだ応答の本文に含まれる文字列。
 	parseFailed = `"code":"GRAPHQL_PARSE_FAILED"`
+	// validationFailed は、クエリか変数の検証で拒んだ応答の本文に含まれる文字列。
+	validationFailed = `"code":"GRAPHQL_VALIDATION_FAILED"`
 )
 
 func testNow() time.Time {
@@ -130,10 +135,9 @@ func startChanges(tb testing.TB, pool *pgxpool.Pool) *notify.Broadcaster {
 func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixture {
 	tb.Helper()
 
-	pool, err := database.Open(tb.Context(), databasetest.New(tb))
+	pool, err := database.Open(tb.Context(), databasetest.NewMigrated(tb))
 	require.NoError(tb, err)
 	tb.Cleanup(pool.Close)
-	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), pool))
 
 	clk := clocktest.NewFake(testNow())
 	user, err := auth.NewUsers(clk).Create(tb.Context(), pool, &auth.NewUser{
@@ -165,7 +169,7 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 	opts.APITokens = auth.NewAPITokens(pool, clk, audit.NewRecorder(clk))
 	opts.CalendarFeeds = auth.NewCalendarFeeds(pool, clk, audit.NewRecorder(clk))
 	opts.IPTVFeeds = auth.NewIPTVFeeds(pool, clk, audit.NewRecorder(clk))
-	opts.OAuth = oauth.NewServer(pool, clk, oauth.NewFetcher(clk, nil), audit.NewRecorder(clk))
+	opts.OAuth = oauth.NewServer(pool, clk, oauth.NewFetcher(clk, publicnet.NewGuard(slog.New(slog.DiscardHandler)), nil), audit.NewRecorder(clk))
 	opts.Players = player.NewService(pool, clk)
 	// 記録先には問い合わせない。届かないアドレスに向けておく。
 	applicationKey := "kotatsu-graph-test-application-key-0123456789"
@@ -173,8 +177,8 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 		opts.AnimeRecords, err = animerecord.NewService(&animerecord.Options{
 			Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: applicationKey,
 			Destinations: []animerecord.Destination{
-				animerecord.NewAnnict(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), "http://127.0.0.1:9"),
-				animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), "http://127.0.0.1:9"),
+				animerecord.NewAnnict(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), clk, "http://127.0.0.1:9"),
+				animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), clk, "http://127.0.0.1:9"),
 			},
 			Logger: slog.New(slog.DiscardHandler),
 		})
@@ -184,7 +188,7 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 		opts.DramaRecords, err = dramarecord.NewService(&dramarecord.Options{
 			Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: applicationKey,
 			Destinations: []dramarecord.Destination{
-				dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), "http://127.0.0.1:9"),
+				dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), clk, "http://127.0.0.1:9"),
 			},
 			Logger: slog.New(slog.DiscardHandler), Inserter: nil, RequestInterval: 0,
 		})
@@ -198,8 +202,11 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 	if watchChanges {
 		opts.Changes = startChanges(tb, pool)
 	}
+	// リゾルバーのテストは、クエリの本文を /graphql に送る。画面と同じく ID を送るテストは、screenPath に送る。
+	handlers := graph.NewHandlers(opts)
 	mux := http.NewServeMux()
-	mux.Handle("/graphql", withClientInfo(sessions.Middleware(pool)(graph.NewHandler(opts))))
+	mux.Handle("/graphql", withClientInfo(sessions.Middleware(pool)(handlers.Internal)))
+	mux.Handle(screenPath, withClientInfo(sessions.Middleware(pool)(handlers.Screen)))
 	server := httptest.NewServer(mux)
 	tb.Cleanup(server.Close)
 
@@ -214,7 +221,12 @@ func withClientInfo(next http.Handler) http.Handler {
 	})
 }
 
+// screenPath は、newFixture が、画面のクエリの ID だけを受け付けるハンドラーを登録するパス。
+const screenPath = "/internal/graphql"
+
 type request struct {
+	// path は、送る先。空なら /graphql。
+	path        string
 	method      string
 	contentType string
 	accept      string
@@ -225,7 +237,7 @@ type request struct {
 func (f *fixture) do(t *testing.T, req request) (int, string) {
 	t.Helper()
 
-	r, err := http.NewRequestWithContext(t.Context(), req.method, f.server.URL+"/graphql", strings.NewReader(req.body))
+	r, err := http.NewRequestWithContext(t.Context(), req.method, f.server.URL+cmp.Or(req.path, "/graphql"), strings.NewReader(req.body))
 	require.NoError(t, err)
 	if req.contentType != "" {
 		r.Header.Set("Content-Type", req.contentType)
@@ -268,7 +280,7 @@ func TestHandler(t *testing.T) {
 			name:       "logged-in user gets the viewer",
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"username":"kotatsu"`, `"displayName":"こたつ"`, `"role":"MEMBER"`},
+			wantBody:   []string{usernameBody, `"displayName":"こたつ"`, roleBody},
 		},
 		{
 			name:       "unauthenticated request is rejected before GraphQL",
@@ -311,21 +323,21 @@ func TestHandler(t *testing.T) {
 		},
 		{
 			name:       "unauthenticated introspection is rejected",
-			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ __schema { queryType { name } } }"}`, loggedIn: false},
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: introspectionQuery, loggedIn: false},
 			wantStatus: http.StatusUnauthorized,
 			wantBody:   []string{unauthenticatedBody},
 		},
 		{
-			name:       "logged-in user can introspect",
-			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ __schema { queryType { name } } }"}`, loggedIn: true},
+			name:       "introspection is disabled for logged-in users too",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: introspectionQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"queryType":{"name":"Query"}`},
+			wantBody:   []string{nullData},
 		},
 		{
 			name:       "unknown field is a validation error, not an internal error",
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ viewer { nope } }"}`, loggedIn: true},
 			wantStatus: http.StatusUnprocessableEntity,
-			wantBody:   []string{`"code":"GRAPHQL_VALIDATION_FAILED"`, `Cannot query field \"nope\"`},
+			wantBody:   []string{validationFailed, `Cannot query field \"nope\"`},
 		},
 		{
 			name:       "syntax error is a parse error, not an internal error",
@@ -356,7 +368,7 @@ func TestHandler(t *testing.T) {
 			opts:       &graph.Options{MaxDepth: 1},
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"code":"DEPTH_LIMIT_EXCEEDED"`, `"data":null`},
+			wantBody:   []string{depthExceeded, nullData},
 		},
 		{
 			name: "fragments are counted in the depth",
@@ -366,7 +378,7 @@ func TestHandler(t *testing.T) {
 				body: `{"query":"{ ...v } fragment v on Query { viewer { id } }"}`,
 			},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"code":"DEPTH_LIMIT_EXCEEDED"`},
+			wantBody:   []string{depthExceeded},
 		},
 		{
 			// 重い検索を、エイリアスで並べて多数実行させない (#541)。
@@ -480,7 +492,7 @@ func TestHandler(t *testing.T) {
 			opts:       &graph.Options{MaxComplexity: 2},
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{complexityLimitExceeded, `"data":null`},
+			wantBody:   []string{complexityLimitExceeded, nullData},
 		},
 	}
 	for _, tt := range tests {
@@ -526,6 +538,63 @@ func aliasedInSiteSearch(field string, count int) string {
 	}
 
 	return string(body)
+}
+
+// TestListComplexity は、一覧の子のフィールドを件数に応じて数え、要素ごとに DB を読むフィールドを、多くの件数の一覧では選ばせないことを確認する (#2825)。
+func TestListComplexity(t *testing.T) {
+	t.Parallel()
+
+	const emptyList = `"recordings":{"edges":[]}`
+	const guideRange = `from: "2026-10-10T00:00:00Z", to: "2026-10-18T00:00:00Z"`
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "reading the database many times for each of a few items is allowed",
+			query: `{ recordings(first: 20) { edges { node { nextEpisodes { id } } } } }`, want: emptyList,
+		},
+		{
+			name:  "reading the database many times for each of many items is rejected",
+			query: `{ recordings(first: 200) { edges { node { nextEpisodes { id } } } } }`, want: complexityLimitExceeded,
+		},
+		{
+			name:  "one database read for each of many items is allowed",
+			query: `{ recordings(first: 200) { edges { node { cmSections { from } } } } }`, want: emptyList,
+		},
+		{
+			name: "several database reads for each of many items are rejected",
+			query: `{ recordings(first: 200) { edges { node {
+				streamQuality { pid } cmSections { from } cmDetection { state } autoCaptions { text } autoCaptionsStatus { state } } } } }`,
+			want: complexityLimitExceeded,
+		},
+		{
+			name:  "fields loaded in batches are allowed for many items",
+			query: `{ recordings(first: 200) { edges { node { service { id name } dramaEpisode { series { tmdbId } } } } } }`, want: emptyList,
+		},
+		{
+			name: "lists without a page size are counted as many items",
+			query: `{ a: pinnedServices { ...reads } b: pinnedServices { ...reads } c: pinnedServices { ...reads } d: pinnedServices { ...reads } }
+				fragment reads on Service { videoFormat timeshiftBuffer { from } timeshiftPrograms { startAt } }`,
+			want: complexityLimitExceeded,
+		},
+		{
+			name:  "searching the database for each program of the guide is rejected",
+			query: `{ guide(` + guideRange + `) { programs { ruleKeyword } } }`, want: complexityLimitExceeded,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body, err := json.Marshal(map[string]string{varQuery: tt.query})
+			require.NoError(t, err)
+			status, got := newFixture(t, nil).do(t, request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: string(body)})
+			assert.Equal(t, http.StatusOK, status)
+			assert.Contains(t, got, tt.want)
+		})
+	}
 }
 
 // TestFragmentExpansionIsBounded は、フラグメントを展開すると大きくなるクエリを、深さと複雑度の確認で長く待たずに拒むことを確認する (#2367)。
@@ -601,12 +670,15 @@ func TestQueryTokensAreLimited(t *testing.T) {
 	}
 }
 
-// TestSubscriptionOverSSE は、subscription が SSE で届くことを確認する。
+// TestSubscriptionOverSSE は、subscription が SSE で届き、送るものがない間も、接続を保つためのコメントが一定の間隔で届くことを確認する (#3069)。
+// 何も送らないと、無通信の接続を切るリバースプロキシが購読を切る。
 func TestSubscriptionOverSSE(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond})
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { heartbeat }"}`))
+	f := newFixtureWith(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond}, true)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { viewerSettingsChanged }"}`))
 	require.NoError(t, err)
 	r.Header.Set("Content-Type", contentTypeJSON)
 	r.Header.Set("Accept", "text/event-stream")
@@ -619,16 +691,20 @@ func TestSubscriptionOverSSE(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Contains(t, resp.Header.Get("Content-Type"), "text/event-stream")
 
-	// 2 回分の時刻が、SSE の next イベントとして届く。
+	// 今のバージョンが SSE の next イベントとして 1 回届いた後は、設定が変わらないので、コメントだけが届く。
 	scanner := bufio.NewScanner(resp.Body)
-	events := 0
-	for scanner.Scan() && events < 2 {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "data: ") && strings.Contains(line, `"heartbeat":"2026-10-10T12:10:00Z"`) {
+	events, pings := 0, 0
+	for pings < 2 && scanner.Scan() {
+		switch line := scanner.Text(); {
+		case strings.HasPrefix(line, "data: "):
+			assert.Contains(t, line, `"viewerSettingsChanged":0`)
 			events++
+		case line == ": ping" && events > 0:
+			pings++
 		}
 	}
-	assert.Equal(t, 2, events)
+	assert.Equal(t, 1, events)
+	assert.Equal(t, 2, pings)
 }
 
 // TestSubscriptionEndsWhenSessionIsRevoked は、接続中の subscription (SSE) が、セッションを失効させたら切れることを確認する。
@@ -647,10 +723,10 @@ func TestSubscriptionEndsWhenSessionIsRevoked(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			f := newFixture(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond})
+			f := newFixtureWith(t, &graph.Options{HeartbeatInterval: 10 * time.Millisecond}, true)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			r, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { heartbeat }"}`))
+			r, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"subscription { viewerSettingsChanged }"}`))
 			require.NoError(t, err)
 			r.Header.Set("Content-Type", contentTypeJSON)
 			r.Header.Set("Accept", "text/event-stream")

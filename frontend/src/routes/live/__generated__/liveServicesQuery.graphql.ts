@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<096144f5a606e65d60a84fa18d133a50>>
+ * @generated SignedSource<<2ffae2a066153e2fcfe0af7e62dfc10d>>
+ * @relayHash b1c766fd8bf29b966e5b9e5aa17905a2
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 1fd937eb4c528142bffc3bbab84ffeaaacc0351b68298c86dfae2850bf8f9e28
 
 import { ConcreteRequest } from 'relay-runtime';
 export type liveServicesQuery$variables = {
@@ -20,6 +23,7 @@ export type liveServicesQuery$data = {
   readonly guide: ReadonlyArray<{
     readonly programs: ReadonlyArray<{
       readonly endAt: string;
+      readonly endUndecided: boolean;
       readonly name: string;
       readonly sharedFrom: {
         readonly id: string;
@@ -194,6 +198,13 @@ v10 = {
 v11 = {
   "alias": null,
   "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
+  "storageKey": null
+},
+v12 = {
+  "alias": null,
+  "args": null,
   "concreteType": "Service",
   "kind": "LinkedField",
   "name": "sharedFrom",
@@ -230,7 +241,8 @@ return {
               (v7/*:: as any*/),
               (v9/*:: as any*/),
               (v10/*:: as any*/),
-              (v11/*:: as any*/)
+              (v11/*:: as any*/),
+              (v12/*:: as any*/)
             ],
             "storageKey": null
           }
@@ -270,6 +282,7 @@ return {
               (v9/*:: as any*/),
               (v10/*:: as any*/),
               (v11/*:: as any*/),
+              (v12/*:: as any*/),
               (v3/*:: as any*/)
             ],
             "storageKey": null
@@ -280,16 +293,15 @@ return {
     ]
   },
   "params": {
-    "cacheID": "6cd0855d05f272d3a04ef4313403a243",
-    "id": null,
+    "id": "1fd937eb4c528142bffc3bbab84ffeaaacc0351b68298c86dfae2850bf8f9e28",
     "metadata": {},
     "name": "liveServicesQuery",
     "operationKind": "query",
-    "text": "query liveServicesQuery(\n  $from: Time!\n  $to: Time!\n) {\n  channelTypes {\n    type\n    displayName\n  }\n  pinnedServices {\n    id\n  }\n  guide(from: $from, to: $to) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n      jikkyo {\n        id\n        force\n      }\n    }\n    programs {\n      name\n      startAt\n      endAt\n      sharedFrom {\n        id\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "a79a6fb559a117c7f37846f01b21dd59";
+(node as any).hash = "c9edb85133807ca8256f9d3f92b8fc9b";
 
 export default node;

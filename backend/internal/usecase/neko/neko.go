@@ -34,7 +34,7 @@ import (
 const (
 	// LeaseName は neko のリーダー選出に使うリースの名前。
 	LeaseName = "neko"
-	// LeaseTTL と RenewInterval は、設計書の付録 A の初期値。
+	// LeaseTTL と RenewInterval は、設計書 付録 A の初期値。
 	LeaseTTL      = 15 * time.Second
 	RenewInterval = 5 * time.Second
 )
@@ -67,9 +67,9 @@ type Options struct {
 	Assign *assign.RunnerOptions
 	// Follow は、番組の変更への追従の設定。nil なら既定値を使う。
 	Follow *reserve.FollowerOptions
-	// Recording は、録画の割り振りの設定。nil なら既定値を使う。
+	// Recording は、録画の担当の設定。nil なら既定値を使う。
 	Recording *recording.SchedulerOptions
-	// Timeshift は、タイムシフトの割り振りの設定。nil なら既定値を使う。
+	// Timeshift は、タイムシフトの担当の設定。nil なら既定値を使う。
 	Timeshift *timeshift.SchedulerOptions
 }
 
@@ -89,7 +89,7 @@ var _ EPGSource = tunerserver.Client(nil)
 // Run は、ctx が終わるまでリースを取り合い、リーダーになっている間だけ neko の処理を動かす。
 // リーダーの間は、EPG を同期し (設計書 3.3)、放送が終わった番組をアーカイブに移し (設計書 3.4)、
 // チューナーの構成とチューナーサーバーの状態を把握し (設計書 3.6、3.7)、ルールから予約を作り (設計書 4.3)、
-// 予約をチューナーに割り当て (設計書 4.5)、番組の変更に予約を追従させ (設計書 4.6)、録画を mikan に割り振り (設計書 1.5)、タイムシフトのチャンネルを mikan に割り振る (設計書 5.7)。DB への書き込みは、その世代のリースを持っている間だけ通す。
+// 予約をチューナーに割り当て (設計書 4.5)、番組の変更に予約を追従させ (設計書 4.6)、録画の担当の行を書き (設計書 1.5)、タイムシフトの担当の行を書く (設計書 5.7)。DB への書き込みは、その世代のリースを持っている間だけ通す。
 func Run(ctx context.Context, logger *slog.Logger, opts *Options) error {
 	manager := lease.NewManager(opts.DB, opts.Clock, LeaseName, opts.InstanceID, LeaseTTL)
 	elector, err := lease.NewElector(manager, logger, RenewInterval)
@@ -164,8 +164,8 @@ func Run(ctx context.Context, logger *slog.Logger, opts *Options) error {
 	})
 }
 
-// timeshiftOptions は、タイムシフトの割り振りの設定を返す。
-// 録画の割り振りを書く時刻を設定で変えたときは、タイムシフトを外す時刻もそれに合わせる (timeshift.LeadFor)。
+// timeshiftOptions は、タイムシフトの担当の設定を返す。
+// 録画の担当の行を書く時刻を設定で変えたときは、タイムシフトを外す時刻もそれに合わせる (timeshift.LeadFor)。
 func timeshiftOptions(opts *Options) *timeshift.SchedulerOptions {
 	options := timeshift.SchedulerOptions{Interval: 0, Lead: 0, PollOnly: false, PollInterval: 0, ShareByService: false, NoPriority: false, EPGCapture: nil}
 	if opts.Timeshift != nil {

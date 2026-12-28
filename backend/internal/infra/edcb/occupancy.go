@@ -233,7 +233,7 @@ func (s *TunerServer) epgCaptureState(ctx context.Context) (*EPGCaptureState, er
 		})
 	}
 
-	return &EPGCaptureState{Capture: CaptureOf(settings, s.now()), Tuners: tuners}, nil
+	return &EPGCaptureState{Capture: CaptureOf(settings, s.clock.Now()), Tuners: tuners}, nil
 }
 
 // chosenTuner は、新しく開く NetworkTV に EpgTimerSrv が選ぶチューナーを返す。選べるチューナーがなければ nil。

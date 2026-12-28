@@ -2,6 +2,7 @@ package edcb_test
 
 import (
 	"encoding/binary"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -431,6 +432,123 @@ func TestTunerServerKeepsTunerForEPG(t *testing.T) {
 			require.NoError(t, stream.Close())
 		})
 	}
+}
+
+// beforeCapture は、EPG の取得の前で、空きチューナーが最後の 1 本しかないように s を設定し、そのときの TunerServer を返す。
+// 実際の EDCB の EpgTimerSrv.ini は、毎日 23:00 に取得する。チューナーは 2 本で、1 本は使っている。
+func beforeCapture(t *testing.T, s *fakeServer, ids edcb.NetworkTVIDs) *edcb.TunerServer {
+	t.Helper()
+
+	s.replies[2060] = reply{status: 1, payload: fixture(t, "file_copy2_epgtimersrv_ini.bin")}
+	s.replies[1016] = reply{status: 1, payload: fixture(t, "enum_tuner_reserve.bin")}
+	s.replies[1066] = reply{status: 1, payload: fixture(t, "enum_tuner_process_open.bin")}
+
+	return edcb.NewTunerServer(s.client(t), &edcb.TunerServerOptions{
+		NetworkTVIDs: ids, PreemptionCheckInterval: time.Hour, Clock: clocktest.NewFake(jstNovember(16, 22, 57, 0)),
+	})
+}
+
+// TestTunerServerJoinsOtherInstanceBeforeCapture は、EPG の取得の前でも、ほかのインスタンスが開いている同じサービスの NetworkTV に
+// ライブ視聴が加われることを確認する (#1536、#1850)。チューナーを増やさないからである。
+// 加われなければ、新しい NetworkTV は開かずに、取った ID を返す。
+func TestTunerServerJoinsOtherInstanceBeforeCapture(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// shared なら、ほかのインスタンスが持つ ID (2000) に加わる。holders は、ほかに残る持ち主の数。
+		shared  bool
+		holders int
+		// closed なら、加わった ID の NetworkTV はまだ開いていない。relayBusy は、中継に失敗する回数。
+		closed    bool
+		relayBusy int
+
+		want error
+		// wantSets は、NWTV_ID_SET_CH (開いているかの問い合わせと、開く要求) の数。
+		wantSets     int
+		wantReleased []int32
+	}{
+		// 開いているかを問い合わせてから加わる。閉じるときは、ほかの持ち主が残っているので閉じない。
+		{name: "joins an open NetworkTV", shared: true, holders: 1, want: nil, wantSets: 2, wantReleased: []int32{}},
+		{name: "no other instance", shared: false, want: tunerserver.ErrTunerUnavailable, wantSets: 0, wantReleased: []int32{1000}},
+		// 持ち主がまだ開いていない ID に加わって開くと、チューナーを新しく使ってしまう。
+		{
+			name: "not opened yet by the holder", shared: true, holders: 1, closed: true,
+			want: tunerserver.ErrTunerUnavailable, wantSets: 1, wantReleased: []int32{},
+		},
+		// 持ち主が先に外れていれば、最後の持ち主として ID を消す。
+		{
+			name: "the holder left without opening", shared: true, holders: 0, closed: true,
+			want: tunerserver.ErrTunerUnavailable, wantSets: 1, wantReleased: []int32{2000},
+		},
+		// 加わった ID の中継に空きがなくても、別の ID で新しく開くことはしない。
+		{
+			name: "relay of the shared ID is busy", shared: true, holders: 1, relayBusy: 25,
+			want: tunerserver.ErrTunerUnavailable, wantSets: 2, wantReleased: []int32{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := streamServer(t, make([]byte, 188), tt.relayBusy)
+			if tt.closed {
+				s.queued[1073] = []reply{{status: 0}}
+			}
+			ids := &fakeIDs{shared: tt.shared, holders: tt.holders, released: []int32{}}
+			server := beforeCapture(t, s, ids)
+			stream, err := server.OpenServiceStream(t.Context(), 3273601024, &tunerserver.StreamOptions{Decode: false, Priority: 0})
+			require.ErrorIs(t, err, tt.want)
+			if tt.want == nil {
+				require.NoError(t, stream.Close())
+			}
+
+			assert.Equal(t, tt.wantSets, countCommand(s, 1073))
+			_, released := ids.state()
+			assert.Equal(t, tt.wantReleased, released)
+			ids.mu.Lock()
+			defer ids.mu.Unlock()
+			assert.Equal(t, []bool{false}, ids.exclusive, "does not acquire another ID")
+		})
+	}
+}
+
+// TestTunerServerRecordingOpensWhileViewingIsRefused は、EPG の取得の前に拒否するライブ視聴が、加われる NetworkTV を探している間に、
+// 同じサービスの録画が来ても、録画は NetworkTV を開けることを確認する。録画のときは、チューナーを空けておかない (#1536)。
+func TestTunerServerRecordingOpensWhileViewingIsRefused(t *testing.T) {
+	t.Parallel()
+
+	feed := make(chan []byte)
+	t.Cleanup(sync.OnceFunc(func() { close(feed) }))
+	s := streamServer(t, nil, 0)
+	s.replies[301] = reply{status: 1, feed: feed}
+	ids := &slowIDs{fakeIDs: &fakeIDs{released: []int32{}}, release: make(chan struct{})}
+	server := beforeCapture(t, s, ids)
+	live := make(chan struct{})
+	go func() {
+		defer close(live)
+		stream, err := server.OpenServiceStream(t.Context(), 3273601024, &tunerserver.StreamOptions{Decode: false, Priority: 0})
+		if err == nil {
+			_ = stream.Close()
+		}
+	}()
+	// ライブ視聴を、取った ID を返す途中で待たせる。
+	require.Eventually(t, func() bool { return countCommand(s, 1074) == 1 }, testWait, testTick)
+	assert.Equal(t, 0, countCommand(s, 1073))
+
+	recording := make(chan error, 1)
+	go func() {
+		stream, err := server.OpenServiceStream(t.Context(), 3273601024, &tunerserver.StreamOptions{Decode: false, Priority: 2})
+		if err == nil {
+			err = stream.Close()
+		}
+		recording <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	close(ids.release)
+	require.NoError(t, <-recording)
+	<-live
+	assert.Equal(t, 1, countCommand(s, 1073))
 }
 
 // capturingProcesses は、tunerIDs のチューナーが EPG を取得している最中の、ENUM_TUNER_PROCESS の応答を作る。

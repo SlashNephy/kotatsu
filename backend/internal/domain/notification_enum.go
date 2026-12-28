@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	NotificationKindRecordingStarted       NotificationKind = "recording_started"
-	NotificationKindRecordingCompleted     NotificationKind = "recording_completed"
+	NotificationKindRecordingStarted   NotificationKind = "recording_started"
+	NotificationKindRecordingCompleted NotificationKind = "recording_completed"
+	// 録画中にユーザーが中止したこと。やめた本人が知っているので、ユーザーには届けず、Webhook でだけ送る。
+	NotificationKindRecordingStopped       NotificationKind = "recording_stopped"
 	NotificationKindRecordingFailed        NotificationKind = "recording_failed"
 	NotificationKindReservationConflict    NotificationKind = "reservation_conflict"
 	NotificationKindStorageLow             NotificationKind = "storage_low"
@@ -41,6 +43,7 @@ func NotificationKindValues() []NotificationKind {
 	return []NotificationKind{
 		NotificationKindRecordingStarted,
 		NotificationKindRecordingCompleted,
+		NotificationKindRecordingStopped,
 		NotificationKindRecordingFailed,
 		NotificationKindReservationConflict,
 		NotificationKindStorageLow,
@@ -70,6 +73,7 @@ func (x NotificationKind) IsValid() bool {
 var _NotificationKindValue = map[string]NotificationKind{
 	"recording_started":        NotificationKindRecordingStarted,
 	"recording_completed":      NotificationKindRecordingCompleted,
+	"recording_stopped":        NotificationKindRecordingStopped,
 	"recording_failed":         NotificationKindRecordingFailed,
 	"reservation_conflict":     NotificationKindReservationConflict,
 	"storage_low":              NotificationKindStorageLow,

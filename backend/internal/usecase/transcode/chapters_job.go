@@ -98,8 +98,8 @@ func insertChapters(ctx context.Context, inserter Inserter, tx pgx.Tx, recording
 	return nil
 }
 
-// transcodedFiles は、録画のファイル files から、Kotatsu が変換した MP4 を返す。最初のセグメントの名前から、画質ごとに作る名前 (domain.TranscodedPath) の
-// その他のファイルだけを選ぶ。EPGStation から取り込んだ MP4 は、録画の時間軸とそろっているか分からないので、書き換えない。
+// transcodedFiles は、録画ファイル files から、Kotatsu が変換した MP4 を返す。最初のセグメントの名前から、画質ごとに作る名前 (domain.TranscodedPath) の
+// その他のファイルだけを選ぶ。EPGStation からインポートした MP4 は、録画の時間軸とそろっているか分からないので、書き換えない。
 func transcodedFiles(files []sqlc.RecordingFile) []sqlc.RecordingFile {
 	first := slices.IndexFunc(files, func(f sqlc.RecordingFile) bool { return f.Kind == kindSegment })
 	if first < 0 {
@@ -322,16 +322,14 @@ func firstVideoPTS(path string, sid int64) (int64, error) {
 
 // rewrite は、path の MP4 を、chapters に替えて、ジョブ固有の一時ファイルにコピーする。一時ファイルを作れたら、書けなくても返す (消すのは呼び手)。
 func (w *ChaptersWorker) rewrite(ctx context.Context, chapterer Chapterer, path string, chapters []Chapter) (*target, error) {
-	dir, base := filepath.Dir(path), filepath.Base(path)
-	partialFile, err := os.CreateTemp(dir, base+".*"+partialSuffix)
+	partial, err := createPartial(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the rewritten file: %w", err)
 	}
-	t := &target{file: nil, path: path, partial: partialFile.Name()}
-	_ = partialFile.Close()
+	t := &target{file: nil, path: path, partial: partial}
 	metadata := ""
 	if len(chapters) > 0 {
-		metadataFile, err := os.CreateTemp(dir, base+".*"+metadataSuffix)
+		metadataFile, err := os.CreateTemp(filepath.Dir(path), "transcode-*"+metadataSuffix)
 		if err != nil {
 			return t, fmt.Errorf("failed to create the chapters file: %w", err)
 		}
@@ -350,22 +348,35 @@ func (w *ChaptersWorker) rewrite(ctx context.Context, chapterer Chapterer, path 
 }
 
 // replace は、書き終えた一時ファイルを元の名前に置き換え、大きさを記録し直す。コピーし直しても映像は変わらないので、フレームレート (#1509) は前の記録のままにする。
+// 書き直している間に録画が消されていれば、録画と一緒に消えたファイルを作り直しているので、置き換えたファイルを消して取りやめる。
 func (w *ChaptersWorker) replace(ctx context.Context, targets []*target) error {
+	// 大きさは、置き換える前に読む。置き換えた後だと、録画と一緒に消されて読めないことがあり、ほかのファイルを消さずに終わる。
+	sizes := make([]int64, len(targets))
+	for i, t := range targets {
+		info, err := os.Stat(t.partial)
+		if err != nil {
+			return fmt.Errorf("failed to stat the rewritten file: %w", err)
+		}
+		sizes[i] = info.Size()
+	}
 	for _, t := range targets {
 		if err := os.Rename(t.partial, t.path); err != nil {
 			return fmt.Errorf("failed to replace the transcoded file: %w", err)
 		}
 	}
 	q := sqlc.New(w.db)
-	for _, t := range targets {
-		info, err := os.Stat(t.path)
-		if err != nil {
-			return fmt.Errorf("failed to stat the transcoded file: %w", err)
-		}
-		_, err = q.UpsertTranscodedRecordingFile(ctx, sqlc.UpsertTranscodedRecordingFileParams{
-			ID: id.New(), RecordingID: t.file.RecordingID, PoolID: t.file.PoolID, Path: t.file.Path, Size: info.Size(),
+	for i, t := range targets {
+		_, err := q.UpsertTranscodedRecordingFile(ctx, sqlc.UpsertTranscodedRecordingFileParams{
+			ID: id.New(), RecordingID: t.file.RecordingID, PoolID: t.file.PoolID, Path: t.file.Path, Size: sizes[i],
 			StartedAt: t.file.StartedAt, EndedAt: t.file.EndedAt, TranscodeFrameRate: t.file.TranscodeFrameRate, Now: w.clock.Now(),
 		})
+		if isRecordingDeleted(err) {
+			for _, t := range targets {
+				_ = os.Remove(t.path)
+			}
+
+			return river.JobCancel(errRecordingNotFound)
+		}
 		if err != nil {
 			return fmt.Errorf("failed to record the transcoded file: %w", err)
 		}

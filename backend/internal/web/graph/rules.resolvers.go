@@ -171,6 +171,11 @@ func (r *queryResolver) Rules(ctx context.Context) ([]*model.Rule, error) {
 	return toRules(ctx, rules...)
 }
 
+// RuleConnection is the resolver for the ruleConnection field.
+func (r *queryResolver) RuleConnection(ctx context.Context, first int, after *string) (*model.RuleConnection, error) {
+	return r.listRules(ctx, first, after)
+}
+
 // RuleGroups is the resolver for the ruleGroups field.
 func (r *queryResolver) RuleGroups(ctx context.Context) ([]*model.RuleGroup, error) {
 	groups, err := r.rules.ListGroups(ctx, r.db)

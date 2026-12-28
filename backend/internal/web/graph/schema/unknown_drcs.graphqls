@@ -1,0 +1,46 @@
+"""
+置き換える文字を引けなかった字幕と文字スーパーの外字 (#2926)。字幕の文の取り出しと、視聴の画面が送ったものを集める。
+"""
+type UnknownDrcs {
+  "外字の画像の MD5 (小文字の 32 桁の 16 進)。置き換えのテーブルのキーと同じ。"
+  md5: String!
+  width: Int!
+  height: Int!
+  "階調の数 (2 か 4)。"
+  depth: Int!
+  "画素の並び (1 画素あたり、階調の数の 2 を底とする対数のビットを、左上から行の順に詰めたもの) の Base64。"
+  pattern: String!
+  "出た回数。字幕の文の取り出しでは録画ごとに、画面ではページを開くごとに 1 回と数える。"
+  occurrences: Int!
+  firstSeenAt: Time!
+  lastSeenAt: Time!
+  "字幕の文の取り出しで初めて見つけた録画の ID。画面で出たものと、録画を消したものは null。"
+  firstRecordingId: ID
+}
+
+"視聴の画面で出た、置き換えられなかった外字 (#2926)。MD5 はサーバーが求める。"
+input DrcsGlyphInput {
+  "1〜64 画素。"
+  width: Int!
+  "1〜64 画素。"
+  height: Int!
+  "階調の数 (2 か 4)。"
+  depth: Int!
+  "画素の並びの Base64。長さは、幅と高さと階調の数から決まる長さにする。"
+  pattern: String!
+}
+
+extend type Query {
+  """
+  集めた外字のうち、置き換えのテーブルで置き換えられないものを、出た回数の多い順に返す (#2926)。管理者だけが読める。
+  """
+  unknownDrcs: [UnknownDrcs!]!
+}
+
+extend type Mutation {
+  """
+  視聴の画面で出た、置き換えられなかった外字を送る (#2926)。ログインしていれば、誰でも送れる。誰の画面で出たかは残さない。
+  1 回に 20 個まで。置き換えのテーブルで置き換えられる外字は、集めない。
+  """
+  reportUnknownDrcs(glyphs: [DrcsGlyphInput!]!): Boolean!
+}

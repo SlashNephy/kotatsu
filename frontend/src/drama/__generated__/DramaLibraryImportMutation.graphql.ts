@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<805106d341aa1f6dc5fd7646f25dec4a>>
+ * @generated SignedSource<<5d050c4828cd56c236b5294b3adc48cc>>
+ * @relayHash c4e6d672f0f537ed647c8ed7e9400dc8
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f8f52c0af5d7d6d7d933b27fcd63f997a01a68509c7a8d2c34d939254e368d59
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaLibraryImportMutation$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "c4e6d672f0f537ed647c8ed7e9400dc8",
-    "id": null,
+    "id": "f8f52c0af5d7d6d7d933b27fcd63f997a01a68509c7a8d2c34d939254e368d59",
     "metadata": {},
     "name": "DramaLibraryImportMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaLibraryImportMutation {\n  importDramaWatchlist\n}\n"
+    "text": null
   }
 };
 })();

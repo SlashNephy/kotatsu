@@ -23,6 +23,8 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -51,7 +53,7 @@ type Provider struct {
 	// AuthTimeNow なら、ID トークンに、発行した時刻を IdP で認証した時刻 (auth_time) として載せる。
 	// その場で資格情報を入れてログインした IdP をまねる。モックの IdP のプロセス (internal/cmd/fakeidp) が使う。
 	AuthTimeNow bool
-	// Now は、ID トークンの発行と期限の時刻。nil なら time.Now。
+	// Now は、ID トークンの発行と期限の時刻。nil なら OS の時計の時刻。
 	Now func() time.Time
 	// LastAuthorization は、最後に受け取った認可のリクエストのパラメーター。
 	LastAuthorization url.Values
@@ -271,7 +273,7 @@ func (p *Provider) exchange(form url.Values) (string, error) {
 }
 
 func (p *Provider) idToken(nonce string) (string, error) {
-	now := time.Now()
+	now := new(clock.Real).Now()
 	if p.Now != nil {
 		now = p.Now()
 	}

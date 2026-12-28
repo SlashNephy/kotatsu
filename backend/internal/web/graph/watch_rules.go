@@ -98,7 +98,7 @@ func (r *Resolver) listWatchRules(ctx context.Context) ([]*model.WatchRule, erro
 }
 
 // saveWatchRule は、ログイン中のユーザーの視聴ルールを作るか (globalID が nil)、内容を input で置き換える。
-// 視聴ルールは自分のものなので、閲覧だけのユーザーも使える (設計書 9.7)。
+// 視聴ルールは自分のものなので、視聴者ロールのユーザーも使える (設計書 9.7)。
 func (r *Resolver) saveWatchRule(ctx context.Context, globalID *string, input *model.WatchRuleInput) (*model.WatchRule, error) {
 	principal, err := viewer(ctx)
 	if err != nil {

@@ -1,15 +1,13 @@
-import { Button, Card, Group, Modal, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Button, Card, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { UserX } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
 import { authApi } from '../auth/api';
 import { unsubscribeDevicePush } from '../auth/logout';
-import {
-  refreshOfflineRecordings,
-  removeOfflineRecording,
-  savedOfflineRecordings,
-} from '../offline/store';
+import { refreshOfflineRecordings, removeAllOfflineRecordings } from '../offline/store';
 import { mutate } from './mutate';
 import type { useReauthGate } from './useReauthGate';
 import type { DeleteAccountMutation } from './__generated__/DeleteAccountMutation.graphql';
@@ -19,7 +17,8 @@ import type { DeleteAccountMutation } from './__generated__/DeleteAccountMutatio
 async function finishDeletion(): Promise<void> {
   await unsubscribeDevicePush(() => Promise.resolve());
   await refreshOfflineRecordings().catch(() => {});
-  await Promise.allSettled(savedOfflineRecordings().map((meta) => removeOfflineRecording(meta.id)));
+  // 保存している途中のものも止めて消す (#2837)。
+  await removeAllOfflineRecordings().catch(() => {});
   // セッションはもう消えているので、ログアウトに失敗しても、ログインの画面へ移す。
   void authApi.logout().finally(() => window.location.assign(`${import.meta.env.BASE_URL}login`));
 }
@@ -62,9 +61,7 @@ export function DeleteAccount({
   return (
     <Card withBorder>
       <Stack gap="xs" align="flex-start">
-        <Title order={3} size="h5">
-          {t('settings.account.deleteAccount')}
-        </Title>
+        <CardTitle icon={UserX}>{t('settings.account.deleteAccount')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('settings.account.deleteAccountHelp')}
         </Text>
@@ -75,7 +72,7 @@ export function DeleteAccount({
       {/* 閉じたときに開いたボタンへフォーカスを戻すよう、Modal は残して opened を切り替える (#2562)。 */}
       <Modal opened={confirming} onClose={close} title={t('settings.account.deleteAccountTitle')}>
         <Stack>
-          <Text size="sm">{t('settings.account.deleteAccountHelp')}</Text>
+          <Text size="sm">{t('settings.account.deleteAccountQuestion')}</Text>
           <TextInput
             label={t('settings.account.deleteAccountConfirm', { username })}
             autoComplete="off"
@@ -87,7 +84,7 @@ export function DeleteAccount({
               {t('reservations.cancel')}
             </Button>
             <Button color="red" disabled={typed !== username} onClick={confirm}>
-              {t('settings.account.deleteAccountAction')}
+              {t('settings.account.delete')}
             </Button>
           </Group>
         </Stack>

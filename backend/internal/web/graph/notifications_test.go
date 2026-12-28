@@ -138,7 +138,7 @@ func TestNotifications(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, nil)
-	// 視聴者も通知を受け取る。
+	// 視聴者ロールのユーザーも通知を受け取る。
 	other := f.as(t, "viewer", domain.RoleViewer)
 	f.notify(t, domain.NotificationKindRecordingStarted, map[string]any{varName: tagKotatsu})
 	f.notify(t, domain.NotificationKindRecordingCompleted, nil)

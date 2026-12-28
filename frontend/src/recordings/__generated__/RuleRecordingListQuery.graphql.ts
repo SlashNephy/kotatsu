@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<4e47b4a92068fed3f3d8bad9623ed299>>
+ * @generated SignedSource<<77ecca923e561d1f7b2bb1413901eb02>>
+ * @relayHash 2aa5b66748f6f461be4899ac30cd221f
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 794929c9aca9e5eee04aab349a259ab6e11f95063952a367330ba3902504a534
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RuleRecordingListQuery$variables = {
@@ -144,12 +147,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "2aa5b66748f6f461be4899ac30cd221f",
-    "id": null,
+    "id": "794929c9aca9e5eee04aab349a259ab6e11f95063952a367330ba3902504a534",
     "metadata": {},
     "name": "RuleRecordingListQuery",
     "operationKind": "query",
-    "text": "query RuleRecordingListQuery(\n  $ruleId: ID!\n  $first: Int!\n) {\n  recordings(first: $first, filter: {ruleId: $ruleId}) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        thumbnailUrl\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

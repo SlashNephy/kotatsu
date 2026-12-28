@@ -1,5 +1,5 @@
-import { Alert, Badge, Card, Group, Loader, Stack, Text, Title } from '@mantine/core';
-import { SearchX } from 'lucide-react';
+import { Alert, Badge, Card, Group, Loader, Stack, Text } from '@mantine/core';
+import { SearchX, ListVideo } from 'lucide-react';
 import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -12,7 +12,7 @@ import type {
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
 import { ProgramList } from '../conditions/ProgramList';
-import { EmptyState, splitProgramMarks, toHalfWidth } from '../futon';
+import { EmptyState, splitProgramMarks, toHalfWidth, CardTitle } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { zonedFormat } from '../futon';
 
@@ -20,8 +20,6 @@ type Props = {
   input: RulePreviewQuery$variables['input'];
   // enabled は、プレビューを取るかどうか。条件がなければ、すべての番組に一致してしまうので取らない。
   enabled: boolean;
-  // disabledHint は、プレビューを取らないときに示す理由。省けば、条件を入れるよう促す。
-  disabledHint?: string;
   // onPrograms は、プレビューに出した番組を受け取る。ファイル名のテンプレートを当てはめる番組の候補に使う。
   onPrograms?: (programs: { id: string; name: string }[]) => void;
 };
@@ -74,7 +72,7 @@ type Warning = RulePreviewQuery$data['ruleWarnings'][number];
 type Warnings = { items: readonly Warning[]; input: Props['input'] };
 
 // RulePreview は、編集中のルールに一致するこれからの番組を、その場で示す (設計書 4.3)。
-export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props) {
+export function RulePreview({ input, enabled, onPrograms }: Props) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -129,7 +127,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
               setPreviewKey(key);
               setWarnings({ items: data.ruleWarnings, input: variables.input });
               onProgramsRef.current?.(
-                // 同じ番組名の回を見分けられるよう、放送の日時も添える。選択肢の文字はマークを描けないので、
+                // 同じ番組名のエピソードを見分けられるよう、放送の日時も添える。選択肢の文字はマークを描けないので、
                 // 囲み文字を外し、全角の英数字は半角にする。
                 data.previewRule.edges.map(({ node }) => ({
                   id: node.id,
@@ -162,14 +160,12 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
     <Card withBorder>
       <Stack gap="xs">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('rules.preview.title')}
-          </Title>
+          <CardTitle icon={ListVideo}>{t('rules.preview.title')}</CardTitle>
           {loading && <Loader size="xs" />}
         </Group>
         {!enabled && (
           <Text size="sm" c="dimmed">
-            {disabledHint ?? t('rules.preview.noConditions')}
+            {t('rules.preview.noConditions')}
           </Text>
         )}
         {errorKey === key && (

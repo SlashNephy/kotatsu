@@ -42,29 +42,29 @@ func (q *Queries) ListBroadcastLineups(ctx context.Context) ([]BroadcastLineup, 
 	return items, nil
 }
 
-const listIdleBroadcastServices = `-- name: ListIdleBroadcastServices :many
-SELECT network_id, service_id
+const listBroadcastServiceActivities = `-- name: ListBroadcastServiceActivities :many
+SELECT network_id, service_id, has_events
 FROM broadcast_service_activities
-WHERE NOT has_events
 ORDER BY network_id, service_id
 `
 
-type ListIdleBroadcastServicesRow struct {
+type ListBroadcastServiceActivitiesRow struct {
 	NetworkID int32
 	ServiceID int32
+	HasEvents bool
 }
 
-// 最後に読んだとき番組のなかった衛星のサービスを返す (#2034)。
-func (q *Queries) ListIdleBroadcastServices(ctx context.Context) ([]ListIdleBroadcastServicesRow, error) {
-	rows, err := q.db.Query(ctx, listIdleBroadcastServices)
+// 衛星のサービスの、最後に読んだ番組の有無を返す (#2034)。
+func (q *Queries) ListBroadcastServiceActivities(ctx context.Context) ([]ListBroadcastServiceActivitiesRow, error) {
+	rows, err := q.db.Query(ctx, listBroadcastServiceActivities)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListIdleBroadcastServicesRow{}
+	items := []ListBroadcastServiceActivitiesRow{}
 	for rows.Next() {
-		var i ListIdleBroadcastServicesRow
-		if err := rows.Scan(&i.NetworkID, &i.ServiceID); err != nil {
+		var i ListBroadcastServiceActivitiesRow
+		if err := rows.Scan(&i.NetworkID, &i.ServiceID, &i.HasEvents); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

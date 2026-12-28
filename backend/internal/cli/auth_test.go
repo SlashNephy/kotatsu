@@ -143,7 +143,7 @@ func TestTenbanAcceptsMalformedUserAgent(t *testing.T) {
 			action: "user.login_failed", wantStatus: http.StatusUnauthorized, wantCounted: 2,
 		},
 		{
-			name: "GraphQL mutation", path: graphQLPath, session: session, body: `{"query":"mutation { createCalendarFeed { path } }"}`,
+			name: "GraphQL mutation", path: graphQLPath, session: session, body: screenRequest(t, "CalendarFeedCreateMutation"),
 			action: "calendar_feed.create", wantStatus: http.StatusOK,
 		},
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,7 +22,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 )
 
-// epgstationSeed は、2026-10-10 21:00 (JST) を今として、取り込む物と取り込まない物を一通り入れる。
+// epgstationSeed は、2026-10-10 21:00 (JST) を今として、インポートする物とインポートしない物を一通り入れる。
 func epgstationSeed() []string {
 	return []string{
 		`INSERT INTO recorded_tag (id, name, halfWidthName, color) VALUES (1, 'アニメ', 'アニメ', '#ff0000')`,
@@ -43,9 +45,11 @@ func epgstationSeed() []string {
 	}
 }
 
-// poolFlag は、録画の保存先ディレクトリにプールを対応付けるフラグ。
 const (
+	// poolFlag は、録画の保存先ディレクトリにプールを対応付けるフラグ。
 	poolFlag = "--pool"
+	// subcommandImport は、インポートのサブコマンド。
+	subcommandImport = "import"
 	// sourceFlag は、EPGStation の DB の URL を指定するフラグ。
 	sourceFlag = "--source"
 	// mapRecordedToMain は、EPGStation の既定の保存先ディレクトリをプール main に対応付ける。
@@ -54,7 +58,7 @@ const (
 
 // importArgs は、kotatsu import epgstation の引数を返す。
 func importArgs(args ...string) []string {
-	return append([]string{"import", "epgstation"}, args...)
+	return append([]string{subcommandImport, "epgstation"}, args...)
 }
 
 func TestImportEPGStationDryRun(t *testing.T) {
@@ -166,7 +170,7 @@ func TestImportEPGStationRequiresUser(t *testing.T) {
 	require.EqualError(t, cmd.ExecuteContext(t.Context()), "--user is required to import; run with --dry-run to only see the plan")
 }
 
-// TestImportEPGStation は、取り込みの結果をテーブルにして出し、2 度目の取り込みでは前に取り込んだものを飛ばすことを確認する。
+// TestImportEPGStation は、インポートの結果をテーブルにして出し、2 度目のインポートでは前にインポートしたものを飛ばすことを確認する。
 func TestImportEPGStation(t *testing.T) {
 	t.Parallel()
 
@@ -241,7 +245,7 @@ Skipped
 				out, err := run()
 				require.NoError(t, err)
 				assert.Equal(t, want, out)
-				// 2 度目の取り込みでも、取り込んだ記録は増えない。
+				// 2 度目のインポートでも、インポートした記録は増えない。
 				var imported int
 				require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM import_sources").Scan(&imported))
 				assert.Equal(t, 4, imported)
@@ -314,7 +318,7 @@ func TestSourceWithPassword(t *testing.T) {
 		envName = "KOTATSU_IMPORT_SOURCE_PASSWORD"
 		mariadb = "mysql://epgstation@mariadb:3306/epgstation"
 	)
-	// withUserinfo は、URL の userinfo にパスワードを持つ取り込み元を作る。
+	// withUserinfo は、URL の userinfo にパスワードを持つインポート元を作る。
 	withUserinfo := (&url.URL{Scheme: "mysql", User: url.UserPassword("epgstation", "old"), Host: "mariadb:3306", Path: "/epgstation"}).String()
 
 	tests := []struct {
@@ -366,7 +370,7 @@ func TestSourceWithPassword(t *testing.T) {
 	}
 }
 
-// TestImportFilesArguments は、kotatsu import files が、取り込むときに --user を求め、POOL:DIR の形でない引数を拒むことを確認する (#1734)。
+// TestImportFilesArguments は、kotatsu import files が、インポートするときに --user を求め、POOL:DIR の形でない引数を拒むことを確認する (#1734)。
 func TestImportFilesArguments(t *testing.T) {
 	t.Parallel()
 
@@ -384,8 +388,48 @@ func TestImportFilesArguments(t *testing.T) {
 			t.Parallel()
 
 			cmd := cli.NewCommand(importOptions(t))
-			cmd.SetArgs(append([]string{"import", "files"}, tt.args...))
+			cmd.SetArgs(append([]string{subcommandImport, "files"}, tt.args...))
 			require.EqualError(t, cmd.ExecuteContext(t.Context()), tt.wantErr)
 		})
 	}
+}
+
+// TestImportFilesUnreadableDirectory は、読む権限のないディレクトリを飛ばしたことと、その理由を、結果に出すことを確認する。
+func TestImportFilesUnreadableDirectory(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() <= 0 {
+		t.Skip("the permissions of a directory do not restrict root, and Windows does not have them")
+	}
+	opts, _ := importDatabase(t, true)
+	dir := t.TempDir()
+	lookup := opts.LookupEnv
+	opts.LookupEnv = func(key string) (string, bool) {
+		if key == "KOTATSU_STORAGE_POOLS" {
+			return "main=" + dir, true
+		}
+
+		return lookup(key)
+	}
+	hidden := filepath.Join(dir, "import/hidden")
+	require.NoError(t, os.MkdirAll(hidden, 0o700))
+	require.NoError(t, os.Chmod(hidden, 0))
+	t.Cleanup(func() { _ = os.Chmod(hidden, 0o700) })
+	var out bytes.Buffer
+	cmd := cli.NewCommand(opts)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{subcommandImport, "files", "main:import", flagDryRun})
+	require.NoError(t, cmd.ExecuteContext(t.Context()))
+	assert.Equal(t, `TS file import plan (dry run; nothing was written)
+
+Would import             0
+Already imported         0
+Already recording files  0
+Skipped                  0
+Unreadable directories   1
+
+Unreadable directories (the files in them were not checked)
+  PATH           REASON
+  import/hidden  openat import/hidden: permission denied
+`, out.String())
 }

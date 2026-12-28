@@ -342,7 +342,33 @@ export function VolumeControl({
 
 // PositionStatus は、録画とタイムシフトの操作バーの真ん中に出す、再生位置と、続けて出す長さと時刻 (rest)。
 // 狭くて入りきらないときも、再生位置は省かず、続きのほうを省く (#1572)。
-export function PositionStatus({ position, rest }: { position: string; rest: string }) {
+// 録画中の追っかけ再生と放送中のタイムシフトでは onLatest を渡し、再生位置を、押すと最新の位置へ移るボタンにする (#2904)。
+export function PositionStatus({
+  position,
+  rest,
+  onLatest,
+}: {
+  position: string;
+  rest: string;
+  onLatest?: (() => void) | undefined;
+}) {
+  const { t } = useTranslation();
+
+  if (onLatest !== undefined) {
+    return (
+      <button
+        type="button"
+        className={`${classes.positionStatus} ${classes.toLatest}`}
+        title={t('player.toLatest')}
+        aria-label={`${position}${rest} ${t('player.toLatest')}`}
+        onClick={onLatest}
+      >
+        <span className={classes.position}>{position}</span>
+        <span className={classes.positionRest}>{rest}</span>
+      </button>
+    );
+  }
+
   return (
     <span className={classes.positionStatus}>
       <span className={classes.position}>{position}</span>
@@ -407,7 +433,7 @@ export function SettingsButton({
       }}
     >
       {/* Tooltip と Popover.Target の対象をボタンのままにするため、マークは外側に置く。 */}
-      <Indicator disabled={attention === null} color="yellow" size={8} offset={7}>
+      <Indicator disabled={attention === null} color="amber" size={8} offset={7}>
         <Popover.Target>
           <Tooltip label={t('player.settings')} withinPortal={false}>
             <ActionIcon
@@ -515,8 +541,9 @@ export function PlayerNotice({
   );
 }
 
-// PlayerAlert は、切断や再生のエラーを、映像の真ん中に重ねて通知する (#435)。全画面と別のウィンドウでは、映像の外の通知が
-// 見えないので、そのときに使う。action を渡すと、その操作 (つなぎ直す、やり直す) のボタンを添える。
+// PlayerAlert は、切断や再生のエラーを、映像の真ん中に重ねて通知する (#435)。全画面と別のウィンドウと、並べた画面 (#2925) の枚では、
+// 映像の外の通知が見えないので、そのときに使う。幅の狭いプレイヤーでは、children を出さない。
+// action を渡すと、その操作 (つなぎ直す、やり直す) のボタンを添える。
 export function PlayerAlert({
   title,
   children,
@@ -528,12 +555,18 @@ export function PlayerAlert({
 }) {
   return (
     <div className={classes.alert} role="alert" {...{ [controlsAttribute]: '' }}>
-      <Text size="sm" fw={600}>
+      <Text size="sm" fw={700} className={classes.alertTitle}>
         {title}
       </Text>
-      {children}
+      {children !== undefined && <div className={classes.alertDetail}>{children}</div>}
       {action !== undefined && (
-        <Button size="compact-xs" variant="white" color="dark" onClick={action.onClick}>
+        <Button
+          size="compact-xs"
+          variant="white"
+          color="dark"
+          className={classes.alertAction}
+          onClick={action.onClick}
+        >
           {action.label}
         </Button>
       )}
@@ -577,21 +610,27 @@ export function PlayerFlash({ children }: { children: ReactNode }) {
 // flashDuration は、キーで操作した結果を映像の上に出しておく時間。
 const flashDuration = 800;
 
+// ShowFlash は、映像の上に短く出す関数。durationMs は出しておく時間で、省けば flashDuration にする。
+export type ShowFlash = (message: string, durationMs?: number) => void;
+
 // usePlayerFlash は、キーで操作した結果 (音量、ミュート、シークなど) を、映像の上に短く出すための状態を返す (#448)。
 // 続けて操作したら、最後の結果に置き換え、出しておく時間を数え直す。
-export function usePlayerFlash(): [string | null, (message: string) => void] {
-  const [flash, setFlash] = useState<{ message: string; key: number } | null>(null);
+export function usePlayerFlash(): [string | null, ShowFlash] {
+  const [flash, setFlash] = useState<{ message: string; durationMs: number; key: number } | null>(
+    null,
+  );
   useEffect(() => {
     if (flash === null) {
       return;
     }
-    const timer = setTimeout(() => setFlash(null), flashDuration);
+    const timer = setTimeout(() => setFlash(null), flash.durationMs);
 
     return () => clearTimeout(timer);
   }, [flash]);
 
   return [
     flash?.message ?? null,
-    (message) => setFlash((prev) => ({ message, key: (prev?.key ?? 0) + 1 })),
+    (message, durationMs = flashDuration) =>
+      setFlash((prev) => ({ message, durationMs, key: (prev?.key ?? 0) + 1 })),
   ];
 }

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ba42ed0e4f2dee543e2d22b32af12c31>>
+ * @generated SignedSource<<548a8d770beff24cfbba34ecb0d03f72>>
+ * @relayHash f667c7798e238b4e2e8352aa99b8dc22
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID d0e2a734e443bbf90271aab932535c979ef7cc477f181cb47676f0d865d312b1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingIdRegenerateMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "f667c7798e238b4e2e8352aa99b8dc22",
-    "id": null,
+    "id": "d0e2a734e443bbf90271aab932535c979ef7cc477f181cb47676f0d865d312b1",
     "metadata": {},
     "name": "RecordingIdRegenerateMutation",
     "operationKind": "mutation",
-    "text": "mutation RecordingIdRegenerateMutation(\n  $id: ID!\n) {\n  regenerateRecordingImages(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

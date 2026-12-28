@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<3f76005bbf87342b2c7b126a18c5303b>>
+ * @generated SignedSource<<d5421dfcfbc85cab0f3dace34aef3e18>>
+ * @relayHash 0fa5bdf91a77d425c2ef7a639a7ce321
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 4d8b702517d68d22601f73de7e83698d1f4c950298aed849aad6f302fb58847f
 
 import { ConcreteRequest } from 'relay-runtime';
 export type GuideViewEditorDeleteMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "0fa5bdf91a77d425c2ef7a639a7ce321",
-    "id": null,
+    "id": "4d8b702517d68d22601f73de7e83698d1f4c950298aed849aad6f302fb58847f",
     "metadata": {},
     "name": "GuideViewEditorDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation GuideViewEditorDeleteMutation(\n  $id: ID!\n) {\n  deleteGuideView(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

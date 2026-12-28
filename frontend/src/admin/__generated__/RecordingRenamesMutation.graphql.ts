@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<f94bb8aa69e1005e880fe257304917fc>>
+ * @generated SignedSource<<415c795484f3bd5a4ed4485a825b7d92>>
+ * @relayHash e6ddc65790361532a5c8e1a80222d610
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 40c5d397c5caf84b08324ff6ad1757dbd9cff9762138966eec5e64f6f1b675da
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingRenamesMutation$variables = {
@@ -89,12 +92,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "e6ddc65790361532a5c8e1a80222d610",
-    "id": null,
+    "id": "40c5d397c5caf84b08324ff6ad1757dbd9cff9762138966eec5e64f6f1b675da",
     "metadata": {},
     "name": "RecordingRenamesMutation",
     "operationKind": "mutation",
-    "text": "mutation RecordingRenamesMutation(\n  $ids: [ID!]!\n) {\n  renameRecordingFiles(ids: $ids) {\n    renamed\n    skipped\n    failed\n  }\n}\n"
+    "text": null
   }
 };
 })();

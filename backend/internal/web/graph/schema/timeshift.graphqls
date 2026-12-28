@@ -9,7 +9,7 @@ type TimeshiftChannel {
   bufferedFrom: Time
   "バッファにある最新のチャンクの終わり。書いている途中のチャンクは、今まで録れているものとする。チャンクがなければ null。"
   bufferedUntil: Time
-  "mikan が割り振りを持ち、録っているかどうか。チューナーを予約に渡している間や、録れる mikan がいないときは false。"
+  "担当の mikan がいて、録っているかどうか。チューナーを予約に渡している間や、録れる mikan がいないときは false。"
   recording: Boolean!
 }
 
@@ -37,7 +37,7 @@ extend type Mutation {
   """
   removeTimeshiftChannel(serviceId: ID!): ID!
   """
-  サービス serviceId のバッファの、startAt に始まった番組 (TimeshiftProgram.startAt) を、通常の録画に昇格する (設計書 5.7)。視聴者は使えない。
+  サービス serviceId のバッファの、startAt に始まった番組 (TimeshiftProgram.startAt) を、通常の録画に昇格する (設計書 5.7)。視聴者ロールのユーザーは使えない。
   放送中の番組は、番組予約を作って続きを録り、録画が始まる前の部分をバッファから補う。作った予約を reservation で返す。
   放送の終わった番組は、予約のない録画を録画中として作り、nekonote のジョブがバッファから出力したら完了にする。作った録画を recording で返す。
   番組を破棄したか、サービスをタイムシフトで録っていなければ NOT_FOUND を、同じ番組を出力している途中なら CONFLICT を返す。

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/asyncwrite"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
 
@@ -14,7 +15,7 @@ import (
 // 遅れると、落ちた mikan のものとみなして早すぎる時刻で閉じ、実際にはない途切れを記録してしまう。
 const flushInterval = time.Second
 
-// qualityCounts は、録画の品質の集計 (ドロップ、エラー、スクランブル)。JudgedDrops は、判定に数えるドロップ (ts.JudgedDrops)。
+// qualityCounts は、録画の品質の集計 (ドロップ、エラー、スクランブル)。JudgedDrops は、判定対象のドロップ (ts.JudgedDrops)。
 type qualityCounts struct {
 	Drops       int64
 	JudgedDrops int64
@@ -91,7 +92,9 @@ var _ io.Writer = new(flushingWriter)
 type flushingWriter struct {
 	mu     sync.Mutex
 	buffer *asyncwrite.Writer
-	last   time.Time
+	clock  clock.Clock
+	// sinceFlush は、前にフラッシュしてからの経過時間。
+	sinceFlush clock.Stopwatch
 }
 
 func (w *flushingWriter) Write(p []byte) (int, error) {
@@ -114,11 +117,10 @@ func (w *flushingWriter) flushIfStale() error {
 }
 
 func (w *flushingWriter) flushIfStaleLocked() error {
-	now := time.Now()
-	if now.Sub(w.last) < flushInterval || w.buffer.Buffered() == 0 {
+	if w.sinceFlush.Elapsed() < flushInterval || w.buffer.Buffered() == 0 {
 		return nil
 	}
-	w.last = now
+	w.sinceFlush = w.clock.StartStopwatch()
 
 	return w.buffer.Flush()
 }

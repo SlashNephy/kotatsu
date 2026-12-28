@@ -52,7 +52,9 @@ type Props = {
   onError?: (error: Error) => void;
   // onLoaded は、プレイリストを読み、再生を始められるようになったときに呼ぶ。
   onLoaded?: () => void;
-  // overlay は、映像の上に重ねるもの (実況のコメント)。
+  // underlay は、映像の上で、蓋 (coverRef) の下に重ねるもの (録画のデータ放送の層)。
+  underlay?: ReactNode;
+  // overlay は、映像と蓋の上に重ねるもの (実況のコメント)。
   overlay?: ReactNode;
   // controls は、映像の上に重ねる操作バー。重ねたもの (overlay) より上に置き、操作を受ける。
   controls?: ReactNode;
@@ -117,6 +119,7 @@ export function HlsPlayer({
   startPosition,
   onError,
   onLoaded,
+  underlay,
   overlay,
   controls,
   onMedia,
@@ -131,12 +134,24 @@ export function HlsPlayer({
   useInsertionEffect(() => {
     lowLatencyRef.current = lowLatency;
   });
+  // catchingUp は、遅れが広がったら速めて追いつくか。
+  const catchingUp = live && lowLatency;
   useEffect(() => {
-    const instance = hlsRef.current;
-    if (instance !== null) {
-      Object.assign(instance.config, liveSyncConfig(live && lowLatency));
+    if (hlsRef.current !== null) {
+      Object.assign(hlsRef.current.config, liveSyncConfig(catchingUp));
     }
-  }, [live, lowLatency]);
+    if (!catchingUp) {
+      return;
+    }
+
+    // 追いつかない設定に変えても、hls.js は速めていた再生を等速に戻さないので、ここで戻す。
+    // 追いつく再生をしていなければ、利用者が選んだ速さを変えないよう、何もしない。
+    return () => {
+      if (mediaRef.current !== null) {
+        mediaRef.current.playbackRate = 1;
+      }
+    };
+  }, [catchingUp, mediaRef]);
   const handlers = useRef({ onError, onLoaded, onMedia, onSegment, onCaughtUp });
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
@@ -304,7 +319,8 @@ export function HlsPlayer({
     // autoplay のままだと、プレイリストを読み終えたときに、ブラウザが再生を始める。
     // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
     video.autoplay = !stayPaused;
-    void import('hls.js').then(({ default: HlsClass }) => {
+    const startHls = async () => {
+      const { default: HlsClass } = await import('hls.js');
       if (destroyed) {
         return;
       }
@@ -354,9 +370,24 @@ export function HlsPlayer({
           handlers.current.onCaughtUp?.(next);
         }
       };
+      // lastEndSN は、これまでに読んだライブのプレイリストの、最後のセグメントの番号。番号が戻ったら (#2814)、kyusu がセッションを起こし直した
+      // (サーバーが入れ替わった) とみなす。hls.js は、戻った番号のセグメントを読み終えたものとして 1 つも読まないので、映像が止まったまま
+      // 戻らない。読まれない kyusu はセッションを止めて番号を 0 に戻すので、待っても前の番号を超えない。
+      let lastEndSN: number | null = null;
+      let restarted = false;
       instance.on(HlsClass.Events.LEVEL_LOADED, (_event, data) => {
         endSN = data.details.live ? data.details.endSN : null;
         reportCaughtUp();
+        if (!live || endSN === null) {
+          return;
+        }
+        // 読み直して hls.js を作り直すまでに、次のプレイリストが届くことがあるので、通知するのは 1 回だけにする。
+        if (!restarted && lastEndSN !== null && endSN < lastEndSN) {
+          restarted = true;
+          instance.stopLoad();
+          handlers.current.onError?.(new Error('the live session was restarted'));
+        }
+        lastEndSN = endSN;
       });
       instance.on(HlsClass.Events.FRAG_LOADING, (_event, data) => {
         if (data.frag.type === 'main') {
@@ -422,6 +453,12 @@ export function HlsPlayer({
       instance.loadSource(url);
       instance.attachMedia(video);
       hlsRef.current = instance;
+    };
+    // hls.js のコードを読めなければ (通信が切れたときなど)、切れたときと同じく通知し、画面につなぎ直させる。
+    startHls().catch((error: unknown) => {
+      if (!destroyed) {
+        handlers.current.onError?.(error instanceof Error ? error : new Error(String(error)));
+      }
     });
 
     // ライブを一時停止したら、プレイリストもセグメントも読まない (#534)。読み続けると、kyusu はセグメントを要求されないので
@@ -532,10 +569,12 @@ export function HlsPlayer({
           className={classes.media}
           style={{ ...cropStyle(crop), ...brightnessStyle(brightness) }}
         />
-        {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。 */}
-        <div ref={coverElementRef} className={classes.cover} hidden>
-          <canvas />
-        </div>
+      </div>
+      {underlay !== undefined && <div className={classes.overlay}>{underlay}</div>}
+      {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。データ放送を出している間は、
+          映像がデータ放送の層 (underlay) の中へ移るので、その層より上に重ねる (#2270)。 */}
+      <div ref={coverElementRef} className={classes.cover} hidden>
+        <canvas />
       </div>
       {overlay !== undefined && <div className={classes.overlay}>{overlay}</div>}
       {controls}

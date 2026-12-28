@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -197,6 +199,7 @@ type System struct {
 	k      *iokit
 	file   *wakeFile
 	logger *slog.Logger
+	clock  clock.Clock
 
 	mu sync.Mutex
 	// assertion は、取った抑止の ID。取っていなければ 0。
@@ -217,7 +220,12 @@ func New(opts *Options) (*System, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	return &System{k: k, file: newWakeFile(opts.DataDir), logger: logger, mu: sync.Mutex{}, assertion: 0, scheduled: time.Time{}}, nil
+	clk := opts.Clock
+	if clk == nil {
+		clk = new(clock.Real)
+	}
+
+	return &System{k: k, file: newWakeFile(opts.DataDir), logger: logger, clock: clk, mu: sync.Mutex{}, assertion: 0, scheduled: time.Time{}}, nil
 }
 
 // SetInhibit は、操作の無いことで眠るのを止めるか、止めるのをやめる。
@@ -288,7 +296,7 @@ func (s *System) Close() error {
 }
 
 func (s *System) cancelLocked() error {
-	if err := cancelWake(s.file, s.k, s.scheduled, time.Now(), s.logger); err != nil {
+	if err := cancelWake(s.file, s.k, s.scheduled, s.clock.Now(), s.logger); err != nil {
 		return err
 	}
 	s.scheduled = time.Time{}

@@ -2,6 +2,7 @@
 export const notificationKinds = {
   RECORDING_STARTED: 'notifications.kind.RECORDING_STARTED',
   RECORDING_COMPLETED: 'notifications.kind.RECORDING_COMPLETED',
+  RECORDING_STOPPED: 'notifications.kind.RECORDING_STOPPED',
   RECORDING_FAILED: 'notifications.kind.RECORDING_FAILED',
   RESERVATION_CONFLICT: 'notifications.kind.RESERVATION_CONFLICT',
   STORAGE_LOW: 'notifications.kind.STORAGE_LOW',

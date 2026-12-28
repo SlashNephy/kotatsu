@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<dee4aac575369480f2790970f22d255a>>
+ * @generated SignedSource<<563a4150ab7a7aedd395952a324f2f72>>
+ * @relayHash 8c6c863dd57fc89d2930e5a90272a84b
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 9ceceec0160f9395ec3e2232743cb39872bb3aafa719b3c662dcefbfe8c778c1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type integrationsGoogleDriveDisconnectMutation$variables = Record<PropertyKey, never>;
@@ -58,12 +61,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "8c6c863dd57fc89d2930e5a90272a84b",
-    "id": null,
+    "id": "9ceceec0160f9395ec3e2232743cb39872bb3aafa719b3c662dcefbfe8c778c1",
     "metadata": {},
     "name": "integrationsGoogleDriveDisconnectMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsGoogleDriveDisconnectMutation {\n  disconnectGoogleDrive {\n    configured\n  }\n}\n"
+    "text": null
   }
 };
 })();

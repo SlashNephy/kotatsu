@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<edc76b3a49538ff526a4b0ee82741c90>>
+ * @generated SignedSource<<2bffdc52def7d419b5bf5654eac1d54b>>
+ * @relayHash 5fc53e579e000bc6305d34c76d34e242
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 37ab714e8a03e63b041a3fe2a816ad83aa8e39977a91d234ccaba60ed2289566
 
 import { ConcreteRequest } from 'relay-runtime';
 export type MissingRecordingsCleanUpMutation$variables = {
@@ -89,12 +92,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "5fc53e579e000bc6305d34c76d34e242",
-    "id": null,
+    "id": "37ab714e8a03e63b041a3fe2a816ad83aa8e39977a91d234ccaba60ed2289566",
     "metadata": {},
     "name": "MissingRecordingsCleanUpMutation",
     "operationKind": "mutation",
-    "text": "mutation MissingRecordingsCleanUpMutation(\n  $ids: [ID!]!\n) {\n  cleanUpMissingRecordings(ids: $ids) {\n    deletedRecordings\n    prunedSegments\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

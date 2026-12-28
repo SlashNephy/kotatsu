@@ -44,7 +44,7 @@ func TestKeyOf(t *testing.T) {
 			want:  &nextepisode.Key{TID: 0, Count: 0, Series: "霧笛の港第2期", Number: 5, Drama: nil},
 		},
 		{
-			name: "しょぼいカレンダーの話に結びついていれば、番組名でなく TID と話数で探す",
+			name: "しょぼいカレンダーのエピソードに結びついていれば、番組名でなく TID と話数で探す",
 			src: &episode.Source{
 				Name: "霧笛の港 #3", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 6776, Count: 15},
 			},
@@ -60,19 +60,19 @@ func TestKeyOf(t *testing.T) {
 			want:  &nextepisode.Key{TID: 0, Count: 0, Series: harbor, Number: 3, Drama: nil},
 		},
 		{
-			name:  "番組名の話数を読めなければ、TMDB の作品とシーズンと話の番号で探す",
+			name:  "番組名の話数を読めなければ、TMDB の作品とシーズンとエピソードの番号で探す",
 			src:   &episode.Source{Name: "霧笛の港", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
 			drama: drama,
 			want:  &nextepisode.Key{TID: 0, Count: 0, Series: "", Number: 0, Drama: drama},
 		},
 		{
-			name:  "番組名の話数を読めれば、TMDB の話に結びついていても、シリーズ名と話数で探す",
+			name:  "番組名の話数を読めれば、TMDB のエピソードに結びついていても、シリーズ名と話数で探す",
 			src:   &episode.Source{Name: "霧笛の港 第3話", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
 			drama: drama,
 			want:  &nextepisode.Key{TID: 0, Count: 0, Series: harbor, Number: 3, Drama: nil},
 		},
 		{
-			name: "しょぼいカレンダーの話に結びついていれば、TMDB の話に結びついていても、TID と話数で探す",
+			name: "しょぼいカレンダーのエピソードに結びついていれば、TMDB のエピソードに結びついていても、TID と話数で探す",
 			src: &episode.Source{
 				Name: "霧笛の港", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 6776, Count: 15},
 			},
@@ -80,10 +80,38 @@ func TestKeyOf(t *testing.T) {
 			want:  &nextepisode.Key{TID: 6776, Count: 15, Series: "", Number: 0, Drama: nil},
 		},
 		{
-			name:  "特別編 (シーズン 0) の話では探さない",
+			name:  "特別編 (シーズン 0) のエピソードでは探さない",
 			src:   &episode.Source{Name: "霧笛の港 特別編", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
 			drama: &nextepisode.Drama{SeriesID: 9001, Season: 0, Episode: 2},
 			want:  nil,
+		},
+		{
+			name:  "複数のエピソードをまとめた番組では、最初の話数で探さない",
+			src:   &episode.Source{Name: "霧笛の港　＃１～＃３", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
+			drama: nil,
+			want:  nil,
+		},
+		{
+			name: "複数のエピソードをまとめた番組では、しょぼいカレンダーの最初のエピソードに結びついていても探さない",
+			src: &episode.Source{
+				Name: "霧笛の港　＃１～＃３", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 6776, Count: 1},
+			},
+			drama: nil,
+			want:  nil,
+		},
+		{
+			name:  "複数のエピソードをまとめた番組では、TMDB の最初のエピソードに結びついていても探さない",
+			src:   &episode.Source{Name: "霧笛の港　＃１　霧笛　＃２　潮騒", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
+			drama: drama,
+			want:  nil,
+		},
+		{
+			name: "小数の話数の番組は、番組名の話数でなくしょぼいカレンダーの話数で探す",
+			src: &episode.Source{
+				Name: "霧笛の港 #12.5", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 6776, Count: 12.5},
+			},
+			drama: nil,
+			want:  &nextepisode.Key{TID: 6776, Count: 12.5, Series: "", Number: 0, Drama: nil},
 		},
 		{
 			name:  "話数を読めない番組 (ニュースなど) では探さない",
@@ -145,7 +173,7 @@ func TestPick(t *testing.T) {
 		want       [][2]int64
 	}{
 		{
-			name:       "予約も録った回もなければ、放送の早い順にすべて返す",
+			name:       "予約も録画済みのエピソードもなければ、放送の早い順にすべて返す",
 			candidates: []*nextepisode.Candidate{candidate(grService, 10, 1, 4), candidate(bsService, 20, 30, 4), candidate(grService, 11, 169, 5)},
 			reserved:   map[nextepisode.ProgramKey]bool{},
 			recorded:   map[float64]bool{},

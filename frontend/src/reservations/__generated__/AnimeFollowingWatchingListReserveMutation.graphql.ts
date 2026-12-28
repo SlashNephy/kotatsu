@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<b9be5c6950cd3615f4e25d7a7a21d908>>
+ * @generated SignedSource<<678695de987bad440b81ea9ad66949b8>>
+ * @relayHash bdd2256c623ec114ae5d38e0eb10c396
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID b3be1b0ce75d7d95770b642d842577501f7315aa6125d394059b4227c93178a0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeFollowingWatchingListReserveMutation$variables = {
@@ -79,12 +82,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "bdd2256c623ec114ae5d38e0eb10c396",
-    "id": null,
+    "id": "b3be1b0ce75d7d95770b642d842577501f7315aa6125d394059b4227c93178a0",
     "metadata": {},
     "name": "AnimeFollowingWatchingListReserveMutation",
     "operationKind": "mutation",
-    "text": "mutation AnimeFollowingWatchingListReserveMutation(\n  $program: ID!\n) {\n  createProgramReservation(input: {program: $program}) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

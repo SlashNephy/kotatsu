@@ -9,7 +9,7 @@ describe('episodeLabel', () => {
   test.each([
     { name: '1 話だけなら、その話数にする', from: 5, to: 5, want: '第5話' },
     { name: '話数の範囲は、始まりと終わりを並べる', from: 1, to: 2, want: '第1〜2話' },
-    { name: '話数が半分の話も出す', from: 12.5, to: 12.5, want: '第12.5話' },
+    { name: '話数が半分のエピソードも出す', from: 12.5, to: 12.5, want: '第12.5話' },
     { name: '話数がなければ出さない', from: null, to: null, want: null },
   ])('$name', ({ from, to, want }) => {
     expect(episodeLabel(t, from, to)).toBe(want);

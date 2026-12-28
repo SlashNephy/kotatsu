@@ -25,6 +25,12 @@ const (
 	CodeConflict Code = "CONFLICT"
 	// クエリの深さが上限を超えていること。複雑度が上限を超えたときは、gqlgen の COMPLEXITY_LIMIT_EXCEEDED を返す。
 	CodeQueryTooDeep Code = "DEPTH_LIMIT_EXCEEDED"
+	// DB が止まっているので、今は答えられないこと (#2814)。時間をおいて送り直せば通る。
+	CodeUnavailable Code = "UNAVAILABLE"
+	// 送られた ID のクエリを、今のサーバーでは実行できないこと (#2830)。画面を読み込み直せば通る。
+	CodeClientOutdated Code = "CLIENT_OUTDATED"
+	// 送られた ID のクエリが、このサーバーより新しい画面のものであること (#2830)。ローリング更新が終われば通る。実行する前に拒むので、mutation も送り直してよい。
+	CodeServerOutdated Code = "SERVER_OUTDATED"
 	// サーバーの内部のエラー。詳細はログに出し、クライアントには返さない。
 	CodeInternal Code = "INTERNAL"
 )
@@ -41,6 +47,9 @@ func CodeValues() []Code {
 		CodeBadUserInput,
 		CodeConflict,
 		CodeQueryTooDeep,
+		CodeUnavailable,
+		CodeClientOutdated,
+		CodeServerOutdated,
 		CodeInternal,
 	}
 }
@@ -65,6 +74,9 @@ var _CodeValue = map[string]Code{
 	"BAD_USER_INPUT":            CodeBadUserInput,
 	"CONFLICT":                  CodeConflict,
 	"DEPTH_LIMIT_EXCEEDED":      CodeQueryTooDeep,
+	"UNAVAILABLE":               CodeUnavailable,
+	"CLIENT_OUTDATED":           CodeClientOutdated,
+	"SERVER_OUTDATED":           CodeServerOutdated,
 	"INTERNAL":                  CodeInternal,
 }
 

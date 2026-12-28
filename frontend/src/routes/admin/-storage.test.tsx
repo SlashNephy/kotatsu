@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
@@ -14,7 +14,9 @@ const gb = 1e9;
 
 // serve は、空き容量が 100 GB、閾値が 10 GB のプールを返し、プールの保存を sent に積む環境を作る。
 // 見つからない録画などの欄の問い合わせには、応えずに待たせる。
+// saved.minFree は、保存してある閾値。書き換えて画面を読み直すと、ほかの管理者が変えたときの値になる。
 function serve() {
+  const saved = { minFree: 10 * gb };
   const sent: unknown[] = [];
   const environment = createTestEnvironment((request, variables) => {
     if (request.name === 'storagePoolMutation') {
@@ -24,19 +26,25 @@ function serve() {
         data: { updateStoragePool: { id: 'main', priority: 0, minFreeBytes: 10 * gb } },
       };
     }
+    if (request.name === 'storageCaptureMutation') {
+      sent.push(variables.input);
+
+      return { data: { updateSystemSettings: { captureMinFreeBytes: 5 * gb } } };
+    }
     if (request.name !== 'storageQuery') {
       return undefined;
     }
 
     return {
       data: {
+        systemSettings: { captureMinFreeBytes: gb },
         systemStatus: {
           pools: [
             {
               id: 'main',
               path: '/rec',
               priority: 0,
-              minFreeBytes: 10 * gb,
+              minFreeBytes: saved.minFree,
               freeBytes: 100 * gb,
               totalBytes: 1000 * gb,
             },
@@ -46,7 +54,7 @@ function serve() {
     };
   });
 
-  return { environment, sent };
+  return { environment, sent, saved };
 }
 
 describe('保存先プールの空き容量の閾値 (#1740)', () => {
@@ -71,7 +79,7 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
     await act(async () => fireEvent.blur(minFree));
 
     expect(sent).toEqual([]);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'やめる' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })));
     expect(screen.getByRole('textbox', { name: /容量の閾値/ })).toHaveProperty('value', '10');
 
     fireEvent.change(screen.getByRole('textbox', { name: /容量の閾値/ }), {
@@ -83,15 +91,52 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
 
     expect(sent).toEqual([{ minFreeBytes: 200 * gb }]);
   });
+
+  // ask は、今の空き容量を超える閾値を入れ、確認を出す。
+  const ask = async () => {
+    const minFree = await screen.findByRole('textbox', { name: /容量の閾値/ });
+    fireEvent.change(minFree, { target: { value: '200' } });
+    await act(async () => fireEvent.keyDown(minFree, { key: 'Enter' }));
+    expect(screen.getByRole('button', { name: '保存する' })).toBeTruthy();
+
+    return minFree;
+  };
+
+  test('書き換えずに欄を離れても、確認は残る', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await ask();
+
+    await act(async () => fireEvent.blur(minFree));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '保存する' })));
+
+    expect(sent).toEqual([{ minFreeBytes: 200 * gb }]);
+  });
+
+  test('確認の間にほかの管理者が閾値を変えたら、確認を取り下げ、変わった値を出す', async () => {
+    const { environment, sent, saved } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await ask();
+
+    saved.minFree = 20 * gb;
+    await act(async () => {
+      await fetchQuery(environment, storageQueryNode, {}).toPromise();
+    });
+
+    expect(minFree).toHaveProperty('value', '20');
+    await waitFor(() => expect(screen.queryByRole('button', { name: '保存する' })).toBeNull());
+    expect(sent).toEqual([]);
+  });
 });
 
-describe('「読み直す」の途中と失敗 (#2555)', () => {
+describe('「再読み込み」の途中と失敗 (#2555)', () => {
   test('読み直している間はボタンを読み込み中にし、失敗したら前の値を残して失敗を示し、もう一度押せば読み直す', async () => {
     // 1 回目は空き容量 100 GB、2 回目 (読み直し) は止めておいて失敗させ、3 回目は 200 GB を返す。
     let calls = 0;
     let failSecond: (error: Error) => void = () => undefined;
     const pool = (freeBytes: number) => ({
       data: {
+        systemSettings: { captureMinFreeBytes: gb },
         systemStatus: {
           pools: [
             {
@@ -121,7 +166,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     });
     await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
     expect(await screen.findByText(new RegExp(formatBytes(100 * gb)))).toBeTruthy();
-    const button = screen.getByRole('button', { name: '読み直す' });
+    const button = screen.getByRole('button', { name: '再読み込み' });
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-busy')).toBe('true');
@@ -158,6 +203,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
   }
   const pools = (freeBytes: number) => ({
     data: {
+      systemSettings: { captureMinFreeBytes: gb },
       systemStatus: {
         pools: [
           {
@@ -180,7 +226,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     );
     await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
     await screen.findByText(new RegExp(formatBytes(100 * gb)));
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect(await screen.findByText(failedText)).toBeTruthy();
 
     // データの変更の通知などで、画面のクエリが読み直されたことにする。
@@ -188,5 +234,22 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
 
     expect(await screen.findByText(new RegExp(formatBytes(300 * gb)))).toBeTruthy();
     expect(screen.queryByText(failedText)).toBeNull();
+  });
+});
+
+describe('キャプチャを残さなくする空き容量 (#2826)', () => {
+  test('GB で入力し、バイトで保存する', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await screen.findByRole('textbox', {
+      name: /キャプチャを残さなくする空き容量/,
+    });
+    expect(minFree).toHaveProperty('value', '1');
+    fireEvent.change(minFree, { target: { value: '5' } });
+
+    await act(async () => fireEvent.blur(minFree));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([{ captureMinFreeBytes: 5 * gb }]);
   });
 });

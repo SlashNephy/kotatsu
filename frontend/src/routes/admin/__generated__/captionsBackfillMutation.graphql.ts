@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<d3a099f59a34884c9398c9fa2b7dcde0>>
+ * @generated SignedSource<<d14a64f25dde41c42ce713ba1f9b21ef>>
+ * @relayHash fabca470a3ce0765e1f919dce9b2dca0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 9ff5d048e3bf6c9452487bd449635b1a5cbae0223ab549b1d0630efe34dd344f
 
 import { ConcreteRequest } from 'relay-runtime';
 export type captionsBackfillMutation$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "fabca470a3ce0765e1f919dce9b2dca0",
-    "id": null,
+    "id": "9ff5d048e3bf6c9452487bd449635b1a5cbae0223ab549b1d0630efe34dd344f",
     "metadata": {},
     "name": "captionsBackfillMutation",
     "operationKind": "mutation",
-    "text": "mutation captionsBackfillMutation {\n  extractARIBCaptions\n}\n"
+    "text": null
   }
 };
 })();

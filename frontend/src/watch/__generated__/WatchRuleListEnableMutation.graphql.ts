@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<653ba966d5206f95e2d0caf8f3ec3250>>
+ * @generated SignedSource<<ecf6ac99825d70dd87cc02243d12d187>>
+ * @relayHash 7a6360dffbe6f9d4323a98db2e47a9bb
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 8b63ee144f96219037b22ef87661bec524739046ae0e9baabac02782d75609a0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchRuleListEnableMutation$variables = {
@@ -96,12 +99,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "7a6360dffbe6f9d4323a98db2e47a9bb",
-    "id": null,
+    "id": "8b63ee144f96219037b22ef87661bec524739046ae0e9baabac02782d75609a0",
     "metadata": {},
     "name": "WatchRuleListEnableMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchRuleListEnableMutation(\n  $id: ID!\n  $enabled: Boolean!\n) {\n  setWatchRuleEnabled(id: $id, enabled: $enabled) {\n    id\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

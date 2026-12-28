@@ -147,7 +147,7 @@ func assertLiveTimeline(t *testing.T, data []byte) {
 	}
 }
 
-// TestTimeshiftRecorderSplicesWhenPriorityChanges は、neko が割り振りの優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、
+// TestTimeshiftRecorderSplicesWhenPriorityChanges は、neko が担当の優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、
 // バッファに穴を開けずにつなぎ替えることを確認する (設計書 5.7、#2664)。チャンクを閉じず、前のストリームは閉じる。
 func TestTimeshiftRecorderSplicesWhenPriorityChanges(t *testing.T) {
 	t.Parallel()
@@ -236,6 +236,45 @@ func TestTimeshiftRecorderReopensWhenSpliceFails(t *testing.T) {
 	assert.NotNil(t, chunks(t, e)[0].endedAt)
 }
 
+// priorityObserver は、ストリームの優先度を開き直さずに変えたら、変えた後の優先度を applied に残す StreamOpener。
+type priorityObserver struct {
+	recording.StreamOpener
+
+	applied atomic.Pointer[int]
+}
+
+var _ recording.StreamOpener = new(priorityObserver)
+
+func (o *priorityObserver) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	stream, err := o.StreamOpener.OpenServiceStream(ctx, serviceID, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return &observedStream{ReadCloser: stream, observer: o}, nil
+}
+
+type observedStream struct {
+	io.ReadCloser
+
+	observer *priorityObserver
+}
+
+var _ tunerserver.StreamPrioritizer = new(observedStream)
+
+func (s *observedStream) SetPriority(ctx context.Context, priority int) error {
+	prioritizer, ok := s.ReadCloser.(tunerserver.StreamPrioritizer)
+	if !ok {
+		return tunerserver.ErrPriorityChangeUnsupported
+	}
+	if err := prioritizer.SetPriority(ctx, priority); err != nil {
+		return err
+	}
+	s.observer.applied.Store(&priority)
+
+	return nil
+}
+
 // TestTimeshiftRecorderSharesStreamWithRecording は、mikan と同じく、ストリームを分け合う仕組み (streamshare) を通して録るとき、
 // 同じサービスの録画が加わって去り、その間にタイムシフトの優先度が変わっても、チャンクに途切れも重なりもなく録れることを確認する
 // (設計書 5.7、#2664)。上流は、録画が加われば録画の優先度で、録画が去れば、そのときのタイムシフトの優先度で開き直す。
@@ -246,7 +285,8 @@ func TestTimeshiftRecorderSharesStreamWithRecording(t *testing.T) {
 	e := newRecorderEnv(t)
 	tuner := &liveTuner{diverge: false, mu: sync.Mutex{}, streams: []*liveStream{}, opts: []tunerserver.StreamOptions{}}
 	shared := e.shared(tuner)
-	_, done := session(t, e.newRecorder(shared), e.assignWithPriority(t, false, timeshift.Priority))
+	observer := &priorityObserver{StreamOpener: shared, applied: atomic.Pointer[int]{}}
+	_, done := session(t, e.newRecorder(observer), e.assignWithPriority(t, false, timeshift.Priority))
 	require.Eventually(t, func() bool { return len(tuner.openOptions()) == 1 }, waitTimeout, time.Millisecond)
 	sent := uint32(0)
 	// 放送は流れ続けるので、cond が満たされるまで流す。
@@ -259,6 +299,7 @@ func TestTimeshiftRecorderSharesStreamWithRecording(t *testing.T) {
 		}, waitTimeout, time.Millisecond, msg)
 	}
 	broadcastUntil(func() bool { return sent >= 100 }, "")
+	broadcastUntil(func() bool { return len(chunks(t, e)) == 1 }, "the chunk was not recorded")
 
 	recordingCtx, stopRecording := context.WithCancel(t.Context())
 	t.Cleanup(stopRecording)
@@ -273,6 +314,12 @@ func TestTimeshiftRecorderSharesStreamWithRecording(t *testing.T) {
 	broadcastUntil(func() bool { return tuner.stream(0).closed.Load() }, "the stream with the timeshift priority was not closed")
 
 	e.setPriority(t, timeshift.WatchPriority)
+	// 優先度の変更は、担当の行を DB から読み直してから伝わる。伝わる前に録画が去ると、上流は前の優先度で開き直す。
+	broadcastUntil(func() bool {
+		applied := observer.applied.Load()
+
+		return applied != nil && *applied == int(timeshift.WatchPriority)
+	}, "the timeshift did not apply the new priority")
 	broadcastUntil(func() bool { return sent >= 2000 }, "")
 	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: int(timeshift.Priority)}, {Decode: true, Priority: 2}},
 		tuner.openOptions(), "reopened the shared stream while the recording had the higher priority")
@@ -358,7 +405,7 @@ func (c *inPlaceClient) changed() []string {
 	return append([]string{}, c.changes...)
 }
 
-// TestTimeshiftRecorderChangesPriorityInPlace は、チューナーサーバーが開いているストリームの優先度を変えられれば、neko が割り振りの
+// TestTimeshiftRecorderChangesPriorityInPlace は、チューナーサーバーが開いているストリームの優先度を変えられれば、neko が担当の
 // 優先度を変えたときに、ストリームを開き直さずに、その優先度を変えることを確認する (設計書 5.7、#2753)。チャンクを閉じず、録った TS は
 // 途切れも重なりもない。
 func TestTimeshiftRecorderChangesPriorityInPlace(t *testing.T) {

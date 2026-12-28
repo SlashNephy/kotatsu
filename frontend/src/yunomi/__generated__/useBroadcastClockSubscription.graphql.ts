@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<d4970ae2932ebba8fe62564c39c4e476>>
+ * @generated SignedSource<<b163fb998ec48276ce70ac52ed1564af>>
+ * @relayHash 3dddafe3255381789b9c4bab77c55e98
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID a19a8d02e534a15760b5935e2e4bbeda8112afbdc189c4b3f5a6c84b03614545
 
 import { ConcreteRequest } from 'relay-runtime';
 export type LiveStreamSessionInput = {
@@ -117,12 +120,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "3dddafe3255381789b9c4bab77c55e98",
-    "id": null,
+    "id": "a19a8d02e534a15760b5935e2e4bbeda8112afbdc189c4b3f5a6c84b03614545",
     "metadata": {},
     "name": "useBroadcastClockSubscription",
     "operationKind": "subscription",
-    "text": "subscription useBroadcastClockSubscription(\n  $service: ID!\n  $session: LiveStreamSessionInput\n) {\n  liveStreamRates(service: $service, session: $session) {\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
+    "text": null
   }
 };
 })();

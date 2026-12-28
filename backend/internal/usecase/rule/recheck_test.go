@@ -12,7 +12,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 )
 
-// TestEngineKeepsReservationsStoppedAsRecordedEpisodes は、録り始めに同じ回を録画済みと分かって録画をやめ、Kotatsu が無効にしたルール予約を、
+// TestEngineKeepsReservationsStoppedAsRecordedEpisodes は、録り始めに同じエピソードを録画済みと分かって録画をやめ、Kotatsu が無効にしたルール予約を、
 // ルールの照合が有効に戻したり、消して作り直したりしないことを確認する (#1500)。録画をやめるのは開始マージンの間か、放送が始まった後である。
 // 照合は、無効の予約をルールがある間は残すので、録り始めたことを残すカラムを別に足さなくても、もう一度は録り始めない。
 func TestEngineKeepsReservationsStoppedAsRecordedEpisodes(t *testing.T) {
@@ -35,7 +35,7 @@ func TestEngineKeepsReservationsStoppedAsRecordedEpisodes(t *testing.T) {
 			f.run(t)
 			require.Equal(t, map[int64]bool{300: true}, f.reservedEpisodes(t))
 
-			// 地上波の放送の録り始めに、別の局で先に録った同じ回があると分かり、録画をやめた。
+			// 地上波の放送の録り始めに、別の局で先に録った同じエピソードがあると分かり、録画をやめた。
 			start := testNow().Add(-24 * time.Hour)
 			const recordedName = "灯台の地図 #3"
 			_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at)

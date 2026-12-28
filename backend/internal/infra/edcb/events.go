@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // minResponseTimeout は、EpgTimerSrv が保留した問い合わせを、応答せずに閉じるまでの時間の下限。
@@ -30,7 +31,7 @@ func (s *TunerServer) OpenEvents(ctx context.Context) (tunerserver.EventStream, 
 	stream := &eventStream{
 		events: make(chan *tunerserver.Event), err: make(chan error, 1), cancel: cancel, done: make(chan struct{}),
 	}
-	go stream.wait(ctx, s.client, current.Count)
+	go stream.wait(ctx, s.client, s.clock, current.Count)
 
 	return stream, nil
 }
@@ -67,15 +68,15 @@ func (e *eventStream) Close() error {
 	return nil
 }
 
-func (e *eventStream) wait(ctx context.Context, client *Client, count uint32) {
+func (e *eventStream) wait(ctx context.Context, client *Client, clk clock.Clock, count uint32) {
 	defer close(e.done)
 	for {
-		started := time.Now()
+		waited := clk.StartStopwatch()
 		notification, err := client.WaitNotification(ctx, count)
 		if errors.Is(err, io.EOF) && ctx.Err() == nil {
 			// EpgTimerSrv は、保留した問い合わせを、応答の上限の時間 (ResponseTimeout) が過ぎると、応答せずに閉じる
 			// (EDCB の Common/TCPServer.cpp)。通知がなかっただけなので、同じ巡回カウンタで待ち直す。
-			if time.Since(started) >= minResponseTimeout {
+			if waited.Elapsed() >= minResponseTimeout {
 				continue
 			}
 			// それより早く閉じたなら、応答の上限の時間ではない。待ち直すと、すぐに閉じる相手に、

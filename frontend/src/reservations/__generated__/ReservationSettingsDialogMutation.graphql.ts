@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<f0138471f2904c6b016caae673af2cea>>
+ * @generated SignedSource<<02b4f9413a066627d3d2880fcd2b3afc>>
+ * @relayHash fdece61bbdc4eead6d82ec5337829eca
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 98b3ac3ba7c468d9b7aa01eea075185cbc49d6f75a4d4fdad9f69f35b5e5c0bf
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
@@ -252,12 +255,11 @@ return {
     "selections": (v3/*:: as any*/)
   },
   "params": {
-    "cacheID": "fdece61bbdc4eead6d82ec5337829eca",
-    "id": null,
+    "id": "98b3ac3ba7c468d9b7aa01eea075185cbc49d6f75a4d4fdad9f69f35b5e5c0bf",
     "metadata": {},
     "name": "ReservationSettingsDialogMutation",
     "operationKind": "mutation",
-    "text": "mutation ReservationSettingsDialogMutation(\n  $id: ID!\n  $settings: RecordingSettingsOverridesInput!\n  $followEventRelay: Boolean\n) {\n  updateReservation(id: $id, input: {settings: $settings, followEventRelay: $followEventRelay}) {\n    id\n    followEventRelay\n    settings {\n      poolId\n      fileNameTemplate\n      startMarginSeconds\n      endMarginSeconds\n      priority\n      joinSegments\n      detectCm\n      generateCaptions\n      transcodePreset\n      transcodeFrameRate\n      cmDetector\n    }\n    assignment {\n      state\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

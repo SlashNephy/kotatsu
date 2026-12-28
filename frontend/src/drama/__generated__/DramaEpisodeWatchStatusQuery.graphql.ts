@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<6e152ddade360f4ec5bef87b0e1034b3>>
+ * @generated SignedSource<<5b21da7d5ca49eeb0a31d13c2e4f6085>>
+ * @relayHash a77e57a5f22815abf04b2cbe453e263a
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 34052565496df9b27cfc3181a71bc03b0e04fb0ba446f30720e66529b9217864
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaWatchStatus = "COMPLETED" | "WANNA_WATCH" | "WATCHING" | "%future added value";
@@ -61,12 +64,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a77e57a5f22815abf04b2cbe453e263a",
-    "id": null,
+    "id": "34052565496df9b27cfc3181a71bc03b0e04fb0ba446f30720e66529b9217864",
     "metadata": {},
     "name": "DramaEpisodeWatchStatusQuery",
     "operationKind": "query",
-    "text": "query DramaEpisodeWatchStatusQuery(\n  $seriesId: Int!\n) {\n  dramaWatchStatus(seriesId: $seriesId)\n}\n"
+    "text": null
   }
 };
 })();

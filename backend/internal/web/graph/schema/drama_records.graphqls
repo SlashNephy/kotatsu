@@ -65,7 +65,7 @@ type DramaRecordSettings {
   "管理者が、TMDB との連携を有効にしているかどうか (設計書 3.9)。無効なら、画面に設定を出さない。"
   enabled: Boolean!
   """
-  番組の長さのうち、何 % を実際に再生したら、見たドラマの話にするか (1〜100)。見た話は、連携した Simkl にも記録する。
+  番組の長さのうち、何 % を実際に再生したら、見たドラマのエピソードにするか (1〜100)。見たエピソードは、連携した Simkl にも記録する。
   見たアニメを記録する割合とは別に持つ。
   """
   thresholdPercent: Int!
@@ -82,7 +82,7 @@ input DramaRecordSettingsInput {
 extend type Query {
   "ドラマの記録先ごとに、管理者が登録したアプリを返す (#1649)。管理者だけが使える。"
   dramaRecordApps: [DramaRecordApp!]!
-  "ログイン中のユーザーの、見たドラマの記録先との連携を返す (#1649)。視聴者も使える。"
+  "ログイン中のユーザーの、見たドラマの記録先との連携を返す (#1649)。視聴者ロールのユーザーも使える。"
   dramaRecordSettings: DramaRecordSettings!
 }
 
@@ -107,6 +107,6 @@ extend type Mutation {
   取り込み終えて見ている作品が変わったら、dataChanged の DRAMA_WATCHLIST で通知する。
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
-  "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者も使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
+  "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
   updateDramaRecordSettings(input: DramaRecordSettingsInput!): DramaRecordSettings!
 }

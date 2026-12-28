@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<480245d201a13e2f2784f58ecdef986c>>
+ * @generated SignedSource<<b1d77b52b3d490bdcbddfd7b8931f4d4>>
+ * @relayHash d903c9ee40fb6b8309d6cce7efb20e1c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID c0c51d559dce5d798114825e0b54a23e4ddf8b7ac94a70d290e707c5b6a3f7c4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type LibraryArtifactsClearMutation$variables = Record<PropertyKey, never>;
@@ -66,12 +69,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "d903c9ee40fb6b8309d6cce7efb20e1c",
-    "id": null,
+    "id": "c0c51d559dce5d798114825e0b54a23e4ddf8b7ac94a70d290e707c5b6a3f7c4",
     "metadata": {},
     "name": "LibraryArtifactsClearMutation",
     "operationKind": "mutation",
-    "text": "mutation LibraryArtifactsClearMutation {\n  clearLibraryArtifacts {\n    size\n    files\n  }\n}\n"
+    "text": null
   }
 };
 })();

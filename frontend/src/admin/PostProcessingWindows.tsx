@@ -2,6 +2,8 @@ import { Group, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { SubTitle } from '../futon';
+
 // PostProcessingKind は、時間帯を決められる後処理の種類 (#2613)。
 export type PostProcessingKind = 'TRANSCODE' | 'CM_DETECT' | 'AUTO_CAPTIONS';
 
@@ -43,9 +45,7 @@ export function PostProcessingWindows({ windows, onSave }: Props) {
   return (
     <Stack gap="xs">
       <div>
-        <Text size="sm" fw={500}>
-          {t('admin.settings.postProcessingWindow.title')}
-        </Text>
+        <SubTitle>{t('admin.settings.postProcessingWindow.title')}</SubTitle>
         <Text size="xs" c="dimmed">
           {t('admin.settings.postProcessingWindow.help')}
         </Text>
@@ -68,7 +68,7 @@ export function PostProcessingWindows({ windows, onSave }: Props) {
 }
 
 // WindowRow は、1 つの種類の時間帯。切り替えで決めるかを選び、決めるなら始まりと終わりの時刻を入れる。
-// 時刻は、2 つの欄の外へ移ったときに、始まりと終わりがそろっていて同じでなければ保存する。
+// 時刻は、2 つの欄の外へ移ったときに、始まりと終わりが同じでなければ保存する。空にした欄は、保存してある時刻に戻す。
 function WindowRow({
   kind,
   window,
@@ -84,19 +84,21 @@ function WindowRow({
   const [end, setEnd] = useState(window?.end ?? '');
   const same = start !== '' && start === end;
   const saveTimes = () => {
-    if (window === null || start === '' || end === '' || same) {
+    if (window === null) {
       return;
     }
-    if (start !== window.start || end !== window.end) {
-      void onSave({ kind, start, end });
+    const next = { start: start || window.start, end: end || window.end };
+    setStart(next.start);
+    setEnd(next.end);
+    if (next.start !== next.end && (next.start !== window.start || next.end !== window.end)) {
+      void onSave({ kind, ...next });
     }
   };
 
   return (
-    <Group gap="sm" align="flex-start" wrap="wrap">
+    <Group gap="sm" align="flex-start" justify="space-between" wrap="wrap">
       <Switch
         size="sm"
-        w={360}
         label={t('admin.settings.postProcessingWindow.enable', { kind: label })}
         checked={window !== null}
         onChange={(event) =>

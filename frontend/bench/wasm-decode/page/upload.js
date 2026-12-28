@@ -35,27 +35,24 @@ export const createUploader = (mode) => {
 
   return {
     info,
-    upload(M, dec) {
-      const width = M._frame_width(dec);
-      const height = M._frame_height(dec);
+    upload({ width, height, heap, planes: source }) {
       if (size !== `${width}x${height}`) {
         size = `${width}x${height}`;
         allocate(width, height);
       }
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       planes.forEach((plane, i) => {
-        const pointer = M._frame_data(dec, i);
-        const stride = M._frame_linesize(dec, i);
+        const { pointer, stride } = source[i];
         gl.pixelStorei(gl.UNPACK_ROW_LENGTH, stride);
         gl.bindTexture(gl.TEXTURE_2D, plane.texture);
         const bytes = stride * (plane.height - 1) + plane.width;
         const args = [gl.TEXTURE_2D, 0, 0, 0, plane.width, plane.height, gl.RED, gl.UNSIGNED_BYTE];
         if (mode === 'offset') {
-          gl.texSubImage2D(...args, M.HEAPU8, pointer);
+          gl.texSubImage2D(...args, heap, pointer);
         } else if (mode === 'subarray') {
-          gl.texSubImage2D(...args, M.HEAPU8.subarray(pointer, pointer + bytes));
+          gl.texSubImage2D(...args, heap.subarray(pointer, pointer + bytes));
         } else {
-          gl.texSubImage2D(...args, M.HEAPU8.slice(pointer, pointer + bytes));
+          gl.texSubImage2D(...args, heap.slice(pointer, pointer + bytes));
         }
       });
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);

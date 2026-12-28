@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<38696ef8813150e87b140497f89bb485>>
+ * @generated SignedSource<<12bcf1c1a00700b486561724674193df>>
+ * @relayHash eafef41a2fb2f74740d636029f7d26a3
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 75f73ca6a822cbb98049fd1e7131b2f40cc8f33b0d2b4727697c2acf7272abea
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CaptionModelKind = "VAD" | "WHISPER" | "%future added value";
@@ -83,12 +86,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "eafef41a2fb2f74740d636029f7d26a3",
-    "id": null,
+    "id": "75f73ca6a822cbb98049fd1e7131b2f40cc8f33b0d2b4727697c2acf7272abea",
     "metadata": {},
     "name": "CaptionModelsDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation CaptionModelsDeleteMutation(\n  $kind: CaptionModelKind!\n) {\n  deleteCaptionModel(kind: $kind) {\n    kind\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -26,7 +27,7 @@ const (
 	simklAPIURL = "https://api.simkl.com"
 	// simklAppName は、Simkl がすべての問い合わせに求める app-name。
 	simklAppName = "kotatsu"
-	// simklScope は、求める権限。見た話を記録するので、書き込みの権限 (media:write) が要る。
+	// simklScope は、求める権限。見たエピソードを記録するので、書き込みの権限 (media:write) が要る。
 	simklScope = "media:read media:write"
 	// simklWriteScope は、書き込みの権限。トークンの応答の scope に、これがあることを確認する。
 	simklWriteScope = "media:write"
@@ -34,9 +35,10 @@ const (
 	paramClientID = "client_id"
 )
 
-// Simkl は、Simkl への記録先 (#1649)。Simkl の AUTH V2 (OAuth 2.0 と PKCE) で連携し、見た話は /sync/history に送る。
+// Simkl は、Simkl への記録先 (#1649)。Simkl の AUTH V2 (OAuth 2.0 と PKCE) で連携し、見たエピソードは /sync/history に送る。
 type Simkl struct {
 	client *http.Client
+	clock  clock.Clock
 	webURL string
 	apiURL string
 }
@@ -44,14 +46,14 @@ type Simkl struct {
 var _ Destination = new(Simkl)
 
 // NewSimkl は Simkl を返す。baseURL が空でなければ、画面と API のすべての問い合わせをそのオリジンへ向ける (検証用)。
-func NewSimkl(client *http.Client, baseURL string) *Simkl {
+func NewSimkl(client *http.Client, clk clock.Clock, baseURL string) *Simkl {
 	if baseURL != "" {
 		base := strings.TrimRight(baseURL, "/")
 
-		return &Simkl{client: client, webURL: base, apiURL: base}
+		return &Simkl{client: client, clock: clk, webURL: base, apiURL: base}
 	}
 
-	return &Simkl{client: client, webURL: simklWebURL, apiURL: simklAPIURL}
+	return &Simkl{client: client, clock: clk, webURL: simklWebURL, apiURL: simklAPIURL}
 }
 
 func (s *Simkl) Name() string { return DestinationSimkl }
@@ -136,7 +138,7 @@ func (s *Simkl) Revoke(ctx context.Context, app *App, token string) error {
 	return nil
 }
 
-// historyEpisode と historySeason は、/sync/history に送る話とシーズン。
+// historyEpisode と historySeason は、/sync/history に送るエピソードとシーズン。
 type historyEpisode struct {
 	Number    int32  `json:"number"`
 	WatchedAt string `json:"watched_at"`
@@ -206,7 +208,7 @@ func (s *Simkl) RecordEpisodes(ctx context.Context, app *App, accessToken string
 			recorded.NotFound = append(recorded.NotFound, EpisodeKey{Season: *missing.Season, Number: *number})
 		}
 	}
-	// 話が見つからなかったと示したのに、どの話かを読めなければ、送ったすべての話を見つからなかったものとする。
+	// エピソードが見つからなかったと示したのに、どのエピソードかを読めなければ、送ったすべてのエピソードを見つからなかったものとする。
 	if len(decoded.NotFound.Episodes) > 0 && len(recorded.NotFound) == 0 {
 		for _, episode := range episodes {
 			recorded.NotFound = append(recorded.NotFound, EpisodeKey{Season: episode.Season, Number: episode.Number})
@@ -330,7 +332,7 @@ func (s *Simkl) token(ctx context.Context, app *App, form url.Values) (*Token, e
 	_ = json.Unmarshal(raw, &decoded)
 	switch {
 	case res.StatusCode == http.StatusTooManyRequests:
-		return nil, &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		return nil, &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), s.clock.Now())}
 	case res.StatusCode >= http.StatusInternalServerError:
 		return nil, fmt.Errorf("the token endpoint returned %d", res.StatusCode)
 	case res.StatusCode >= http.StatusBadRequest:
@@ -453,7 +455,7 @@ func (s *Simkl) call(ctx context.Context, app *App, accessToken, method, path st
 	case res.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("%w: %s returned 401", ErrUnauthorized, path)
 	case res.StatusCode == http.StatusTooManyRequests:
-		return &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		return &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), s.clock.Now())}
 	case res.StatusCode >= http.StatusInternalServerError:
 		return fmt.Errorf("%s returned %d", path, res.StatusCode)
 	case res.StatusCode >= http.StatusBadRequest:

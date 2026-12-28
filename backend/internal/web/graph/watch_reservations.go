@@ -15,7 +15,7 @@ import (
 )
 
 // setWatchReservation は、ログイン中のユーザーの、番組の視聴予約を付け外しする (設計書 4.8)。
-// 閲覧だけのユーザーも使える。同じユーザーのほかの端末に通知する。
+// 視聴者ロールのユーザーも使える。同じユーザーのほかの端末に通知する。
 func (r *Resolver) setWatchReservation(ctx context.Context, programID string, reserved bool) (*model.Program, error) {
 	principal, err := viewer(ctx)
 	if err != nil {

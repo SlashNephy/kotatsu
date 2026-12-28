@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<954220360d98744a817e98baf81e7557>>
+ * @generated SignedSource<<005449d80a2730f969dbcedee9333b4c>>
+ * @relayHash b16bac86c8d05e22b48ed96a97ab52c0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID d27fa9ffba652c929fd2a34e1a53aa98c551689313c09fdebae4ffc4b4dcf56e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type ServiceIdRecordingsQuery$variables = Record<PropertyKey, never>;
@@ -191,12 +194,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "b16bac86c8d05e22b48ed96a97ab52c0",
-    "id": null,
+    "id": "d27fa9ffba652c929fd2a34e1a53aa98c551689313c09fdebae4ffc4b4dcf56e",
     "metadata": {},
     "name": "ServiceIdRecordingsQuery",
     "operationKind": "query",
-    "text": "query ServiceIdRecordingsQuery {\n  recordings(first: 20, filter: {states: [RECORDING]}) {\n    edges {\n      node {\n        name\n        recordedFrom\n        service {\n          name\n          logoUrl\n          id\n        }\n        id\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

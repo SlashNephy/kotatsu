@@ -56,6 +56,14 @@ FROM google_drive_folders AS old
 WHERE f.folder_id = @folder_id AND old.folder_id = f.folder_id
 RETURNING old.library_name;
 
+-- name: RenameLibraryCaptures :exec
+-- ライブラリのファイルで撮ったキャプチャの、ライブラリの名前を変える。撮った場面を開き直すのに使うため (#2931)。
+UPDATE captures SET library_name = @library_name::text WHERE library_name = @previous_name::text;
+
+-- name: RenameLibraryWatchProgress :exec
+-- ライブラリのファイルの再生位置の、ライブラリの名前を変える。続きから見るで、ファイルを開き直すのに使うため (#2297)。
+UPDATE library_watch_progress SET library = @library_name::text WHERE library = @previous_name::text;
+
 -- name: GetGoogleDriveFolderByLibrary :one
 SELECT * FROM google_drive_folders WHERE library_name = @library_name;
 

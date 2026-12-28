@@ -142,7 +142,7 @@ func TestSetWatchReservationRejects(t *testing.T) {
 	}
 }
 
-// TestWatchReservationsForViewers は、閲覧だけのユーザーも、視聴予約を使えることを確認する。録画の予約と違い、チューナーを使わないため。
+// TestWatchReservationsForViewers は、視聴者ロールのユーザーも、視聴予約を使えることを確認する。録画予約と違い、チューナーを使わないため。
 func TestWatchReservationsForViewers(t *testing.T) {
 	t.Parallel()
 

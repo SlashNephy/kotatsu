@@ -9,7 +9,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 )
 
-// aired は、base から hours 時間後に始まる、番組名 name の回を返す。
+// aired は、base から hours 時間後に始まる、番組名 name のエピソードを返す。
 func aired(name string, hours int) *episode.Aired {
 	return &episode.Aired{
 		Episode: episode.Parse(&episode.Source{Name: name}),
@@ -17,7 +17,7 @@ func aired(name string, hours int) *episode.Aired {
 	}
 }
 
-// TestLaterEpisode は、前の回を録らない (#1499) ときに、放送より前に始まり、シリーズ名が完全に一致し、話数が大きい相手の
+// TestLaterEpisode は、前のエピソードを録らない (#1499) ときに、放送より前に始まり、シリーズ名が完全に一致し、話数が大きい相手の
 // 一番大きい話数を返すことを確認する。
 func TestLaterEpisode(t *testing.T) {
 	t.Parallel()
@@ -75,6 +75,13 @@ func TestLaterEpisode(t *testing.T) {
 			target:    aired("ＫＯＴＡＴＳＵ探偵 ＃３", 2),
 			opponents: []*episode.Aired{aired("KOTATSU探偵 #4", -24)},
 			want:      4,
+		},
+		{
+			// 5 話以降も流すので、4 話を録画済みでも外さない。
+			name:      "複数のエピソードをまとめた放送は外さない",
+			target:    aired("こたつ探偵 #1~#12", 2),
+			opponents: []*episode.Aired{aired("こたつ探偵 #4", -24)},
+			want:      0,
 		},
 		{
 			name:      "話数の読めない放送は外さない",

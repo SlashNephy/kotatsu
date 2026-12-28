@@ -1,6 +1,7 @@
 package filelib_test
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/fileimport"
 	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
@@ -148,14 +150,14 @@ func TestSourceIndexesOnOpen(t *testing.T) {
 	require.NotEmpty(t, file.Index.Entries)
 	require.NotNil(t, file.Index.Video)
 	assert.Equal(t, "mpeg2", file.Index.Video.Codec)
-	// 放送の情報は、録画の取り込みと同じく、TS の中の SDT、EIT[p/f]、TOT から読む。
+	// 放送の情報は、録画のインポートと同じく、TS の中の SDT、EIT[p/f]、TOT から読む。TOT は、最初の I フレームの約 2 秒後に届く。
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("JST", 9*3600))
 	require.NotNil(t, file.Index.Broadcast)
 	assert.Equal(t, new(uint16(0x7FE0)), file.Index.Broadcast.NetworkID)
 	assert.Equal(t, uint16(0x0400), file.Index.Broadcast.ServiceID)
 	assert.Equal(t, "こたつテスト１", file.Index.Broadcast.ServiceName)
 	require.NotNil(t, file.Index.Broadcast.RecordedFrom)
-	assert.True(t, file.Index.Broadcast.RecordedFrom.Equal(start))
+	assert.WithinDuration(t, start.Add(-1987*time.Millisecond), *file.Index.Broadcast.RecordedFrom, time.Millisecond)
 	require.NotNil(t, file.Index.Broadcast.Program)
 	assert.Equal(t, "テスト番組", file.Index.Broadcast.Program.Name)
 	require.NotNil(t, file.Index.Quality)
@@ -178,6 +180,26 @@ func TestSourceIndexesOnOpen(t *testing.T) {
 	}
 	rebuilt := waitComplete(t, source, ref)
 	assert.Equal(t, file.Index.Entries, rebuilt.Index.Entries)
+}
+
+// TestSourceBroadcast は、再生した区間の報告 (#2930) が、インデックスの記録から放送の情報だけを読むことを確認する。
+// 開く前のファイルと、ないライブラリは、放送の情報を返さない。
+func TestSourceBroadcast(t *testing.T) {
+	t.Parallel()
+
+	source, _ := newFixture(t)
+	ref := filelib.Ref{Library: testLibrary, Path: showTS}
+	_, err := source.Broadcast(t.Context(), ref)
+	require.ErrorIs(t, err, filelib.ErrNoBroadcast, "the broadcast is not known before the file is opened")
+	_, err = source.Broadcast(t.Context(), filelib.Ref{Library: "missing", Path: showTS})
+	require.ErrorIs(t, err, medialib.ErrNotFound)
+
+	file := waitComplete(t, source, ref)
+	broadcast, err := source.Broadcast(t.Context(), ref)
+	require.NoError(t, err)
+	assert.Equal(t, file.Index.Broadcast, broadcast)
+	_, err = source.Broadcast(t.Context(), filelib.Ref{Library: testLibrary, Path: "other.ts"})
+	require.ErrorIs(t, err, filelib.ErrNoBroadcast, "another file has no record")
 }
 
 func TestSourceOpenErrors(t *testing.T) {
@@ -215,6 +237,67 @@ func TestSourceBDAV(t *testing.T) {
 	defer f.Close()
 	_, err = filelib.ProbeVideo(f, file.Entry.Size)
 	require.ErrorIs(t, err, fileimport.ErrBDAV)
+}
+
+// withLeadingPictures は、data の最初の映像の PES の前に、I フレームでない HEVC のピクチャを、合わせて size バイトほど足す。
+// GOP の途中から始まるファイルを作るのに使う。
+func withLeadingPictures(t *testing.T, data []byte, size int) []byte {
+	t.Helper()
+
+	// 映像の PES の始まり (payload_unit_start_indicator と、stream_id の 0xE0) のパケットを探す。
+	at := -1
+	for i := 0; i < len(data); i += ts.PacketSize {
+		if packet := data[i : i+ts.PacketSize]; packet[1]&0x40 != 0 && bytes.Contains(packet, []byte{0, 0, 1, 0xE0}) {
+			at = i
+
+			break
+		}
+	}
+	require.GreaterOrEqual(t, at, 0)
+	first := data[at : at+ts.PacketSize]
+	count := size / ts.PacketSize
+	out := bytes.Clone(data[:at])
+	for i := range count {
+		packet := bytes.Repeat([]byte{0x5A}, ts.PacketSize)
+		// 足したパケットの最後から元のパケットまで、continuity_counter を続ける。
+		packet[0], packet[1], packet[2], packet[3] = 0x47, first[1]&0x1F, first[2], 0x10|byte((int(first[3])-count+i)&0x0F)
+		if i%300 == 0 {
+			packet[1] |= 0x40
+			// PES のヘッダーと、IRAP でないピクチャ (TRAIL_R) の NAL ユニットのヘッダー。
+			copy(packet[4:], []byte{0, 0, 1, 0xE0, 0, 0, 0x80, 0, 0, 0, 0, 0, 1, 0x02, 0x01})
+		}
+		out = append(out, packet...)
+	}
+
+	return append(out, data[at:]...)
+}
+
+// TestProbeVideoFromMiddleOfGOP は、GOP の途中から始まるファイルでも、映像の形式を読むことを確認する。
+// 読めないと、MPEG-2 でない映像を、ブラウザ内での変換に回してしまう (設計書 5.8)。
+func TestProbeVideoFromMiddleOfGOP(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "ts", "test-hevc-main10.ts"))
+	require.NoError(t, err)
+	tests := []struct {
+		name    string
+		leading int
+	}{
+		{name: "from the start of a GOP", leading: 0},
+		{name: "500 KB before the SPS", leading: 500_000},
+		{name: "1 MB before the SPS", leading: 1_000_000},
+		{name: "8 MB before the SPS", leading: 8_000_000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := withLeadingPictures(t, data, tt.leading)
+			got, err := filelib.ProbeVideo(bytes.NewReader(file), int64(len(file)))
+			require.NoError(t, err)
+			assert.Equal(t, &ts.VideoFormat{Codec: "hevc", Width: 320, Height: 180, Interlaced: false, FrameRate: 0}, got)
+		})
+	}
 }
 
 // TestSourceSkipsWritingFiles は、最後に書いてから 1 分たっていないファイルは、書いている途中とみなしてインデックスを作らず、

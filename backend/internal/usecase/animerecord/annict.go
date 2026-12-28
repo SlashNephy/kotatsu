@@ -12,6 +12,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 )
 
@@ -36,6 +37,7 @@ func annictScopes() []string {
 // Annict は、Annict への記録先。エピソードごとに記録する。
 type Annict struct {
 	client    *http.Client
+	clock     clock.Clock
 	endpoints *Endpoints
 	// webURL は、記録したページの URL のオリジン。
 	webURL string
@@ -44,7 +46,7 @@ type Annict struct {
 var _ Destination = new(Annict)
 
 // NewAnnict は Annict を返す。baseURL が空でなければ、すべての問い合わせをそのオリジンへ向ける (検証用)。
-func NewAnnict(client *http.Client, baseURL string) *Annict {
+func NewAnnict(client *http.Client, clk clock.Clock, baseURL string) *Annict {
 	endpoints := &Endpoints{
 		AuthURL: annictWebURL + "/oauth/authorize", TokenURL: annictAPIURL + "/oauth/token",
 		RevokeURL: annictAPIURL + "/oauth/revoke", GraphQLURL: annictAPIURL + "/graphql",
@@ -58,7 +60,7 @@ func NewAnnict(client *http.Client, baseURL string) *Annict {
 		webURL = base
 	}
 
-	return &Annict{client: client, endpoints: endpoints, webURL: webURL}
+	return &Annict{client: client, clock: clk, endpoints: endpoints, webURL: webURL}
 }
 
 func (a *Annict) Name() string { return DestinationAnnict }
@@ -77,7 +79,7 @@ func (a *Annict) AccountName(ctx context.Context, token string) (string, error) 
 			Username string `json:"username"`
 		} `json:"viewer"`
 	}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, `query { viewer { username } }`, map[string]any{}, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, `query { viewer { username } }`, map[string]any{}, &data); err != nil {
 		return "", err
 	}
 	if data.Viewer == nil {
@@ -139,7 +141,7 @@ type annictEpisode struct {
 	Title      *string `json:"title"`
 }
 
-// RecordEpisode は、話を Annict に記録する。エピソードのない作品 (映画など) は、作品を「見た」にする。
+// RecordEpisode は、エピソードを Annict に記録する。エピソードのない作品 (映画など) は、作品を「見た」にする。
 // エピソードは、ユーザーのトークンで引き、話数、話数の文字列 (第1話、#1)、サブタイトルの順で照合する。
 // 作品が複数あれば、エピソードが見つかった最初の作品に記録する。
 func (a *Annict) RecordEpisode(ctx context.Context, token string, workIDs []int32, episode *Episode, rules *StatusRules) (*Recorded, error) {
@@ -223,7 +225,7 @@ func (a *Annict) Wishlist(ctx context.Context, token, cursor string) (*WishlistP
 	if cursor != "" {
 		variables["after"] = cursor
 	}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	page := &WishlistPage{Entries: []*WishlistEntry{}, Next: ""}
@@ -266,7 +268,7 @@ type annictWishlistWork struct {
 	} `json:"image"`
 }
 
-// annictNextEpisode は、ライブラリーの作品の、次に見る話。
+// annictNextEpisode は、ライブラリーの作品の、次に見るエピソード。
 type annictNextEpisode struct {
 	ID         string  `json:"id"`
 	Number     *int32  `json:"number"`
@@ -275,7 +277,7 @@ type annictNextEpisode struct {
 }
 
 // annictWishlistEntry は、Annict のライブラリーの作品を、見たいリストの作品にする。
-// Annict は見終えた話数を持たないので、次に見る話の話数の 1 つ前を見終えた話数とする。
+// Annict は見終えた話数を持たないので、次に見るエピソードの話数の 1 つ前を見終えた話数とする。
 func annictWishlistEntry(work *annictWishlistWork, status string, next *annictNextEpisode) *WishlistEntry {
 	entry := &WishlistEntry{
 		WorkID: work.AnnictID, Status: status, Title: work.Title, NextEpisode: nil, Progress: nil,
@@ -386,7 +388,7 @@ func (a *Annict) FollowingViewings(ctx context.Context, token string, workIDs []
 		startAt = cursor
 	}
 	variables := map[string]any{"workIds": workIDs, "cursor": startAt}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	page := &FollowingPage{Viewings: []*FollowingViewing{}, Next: ""}
@@ -429,7 +431,7 @@ func (a *Annict) works(ctx context.Context, token string, ids []int32) ([]*annic
 		} `json:"searchWorks"`
 	}
 	const query = `query ($ids: [Int!]) { searchWorks(annictIds: $ids) { nodes { id annictId noEpisodes viewerStatusState } } }`
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, map[string]any{"ids": ids}, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{"ids": ids}, &data); err != nil {
 		return nil, err
 	}
 	byID := map[int32]*annictWork{}
@@ -473,7 +475,7 @@ func (a *Annict) episodes(ctx context.Context, token string, workID int32) ([]*a
 			} `json:"searchWorks"`
 		}
 		variables := map[string]any{"ids": []int32{workID}, "first": annictEpisodesPage, "after": after}
-		if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+		if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 			return nil, err
 		}
 		if data.SearchWorks == nil || len(data.SearchWorks.Nodes) == 0 || data.SearchWorks.Nodes[0] == nil || data.SearchWorks.Nodes[0].Episodes == nil {
@@ -494,7 +496,7 @@ func (a *Annict) episodes(ctx context.Context, token string, workID int32) ([]*a
 	return episodes, nil
 }
 
-// findAnnictEpisode は、Annict のエピソードから、話 episode に当たるものを探す。なければ nil を返す。
+// findAnnictEpisode は、Annict のエピソードから、記録するエピソード episode に当たるものを探す。なければ nil を返す。
 // 話数、話数の文字列 (第1話、#1。Annict には、まれに number だけがないデータがある)、サブタイトルの順に照合する。
 func findAnnictEpisode(episodes []*annictEpisode, episode *Episode) *annictEpisode {
 	if episode.Number != nil {
@@ -551,7 +553,7 @@ func (a *Annict) createRecord(ctx context.Context, token, episodeID string) erro
 		} `json:"createRecord"`
 	}
 	const query = `mutation ($episodeId: ID!) { createRecord(input: {episodeId: $episodeId}) { record { id } } }`
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, map[string]any{"episodeId": episodeID}, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{"episodeId": episodeID}, &data); err != nil {
 		return err
 	}
 	if data.CreateRecord == nil || data.CreateRecord.Record == nil {
@@ -571,5 +573,5 @@ func (a *Annict) updateStatus(ctx context.Context, token, workID, state string) 
 	}
 	const query = `mutation ($workId: ID!, $state: StatusState!) { updateStatus(input: {workId: $workId, state: $state}) { work { id } } }`
 
-	return postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, map[string]any{"workId": workID, "state": state}, &data)
+	return postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{"workId": workID, "state": state}, &data)
 }

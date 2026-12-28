@@ -2,7 +2,7 @@
 // tenban と kyusu が数えるもの (backend/internal/usecase/stream/rates.go と、backend/internal/lib/ts の Analyzer、PIDQualities、
 // PCRClock) と同じ結果になるよう、PID の種類の分け方、continuity_counter の数え方、PCR と受け取った時刻の組の選び方をそろえる。
 //
-// このファイルは、ブラウザの中で変換するプレイヤー (mpeg2toh264 とそのフォーク) にも、ビルドのときに取り込む
+// このファイルは、ブラウザの中で変換するプレイヤー (mpeg2toh264) にも、ビルドのときに取り込む
 // (scripts/build-mpeg2toh264.sh)。プレイヤーのワーカーが TS を読んだところで数えるためである。取り込めるよう、ほかのファイルを
 // import しない。
 

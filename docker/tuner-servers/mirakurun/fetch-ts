@@ -1,0 +1,10 @@
+#!/usr/local/bin/node
+// アンテナの TS を標準出力に流す。Mirakurun のイメージには curl がないので、node で受け取る。
+// つながらないときは、error イベントを受け取らないので、node が例外を出力して終了コード 1 で終わる。
+require("http").get(process.argv[2], (res) => {
+  if (res.statusCode !== 200) {
+    console.error("the antenna did not return 200");
+    process.exit(1);
+  }
+  res.pipe(process.stdout);
+});

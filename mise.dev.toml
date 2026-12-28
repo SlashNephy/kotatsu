@@ -3,4 +3,4 @@
 # タスクは、backend/mise.dev.toml と frontend/mise.dev.toml にある。
 [tools]
 # ソースの変更を見て、ビルドし直す。backend/ と frontend/ のタスクが引き継いで使う。
-watchexec = "2.8.0"
+watchexec = "2.9.1"

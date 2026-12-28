@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a69c1e07eec737049e2db52e32e9dd3d>>
+ * @generated SignedSource<<4a432c6c358797943ccd8180652672e1>>
+ * @relayHash 0fd520a59aed0aebd49316dea7440c37
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 95087fffd22be0d848330c42d6f58c16151cb30c2edab69f15dfcf28bafb3680
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -484,12 +487,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "0fd520a59aed0aebd49316dea7440c37",
-    "id": null,
+    "id": "95087fffd22be0d848330c42d6f58c16151cb30c2edab69f15dfcf28bafb3680",
     "metadata": {},
     "name": "WatchRuleIdQuery",
     "operationKind": "query",
-    "text": "query WatchRuleIdQuery(\n  $id: ID!\n  $skip: Boolean!\n) {\n  channelTypes(includeDisabled: true) {\n    type\n    displayName\n    hasServices\n    enabled\n  }\n  services {\n    id\n    name\n    logoUrl\n    serviceId\n    channelType {\n      displayName\n    }\n  }\n  node(id: $id) @skip(if: $skip) {\n    __typename\n    ... on WatchRule {\n      id\n      ...WatchRuleEditor_watchRule\n    }\n    id\n  }\n}\n\nfragment WatchRuleEditor_watchRule on WatchRule {\n  id\n  name\n  enabled\n  conditions {\n    keywords {\n      text\n      regexp\n      caseSensitive\n      fields\n    }\n    keywordMatch\n    excludeKeywords {\n      text\n      regexp\n      caseSensitive\n      fields\n    }\n    channelTypes\n    services {\n      id\n      name\n      logoUrl\n      serviceId\n      gone\n      channelType {\n        displayName\n      }\n    }\n    excludeServices {\n      id\n      name\n      logoUrl\n      serviceId\n      gone\n      channelType {\n        displayName\n      }\n    }\n    genres {\n      lv1\n      lv2\n    }\n    excludeGenres {\n      lv1\n      lv2\n    }\n    timeRanges {\n      weekdays\n      startMinute\n      durationMinutes\n    }\n    minDurationSeconds\n    maxDurationSeconds\n    freeOnly\n    marks\n    excludeMarks\n  }\n}\n"
+    "text": null
   }
 };
 })();

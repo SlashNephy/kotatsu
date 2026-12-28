@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c79330e1c03bc9f08b21901254d43f63>>
+ * @generated SignedSource<<e8850774e8ff90386baef2f553141532>>
+ * @relayHash 07f74fbfae5526481afbd150a7c8f279
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 5ee96805622f8cce829ab3710417505c01c1f169a82fb28c05e921b544497a35
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchReservationListQuery$variables = Record<PropertyKey, never>;
@@ -14,6 +17,7 @@ export type WatchReservationListQuery$data = {
     readonly notifyAt: string;
     readonly program: {
       readonly endAt: string;
+      readonly endUndecided: boolean;
       readonly id: string;
       readonly name: string;
       readonly service: {
@@ -73,17 +77,24 @@ v5 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "watchReserved",
+  "name": "endUndecided",
   "storageKey": null
 },
 v6 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "logoUrl",
+  "name": "watchReserved",
   "storageKey": null
 },
 v7 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "logoUrl",
+  "storageKey": null
+},
+v8 = {
   "alias": null,
   "args": null,
   "concreteType": "ChannelType",
@@ -130,6 +141,7 @@ return {
               (v3/*:: as any*/),
               (v4/*:: as any*/),
               (v5/*:: as any*/),
+              (v6/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -139,8 +151,8 @@ return {
                 "plural": false,
                 "selections": [
                   (v2/*:: as any*/),
-                  (v6/*:: as any*/),
-                  (v7/*:: as any*/)
+                  (v7/*:: as any*/),
+                  (v8/*:: as any*/)
                 ],
                 "storageKey": null
               }
@@ -182,6 +194,7 @@ return {
               (v3/*:: as any*/),
               (v4/*:: as any*/),
               (v5/*:: as any*/),
+              (v6/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -191,8 +204,8 @@ return {
                 "plural": false,
                 "selections": [
                   (v2/*:: as any*/),
-                  (v6/*:: as any*/),
                   (v7/*:: as any*/),
+                  (v8/*:: as any*/),
                   (v1/*:: as any*/)
                 ],
                 "storageKey": null
@@ -206,16 +219,15 @@ return {
     ]
   },
   "params": {
-    "cacheID": "471b88dc8d0fd53c4e3a799e9f622647",
-    "id": null,
+    "id": "5ee96805622f8cce829ab3710417505c01c1f169a82fb28c05e921b544497a35",
     "metadata": {},
     "name": "WatchReservationListQuery",
     "operationKind": "query",
-    "text": "query WatchReservationListQuery {\n  watchReservations {\n    notifyAt\n    program {\n      id\n      name\n      startAt\n      endAt\n      watchReserved\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "5cecb7affa8055712b9917e88d8dddf7";
+(node as any).hash = "ae72f4dc65702fc85eee64b853d3aed3";
 
 export default node;

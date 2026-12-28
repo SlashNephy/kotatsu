@@ -1,8 +1,9 @@
-// WASM の FFmpeg でそのままデコードする方式の測定 (measureDecode)。読み込みは測定から外す (先に全部メモリに置く)。描画はしない。
+// WASM でそのままデコードする方式の測定 (measureDecode)。読み込みは測定から外す (先に全部メモリに置く)。描画はしない。
 // upload を付けると、製品の経路 (pictureRenderer.ts の upload) と同じく、デコードしたフレームの Y、U、V の 3 面を
 // OffscreenCanvas の WebGL2 の R8 のテクスチャへ上げ、デコードとアップロードの時間を分けて返す (#2162)。
 import { demux } from './ts.js';
 import { createUploader } from './upload.js';
+import { openFFmpegVideo, openProductVideo } from './video.js';
 
 const quantile = (values, q) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -25,9 +26,6 @@ const timerResolution = () => {
   return min;
 };
 
-// AV_FRAME_FLAG_INTERLACED
-const FRAME_FLAG_INTERLACED = 8;
-
 // measureDecode は、映像 file を組み方 variant の WASM でデコードして計測し、結果を返す。worker からもメインスレッドからも呼べる。
 export const measureDecode = async ({
   file,
@@ -42,6 +40,8 @@ export const measureDecode = async ({
     const { default: init } = await import(`./wasm/${variant}/dec.mjs`);
     const t0 = performance.now();
     const M = await init({ locateFile: (path) => `./wasm/${variant}/${path}` });
+    // 音声は、どの組み方でも FFmpeg の AAC でデコードする。
+    const vd = variant === 'product' ? await openProductVideo() : openFFmpegVideo(M);
     const initMs = performance.now() - t0;
     const response = await fetch(`./media/${file}`);
     if (!response.ok) throw new Error(`failed to fetch ${file}: ${response.status}`);
@@ -50,9 +50,7 @@ export const measureDecode = async ({
     const { video, audio, ccErrors } = demux(buf);
     const demuxMs = performance.now() - td;
 
-    const vd = M._dec_open(0);
     const ad = M._dec_open(1);
-    const outp = M._malloc(4);
     let cap = 1 << 20;
     let inp = M._malloc(cap);
     const ensure = (n) => {
@@ -75,39 +73,27 @@ export const measureDecode = async ({
     let firstFrameMs = -1;
     const vStart = performance.now();
     const drain = () => {
-      while (M._dec_receive(vd) === 0) {
+      for (let frame = vd.next(); frame; frame = vd.next()) {
         frames++;
         if (firstFrameMs < 0) firstFrameMs = performance.now() - vStart;
-        if (M._frame_flags(vd) & FRAME_FLAG_INTERLACED) interlaced++;
+        if (frame.interlaced) interlaced++;
         if (uploader) {
           const t = performance.now();
-          uploader.upload(M, vd);
+          uploader.upload(frame);
           uploadMs += performance.now() - t;
         }
         if (checksum && frames <= 60) {
           // 先頭の Y の和で、ネイティブの ffmpeg と同じ絵が出ているかを見る
-          const p = M._frame_data(vd, 0);
-          const ls = M._frame_linesize(vd, 0);
-          const w = M._frame_width(vd);
-          const h = M._frame_height(vd);
+          const { width: w, height: h, heap, planes } = frame;
+          const { pointer: p, stride: ls } = planes[0];
           let s = 0;
           for (let y = 0; y < h; y++) {
-            const row = M.HEAPU8.subarray(p + y * ls, p + y * ls + w);
+            const row = heap.subarray(p + y * ls, p + y * ls + w);
             for (let x = 0; x < w; x++) s += row[x];
           }
           sums.push(s);
         }
       }
-    };
-    const parseAndDecode = (ptr, size, pts) => {
-      let off = 0;
-      do {
-        off += M._dec_parse(vd, ptr + off, size - off, off === 0 ? pts : -1, outp);
-        if (M.HEAP32[outp >> 2]) {
-          M._dec_send_parsed(vd);
-          drain();
-        }
-      } while (off < size);
     };
     // truncated は、maxFrames に達して映像を打ち切ったか。
     let truncated = false;
@@ -118,9 +104,8 @@ export const measureDecode = async ({
       }
       const t = performance.now();
       uploadMs = 0;
-      ensure(pes.data.length);
-      M.HEAPU8.set(pes.data, inp);
-      parseAndDecode(inp, pes.data.length, pes.pts);
+      vd.push(pes.data, pes.pts);
+      drain();
       times.push(performance.now() - t);
       if (uploader) {
         uploadTimes.push(uploadMs);
@@ -130,9 +115,7 @@ export const measureDecode = async ({
         flushTimes.push(performance.now() - tf);
       }
     }
-    // parser に残った最後のフレームと、並べ替えで残ったフレームを出す
-    parseAndDecode(0, 0, -1);
-    M._dec_send(vd, 0, 0, -1);
+    vd.finish();
     drain();
     const videoMs = performance.now() - vStart;
     const sum = (xs) => xs.reduce((a, b) => a + b, 0);

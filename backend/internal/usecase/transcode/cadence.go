@@ -27,7 +27,7 @@ const (
 	pulldownCycle = 5
 )
 
-// CadenceParams は、ウィンドウの取り方と、ウィンドウを分類する閾値 (#1509、設計書の付録 A)。
+// CadenceParams は、ウィンドウの取り方と、ウィンドウを分類する閾値 (#1509、設計書 付録 A)。
 type CadenceParams struct {
 	// Window は、1 つのウィンドウで計測する時間。
 	Window time.Duration
@@ -44,7 +44,7 @@ type CadenceParams struct {
 }
 
 // DefaultCadenceParams は、ウィンドウの取り方と閾値の既定値を返す。合成の映像 (testsrc2 から作ったテレシネ、30p、60i、黒) で計測した値で決めてあり、
-// 本番の録画ではまだ計測していない (設計書の付録 A)。
+// 本番の録画ではまだ計測していない (設計書 付録 A)。
 func DefaultCadenceParams() *CadenceParams {
 	return &CadenceParams{
 		Window:          20 * time.Second,

@@ -92,7 +92,7 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-// useMouseActions は、この端末の設定と、それを変える関数を返す。ほかのタブで変えても追う。
+// useMouseActions は、今の設定と、それを変える関数を返す。ほかのタブで変えても追う。
 export function useMouseActions(): [MouseActions, (actions: MouseActions) => void] {
   const raw = useSyncExternalStore(subscribe, loadRaw);
 

@@ -13,14 +13,14 @@ import (
 // seriesFillBatchSize は、シリーズ名と話数のカラムを埋めるときに、1 回に読み書きする番組の数。
 const seriesFillBatchSize = 1000
 
-// episodeSeriesOf は、番組を回の読み方 (設計書 4.4) で読み、シリーズ名と話数を返す (#1564)。
+// episodeSeriesOf は、番組をエピソードの読み方 (設計書 4.4) で読み、シリーズ名と話数を返す (#1564)。
 // シリーズ名を読めなければ空を、シリーズ名か話数を読めなければ話数に nil を返す。続きの放送は、シリーズ名と話数の両方で検索するからである。
 // extendedNormalized は、正規化した詳細。概要が空のときだけ、概要の代わりに読む。
 func episodeSeriesOf(name, description, extendedNormalized string, seriesEpisode *int32) (string, *int32) {
 	ep := episode.Parse(&episode.Source{
 		Name: name, Description: description, Extended: extendedNormalized, SeriesEpisode: seriesEpisode, Anime: nil,
 	})
-	// 回の読み方は MaxNumberDigits 桁までしか読まないので、上限を超えることはないが、カラムに収まらない値は書かない。
+	// エピソードの読み方は MaxNumberDigits 桁までしか読まないので、上限を超えることはないが、カラムに収まらない値は書かない。
 	if ep.Series == "" || ep.Number <= 0 || ep.Number > math.MaxInt32 {
 		return ep.Series, nil
 	}

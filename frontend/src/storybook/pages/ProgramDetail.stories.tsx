@@ -5,6 +5,7 @@ import type { DemoRoot } from '../../demo';
 import type { Executor } from '../../demo/executor';
 import { broadcastDay, dateOf } from '../../guide/layout';
 import { asViewer, call } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, PageStory } from '../PageStory';
 
 // 番組表の番組の詳細 (/guide?program=...) のパネル (#2056)。録画予約の状態 (予約なし、番組予約、ルール予約、無効、
@@ -123,6 +124,8 @@ function peersOf(root: DemoRoot, names: string[]) {
     __typename: 'Reservation',
     id: `Reservation:peer-${index}`,
     name,
+    kind: 'RULE',
+    startAt: new Date(Date.now() + 3_600_000).toISOString(),
     service: services[index % services.length],
   }));
 }
@@ -257,7 +260,7 @@ export const ReservedByDeletedRule: Story = {
   play: openMore,
 };
 
-// 予約が無効になっている番組 (同じ回を録画済みと分かって Kotatsu が無効にしたなど)。予約していないものとして、予約のボタンを出す。
+// 予約が無効になっている番組 (同じエピソードを録画済みと分かって Kotatsu が無効にしたなど)。予約していないものとして、予約のボタンを出す。
 export const DisabledReservation: Story = { args: { url: programPath(reservedBy('RULE', false)) } };
 
 // 一部のみ録画する予約。録れる予定の時刻と、チューナーを取り合っている相手を出す。
@@ -319,14 +322,14 @@ export const EndedWithRecording: Story = {
 export const SearchSameName: Story = {
   args: { url: programPath(ended) },
   play: async () => {
-    await userEvent.click(await body.findByRole('button', { name: '同じ番組名で探す' }));
+    await userEvent.click(await body.findByRole('button', { name: '同じ番組名で検索' }));
   },
 };
 
-// 視聴者から見たとき。録画予約とルールのボタンを出さず、視聴予約のボタンだけを出す。
+// 視聴者ロールのユーザーから見たとき。録画予約とルールのボタンを出さず、視聴予約のボタンだけを出す。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
-// 視聴者から、放送の終わった番組を見たとき。操作のボタンの行を出さない。
+// 視聴者ロールのユーザーから、放送の終わった番組を見たとき。操作のボタンの行を出さない。
 export const AsViewerEnded: Story = {
   args: { url: programPath(ended), overrides: asViewer('VIEWER') },
 };
@@ -343,7 +346,7 @@ export const PaidUndecidedNoDescription: Story = {
   },
 };
 
-// アニメの番組。番組名から読んだ話を、作品の欄に出す (設計書 3.8)。
+// アニメの番組。番組名から読んだエピソードを、作品の欄に出す (設計書 3.8)。
 export const Anime: Story = {
   args: {
     url: programPath(
@@ -378,11 +381,37 @@ export const Drama: Story = {
   },
 };
 
+// 管理者が、結びついたドラマの作品を直すダイアログ。
+export const DramaOverride: Story = {
+  args: Drama.args,
+  play: async () => {
+    await chooseInMenu(within(document.body), '縁側の午後の操作', '作品を変更');
+  },
+};
+
+// 作品に結びつかなかったドラマの番組 (#3065)。管理者が、作品を決めるダイアログを開いたとき。
+export const DramaUnlinked: Story = {
+  args: {
+    url: programPath((program, now) => upcoming(program, now) && program.genre === 3),
+    overrides: (root) => ({
+      systemSettings: () => ({
+        ...(root['systemSettings'] as () => object)(),
+        dramaLinkingEnabled: true,
+      }),
+    }),
+  },
+  play: async () => {
+    const unlinked = within(await body.findByTestId('drama-unlinked'));
+    await userEvent.click(unlinked.getByRole('button'));
+    await userEvent.click(await body.findByRole('menuitem', { name: '作品を決める' }));
+  },
+};
+
 // ドラマの番組の、作品名でほかのサイトを探すメニュー。
 export const SearchElsewhere: Story = {
   args: { url: programPath((program, now) => upcoming(program, now) && program.genre === 3) },
   play: async () => {
-    await userEvent.click(await body.findByRole('button', { name: 'ほかのサイトで探す' }));
+    await userEvent.click(await body.findByRole('button', { name: 'ほかのサイトで検索' }));
   },
 };
 
@@ -409,7 +438,7 @@ export const NotFound: Story = {
   args: { url: () => Promise.resolve('/guide?program=Program:missing') },
 };
 
-// 視聴者に、予約がある番組を見せたとき。
+// 視聴者ロールのユーザーに、予約がある番組を見せたとき。
 export const AsViewerReserved: Story = {
   args: { url: programPath(reservedBy('RULE')), overrides: asViewer('VIEWER') },
 };

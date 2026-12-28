@@ -1,0 +1,4 @@
+- name: antenna
+  types:
+    - GR
+  command: fetch-ts http://antenna:8000/mirakurun/stream

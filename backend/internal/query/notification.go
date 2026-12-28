@@ -79,8 +79,8 @@ func (q *Queries) NotificationPreferences(ctx context.Context, userID uuid.UUID)
 	for _, row := range rows {
 		saved[row.Kind] = row
 	}
-	preferences := make([]*domain.NotificationPreference, 0, len(domain.NotificationKindValues()))
-	for _, kind := range domain.NotificationKindValues() {
+	preferences := make([]*domain.NotificationPreference, 0, len(domain.UserNotificationKinds()))
+	for _, kind := range domain.UserNotificationKinds() {
 		preference := &domain.NotificationPreference{Kind: kind, InApp: true, WebPush: true, RuleReservations: true}
 		if row, ok := saved[kind]; ok {
 			preference.InApp, preference.WebPush, preference.RuleReservations = row.InApp, row.WebPush, row.RuleReservations

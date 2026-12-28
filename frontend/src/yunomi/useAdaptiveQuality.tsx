@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PlayerNotice } from './PlayerControls';
 import type { FallbackReason } from './decodeJudge';
 import { audioStep, type NetworkMode, type StepReason } from './networkQuality';
-import { original } from './route';
+import { decoded, original, remuxed } from './route';
 import { useNetworkQuality, type NetworkPlayback, type NetworkQuality } from './useNetworkQuality';
 import { useVideoLag, type VideoLag } from './useVideoLag';
 import type { PlayerMedia } from './playerMedia';
@@ -67,10 +67,9 @@ export function useAdaptiveQuality(
     at: number;
   } | null>(null);
   // 映像だけの遅れの検出は、<video> の経路のための処理なので、<video> を渡す (playerMedia.ts の先頭)。
-  const videoLag = useVideoLag(media?.video ?? null, {
-    // フレームを canvas に描いている読み込み (#2287) では、飛び直さない。
-    picturesOnCanvas: () => media?.canvasPictures != null,
-    ...(stepDown
+  const videoLag = useVideoLag(
+    media?.video ?? null,
+    stepDown
       ? {
           onHeavy: () => {
             if (!playback.automatic) {
@@ -87,8 +86,8 @@ export function useAdaptiveQuality(
             }
           },
         }
-      : {}),
-  });
+      : {},
+  );
 
   const network = useNetworkQuality(media, playback, {
     ...networkOptions,
@@ -133,11 +132,13 @@ export function useAdaptiveQuality(
 
   // stepName は、通知に出す段階の名前。
   const stepName = (name: string): string =>
-    name === original
+    name === original || name === remuxed
       ? t('player.originalShort')
-      : name === audioStep
-        ? t('player.audioOnly')
-        : name;
+      : name === decoded
+        ? t('player.decodedShort')
+        : name === audioStep
+          ? t('player.audioOnly')
+          : name;
   const message = (shown: Notice): string => {
     switch (shown.kind) {
       case 'down':

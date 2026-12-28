@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c23746e6101090754260ccb38e10eb8f>>
+ * @generated SignedSource<<b213c757e6d37a8c4f425504aa9fc1e5>>
+ * @relayHash c17dfa4a0818203830698deba848bc54
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e28bf5481151b9fd7432cbcc17839ba0bdd5be1db7cf0b99cd8f48c6e70d81ec
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -421,12 +424,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "c17dfa4a0818203830698deba848bc54",
-    "id": null,
+    "id": "e28bf5481151b9fd7432cbcc17839ba0bdd5be1db7cf0b99cd8f48c6e70d81ec",
     "metadata": {},
     "name": "AnimeWishlistListQuery",
     "operationKind": "query",
-    "text": "query AnimeWishlistListQuery {\n  viewer {\n    role\n    id\n  }\n  animeWishlist {\n    enabled\n    imports {\n      destination\n      importedAt\n      error\n      entryCount\n    }\n    works {\n      tid\n      title\n      reservedBroadcasts\n      covered\n      sources {\n        destination\n        workId\n        status\n        url\n      }\n      broadcasts {\n        preferred\n        program {\n          id\n          name\n          startAt\n          endAt\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

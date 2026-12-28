@@ -9,13 +9,14 @@ import { EmptyState, HighlightedText, ProgramTitle, zonedFormat } from '../futon
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { RecordingThumbnail } from '../recordings/RecordingThumbnail';
-import { stateColor, stateKey } from '../recordings/states';
+import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
 import type { SiteSearchResults_search$key } from './__generated__/SiteSearchResults_search.graphql';
 import classes from './SiteSearchResults.module.css';
 import { siteSearchKeywords } from './siteSearch';
 import { SiteSearchLibraryFiles } from './SiteSearchLibraryFiles';
 import { Row, SectionView, type Section } from './SiteSearchSection';
 import { startSearchState } from './searchParams';
+import { ReservedBadge } from '../reservations/ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -107,6 +108,7 @@ const fragment = graphql`
           name
           startAt
           endAt
+          endUndecided
           service {
             name
             logoUrl
@@ -122,6 +124,7 @@ const fragment = graphql`
           name
           startAt
           endAt
+          endUndecided
           watchReserved
           reservation {
             id
@@ -151,7 +154,7 @@ type Props = {
   onNavigate?: () => void;
 };
 
-// SiteSearchResults は、ヘッダーの検索の結果 (設計書 10.3)。録画、ライブラリのファイル、録画のルール、視聴ルール、録画予約、視聴予約、
+// SiteSearchResults は、ヘッダーの検索の結果 (設計書 10.3)。録画、ライブラリのファイル、録画ルール、視聴ルール、録画予約、視聴予約、
 // 番組の順に、種類ごとにアイコンと見出しを付けて並べる。ヘッダーのポップオーバーと、検索の結果の画面 (/find) で使う。
 // 番組と視聴予約は、検索の結果の画面で番組の詳細を開く。録画予約は、ホームと同じく番組表でその番組を開く。
 // 名前の中の探した語にはマークを付け、サービスはほかの画面と同じくロゴを添え、録画は左にサムネイルを出す。
@@ -173,7 +176,16 @@ export function SiteSearchResults({
     start: string,
     end: string | null,
     service: { readonly name: string; readonly logoUrl: string | null | undefined },
-  ) => <Broadcast start={start} end={end} service={service} compact={compact} />;
+    endUndecided = false,
+  ) => (
+    <Broadcast
+      start={start}
+      end={end}
+      endUndecided={endUndecided}
+      service={service}
+      compact={compact}
+    />
+  );
 
   const allSections: Section[] = [
     {
@@ -204,11 +216,7 @@ export function SiteSearchResults({
           title={<ProgramTitle name={node.name} highlights={highlights} />}
           meta={broadcast(node.startAt, null, node.service)}
           badges={
-            node.state === 'COMPLETED' ? null : (
-              <Badge size="xs" variant="light" color={stateColor(node.state)}>
-                {t(stateKey(node.state))}
-              </Badge>
-            )
+            node.state === 'COMPLETED' ? null : <RecordingStateBadge state={node.state} size="xs" />
           }
         />
       )),
@@ -320,7 +328,7 @@ export function SiteSearchResults({
             <Link {...props} to="/find" search={programDetail(program.id)} onClick={onNavigate} />
           )}
           title={<ProgramTitle name={program.name} highlights={highlights} />}
-          meta={broadcast(program.startAt, program.endAt, program.service)}
+          meta={broadcast(program.startAt, program.endAt, program.service, program.endUndecided)}
           badges={null}
         />
       )),
@@ -347,15 +355,11 @@ export function SiteSearchResults({
             <Link {...props} to="/find" search={programDetail(node.id)} onClick={onNavigate} />
           )}
           title={<ProgramTitle name={node.name} highlights={highlights} />}
-          meta={broadcast(node.startAt, node.endAt, node.service)}
+          meta={broadcast(node.startAt, node.endAt, node.service, node.endUndecided)}
           badges={
             node.reservation == null && !node.watchReserved ? null : (
               <>
-                {node.reservation != null && (
-                  <Badge size="xs" variant="light" color="mikan">
-                    {t('search.site.reserved')}
-                  </Badge>
-                )}
+                {node.reservation != null && <ReservedBadge size="xs" />}
                 {node.watchReserved && (
                   <Badge size="xs" variant="light" color="gray">
                     {t('search.site.watchReserved')}
@@ -406,21 +410,27 @@ export function SiteSearchResults({
 }
 
 // Broadcast は、放送の日時とサービスの行。サービスは、ほかの画面と同じくロゴを添える。end が null なら、開始の日時だけを出す。
+// endUndecided なら、終わりの時刻の代わりに未定と書く。
 function Broadcast({
   start,
   end,
+  endUndecided,
   service,
   compact,
 }: {
   start: string;
   end: string | null;
+  endUndecided: boolean;
   service: { readonly name: string; readonly logoUrl: string | null | undefined };
   compact: boolean;
 }) {
+  const { t } = useTranslation();
+
   return (
     <Text size="xs" c="dimmed" truncate>
       {dateTimeFormat.format(Date.parse(start))}
-      {end !== null && `〜${timeFormat.format(Date.parse(end))}`}
+      {end !== null &&
+        ` 〜 ${endUndecided ? t('guide.detail.endUndecided') : timeFormat.format(Date.parse(end))}`}
       <span className={classes.separator} aria-hidden>
         ·
       </span>

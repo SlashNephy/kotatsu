@@ -40,6 +40,7 @@ func NewExecutableSchema(cfg Config) graphql.ExecutableSchema {
 type Config = graphql.Config[ResolverRoot, DirectiveRoot, ComplexityRoot]
 
 type ResolverRoot interface {
+	CaptureLibraryFile() CaptureLibraryFileResolver
 	ChannelType() ChannelTypeResolver
 	DramaEpisode() DramaEpisodeResolver
 	DramaSeries() DramaSeriesResolver
@@ -171,9 +172,10 @@ type ComplexityRoot struct {
 	}
 
 	AnimeLibraryPastBroadcast struct {
-		Last    func(childComplexity int) int
-		Rerun   func(childComplexity int) int
-		StartAt func(childComplexity int) int
+		CountEnd func(childComplexity int) int
+		Last     func(childComplexity int) int
+		Rerun    func(childComplexity int) int
+		StartAt  func(childComplexity int) int
 	}
 
 	AnimeLibraryRecordedEpisode struct {
@@ -211,6 +213,19 @@ type ComplexityRoot struct {
 		Status           func(childComplexity int) int
 		Tid              func(childComplexity int) int
 		Title            func(childComplexity int) int
+	}
+
+	AnimeManualRecordDestination struct {
+		Destination func(childComplexity int) int
+		Failed      func(childComplexity int) int
+		Queued      func(childComplexity int) int
+		Reason      func(childComplexity int) int
+		Recorded    func(childComplexity int) int
+		URL         func(childComplexity int) int
+	}
+
+	AnimeManualRecordResult struct {
+		Destinations func(childComplexity int) int
 	}
 
 	AnimeRecordApp struct {
@@ -404,6 +419,7 @@ type ComplexityRoot struct {
 		Caption     func(childComplexity int) int
 		ID          func(childComplexity int) int
 		ImageURL    func(childComplexity int) int
+		LibraryFile func(childComplexity int) int
 		Position    func(childComplexity int) int
 		ProgramName func(childComplexity int) int
 		RecordingID func(childComplexity int) int
@@ -420,6 +436,17 @@ type ComplexityRoot struct {
 	CaptureEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	CaptureLibraryFile struct {
+		Current func(childComplexity int) int
+		Library func(childComplexity int) int
+		Path    func(childComplexity int) int
+	}
+
+	CaptureUsage struct {
+		Bytes func(childComplexity int) int
+		Count func(childComplexity int) int
 	}
 
 	ChannelInspection struct {
@@ -834,6 +861,7 @@ type ComplexityRoot struct {
 	}
 
 	LibraryBroadcast struct {
+		GuideAvailable  func(childComplexity int) int
 		JikkyoChannelID func(childComplexity int) int
 		NetworkID       func(childComplexity int) int
 		Program         func(childComplexity int) int
@@ -977,6 +1005,7 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
+		AddBackupRecipient               func(childComplexity int, recipient string) int
 		AddGoogleDriveFolder             func(childComplexity int, id string, libraryName string) int
 		ApproveOAuthAuthorization        func(childComplexity int, query string, scopes []string) int
 		BeginAnimeRecordConnection       func(childComplexity int, destination model.AnimeRecordDestination) int
@@ -1045,11 +1074,13 @@ type ComplexityRoot struct {
 		PromoteTimeshiftProgram          func(childComplexity int, serviceID string, startAt time.Time) int
 		ReanalyzeRecording               func(childComplexity int, id string) int
 		RecordAnimeEpisodes              func(childComplexity int, input model.RecordAnimeEpisodesInput) int
+		RecordAnimeEpisodesNow           func(childComplexity int, input model.RecordAnimeEpisodesInput) int
 		RefreshAnimeFollowingViewings    func(childComplexity int, tid int) int
 		RefreshAnimeWishlist             func(childComplexity int, force bool) int
 		RegenerateRecordingImages        func(childComplexity int, id string) int
 		RegenerateRecoveryCodes          func(childComplexity int) int
 		RegisterPlayer                   func(childComplexity int, state model.PlayerStateInput, key *string) int
+		RemoveBackupRecipient            func(childComplexity int, recipient string) int
 		RemoveGoogleDriveFolder          func(childComplexity int, id string) int
 		RemoveTimeshiftChannel           func(childComplexity int, serviceID string) int
 		RenameGoogleDriveFolder          func(childComplexity int, id string, libraryName string) int
@@ -1057,7 +1088,8 @@ type ComplexityRoot struct {
 		RenameRecordingFiles             func(childComplexity int, ids []string) int
 		RenameRuleGroup                  func(childComplexity int, id string, name string) int
 		ReorderRuleGroups                func(childComplexity int, ids []string) int
-		ReportAnimePlayback              func(childComplexity int, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) int
+		ReportAnimePlayback              func(childComplexity int, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) int
+		ReportUnknownDrcs                func(childComplexity int, glyphs []*model.DrcsGlyphInput) int
 		ResetRecordingFailureCounts      func(childComplexity int, reasons []domain.RecordingFailureReason) int
 		ResetUserPassword                func(childComplexity int, id string, password string) int
 		RetryJob                         func(childComplexity int, id string) int
@@ -1409,7 +1441,9 @@ type ComplexityRoot struct {
 		PreviewRule              func(childComplexity int, input model.RuleInput, first int, after *string) int
 		RecordingRenames         func(childComplexity int) int
 		Recordings               func(childComplexity int, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) int
+		ReservationConflict      func(childComplexity int, reservation string, changes []*model.ReservationConflictChange) int
 		Reservations             func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) int
+		RuleConnection           func(childComplexity int, first int, after *string) int
 		RuleGroups               func(childComplexity int) int
 		RuleWarnings             func(childComplexity int, input model.RuleInput) int
 		Rules                    func(childComplexity int) int
@@ -1432,6 +1466,7 @@ type ComplexityRoot struct {
 		TranscodePresets         func(childComplexity int) int
 		Transcoding              func(childComplexity int) int
 		TunerServerHealth        func(childComplexity int) int
+		UnknownDrcs              func(childComplexity int) int
 		UnreadNotificationCount  func(childComplexity int) int
 		Users                    func(childComplexity int) int
 		Version                  func(childComplexity int) int
@@ -1481,6 +1516,8 @@ type ComplexityRoot struct {
 		Protected                func(childComplexity int) int
 		RecordedFrom             func(childComplexity int) int
 		RecordedUntil            func(childComplexity int) int
+		ReplacedProgramName      func(childComplexity int) int
+		ReservationID            func(childComplexity int) int
 		Rule                     func(childComplexity int) int
 		RuleName                 func(childComplexity int) int
 		ScrambleWarning          func(childComplexity int) int
@@ -1654,6 +1691,7 @@ type ComplexityRoot struct {
 		ID               func(childComplexity int) int
 		Kind             func(childComplexity int) int
 		Name             func(childComplexity int) int
+		Program          func(childComplexity int) int
 		Rules            func(childComplexity int) int
 		Service          func(childComplexity int) int
 		Settings         func(childComplexity int) int
@@ -1668,6 +1706,41 @@ type ComplexityRoot struct {
 		PlannedStartAt func(childComplexity int) int
 		State          func(childComplexity int) int
 		Tuner          func(childComplexity int) int
+	}
+
+	ReservationConflict struct {
+		Entries  func(childComplexity int) int
+		Tuners   func(childComplexity int) int
+		Worsened func(childComplexity int) int
+	}
+
+	ReservationConflictAssignment struct {
+		PlannedEndAt   func(childComplexity int) int
+		PlannedStartAt func(childComplexity int) int
+		State          func(childComplexity int) int
+		Tuner          func(childComplexity int) int
+	}
+
+	ReservationConflictBlock struct {
+		EndAt   func(childComplexity int) int
+		StartAt func(childComplexity int) int
+	}
+
+	ReservationConflictEntry struct {
+		Current     func(childComplexity int) int
+		Enabled     func(childComplexity int) int
+		FullEndAt   func(childComplexity int) int
+		FullStartAt func(childComplexity int) int
+		Priority    func(childComplexity int) int
+		Recording   func(childComplexity int) int
+		Reservation func(childComplexity int) int
+		Trial       func(childComplexity int) int
+	}
+
+	ReservationConflictTuner struct {
+		Blocks func(childComplexity int) int
+		Index  func(childComplexity int) int
+		Types  func(childComplexity int) int
 	}
 
 	ReservationConnection struct {
@@ -1702,11 +1775,21 @@ type ComplexityRoot struct {
 		ValidUntil               func(childComplexity int) int
 	}
 
+	RuleConnection struct {
+		Edges    func(childComplexity int) int
+		PageInfo func(childComplexity int) int
+	}
+
 	RuleDefaults struct {
 		AvoidDuplicates     func(childComplexity int) int
 		BundleSameEpisodes  func(childComplexity int) int
 		DuplicateWindowDays func(childComplexity int) int
 		FollowEventRelay    func(childComplexity int) int
+	}
+
+	RuleEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	RuleGroup struct {
@@ -1956,7 +2039,6 @@ type ComplexityRoot struct {
 
 	Subscription struct {
 		DataChanged             func(childComplexity int) int
-		Heartbeat               func(childComplexity int) int
 		LiveStreamRates         func(childComplexity int, service string, session *model.LiveStreamSessionInput) int
 		PlayerCommands          func(childComplexity int, id string, after *string) int
 		PlayersChanged          func(childComplexity int) int
@@ -1972,6 +2054,7 @@ type ComplexityRoot struct {
 		AuditRetentionDays                     func(childComplexity int) int
 		CMDetector                             func(childComplexity int) int
 		CaptionThreads                         func(childComplexity int) int
+		CaptureMinFreeBytes                    func(childComplexity int) int
 		CommentSources                         func(childComplexity int) int
 		DataBroadcastIPEnabled                 func(childComplexity int) int
 		DramaLinkingEnabled                    func(childComplexity int) int
@@ -2109,14 +2192,27 @@ type ComplexityRoot struct {
 		Version                 func(childComplexity int) int
 	}
 
+	UnknownDrcs struct {
+		Depth            func(childComplexity int) int
+		FirstRecordingID func(childComplexity int) int
+		FirstSeenAt      func(childComplexity int) int
+		Height           func(childComplexity int) int
+		LastSeenAt       func(childComplexity int) int
+		Md5              func(childComplexity int) int
+		Occurrences      func(childComplexity int) int
+		Pattern          func(childComplexity int) int
+		Width            func(childComplexity int) int
+	}
+
 	User struct {
-		AvatarURL   func(childComplexity int) int
-		CreatedAt   func(childComplexity int) int
-		Disabled    func(childComplexity int) int
-		DisplayName func(childComplexity int) int
-		ID          func(childComplexity int) int
-		Role        func(childComplexity int) int
-		Username    func(childComplexity int) int
+		AvatarURL    func(childComplexity int) int
+		CaptureUsage func(childComplexity int) int
+		CreatedAt    func(childComplexity int) int
+		Disabled     func(childComplexity int) int
+		DisplayName  func(childComplexity int) int
+		ID           func(childComplexity int) int
+		Role         func(childComplexity int) int
+		Username     func(childComplexity int) int
 	}
 
 	ViewerEvent struct {
@@ -2169,6 +2265,9 @@ type ComplexityRoot struct {
 
 // region    ************************** generated!.gotpl **************************
 
+type CaptureLibraryFileResolver interface {
+	Current(ctx context.Context, obj *model.CaptureLibraryFile) (bool, error)
+}
 type ChannelTypeResolver interface {
 	HasServices(ctx context.Context, obj *model.ChannelType) (bool, error)
 }
@@ -2194,14 +2293,17 @@ type MutationResolver interface {
 	BeginAnimeRecordConnection(ctx context.Context, destination model.AnimeRecordDestination) (string, error)
 	DisconnectAnimeRecord(ctx context.Context, destination model.AnimeRecordDestination) (*model.AnimeRecordSettings, error)
 	UpdateAnimeRecordSettings(ctx context.Context, input model.AnimeRecordSettingsInput) (*model.AnimeRecordSettings, error)
-	ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error)
+	ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error)
 	RecordAnimeEpisodes(ctx context.Context, input model.RecordAnimeEpisodesInput) (bool, error)
+	RecordAnimeEpisodesNow(ctx context.Context, input model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error)
 	RefreshAnimeWishlist(ctx context.Context, force bool) (bool, error)
 	CreateAnimeWishlistRule(ctx context.Context, tid int) (*model.Rule, error)
 	CreateAPIToken(ctx context.Context, name string) (*model.CreatedAPIToken, error)
 	DeleteAPIToken(ctx context.Context, id string) (string, error)
 	ExtractARIBCaptions(ctx context.Context) (int, error)
 	UpdateBackupSettings(ctx context.Context, input model.BackupSettingsInput) (*model.BackupStatus, error)
+	AddBackupRecipient(ctx context.Context, recipient string) (*model.BackupStatus, error)
+	RemoveBackupRecipient(ctx context.Context, recipient string) (*model.BackupStatus, error)
 	RunBackup(ctx context.Context) (*model.BackupStatus, error)
 	CreateCalendarFeed(ctx context.Context) (*model.CreatedCalendarFeed, error)
 	DeleteCalendarFeed(ctx context.Context) (bool, error)
@@ -2292,6 +2394,7 @@ type MutationResolver interface {
 	SetTimeshiftChannel(ctx context.Context, serviceID string, retentionSeconds *int) (*model.TimeshiftChannel, error)
 	RemoveTimeshiftChannel(ctx context.Context, serviceID string) (string, error)
 	PromoteTimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftPromotion, error)
+	ReportUnknownDrcs(ctx context.Context, glyphs []*model.DrcsGlyphInput) (bool, error)
 	CreateUser(ctx context.Context, input model.CreateUserInput) (*model.User, error)
 	UpdateUser(ctx context.Context, id string, input model.UpdateUserInput) (*model.User, error)
 	DisableUser(ctx context.Context, id string) (*model.User, error)
@@ -2401,8 +2504,10 @@ type QueryResolver interface {
 	ContinueWatching(ctx context.Context, first int) ([]model.ContinueWatchingItem, error)
 	NextEpisodes(ctx context.Context) ([]*model.SeriesNextEpisode, error)
 	Tags(ctx context.Context) ([]*model.Tag, error)
+	ReservationConflict(ctx context.Context, reservation string, changes []*model.ReservationConflictChange) (*model.ReservationConflict, error)
 	Reservations(ctx context.Context, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) (*model.ReservationConnection, error)
 	Rules(ctx context.Context) ([]*model.Rule, error)
+	RuleConnection(ctx context.Context, first int, after *string) (*model.RuleConnection, error)
 	RuleGroups(ctx context.Context) ([]*model.RuleGroup, error)
 	RuleWarnings(ctx context.Context, input model.RuleInput) ([]*model.RuleWarning, error)
 	PreviewRule(ctx context.Context, input model.RuleInput, first int, after *string) (*model.ProgramConnection, error)
@@ -2420,6 +2525,7 @@ type QueryResolver interface {
 	TimeshiftAvailable(ctx context.Context) (bool, error)
 	TimeshiftChannels(ctx context.Context) ([]*model.TimeshiftChannel, error)
 	TimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftProgram, error)
+	UnknownDrcs(ctx context.Context) ([]*model.UnknownDrcs, error)
 	Users(ctx context.Context) ([]*model.User, error)
 	Sessions(ctx context.Context) ([]*model.Session, error)
 	WatchReservations(ctx context.Context) ([]*model.WatchReservation, error)
@@ -2459,6 +2565,8 @@ type RecordingResolver interface {
 type ReservationResolver interface {
 	Service(ctx context.Context, obj *model.Reservation) (*model.Service, error)
 
+	Program(ctx context.Context, obj *model.Reservation) (*model.Program, error)
+
 	DisabledService(ctx context.Context, obj *model.Reservation) (*model.Service, error)
 
 	Rules(ctx context.Context, obj *model.Reservation) ([]*model.Rule, error)
@@ -2489,7 +2597,6 @@ type SiteSearchResolver interface {
 	WatchReservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchReservations, error)
 }
 type SubscriptionResolver interface {
-	Heartbeat(ctx context.Context) (<-chan *time.Time, error)
 	ViewerEvents(ctx context.Context) (<-chan *model.ViewerEvent, error)
 	DataChanged(ctx context.Context) (<-chan *model.DataChange, error)
 	UnreadNotificationCount(ctx context.Context) (<-chan int, error)
@@ -2509,6 +2616,7 @@ type TimeshiftProgramResolver interface {
 }
 type UserResolver interface {
 	AvatarURL(ctx context.Context, obj *model.User) (*string, error)
+	CaptureUsage(ctx context.Context, obj *model.User) (*model.CaptureUsage, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -2938,6 +3046,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AnimeLibraryEpisode.Title(childComplexity), true
 
+	case "AnimeLibraryPastBroadcast.countEnd":
+		if e.ComplexityRoot.AnimeLibraryPastBroadcast.CountEnd == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeLibraryPastBroadcast.CountEnd(childComplexity), true
 	case "AnimeLibraryPastBroadcast.last":
 		if e.ComplexityRoot.AnimeLibraryPastBroadcast.Last == nil {
 			break
@@ -3127,6 +3241,50 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AnimeLibraryWork.Title(childComplexity), true
+
+	case "AnimeManualRecordDestination.destination":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Destination == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Destination(childComplexity), true
+	case "AnimeManualRecordDestination.failed":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Failed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Failed(childComplexity), true
+	case "AnimeManualRecordDestination.queued":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Queued == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Queued(childComplexity), true
+	case "AnimeManualRecordDestination.reason":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Reason(childComplexity), true
+	case "AnimeManualRecordDestination.recorded":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Recorded == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Recorded(childComplexity), true
+	case "AnimeManualRecordDestination.url":
+		if e.ComplexityRoot.AnimeManualRecordDestination.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.URL(childComplexity), true
+
+	case "AnimeManualRecordResult.destinations":
+		if e.ComplexityRoot.AnimeManualRecordResult.Destinations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordResult.Destinations(childComplexity), true
 
 	case "AnimeRecordApp.clientId":
 		if e.ComplexityRoot.AnimeRecordApp.ClientID == nil {
@@ -3826,6 +3984,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Capture.ImageURL(childComplexity), true
+	case "Capture.libraryFile":
+		if e.ComplexityRoot.Capture.LibraryFile == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Capture.LibraryFile(childComplexity), true
 	case "Capture.position":
 		if e.ComplexityRoot.Capture.Position == nil {
 			break
@@ -3888,6 +4052,38 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CaptureEdge.Node(childComplexity), true
+
+	case "CaptureLibraryFile.current":
+		if e.ComplexityRoot.CaptureLibraryFile.Current == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureLibraryFile.Current(childComplexity), true
+	case "CaptureLibraryFile.library":
+		if e.ComplexityRoot.CaptureLibraryFile.Library == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureLibraryFile.Library(childComplexity), true
+	case "CaptureLibraryFile.path":
+		if e.ComplexityRoot.CaptureLibraryFile.Path == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureLibraryFile.Path(childComplexity), true
+
+	case "CaptureUsage.bytes":
+		if e.ComplexityRoot.CaptureUsage.Bytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureUsage.Bytes(childComplexity), true
+	case "CaptureUsage.count":
+		if e.ComplexityRoot.CaptureUsage.Count == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureUsage.Count(childComplexity), true
 
 	case "ChannelInspection.others":
 		if e.ComplexityRoot.ChannelInspection.Others == nil {
@@ -5352,6 +5548,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LibraryAutoCaption.Text(childComplexity), true
 
+	case "LibraryBroadcast.guideAvailable":
+		if e.ComplexityRoot.LibraryBroadcast.GuideAvailable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LibraryBroadcast.GuideAvailable(childComplexity), true
 	case "LibraryBroadcast.jikkyoChannelId":
 		if e.ComplexityRoot.LibraryBroadcast.JikkyoChannelID == nil {
 			break
@@ -5921,6 +6123,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MissingRecording.Segments(childComplexity), true
 
+	case "Mutation.addBackupRecipient":
+		if e.ComplexityRoot.Mutation.AddBackupRecipient == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_addBackupRecipient_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.AddBackupRecipient(childComplexity, args["recipient"].(string)), true
 	case "Mutation.addGoogleDriveFolder":
 		if e.ComplexityRoot.Mutation.AddGoogleDriveFolder == nil {
 			break
@@ -6604,6 +6817,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RecordAnimeEpisodes(childComplexity, args["input"].(model.RecordAnimeEpisodesInput)), true
+	case "Mutation.recordAnimeEpisodesNow":
+		if e.ComplexityRoot.Mutation.RecordAnimeEpisodesNow == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_recordAnimeEpisodesNow_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RecordAnimeEpisodesNow(childComplexity, args["input"].(model.RecordAnimeEpisodesInput)), true
 	case "Mutation.refreshAnimeFollowingViewings":
 		if e.ComplexityRoot.Mutation.RefreshAnimeFollowingViewings == nil {
 			break
@@ -6654,6 +6878,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RegisterPlayer(childComplexity, args["state"].(model.PlayerStateInput), args["key"].(*string)), true
+	case "Mutation.removeBackupRecipient":
+		if e.ComplexityRoot.Mutation.RemoveBackupRecipient == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeBackupRecipient_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveBackupRecipient(childComplexity, args["recipient"].(string)), true
 	case "Mutation.removeGoogleDriveFolder":
 		if e.ComplexityRoot.Mutation.RemoveGoogleDriveFolder == nil {
 			break
@@ -6741,7 +6976,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ReportAnimePlayback(childComplexity, args["serviceId"].(*string), args["recordingId"].(*string), args["intervals"].([]*model.PlaybackIntervalInput), args["anime"].(bool), args["drama"].(bool)), true
+		return e.ComplexityRoot.Mutation.ReportAnimePlayback(childComplexity, args["serviceId"].(*string), args["recordingId"].(*string), args["libraryFileId"].(*string), args["intervals"].([]*model.PlaybackIntervalInput), args["anime"].(bool), args["drama"].(bool)), true
+	case "Mutation.reportUnknownDrcs":
+		if e.ComplexityRoot.Mutation.ReportUnknownDrcs == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_reportUnknownDrcs_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ReportUnknownDrcs(childComplexity, args["glyphs"].([]*model.DrcsGlyphInput)), true
 	case "Mutation.resetRecordingFailureCounts":
 		if e.ComplexityRoot.Mutation.ResetRecordingFailureCounts == nil {
 			break
@@ -8703,6 +8949,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Recordings(childComplexity, args["first"].(int), args["after"].(*string), args["filter"].(*model.RecordingFilter), args["order"].(model.RecordingOrder)), true
+	case "Query.reservationConflict":
+		if e.ComplexityRoot.Query.ReservationConflict == nil {
+			break
+		}
+
+		args, err := ec.field_Query_reservationConflict_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ReservationConflict(childComplexity, args["reservation"].(string), args["changes"].([]*model.ReservationConflictChange)), true
 	case "Query.reservations":
 		if e.ComplexityRoot.Query.Reservations == nil {
 			break
@@ -8714,6 +8971,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Reservations(childComplexity, args["from"].(time.Time), args["to"].(time.Time), args["states"].([]domain.AssignmentState), args["kinds"].([]domain.ReservationKind), args["enabled"].(*bool), args["rule"].(*string), args["first"].(int), args["after"].(*string)), true
+	case "Query.ruleConnection":
+		if e.ComplexityRoot.Query.RuleConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Query_ruleConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.RuleConnection(childComplexity, args["first"].(int), args["after"].(*string)), true
 	case "Query.ruleGroups":
 		if e.ComplexityRoot.Query.RuleGroups == nil {
 			break
@@ -8876,6 +9144,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TunerServerHealth(childComplexity), true
+	case "Query.unknownDrcs":
+		if e.ComplexityRoot.Query.UnknownDrcs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.UnknownDrcs(childComplexity), true
 	case "Query.unreadNotificationCount":
 		if e.ComplexityRoot.Query.UnreadNotificationCount == nil {
 			break
@@ -9153,6 +9427,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.RecordedUntil(childComplexity), true
+	case "Recording.replacedProgramName":
+		if e.ComplexityRoot.Recording.ReplacedProgramName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.ReplacedProgramName(childComplexity), true
+	case "Recording.reservationId":
+		if e.ComplexityRoot.Recording.ReservationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.ReservationID(childComplexity), true
 	case "Recording.rule":
 		if e.ComplexityRoot.Recording.Rule == nil {
 			break
@@ -9851,6 +10137,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Reservation.Name(childComplexity), true
+	case "Reservation.program":
+		if e.ComplexityRoot.Reservation.Program == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Reservation.Program(childComplexity), true
 	case "Reservation.rules":
 		if e.ComplexityRoot.Reservation.Rules == nil {
 			break
@@ -9918,6 +10210,131 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ReservationAssignment.Tuner(childComplexity), true
+
+	case "ReservationConflict.entries":
+		if e.ComplexityRoot.ReservationConflict.Entries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflict.Entries(childComplexity), true
+	case "ReservationConflict.tuners":
+		if e.ComplexityRoot.ReservationConflict.Tuners == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflict.Tuners(childComplexity), true
+	case "ReservationConflict.worsened":
+		if e.ComplexityRoot.ReservationConflict.Worsened == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflict.Worsened(childComplexity), true
+
+	case "ReservationConflictAssignment.plannedEndAt":
+		if e.ComplexityRoot.ReservationConflictAssignment.PlannedEndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.PlannedEndAt(childComplexity), true
+	case "ReservationConflictAssignment.plannedStartAt":
+		if e.ComplexityRoot.ReservationConflictAssignment.PlannedStartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.PlannedStartAt(childComplexity), true
+	case "ReservationConflictAssignment.state":
+		if e.ComplexityRoot.ReservationConflictAssignment.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.State(childComplexity), true
+	case "ReservationConflictAssignment.tuner":
+		if e.ComplexityRoot.ReservationConflictAssignment.Tuner == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.Tuner(childComplexity), true
+
+	case "ReservationConflictBlock.endAt":
+		if e.ComplexityRoot.ReservationConflictBlock.EndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictBlock.EndAt(childComplexity), true
+	case "ReservationConflictBlock.startAt":
+		if e.ComplexityRoot.ReservationConflictBlock.StartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictBlock.StartAt(childComplexity), true
+
+	case "ReservationConflictEntry.current":
+		if e.ComplexityRoot.ReservationConflictEntry.Current == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Current(childComplexity), true
+	case "ReservationConflictEntry.enabled":
+		if e.ComplexityRoot.ReservationConflictEntry.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Enabled(childComplexity), true
+	case "ReservationConflictEntry.fullEndAt":
+		if e.ComplexityRoot.ReservationConflictEntry.FullEndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.FullEndAt(childComplexity), true
+	case "ReservationConflictEntry.fullStartAt":
+		if e.ComplexityRoot.ReservationConflictEntry.FullStartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.FullStartAt(childComplexity), true
+	case "ReservationConflictEntry.priority":
+		if e.ComplexityRoot.ReservationConflictEntry.Priority == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Priority(childComplexity), true
+	case "ReservationConflictEntry.recording":
+		if e.ComplexityRoot.ReservationConflictEntry.Recording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Recording(childComplexity), true
+	case "ReservationConflictEntry.reservation":
+		if e.ComplexityRoot.ReservationConflictEntry.Reservation == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Reservation(childComplexity), true
+	case "ReservationConflictEntry.trial":
+		if e.ComplexityRoot.ReservationConflictEntry.Trial == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Trial(childComplexity), true
+
+	case "ReservationConflictTuner.blocks":
+		if e.ComplexityRoot.ReservationConflictTuner.Blocks == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Blocks(childComplexity), true
+	case "ReservationConflictTuner.index":
+		if e.ComplexityRoot.ReservationConflictTuner.Index == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Index(childComplexity), true
+	case "ReservationConflictTuner.types":
+		if e.ComplexityRoot.ReservationConflictTuner.Types == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Types(childComplexity), true
 
 	case "ReservationConnection.edges":
 		if e.ComplexityRoot.ReservationConnection.Edges == nil {
@@ -10060,6 +10477,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Rule.ValidUntil(childComplexity), true
 
+	case "RuleConnection.edges":
+		if e.ComplexityRoot.RuleConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleConnection.Edges(childComplexity), true
+	case "RuleConnection.pageInfo":
+		if e.ComplexityRoot.RuleConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleConnection.PageInfo(childComplexity), true
+
 	case "RuleDefaults.avoidDuplicates":
 		if e.ComplexityRoot.RuleDefaults.AvoidDuplicates == nil {
 			break
@@ -10084,6 +10514,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RuleDefaults.FollowEventRelay(childComplexity), true
+
+	case "RuleEdge.cursor":
+		if e.ComplexityRoot.RuleEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleEdge.Cursor(childComplexity), true
+	case "RuleEdge.node":
+		if e.ComplexityRoot.RuleEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleEdge.Node(childComplexity), true
 
 	case "RuleGroup.createdAt":
 		if e.ComplexityRoot.RuleGroup.CreatedAt == nil {
@@ -11018,12 +11461,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.DataChanged(childComplexity), true
-	case "Subscription.heartbeat":
-		if e.ComplexityRoot.Subscription.Heartbeat == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Subscription.Heartbeat(childComplexity), true
 	case "Subscription.liveStreamRates":
 		if e.ComplexityRoot.Subscription.LiveStreamRates == nil {
 			break
@@ -11107,6 +11544,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SystemSettings.CaptionThreads(childComplexity), true
+	case "SystemSettings.captureMinFreeBytes":
+		if e.ComplexityRoot.SystemSettings.CaptureMinFreeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SystemSettings.CaptureMinFreeBytes(childComplexity), true
 	case "SystemSettings.commentSources":
 		if e.ComplexityRoot.SystemSettings.CommentSources == nil {
 			break
@@ -11697,12 +12140,73 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TunerServerStatus.Version(childComplexity), true
 
+	case "UnknownDrcs.depth":
+		if e.ComplexityRoot.UnknownDrcs.Depth == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Depth(childComplexity), true
+	case "UnknownDrcs.firstRecordingId":
+		if e.ComplexityRoot.UnknownDrcs.FirstRecordingID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.FirstRecordingID(childComplexity), true
+	case "UnknownDrcs.firstSeenAt":
+		if e.ComplexityRoot.UnknownDrcs.FirstSeenAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.FirstSeenAt(childComplexity), true
+	case "UnknownDrcs.height":
+		if e.ComplexityRoot.UnknownDrcs.Height == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Height(childComplexity), true
+	case "UnknownDrcs.lastSeenAt":
+		if e.ComplexityRoot.UnknownDrcs.LastSeenAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.LastSeenAt(childComplexity), true
+	case "UnknownDrcs.md5":
+		if e.ComplexityRoot.UnknownDrcs.Md5 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Md5(childComplexity), true
+	case "UnknownDrcs.occurrences":
+		if e.ComplexityRoot.UnknownDrcs.Occurrences == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Occurrences(childComplexity), true
+	case "UnknownDrcs.pattern":
+		if e.ComplexityRoot.UnknownDrcs.Pattern == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Pattern(childComplexity), true
+	case "UnknownDrcs.width":
+		if e.ComplexityRoot.UnknownDrcs.Width == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Width(childComplexity), true
+
 	case "User.avatarUrl":
 		if e.ComplexityRoot.User.AvatarURL == nil {
 			break
 		}
 
 		return e.ComplexityRoot.User.AvatarURL(childComplexity), true
+	case "User.captureUsage":
+		if e.ComplexityRoot.User.CaptureUsage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.User.CaptureUsage(childComplexity), true
 	case "User.createdAt":
 		if e.ComplexityRoot.User.CreatedAt == nil {
 			break
@@ -11932,6 +12436,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("DramaRecordAppInput", ec.unmarshalInputDramaRecordAppInput),
 			graphql.NewInputUnmarshaler("DramaRecordSettingsInput", ec.unmarshalInputDramaRecordSettingsInput),
 			graphql.NewInputUnmarshaler("DramaTitleOverrideInput", ec.unmarshalInputDramaTitleOverrideInput),
+			graphql.NewInputUnmarshaler("DrcsGlyphInput", ec.unmarshalInputDrcsGlyphInput),
 			graphql.NewInputUnmarshaler("DrcsReplacementInput", ec.unmarshalInputDrcsReplacementInput),
 			graphql.NewInputUnmarshaler("GenreInput", ec.unmarshalInputGenreInput),
 			graphql.NewInputUnmarshaler("GoogleAppInput", ec.unmarshalInputGoogleAppInput),
@@ -11954,6 +12459,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("RecordAnimeEpisodesInput", ec.unmarshalInputRecordAnimeEpisodesInput),
 			graphql.NewInputUnmarshaler("RecordingFilter", ec.unmarshalInputRecordingFilter),
 			graphql.NewInputUnmarshaler("RecordingSettingsOverridesInput", ec.unmarshalInputRecordingSettingsOverridesInput),
+			graphql.NewInputUnmarshaler("ReservationConflictChange", ec.unmarshalInputReservationConflictChange),
 			graphql.NewInputUnmarshaler("ReservationUpdateInput", ec.unmarshalInputReservationUpdateInput),
 			graphql.NewInputUnmarshaler("RuleDefaultsInput", ec.unmarshalInputRuleDefaultsInput),
 			graphql.NewInputUnmarshaler("RuleInput", ec.unmarshalInputRuleInput),
@@ -12305,7 +12811,7 @@ type AnimeChannel {
   syobocalChannelIdOverride: Int
   "管理者が上書きした、Annict のチャンネルの ID。上書きしていなければ null。"
   annictChannelIdOverride: Int
-  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、このサービスの番組は照合しない。"
+  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、しょぼいカレンダーには問い合わせず、番組名の解析だけで結びつける。"
   syobocalChannelId: Int
   "使う、Annict のチャンネルの ID。"
   annictChannelId: Int
@@ -12365,7 +12871,7 @@ input AnimeChannelInput {
 }
 
 """
-番組や録画に結びついた話を、どこから結びつけたか (設計書 3.8)。
+番組や録画に結びついたエピソードを、どこから結びつけたか (設計書 3.8)。
 """
 enum AnimeEpisodeSource {
   "しょぼいカレンダーの放送時間データ"
@@ -12390,7 +12896,7 @@ type AnimeWork {
 }
 
 """
-番組や録画に結びついた話 (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数の話に結びつくことがある。
+番組や録画に結びついたエピソード (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数のエピソードに結びつくことがある。
 """
 type AnimeEpisode {
   source: AnimeEpisodeSource!
@@ -12413,12 +12919,12 @@ type AnimeEpisode {
 }
 
 extend type Program {
-  "結びついた話 (設計書 3.8)。照合していないか、どの話にも結びつかなければ空。番組の詳細で使い、一覧では引かない。"
+  "結びついたエピソード (設計書 3.8)。照合していないか、どのエピソードにも結びつかなければ空。番組の詳細で使い、一覧では引かない。"
   animeEpisodes: [AnimeEpisode!]!
 }
 
 extend type Recording {
-  "結びついた話 (設計書 3.8)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。"
+  "結びついたエピソード (設計書 3.8)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。"
   animeEpisodes: [AnimeEpisode!]!
 }
 
@@ -12496,14 +13002,14 @@ type AnimeFollowingViewings {
 }
 
 extend type Query {
-  "ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況を返す (#1372)。視聴者も使える。"
+  "ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況を返す (#1372)。視聴者ロールのユーザーも使える。"
   animeFollowingViewings(tid: Int!): AnimeFollowingViewings!
 }
 
 extend type Mutation {
   """
   ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況の取得を頼む (#1372)。取得はジョブで行うので、終わるのを待たない。
-  終わったら DataChannel の ANIME_FOLLOWING で通知する。問い合わせる時期が来ていなければ、何もせずに false を返す。視聴者も使える。
+  終わったら DataChannel の ANIME_FOLLOWING で通知する。問い合わせる時期が来ていなければ、何もせずに false を返す。視聴者ロールのユーザーも使える。
   """
   refreshAnimeFollowingViewings(tid: Int!): Boolean!
 }
@@ -12551,7 +13057,7 @@ type AnimeFollowingWatching {
 extend type Query {
   """
   ログイン中のユーザーがフォローしている人が「見てる」にした作品の、これからの放送を返す (#1968)。見たいリストと一緒に取り込んだものを返し、
-  外部には問い合わせない。視聴者も使える。
+  外部には問い合わせない。視聴者ロールのユーザーも使える。
   """
   animeFollowingWatching: AnimeFollowingWatching!
 }
@@ -12559,7 +13065,7 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーがフォローしている人が見ている作品 tid を録るルールを作る (#1968)。ルールの作り方は、createAnimeWishlistRule と同じ。
-  視聴者は使えない。候補にない作品なら NOT_FOUND を、予約済みの作品なら CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
+  視聴者ロールのユーザーは使えない。候補にない作品なら NOT_FOUND を、予約済みの作品なら CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
   """
   createAnimeFollowingWatchingRule(tid: Int!): Rule!
 }
@@ -12589,7 +13095,7 @@ type AnimeLibrarySource {
 }
 
 """
-作品の次に見る話 (#1231)。
+作品の次に見るエピソード (#1231)。
 """
 type AnimeLibraryEpisode {
   "話数。分からなければ null。"
@@ -12615,10 +13121,12 @@ type AnimeLibraryBroadcast {
 }
 
 """
-作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
+作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 """
 type AnimeLibraryPastBroadcast {
   startAt: Time!
+  "話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えたエピソードの放送を、放送の時期のバッジから除くのに使う。"
+  countEnd: Float
   "再放送かどうか。"
   rerun: Boolean!
   "最終話 ([終]) かどうか。"
@@ -12626,20 +13134,20 @@ type AnimeLibraryPastBroadcast {
 }
 
 """
-作品の、録画のある話 (#1231)。
+作品の、録画のあるエピソード (#1231)。
 """
 type AnimeLibraryRecordedEpisode {
   "話数の範囲。1 話だけなら同じ値。"
   countStart: Float!
   countEnd: Float!
   subtitle: String
-  "その話の録画のうち、最も新しく録ったもの。"
+  "そのエピソードの録画のうち、最も新しく録ったもの。"
   recording: Recording!
-  "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
+  "そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
-  "その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。"
+  "そのエピソードの録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。"
   recordings: [Recording!]!
-  "見終えた話数までの話かどうか。見終えた話数が分からなければ null。"
+  "見終えた話数までのエピソードかどうか。見終えた話数が分からなければ null。"
   watched: Boolean
 }
 
@@ -12669,21 +13177,21 @@ type AnimeLibraryWork {
   seasonYear: Int
   "放送のシーズン。分からなければ null。"
   season: AnimeSeason
-  "次に見る話。Annict が示した次の話があればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。"
+  "次に見るエピソード。Annict が示した次のエピソードがあればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。"
   nextEpisode: AnimeLibraryEpisode
   """
-  次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後の話の放送で最も早いもの。なければ、最も早い放送。
+  次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後のエピソードの放送で最も早いもの。なければ、最も早い放送。
   放送がなければ null。
   """
   nextBroadcast: AnimeLibraryBroadcast
   "これから 1 週間の放送 (放送中を含む)。放送の早い順に並べる。"
   broadcasts: [AnimeLibraryBroadcast!]!
-  "録画のある話。話数の順に並べる。"
+  "録画のあるエピソード。話数の順に並べる。"
   recordedEpisodes: [AnimeLibraryRecordedEpisode!]!
-  "この 1 週間に始まった放送のうち、本放送と再放送それぞれの最も新しいもの (#1233)。新しい順に並べる。"
+  "この 1 週間に始まった放送 (#1233)。新しい順に並べる。"
   recentBroadcasts: [AnimeLibraryPastBroadcast!]!
   """
-  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
+  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次のエピソードが放送されたかを決めるのに使う。局によって放送が遅れるので、
   最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。
   """
   recentMaxEpisode: Float
@@ -12702,7 +13210,7 @@ type AnimeLibrary {
 }
 
 extend type Query {
-  "ログイン中のユーザーの見たいリストの作品を、次の話と次の放送と録画と並べて返す (#1231)。ほかのユーザーの見たいリストは見えない。視聴者も使える。"
+  "ログイン中のユーザーの見たいリストの作品を、次のエピソードと次の放送と録画と並べて返す (#1231)。ほかのユーザーの見たいリストは見えない。視聴者ロールのユーザーも使える。"
   animeLibrary: AnimeLibrary!
 }
 `, BuiltIn: false},
@@ -12775,7 +13283,7 @@ type AnimeRecordSettings {
   watchedOnLast: Boolean!
   """
   見たいリストの作品の放送を、視聴予約で通知するかどうか (#1234)。通知するなら、見たいリストの作品のこれからの本放送のうち、
-  見終えた話数より後の話ごとに最も早い放送に、ルールの照合で視聴予約を付け、作品が見たいリストから外れたら外す。
+  見終えた話数より後のエピソードごとに最も早い放送に、ルールの照合で視聴予約を付け、作品が見たいリストから外れたら外す。
   """
   notifyWishlist: Boolean!
   destinations: [AnimeRecordDestinationStatus!]!
@@ -12801,7 +13309,7 @@ input PlaybackIntervalInput {
 extend type Query {
   "記録先ごとに、管理者が登録したアプリを返す (#927)。管理者だけが使える。"
   animeRecordApps: [AnimeRecordApp!]!
-  "ログイン中のユーザーの、見たアニメの記録の設定と連携を返す (#927)。視聴者も使える。"
+  "ログイン中のユーザーの、見たアニメの記録の設定と連携を返す (#927)。視聴者ロールのユーザーも使える。"
   animeRecordSettings: AnimeRecordSettings!
 }
 
@@ -12822,15 +13330,18 @@ extend type Mutation {
   "ログイン中のユーザーの、見たアニメの記録の設定を変える (#927)。"
   updateAnimeRecordSettings(input: AnimeRecordSettingsInput!): AnimeRecordSettings!
   """
-  プレイヤーが実際に再生した区間を送る (#927)。ライブ視聴では serviceId を、録画の再生では recordingId を渡す。
+  プレイヤーが実際に再生した区間を送る (#927)。ライブ視聴では serviceId を、録画の再生では recordingId を、
+  ライブラリのファイルの再生では libraryFileId を渡す (#2930)。ライブラリのファイルは、ファイルの中の番組の放送時間で記録する。
+  ネットワークか番組を読めなかったファイルは、記録の対象にせず false を返す。
   区間は、番組ごとに重ねずにまとめるので、同じ区間を送り直しても、複数のタブから送っても、多く数えない。
-  番組の長さのうち、決めた割合を見たら、結びついた話を記録する。TMDB の話に結びついたドラマの番組なら、見たドラマの話にする (#1652)。
+  番組の長さのうち、決めた割合を見たら、結びついたエピソードを記録する。TMDB のエピソードに結びついたドラマの番組なら、見たドラマのエピソードにする (#1652)。
   記録の対象でなければ (アニメの連携が無効か連携しておらず、TMDB との連携も無効) false を返す。
   anime と drama は、この端末で見たアニメと見たドラマを記録するか (端末ごとの設定。#1283、#1649)。false のほうは記録しない。
   """
   reportAnimePlayback(
     serviceId: ID
     recordingId: ID
+    libraryFileId: ID
     intervals: [PlaybackIntervalInput!]!
     anime: Boolean! = true
     drama: Boolean! = true
@@ -12838,14 +13349,14 @@ extend type Mutation {
 }
 
 """
-手で記録する話 (#1232)。program、recording、tid のどれか 1 つを指す。
+手で記録するエピソード (#1232)。program、recording、tid のどれか 1 つを指す。
 """
 input RecordAnimeEpisodesInput {
-  "番組。番組に結びついた話を記録する (番組の詳細から)。"
+  "番組。番組に結びついたエピソードを記録する (番組の詳細から)。"
   program: ID
-  "録画。録画にコピーした結びつきの話を記録する (録画の詳細から)。"
+  "録画。録画にコピーした結びつきのエピソードを記録する (録画の詳細から)。"
   recording: ID
-  "作品のしょぼいカレンダーの TID。episode の話を、番組によらず記録する (視聴管理の画面から)。"
+  "作品のしょぼいカレンダーの TID。話数が episode のエピソードを、番組によらず記録する (視聴管理の画面から)。"
   tid: Int
   "tid の話数。"
   episode: Float
@@ -12855,13 +13366,43 @@ input RecordAnimeEpisodesInput {
 
 extend type Mutation {
   """
-  ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに記録する (#1232)。プレイヤーで見た割合から記録するときと同じジョブで送り、
-  結果は、そのユーザーだけに通知する。送るのを待たずに返す。視聴者も使える。
-  番組と録画は、番組と話と記録先の組で 1 回だけ記録し、作品の話は、同じ話の記録がどこにもなければ記録する。
-  管理者が連携を無効にしていれば CONFLICT を、連携していなければ NOT_FOUND を、記録できる話がなければ BAD_USER_INPUT を、
+  ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに記録する (#1232)。プレイヤーで見た割合から記録するときと同じジョブで送り、
+  結果は、そのユーザーだけに通知する。送るのを待たずに返す。視聴者ロールのユーザーも使える。
+  番組と録画は、番組とエピソードと記録先の組で 1 回だけ記録し、作品のエピソードは、同じエピソードの記録がどこにもなければ記録する。
+  管理者が連携を無効にしていれば CONFLICT を、連携していなければ NOT_FOUND を、記録できるエピソードがなければ BAD_USER_INPUT を、
   すべて記録済みなら CONFLICT を返す。
   """
   recordAnimeEpisodes(input: RecordAnimeEpisodesInput!): Boolean!
+  """
+  ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに、その場で記録して結果を返す (#2920)。結果を返すので、通知はしない。
+  記録先が一時的に答えない (5xx、429、届かない) か、送るのに 1 分を超えたエピソードは、5 分後に始まるジョブで送り直し、結果を通知する。
+  同じ番組と記録先のジョブが既にあれば、その場では送らず、そのジョブで送る。記録できなかったエピソードを記録し直すと、もう一度送る。視聴者ロールのユーザーも使える。
+  管理者が連携を無効にしていれば FORBIDDEN を、連携していなければ NOT_FOUND を、記録できるエピソードがなければ BAD_USER_INPUT を、
+  すべて記録済みなら CONFLICT を返す。
+  """
+  recordAnimeEpisodesNow(input: RecordAnimeEpisodesInput!): AnimeManualRecordResult!
+}
+
+"手で記録したエピソードを、その場で送った結果 (#2920)。"
+type AnimeManualRecordResult {
+  "記録先ごとの結果。この操作で記録の行を作った記録先だけを並べる。"
+  destinations: [AnimeManualRecordDestination!]!
+}
+
+"1 つの記録先に、手で記録したエピソードを送った結果。"
+type AnimeManualRecordDestination {
+  "記録先の名前 (annict、anilist)。"
+  destination: String!
+  "記録できたエピソードの数。"
+  recorded: Int!
+  "記録できなかったエピソードの数。送り直しても記録できないもの (エピソードが記録先にない、連携が使えないなど)。"
+  failed: Int!
+  "その場で送れず、ジョブで送り直すエピソードの数。結果は通知する。"
+  queued: Int!
+  "最初に記録した作品かエピソードのページ。なければ null。"
+  url: String
+  "最初に記録できなかった理由。なければ null。"
+  reason: String
 }
 `, BuiltIn: false},
 	{Name: "../schema/anime_wishlist.graphqls", Input: `"""
@@ -12908,7 +13449,7 @@ type AnimeWishlistBroadcast {
   program: Program!
   """
   録るのに選ぶサービスの放送かどうか。作品の最初の放送のサービスを選ぶ。重複の回避 (設計書 4.4) を付けたルールは、
-  最初に録った放送のほかを、同じ番組名を録画済みとして見送るため。予約済みの作品 (covered) では、どの放送も選ばない。
+  最初に録った放送のほかを、同じ番組名を録画済みとしてスキップするため。予約済みの作品 (covered) では、どの放送も選ばない。
   """
   preferred: Boolean!
 }
@@ -12927,7 +13468,7 @@ type AnimeWishlistWork {
   "予約のある放送の数。候補からは外している。"
   reservedBroadcasts: Int!
   """
-  予約済みかどうか。これからの放送のどれかに予約 (ルール予約か手動の予約) があるか、放送のどれかから作るルールと同じ
+  予約済みかどうか。これからの放送のどれかに予約 (種類は問わない) があるか、放送のどれかから作るルールと同じ
   キーワードとサービスのルール (無効なものも含む) がもうあれば予約済みとする。予約済みの作品は、録る放送が決まっているので、
   録るサービス (preferred) を選ばず、ルールも作れない。
   """
@@ -12947,14 +13488,14 @@ type AnimeWishlist {
 }
 
 extend type Query {
-  "ログイン中のユーザーの、見たいリストの作品の放送の候補を返す (#928)。ほかのユーザーの見たいリストは見えない。視聴者も使える。"
+  "ログイン中のユーザーの、見たいリストの作品の放送の候補を返す (#928)。ほかのユーザーの見たいリストは見えない。視聴者ロールのユーザーも使える。"
   animeWishlist: AnimeWishlist!
 }
 
 extend type Mutation {
   """
   ログイン中のユーザーの見たいリストを、定期的な取り込みを待たずに取り込み直す (#928)。取り込みはジョブで行うので、終わるのを待たない。
-  視聴者も使える。管理者が連携を無効にしていれば CONFLICT を返す。
+  視聴者ロールのユーザーも使える。管理者が連携を無効にしていれば CONFLICT を返す。
   force を false にすると、前に問い合わせてから 1 分たった連携だけを取り込み直す (#2298)。視聴管理の画面と、予約の画面の
   「見たいリスト」「フォロー中の人が見ている」のタブを開いたときに呼ぶ。取り込めなかった連携は、問い合わせ直す日時まで取り込まない。
   このときは、ジョブを入れたら true を返し、管理者が連携を無効にしているか、取り込み直す連携がなければ false を返す。
@@ -12964,7 +13505,7 @@ extend type Mutation {
   """
   ログイン中のユーザーの候補の作品 tid を録るルールを作る (#928)。ルールの条件は、作品の最初の放送から決める
   (番組名から読んだ作品名をキーワードにし、そのサービスに限る)。ルールの重複の回避とイベントリレーへの追従は、
-  ルールを作るときの既定値に従う。視聴者は使えない。候補にない作品なら NOT_FOUND を、
+  ルールを作るときの既定値に従う。視聴者ロールのユーザーは使えない。候補にない作品なら NOT_FOUND を、
   予約済みの作品 (covered) なら、ルールを二重に作らないよう CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
   """
   createAnimeWishlistRule(tid: Int!): Rule!
@@ -13065,7 +13606,10 @@ type BackupRun {
 定期のバックアップの設定を変える (#1926)。省いた項目は変えない。
 """
 input BackupSettingsInput {
-  "暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。"
+  """
+  暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。画面は addBackupRecipient と removeBackupRecipient で
+  1 つずつ変えるので、使わない。更新の前から開いている画面のために残す (設計書 11.4)。
+  """
   recipients: [String!]
   "バックアップする間隔 (1〜720 時間)。"
   intervalHours: Int
@@ -13092,6 +13636,13 @@ extend type Mutation {
   定期のバックアップの設定を変える (#1926)。管理者だけが使える。公開鍵が age の公開鍵として読めなければ BAD_USER_INPUT にする。
   """
   updateBackupSettings(input: BackupSettingsInput!): BackupStatus!
+  """
+  暗号化する age の公開鍵に recipient を足す。管理者だけが使える。登録済みなら何もしない。
+  age の公開鍵として読めないか、登録できる数を超えれば BAD_USER_INPUT にする。
+  """
+  addBackupRecipient(recipient: String!): BackupStatus!
+  "暗号化する age の公開鍵から recipient を消す。管理者だけが使える。登録していなければ何もしない。"
+  removeBackupRecipient(recipient: String!): BackupStatus!
   """
   今すぐバックアップを作成するジョブを入れる (#1926)。管理者だけが使える。バックアップは nekonote が行う。
   公開鍵を登録していなければ BAD_USER_INPUT に、頼んだバックアップを待っているか動かしていれば CONFLICT にする。
@@ -13289,14 +13840,42 @@ type Capture {
   caption: String
   "録画で撮ったときの録画の ID。ライブとタイムシフトで撮ったもの、撮った後に録画を消したものは null。"
   recordingId: ID
-  "録画で撮ったときの、録画の始まりからの再生位置 (秒)。録画でなければ null。"
+  "録画で撮ったときの、録画の始まりからの再生位置 (秒)。ライブラリのファイルで撮ったときは、ファイルの再生の 0 秒からの位置。どちらでもなければ null。"
   position: Float
+  "ライブラリのファイルで撮ったときのファイル (#2931)。ほかで撮ったものは null。"
+  libraryFile: CaptureLibraryFile
   "撮った場面の放送時刻。"
   broadcastAt: Time!
   "撮った時刻 (撮った端末の時計)。"
   takenAt: Time!
   "画像の大きさ (バイト)。"
   size: Int64!
+}
+
+"キャプチャを撮ったライブラリのファイル (#2931)。"
+type CaptureLibraryFile {
+  "ライブラリの名前。"
+  library: String!
+  "ライブラリの中のパス。"
+  path: String!
+  """
+  撮ったときと同じファイルを、今も再生できるかどうか。ファイルの大きさと更新日時だけを読んで決め、ファイルを開かない。
+  ファイルを書き換えたか、消したか、ライブラリがなくなっていれば false。撮った場面へのリンクは、true のときだけ出す。
+  """
+  current: Boolean!
+}
+
+"ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。"
+type CaptureUsage {
+  "枚数。"
+  count: Int!
+  "画像の合計の大きさ (バイト)。"
+  bytes: Int64!
+}
+
+extend type User {
+  "残したキャプチャの使用量。管理者だけが読める。ほかのユーザーには null を返す。"
+  captureUsage: CaptureUsage
 }
 
 type CaptureEdge {
@@ -13312,7 +13891,7 @@ type CaptureConnection {
 extend type Query {
   """
   ログイン中のユーザーのキャプチャを、残した新しい順に first 件まで返す。
-  keyword を渡すと、空白で区切ったすべての語を、番組名かサービス名に含むものだけを返す。全角と半角、大文字と小文字は区別しない。
+  keyword を渡すと、空白で区切ったすべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。全角と半角、大文字と小文字は区別しない。
   """
   captures(first: Int! = 50, after: String, keyword: String): CaptureConnection!
   "このサーバーでキャプチャを残せるか。データディレクトリ (storage.data_dir) を設定していなければ false。"
@@ -13376,13 +13955,13 @@ type ViewerEvent {
   streamsDraining: Boolean
   """
   ライブのサービスが、スクランブルされたまま届くと決めたという通知 (設計書 7.1、#1517)。購読を始めた後に決めたものだけを送る。
-  決めるのは、ブラウザ内での変換のストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
+  決めるのは、ブラウザ内での変換とデコードのストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
   ライブを流しているプレイヤーは、自分のサービスなら、つなぎ直すのをやめて、理由を出す。接続を増やさないよう、ここに載せる。
   """
   liveStreamScrambled: LiveStreamScrambled
 }
 
-extend type Subscription {
+type Subscription {
   """
   dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて購読する (設計書 9.1)。
   HTTP/1.1 では、ブラウザが同じホストに同時に開く接続は 6 本までなので、画面が開く SSE の数を抑える。
@@ -13558,10 +14137,10 @@ enum DramaSeriesSource {
 }
 
 """
-番組や録画に結びついた TMDB の話を、どこから決めたか (#1651、設計書 3.9)。
+番組や録画に結びついた TMDB のエピソードを、どこから決めたか (#1651、設計書 3.9)。
 """
 enum DramaEpisodeSource {
-  "TMDB の話の放送日と、番組の放送日が一致した"
+  "TMDB のエピソードの放送日と、番組の放送日が一致した"
   AIR_DATE
   "番組名の話数 (#7、第7話、(4)) で選んだ"
   TITLE
@@ -13582,19 +14161,19 @@ type DramaSeries {
 }
 
 """
-番組や録画に結びついた TMDB の作品と話 (#1651、設計書 3.9)。話を決められなければ、作品だけを持つ。
+番組や録画に結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。エピソードを決められなければ、作品だけを持つ。
 """
 type DramaEpisode {
   series: DramaSeries!
   seriesSource: DramaSeriesSource!
-  "TMDB のシーズンの番号。0 は特別編。話を決められなければ null。"
+  "TMDB のシーズンの番号。0 は特別編。エピソードを決められなければ null。"
   seasonNumber: Int
-  "シーズンの中の話の番号。話を決められなければ null。"
+  "シーズンの中のエピソードの番号。エピソードを決められなければ null。"
   episodeNumber: Int
-  "話の名前。キャッシュがなければ null。"
+  "エピソードの名前。キャッシュがなければ null。"
   episodeName: String
   episodeSource: DramaEpisodeSource
-  "TMDB の話のページ。話を決められなければ、作品のページ。"
+  "TMDB のエピソードのページ。エピソードを決められなければ、作品のページ。"
   url: String!
 }
 
@@ -13638,14 +14217,14 @@ input DramaTitleOverrideInput {
 }
 
 extend type Program {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
+  "結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!
 }
 
 extend type Recording {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
+  "結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!
@@ -13682,7 +14261,7 @@ enum DramaWatchStatus {
   WATCHING
   "見たい"
   WANNA_WATCH
-  "見た。見ている作品は、最後のシーズンの最後の話まで見たら、見たにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。"
+  "見た。見ている作品は、最後のシーズンの最後のエピソードまで見たら、見たにする (そのエピソードより後の放送が残る間は除く)。視聴管理の画面には並べない。"
   COMPLETED
 }
 
@@ -13692,11 +14271,11 @@ enum DramaWatchStatus {
 type DramaLibraryEpisode {
   "TMDB のシーズンの番号。0 は特別編。"
   seasonNumber: Int!
-  "シーズンの中の話の番号。"
+  "シーズンの中のエピソードの番号。"
   episodeNumber: Int!
-  "話の名前。TMDB のキャッシュになければ null。"
+  "エピソードの名前。TMDB のキャッシュになければ null。"
   name: String
-  "TMDB の話のページ。"
+  "TMDB のエピソードのページ。"
   url: String!
 }
 
@@ -13705,13 +14284,13 @@ type DramaLibraryEpisode {
 """
 type DramaLibraryBroadcast {
   program: Program!
-  "放送する話のシーズン。話を決められなかった放送では null。"
+  "放送するエピソードのシーズン。エピソードを決められなかった放送では null。"
   seasonNumber: Int
-  "放送する話の番号。話を決められなかった放送では null。"
+  "放送するエピソードの番号。エピソードを決められなかった放送では null。"
   episodeNumber: Int
   "再放送かどうか。"
   rerun: Boolean!
-  "TMDB のシーズンの最後の話かどうか。最後の話が分からなければ false。"
+  "TMDB のシーズンの最後のエピソードかどうか。最後のエピソードが分からなければ false。"
   last: Boolean!
 }
 
@@ -13720,23 +14299,23 @@ type DramaLibraryBroadcast {
 """
 type DramaLibraryPastBroadcast {
   startAt: Time!
-  "TMDB のシーズンの最後の話かどうか。"
+  "TMDB のシーズンの最後のエピソードかどうか。"
   last: Boolean!
 }
 
 """
-ドラマの作品の、録画のある話 (#1652)。
+ドラマの作品の、録画のあるエピソード (#1652)。
 """
 type DramaLibraryRecordedEpisode {
   seasonNumber: Int!
   episodeNumber: Int!
-  "話の名前。TMDB のキャッシュになければ null。"
+  "エピソードの名前。TMDB のキャッシュになければ null。"
   name: String
-  "その話の録画のうち、最も新しく録ったもの。"
+  "そのエピソードの録画のうち、最も新しく録ったもの。"
   recording: Recording!
-  "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
+  "そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
-  "見た話かどうか。見た話か、最後に見た話より前の話なら true。見た話がひとつもない作品では null。"
+  "見たエピソードかどうか。見たエピソードか、最後に見たエピソードより前のものなら true。見たエピソードがひとつもない作品では null。"
   watched: Boolean
 }
 
@@ -13750,15 +14329,15 @@ type DramaLibraryWork {
   status: DramaWatchStatus!
   "見ている作品に足した日時。"
   addedAt: Time!
-  "見た話のうち、最も後の話 (特別編を除く)。見た話がなければ null。"
+  "見たエピソードのうち、最も後のもの (特別編を除く)。見たエピソードがなければ null。"
   lastWatched: DramaLibraryEpisode
   """
-  次に見る話。最後に見た話の次の話で、シーズンの最後の話なら、次のシーズンの最初の話。
-  見た話がないか、最後のシーズンの最後の話まで見ていれば null。
+  次に見るエピソード。最後に見たエピソードの次のもので、最後に見たのがシーズンの最後のエピソードなら、次のシーズンの最初のもの。
+  見たエピソードがないか、最後のシーズンの最後のエピソードまで見ていれば null。
   """
   nextEpisode: DramaLibraryEpisode
   """
-  次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見た話より後の話の放送で最も早いもの。なければ、最も早い放送。
+  次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見たエピソードより後のエピソードの放送で最も早いもの。なければ、最も早い放送。
   放送がなければ null。
   """
   nextBroadcast: DramaLibraryBroadcast
@@ -13766,7 +14345,7 @@ type DramaLibraryWork {
   broadcasts: [DramaLibraryBroadcast!]!
   "この 1 週間に始まった最も新しい放送。なければ null。"
   recentBroadcast: DramaLibraryPastBroadcast
-  "録画のある話。シーズンと話の順に並べる。"
+  "録画のあるエピソード。シーズンとエピソードの順に並べる。"
   recordedEpisodes: [DramaLibraryRecordedEpisode!]!
 }
 
@@ -13786,19 +14365,19 @@ extend type DramaSeries {
 }
 
 extend type DramaEpisode {
-  "ログイン中のユーザーが、この話を見たかどうか (#1652)。話を決められなければ false。"
+  "ログイン中のユーザーが、このエピソードを見たかどうか (#1652)。エピソードを決められなければ false。"
   watched: Boolean!
 }
 
 extend type Query {
   """
-  ログイン中のユーザーが見ているドラマの作品を、次の話と次の放送と録画と並べて返す (#1652)。ほかのユーザーの作品は見えない。
-  視聴者も使える。TMDB には問い合わせない。
+  ログイン中のユーザーが見ているドラマの作品を、次のエピソードと次の放送と録画と並べて返す (#1652)。ほかのユーザーの作品は見えない。
+  視聴者ロールのユーザーも使える。TMDB には問い合わせない。
   """
   dramaLibrary: DramaLibrary!
   """
   ログイン中のユーザーの、TMDB の作品 seriesId の状態を返す。見ている作品に入れていなければ null。
-  話を見たことにすると、最後の話なら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
+  エピソードを見たことにすると、それが最後のエピソードなら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
   """
   dramaWatchStatus(seriesId: Int!): DramaWatchStatus
 }
@@ -13806,13 +14385,13 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーの見ている作品に、TMDB の作品 seriesId を状態 status で足すか、状態を変える。status が null なら外す (#1652)。
-  視聴者も使える。足せるのは、番組か録画に結びついた作品だけで、結びつきがなければ NOT_FOUND を返す。
+  視聴者ロールのユーザーも使える。足せるのは、番組か録画に結びついた作品だけで、結びつきがなければ NOT_FOUND を返す。
   管理者が TMDB との連携を無効にしていれば CONFLICT を返す。変えた後の作品を返す。
   """
   setDramaWatchStatus(seriesId: Int!, status: DramaWatchStatus): DramaSeries!
   """
-  ログイン中のユーザーが、TMDB の作品 seriesId のシーズン seasonNumber の話 episodeNumber を見たことを、手で付けるか外す (#1652)。
-  視聴者も使える。番号が正しくなければ BAD_USER_INPUT を、管理者が TMDB との連携を無効にしていれば CONFLICT を返す。
+  ログイン中のユーザーが、TMDB の作品 seriesId のシーズン seasonNumber のエピソード episodeNumber を見たことを、手で付けるか外す (#1652)。
+  視聴者ロールのユーザーも使える。番号が正しくなければ BAD_USER_INPUT を、管理者が TMDB との連携を無効にしていれば CONFLICT を返す。
   変えた後に、見たかどうかを返す。
   """
   setDramaEpisodeWatched(seriesId: Int!, seasonNumber: Int!, episodeNumber: Int!, watched: Boolean!): Boolean!
@@ -13885,7 +14464,7 @@ type DramaRecordSettings {
   "管理者が、TMDB との連携を有効にしているかどうか (設計書 3.9)。無効なら、画面に設定を出さない。"
   enabled: Boolean!
   """
-  番組の長さのうち、何 % を実際に再生したら、見たドラマの話にするか (1〜100)。見た話は、連携した Simkl にも記録する。
+  番組の長さのうち、何 % を実際に再生したら、見たドラマのエピソードにするか (1〜100)。見たエピソードは、連携した Simkl にも記録する。
   見たアニメを記録する割合とは別に持つ。
   """
   thresholdPercent: Int!
@@ -13902,7 +14481,7 @@ input DramaRecordSettingsInput {
 extend type Query {
   "ドラマの記録先ごとに、管理者が登録したアプリを返す (#1649)。管理者だけが使える。"
   dramaRecordApps: [DramaRecordApp!]!
-  "ログイン中のユーザーの、見たドラマの記録先との連携を返す (#1649)。視聴者も使える。"
+  "ログイン中のユーザーの、見たドラマの記録先との連携を返す (#1649)。視聴者ロールのユーザーも使える。"
   dramaRecordSettings: DramaRecordSettings!
 }
 
@@ -13927,7 +14506,7 @@ extend type Mutation {
   取り込み終えて見ている作品が変わったら、dataChanged の DRAMA_WATCHLIST で通知する。
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
-  "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者も使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
+  "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
   updateDramaRecordSettings(input: DramaRecordSettingsInput!): DramaRecordSettings!
 }
 `, BuiltIn: false},
@@ -14041,7 +14620,7 @@ type Program implements Node {
   name: String!
   """
   番組からルールを作るときに、番組名のキーワードにする作品名 (#1240)。番組名から、話数、サブタイトル、マーク、頭の飾りを除いたもの。
-  話数まで入れると、その話にしか一致しないため。正規化した番組名のひと続きの部分なので、この番組自身にも一致する。
+  話数まで入れると、そのエピソードにしか一致しないため。正規化した番組名のひと続きの部分なので、この番組自身にも一致する。
   """
   ruleKeyword: String!
   """
@@ -14060,14 +14639,14 @@ type Program implements Node {
   """
   sharedFrom: Service
   """
-  イベントリレーで続きを引き継ぐ先。スポーツ中継の延長などで、番組が臨時のサブチャンネルなど別のサービスへ移るときに、放送局が通知する。
-  上流の並びのまま返す。引き継がなければ空。引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+  イベントリレーのリレー先。スポーツ中継の延長などで、番組が臨時のサブチャンネルなど別のサービスへ移るときに、放送局が通知する。
+  上流の並びのまま返す。リレー先がなければ空。リレー先のサービスがまだ同期されていなければ、その項目を除く。
   """
   relayedTo: [ProgramRelay!]!
 }
 
 """
-イベントリレーの引き継ぎ先。
+イベントリレーのリレー先。
 """
 type ProgramRelay {
   "続きを放送するサービス。"
@@ -14409,7 +14988,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  "ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。監査ログに残す。"
+  "ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。同じ内容のジョブが既に待っているか動いていれば CONFLICT を返す。監査ログに残す。"
   retryJob(id: ID!): Job!
   "ジョブを取り消す (#1279)。管理者だけが使える。動いているジョブには、止めるよう通知する。監査ログに残す。"
   cancelJob(id: ID!): Job!
@@ -14422,8 +15001,8 @@ enum LibraryKind {
   "設定 (storage.libraries) で足したフォルダ。"
   FOLDER
   """
-  管理者が接続した Google Drive (#1902)。接続しているときだけ出す。パスは、名前でなく、マイドライブ (root) か共有ドライブの ID と、
-  フォルダとファイルの ID を / でつないだもの。
+  管理者が接続した Google Drive (#1902)。接続しているときだけ、管理者が選んだフォルダごとに 1 つ出す。
+  パスは、選んだフォルダから下の、フォルダとファイルの名前を / でつないだもの。
   """
   GOOGLE_DRIVE
 }
@@ -14460,7 +15039,7 @@ type LibraryDirectory {
   path: String!
   """
   パスの階層ごとの、画面に出す名前。パンくずに使う。フォルダのライブラリでは階層そのもの、Google Drive ではフォルダの名前
-  (マイドライブの根元は "My Drive")。根元なら空。
+  (パスに使えない文字を置き換える前のもの)。根元なら空。
   """
   names: [String!]!
   """
@@ -14549,7 +15128,7 @@ type LibraryFile {
   hlsUrl: String!
 }
 
-"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画の取り込み (設計書 6.5) と同じく読む。"
+"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画のインポート (設計書 6.5) と同じく読む。"
 type LibraryBroadcast {
   "SDT[actual] の original_network_id。読めなければ null。"
   networkId: Int
@@ -14565,13 +15144,18 @@ type LibraryBroadcast {
   """
   jikkyoChannelId: String
   """
-  頭で最初に読んだ TOT の時刻。再生の 0 秒をこの時刻とみなす (取り込んだ録画と同じく、数秒ずれることがある)。読めなければ null。
+  再生の 0 秒の放送時刻。頭で読んだ TOT の時刻から求める (設計書 5.8)。読めなければ null。
   """
   recordedFrom: Time
   "終わりで最後に読んだ TOT の時刻。読めなければ null。"
   recordedUntil: Time
   "録った範囲に最も長く重なる番組。読めなければ null。"
   program: LibraryProgram
+  """
+  放送当時の同じ局の番組表を出せるかどうか (#2933)。Kotatsu のサービスがあり、録った範囲が分かり、
+  その範囲に重なる番組が番組表か過去の番組にあるときだけ true。
+  """
+  guideAvailable: Boolean!
 }
 
 "ライブラリのファイルの、EIT[p/f] で読んだ番組。"
@@ -14594,7 +15178,7 @@ type LibraryFileQuality {
 }
 
 extend type Query {
-  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順) の順に返す。"
+  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順)、Google Drive (選んだ順) の順に返す。"
   libraries: [Library!]!
   """
   ライブラリ library の、ディレクトリ path (根元は空) の内容を返す。
@@ -14627,7 +15211,7 @@ type LibrarySearchHit {
   entry: LibraryEntry!
   """
   ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
-  Google Drive では、フォルダの名前 (パスの階層は ID)。
+  Google Drive では、パスに使えない文字を置き換える前の、フォルダの名前。
   """
   folderNames: [String!]!
 }
@@ -14671,7 +15255,7 @@ extend type Mutation {
   """
   saveLibraryWatchPosition(id: ID!, positionMs: Int64!): LibraryFile!
   """
-  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者は使えない。
+  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者ロールのユーザーは使えない。
   録画と同じく、前に生成した字幕は、生成し終えたら置き換える。同じファイルのジョブを待っていれば、重ねて入れない。
   id を取得した後にファイルを書き換えていたら CONFLICT にする。書いている途中か、音声を取得するサービスが分からないファイルも CONFLICT にする。
   """
@@ -14693,7 +15277,7 @@ type LibraryAutoCaption {
 }
 `, BuiltIn: false},
 	{Name: "../schema/library_artifacts.graphqls", Input: `"""
-データディレクトリの、ライブラリのファイルの生成物 (インデックス、画像、CM の区間、自動生成した字幕) の量 (設計書 5.8)。
+データディレクトリの、ライブラリのファイルの生成ファイル (インデックス、画像、CM の区間、自動生成した字幕) の量 (設計書 5.8)。
 """
 type LibraryArtifacts {
   "ファイルの大きさの合計 (バイト)。"
@@ -14704,7 +15288,7 @@ type LibraryArtifacts {
 
 extend type Query {
   """
-  データディレクトリの、ライブラリのファイルの生成物の量を返す。管理者だけが使える。
+  データディレクトリの、ライブラリのファイルの生成ファイルの量を返す。管理者だけが使える。
   前に片付けたときに消しきれずに残ったものも含める。データディレクトリを設定していなければ CONFLICT を返す。
   """
   libraryArtifacts: LibraryArtifacts!
@@ -14712,7 +15296,7 @@ extend type Query {
 
 extend type Mutation {
   """
-  データディレクトリの、ライブラリのファイルの生成物を丸ごと消し、消した量を返す。管理者だけが使える。監査ログに残す。
+  データディレクトリの、ライブラリのファイルの生成ファイルを丸ごと消し、消した量を返す。管理者だけが使える。監査ログに残す。
   まだ動いていない、ライブラリのファイルの画像、CM の区間、字幕の自動生成のジョブも消す。ユーザーごとの再生位置は消さない。
   消した後にファイルを開けば、インデックスと画像を作り直す。データディレクトリを設定していないか、ほかの片付けの途中なら CONFLICT を返す。
   """
@@ -14932,6 +15516,8 @@ enum NotificationKind {
   RECORDING_STARTED
   "録画の完了"
   RECORDING_COMPLETED
+  "録画の中止。Webhook でだけ送り、ユーザーには届けない。"
+  RECORDING_STOPPED
   "録画の失敗"
   RECORDING_FAILED
   "新たな競合の発生"
@@ -14997,7 +15583,7 @@ type NotificationPreference {
   webPush: Boolean!
   """
   ルール予約の録画の通知も受け取るかどうか。録画の通知 (開始、完了、失敗) と競合の通知でだけ使う。
-  手動の予約の通知は、予約したユーザーだけに届き、ルール予約の通知は、ルールを作ったユーザーに届く (設計書 6.2)。
+  手動予約の通知は、予約したユーザーだけに届き、ルール予約の通知は、ルールを作ったユーザーに届く。リレー予約の通知は、全員に届く (設計書 6.2)。
   """
   ruleReservations: Boolean!
 }
@@ -15045,7 +15631,7 @@ type OAuthAuthorization {
   redirectUri: String!
   "求められたスコープ。"
   scopes: [String!]!
-  "求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者は mcp:write を選べない。"
+  "求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者ロールのユーザーは mcp:write を選べない。"
   allowedScopes: [String!]!
 }
 
@@ -15100,19 +15686,19 @@ extend type Mutation {
 }
 `, BuiltIn: false},
 	{Name: "../schema/orphan_files.graphqls", Input: `"""
-プールかデータディレクトリにあるのに DB に記録のないファイルか、持ち主のセグメントのファイルが DB にない生成物のディレクトリ (設計書 5.6)。
-録画を消すのに失敗したときや、取り込みをやり直したときに残る。
+プールかデータディレクトリにあるのに DB に記録のないファイルか、持ち主のセグメントのファイルが DB にない生成ファイルのディレクトリ (設計書 5.6)。
+録画を消すのに失敗したときや、インポートをやり直したときに残る。
 """
 type OrphanFile {
   "プールの ID。データディレクトリにあるものなら null。"
   poolId: String
   "プールかデータディレクトリの中の相対パス。"
   path: String!
-  "データディレクトリの、セグメントのファイルの ID のディレクトリ (生成物のディレクトリ) かどうか。"
+  "データディレクトリの、セグメントのファイルの ID のディレクトリ (生成ファイルのディレクトリ) かどうか。"
   segmentDir: Boolean!
-  "大きさ (バイト)。生成物のディレクトリでは、中のファイルの合計。"
+  "大きさ (バイト)。生成ファイルのディレクトリでは、中のファイルの合計。"
   size: Int64!
-  "最後に書いた日時。生成物のディレクトリでは、中のファイルのうち最も新しいもの。"
+  "最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。"
   modifiedAt: Time!
 }
 
@@ -15139,7 +15725,7 @@ extend type Query {
   """
   DB にないファイルを、プールとパスの順に返す。管理者だけが使える。
   このインスタンスにマウントしたプールと、データディレクトリだけを調査する。
-  データディレクトリでは、持ち主のセグメントのファイルが DB にない生成物のディレクトリと、生成物のディレクトリでないファイルを返す。
+  データディレクトリでは、持ち主のセグメントのファイルが DB にない生成ファイルのディレクトリと、生成ファイルのディレクトリでないファイルを返す。
   録画中のファイル、セグメントをつないでいる途中のファイルとつなぐ元のファイル、書くか名前を変えて 1 時間以内のファイル、隠しファイルと lost+found は返さない。
   """
   orphanFiles: [OrphanFile!]!
@@ -15253,7 +15839,7 @@ type CommentSettings {
   mutedUsers: [String!]!
   "ミュートするコマンド (big、ue、色など。#1359)。"
   mutedCommands: [String!]!
-  "録画の再生で、同じ話の別の放送の過去ログも混ぜるかどうか (#1361)。"
+  "録画の再生で、同じエピソードの別の放送の過去ログも混ぜるかどうか (#1361)。"
   mixOtherBroadcasts: Boolean!
 }
 
@@ -15495,7 +16081,7 @@ extend type Subscription {
 }
 `, BuiltIn: false},
 	{Name: "../schema/recording_renames.graphqls", Input: `"""
-録画のファイルの付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画のファイルを今のテンプレートの名前にする。
+録画ファイルの名前の付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画ファイルを今のテンプレートの名前にする。
 """
 type RecordingRename {
   recording: Recording!
@@ -15511,7 +16097,7 @@ type RecordingFileRename {
 }
 
 """
-録画のファイルを付け直した結果。
+録画ファイルの名前を付け直した結果。
 """
 type RenameRecordingFilesPayload {
   "付け直した録画の数。"
@@ -15533,7 +16119,7 @@ extend type Query {
 extend type Mutation {
   """
   録画 ids のセグメントのファイルを、今のテンプレートの名前に付け直し、記録のパスを書き換える。
-  生成物は、データディレクトリにセグメントのファイルの ID で置くので移さない。
+  生成ファイルは、データディレクトリにセグメントのファイルの ID で置くので移さない。
   管理者だけが使え、一度に 100 件まで。同じプールの中だけで移す。監査ログに残す。
   """
   renameRecordingFiles(ids: [ID!]!): RenameRecordingFilesPayload!
@@ -15547,10 +16133,12 @@ enum RecordingState {
   RECORDING
   "完了"
   COMPLETED
-  "ドロップのある完了"
+  "ドロップあり"
   COMPLETED_WITH_ERRORS
-  "途切れた区間のある一部のみ"
+  "途切れあり"
   PARTIAL
+  "録画中にユーザーが中止した。それまでに録れたファイルは残る。"
+  STOPPED
   "失敗"
   FAILED
 }
@@ -15582,17 +16170,17 @@ enum RecordingFailureReason {
 }
 
 """
-録画のファイルの種類。
+録画ファイルの種類。
 """
 enum RecordingFileKind {
   "TS のセグメント"
   SEGMENT
-  "EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイル"
+  "EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイル"
   OTHER
 }
 
 """
-録画のファイル。
+録画ファイル。
 """
 type RecordingFile {
   kind: RecordingFileKind!
@@ -15619,7 +16207,7 @@ type RecordingFile {
   tuner: RecordingFileTuner
   """
   Kotatsu が録画を変換した MP4 のフレームレート (#1509)。30 か 60 (プログレッシブの映像は元のフレームレート)。
-  セグメントと、取り込んだファイルと、フレームレートを記録する前に変換した MP4 では null。
+  セグメントと、インポートしたファイルと、フレームレートを記録する前に変換した MP4 では null。
   """
   transcodeFrameRate: Int
 }
@@ -15754,6 +16342,8 @@ type Tag {
 type Recording implements Node {
   id: ID!
   service: Service!
+  "録画した予約の ID。録画中なら、deleteReservation に渡すと録画を中止できる。予約を消していれば null。"
+  reservationId: ID
   "番組の eventId。時刻予約の録画では null。"
   eventId: Int
   name: String!
@@ -15810,7 +16400,7 @@ type Recording implements Node {
   audios: [ProgramAudio!]!
   "映像の種類 (#806)。録画を始めたときの番組の映像の解像度から決める。分からなければ、チャンネル種別から決める。"
   videoFormat: VideoFormat!
-  "録画を始めたときの予約のジャンル。時刻予約の録画や、取り込んだ録画では空になる (#468)。"
+  "録画を始めたときの予約のジャンル。時刻予約の録画や、インポートした録画では空になる (#468)。"
   genres: [Genre!]!
   "録画を始めたときに予約に一致していたルール (最も古いもの)。番組予約と時刻予約の録画や、ルールを消したときは null。"
   rule: Rule
@@ -15823,6 +16413,11 @@ type Recording implements Node {
   broadcastEndedAt: Time
   "予約した番組が、予定の時間に放送されなかったかどうか。録った TS は残す。遅れて始まるのを待った番組が延長の上限まで放送中にならなかったときは、前の番組の TS を残さず、録画は失敗になる (#1046)。"
   notBroadcast: Boolean!
+  """
+  予約した番組が放送の直前や放送中に別の番組に差し替わって、本来の番組が録画されなかったときの、本来の番組名 (#2908)。
+  予約を作ったときの番組名と、録画の番組名を、囲み文字と書き方の違いを除いて比較する。差し替わっていないか、分からなければ null。
+  """
+  replacedProgramName: String
   "録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。録画中でないか、まだ書いていなければ null。"
   liveStats: RecordingLiveStats
   "実際に録画を始めた日時と、終えた日時。録画中なら終えた日時は null。"
@@ -15856,13 +16451,13 @@ type Recording implements Node {
   """
   jikkyoCommentsUrl: String!
   """
-  録画のシリーズの続きの放送 (#1564、設計書 4.4)。これから 1 週間に始まる番組表の番組のうち、録画より話数の大きい回を、
-  放送の早い順に 10 件まで返す。録画がしょぼいカレンダーの 1 つの話に結びついていれば TID と話数で、結びついていなければ
+  録画のシリーズの続きの放送 (#1564、設計書 4.4)。これから 1 週間に始まる番組表の番組のうち、録画より話数の大きいエピソードを、
+  放送の早い順に 10 件まで返す。録画がしょぼいカレンダーの 1 つのエピソードに結びついていれば TID と話数で、結びついていなければ
   番組名から読んだシリーズ名の完全一致と話数で探す。予約のある放送 (無効にした予約を含む) と、録画履歴にある話数の放送は外し、
   同じイベントを共有する放送は 1 つにする。シリーズか話数を読めない録画 (ニュースや帯番組など) では空になる。
   """
   nextEpisodes: [Program!]!
-  "同じ話の別の放送の実況の過去ログを読む URL のパス (#1361)。"
+  "同じエピソードの別の放送の実況の過去ログを読む URL のパス (#1361)。"
   jikkyoOtherCommentsUrl: String!
   "上映会のコメント (NICOLOG) を読む URL のパス (#1363)。"
   jikkyoNicologCommentsUrl: String!
@@ -15987,7 +16582,7 @@ enum RecordingOrder {
 ホームの「続きの放送」の 1 行 (#1564)。ログイン中のユーザーが見たシリーズの、次の放送。
 """
 type SeriesNextEpisode {
-  "シリーズの見た回のうち、話数の最も大きい録画。"
+  "シリーズの見たエピソードのうち、話数の最も大きい録画。"
   watched: Recording!
   "シリーズの続きの放送のうち、最も早い放送。"
   program: Program!
@@ -16006,7 +16601,7 @@ extend type Query {
   continueWatching(first: Int! = 12): [ContinueWatchingItem!]!
   """
   ログイン中のユーザーが見たシリーズの続きの放送 (#1564、設計書 4.4)。ホームの「続きの放送」に出す。
-  直近 30 日に、録画の長さの半分以上まで再生した録画を見た回とし、シリーズごとに、見た回の最大の話数より後の放送のうち
+  直近 30 日に、録画の長さの半分以上まで再生した録画を、見たエピソードとし、シリーズごとに、見たエピソードの最大の話数より後の放送のうち
   最も早い 1 件を、放送の早い順に 10 シリーズまで返す。放送の選び方は Recording.nextEpisodes と同じ。
   """
   nextEpisodes: [SeriesNextEpisode!]!
@@ -16016,18 +16611,18 @@ extend type Query {
 
 extend type Mutation {
   """
-  録画を消し、消した録画の ID を返す。録画ファイルと生成物も消すが、録画履歴は残す。視聴者は使えない (設計書 9.7)。
+  録画を消し、消した録画の ID を返す。録画ファイルと生成ファイルも消すが、録画履歴は残す。視聴者ロールのユーザーは使えない (設計書 9.7)。
   保護した録画と、録画中の録画は消さずに CONFLICT を返す。
   """
   deleteRecording(id: ID!): ID!
   """
-  録画 ids をまとめて消す (#471)。視聴者は使えない。1 件ずつ deleteRecording と同じく消し、監査ログも 1 件ずつ残す。
+  録画 ids をまとめて消す (#471)。視聴者ロールのユーザーは使えない。1 件ずつ deleteRecording と同じく消し、監査ログも 1 件ずつ残す。
   保護した録画、録画中の録画、見つからない録画は、消さずに飛ばした数に数える。一度に 500 件まで。
   """
   deleteRecordings(ids: [ID!]!): BulkOperationPayload!
-  "録画に保護のマークを付けるか、外す。視聴者は使えない。"
+  "録画に保護のマークを付けるか、外す。視聴者ロールのユーザーは使えない。"
   setRecordingProtected(id: ID!, protected: Boolean!): Recording!
-  "録画のタグを置き換える。ないタグは作る。視聴者は使えない。"
+  "録画のタグを置き換える。ないタグは作る。視聴者ロールのユーザーは使えない。"
   setRecordingTags(id: ID!, tags: [String!]!): Recording!
   "ログイン中のユーザーの再生位置 (ミリ秒) を保存する。終わりの近くまで見ていたら、録画を視聴済みにする (#2183)。誰でも使える。"
   saveWatchPosition(id: ID!, positionMs: Int64!): Recording!
@@ -16038,24 +16633,24 @@ extend type Mutation {
   "ログイン中のユーザーの再生位置をすべて消し、消した件数を返す (#1366)。誰でも使える。"
   clearAllWatchPositions: Int!
   """
-  録画の代表画像とプレビュー画像を作り直すジョブを入れる (設計書 6.1)。視聴者は使えない。
+  録画の代表画像とプレビュー画像を作り直すジョブを入れる (設計書 6.1)。視聴者ロールのユーザーは使えない。
   作り直すまでは、今の画像を出す。同じ録画のジョブを待っていれば、重ねて入れずに false を返す。
   """
   regenerateRecordingImages(id: ID!): Boolean!
   """
-  録画のファイルを読み直し、インデックスとドロップなどの集計を作り直すジョブを入れる (設計書 6.1、#476)。視聴者は使えない。
+  録画ファイルを読み直し、インデックスとドロップなどの集計を作り直すジョブを入れる (設計書 6.1、#476)。視聴者ロールのユーザーは使えない。
   終われば、代表画像とプレビュー画像も作り直す。録画中の録画は CONFLICT にする。
   同じ録画のジョブを待っていれば、重ねて入れずに false を返す。
   """
   reanalyzeRecording(id: ID!): Boolean!
   """
-  録画の CM とみなす区間を見分けるジョブを入れる (設計書 6.1、#1209)。視聴者は使えない。全体や予約の設定にかかわらず見分け、
+  録画の CM とみなす区間を見分けるジョブを入れる (設計書 6.1、#1209)。視聴者ロールのユーザーは使えない。全体や予約の設定にかかわらず見分け、
   前に見分けた区間は置き換える。録画中の録画と、TS のセグメントのない録画は CONFLICT にする。
   同じ録画のジョブを待っていれば、重ねて入れずに false を返す。
   """
   detectRecordingCm(id: ID!): Boolean!
   """
-  録画の音声から字幕を自動生成するジョブを入れる (設計書 6.1、#1682)。視聴者は使えない。全体や予約の設定にかかわらず生成し、
+  録画の音声から字幕を自動生成するジョブを入れる (設計書 6.1、#1682)。視聴者ロールのユーザーは使えない。全体や予約の設定にかかわらず生成し、
   前に生成した字幕は置き換える。録画中の録画と、TS のセグメントのない録画は CONFLICT にする。
   同じ録画のジョブを待っていれば、重ねて入れずに false を返す。whisper-cli とモデルがなければ、ジョブが取りやめ、状態が NOT_CONFIGURED になる。
   """
@@ -16268,6 +16863,94 @@ type RecordingLiveStats {
   updatedAt: Time!
 }
 `, BuiltIn: false},
+	{Name: "../schema/reservation_conflicts.graphqls", Input: `"""
+競合している予約の一群と、変更を重ねた試算 (#2568、設計書 4.5)。
+"""
+type ReservationConflict {
+  """
+  一群の予約。今の割り当てで録画する予定の始まりの早い順に並べる。
+  チューナーを取り合っている相手 (ReservationAssignment.peers) を両方向にたどり、開いた予約とつながる予約を集める。
+  一群に競合も一部のみもなければ空にする。
+  """
+  entries: [ReservationConflictEntry!]!
+  "一群の外で、試算で割り当ての状態が悪くなる予約。並べ方は entries と同じ。"
+  worsened: [ReservationConflictEntry!]!
+  "一群の予約の種別を受けられる、割り当てに使えるチューナー。番号の順。"
+  tuners: [ReservationConflictTuner!]!
+}
+
+"""
+一群の予約 1 件の、今の割り当てと試算。
+"""
+type ReservationConflictEntry {
+  reservation: Reservation!
+  "試算に使った優先度。changes で変えていれば、その値。"
+  priority: Int!
+  "changes で無効にした予約は false。"
+  enabled: Boolean!
+  "録画が始まっているかどうか。始まった予約は、無効にする変更を受けても試算から外さない。"
+  recording: Boolean!
+  "マージンを含めた、録画したい区間。"
+  fullStartAt: Time!
+  fullEndAt: Time!
+  "changes を重ねる前の割り当て。"
+  current: ReservationConflictAssignment!
+  "changes を重ねた試算の割り当て。無効にした予約では null。"
+  trial: ReservationConflictAssignment
+}
+
+"""
+試算の割り当て。予約に保存する割り当て (ReservationAssignment) と同じ計算で求める。
+"""
+type ReservationConflictAssignment {
+  "PENDING にはならない。"
+  state: AssignmentState!
+  "割り当てたチューナーの番号。競合した予約では null。"
+  tuner: Int
+  "マージンを削った後の、録画する予定の時刻。競合した予約では、マージンを含めた元の時刻。"
+  plannedStartAt: Time!
+  plannedEndAt: Time!
+}
+
+"""
+割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
+"""
+type ReservationConflictTuner {
+  index: Int!
+  "受信できるチャンネル種別。"
+  types: [String!]!
+  "Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。"
+  blocks: [ReservationConflictBlock!]!
+}
+
+"""
+チューナーをふさぐ時間帯。
+"""
+type ReservationConflictBlock {
+  startAt: Time!
+  endAt: Time!
+}
+
+"""
+試算で予約に重ねる変更。省いた項目は変えない。
+"""
+input ReservationConflictChange {
+  reservation: ID!
+  "優先度 (-10〜10)。"
+  priority: Int
+  "false なら、予約を無効にしたものとして試算する。true は何もしない。"
+  enabled: Boolean
+}
+
+extend type Query {
+  """
+  予約 reservation と競合している予約の一群と、changes を重ねた試算を返す (#2568、設計書 4.5)。
+  DB には書かず、通知もしない。予約が見つからないか、有効でないか、録画の予定の終わりが過ぎていれば null。
+  changes は一度に 100 件まで。
+  """
+  reservationConflict(reservation: ID!, changes: [ReservationConflictChange!]! = []): ReservationConflict
+}
+`, BuiltIn: false},
 	{Name: "../schema/reservations.graphqls", Input: `"""
 予約の種類 (設計書 4.1)。
 """
@@ -16284,7 +16967,7 @@ enum ReservationKind {
 Kotatsu が予約を無効にした理由 (#1500)。
 """
 enum ReservationDisabledReason {
-  "ルール予約の録画の録り始めに、EIT[p/f] で同じ回を録画済みと分かったので、録画しない。"
+  "ルール予約の録画の録り始めに、EIT[p/f] で同じエピソードを録画済みと分かったので、録画しない。"
   RECORDED_EPISODE
 }
 
@@ -16329,6 +17012,11 @@ type Reservation implements Node {
   service: Service!
   "番組の eventId。時刻予約では null。"
   eventId: Int
+  """
+  予約の番組。時刻予約と、番組表から消えた番組では null。番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の番組も返す。
+  予約ごとに番組を取得するので、予約の一覧では使わない。番組表で予約の番組を見つけられなかったときに、詳細を開くのに使う。
+  """
+  program: Program
   startAt: Time!
   endAt: Time!
   name: String!
@@ -16337,9 +17025,9 @@ type Reservation implements Node {
   enabled: Boolean!
   "Kotatsu が予約を無効にした理由 (#1500)。人が無効にした予約と、有効な予約では null。"
   disabledReason: ReservationDisabledReason
-  "disabledReason が RECORDED_EPISODE のときの、先に同じ回を録った局。分からないか、サービスが消えていれば null。"
+  "disabledReason が RECORDED_EPISODE のときの、先に同じエピソードを録った局。分からないか、サービスが消えていれば null。"
   disabledService: Service
-  "イベントリレーで引き継がれた番組を、引き継ぎ先でも予約するかどうか (設計書 4.6)。"
+  "イベントリレーに追従して、リレー先の番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
   "この予約自体の録画設定の上書き。ルール予約では、一致したルールのうち最も古いものの上書きに、さらにこれを重ねる。"
   settings: RecordingSettingsOverrides!
@@ -16404,7 +17092,7 @@ input ReservationUpdateInput {
 type DeleteReservationPayload {
   "削除の操作をした予約の ID。"
   id: ID!
-  "ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。"
+  "ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。"
   reservation: Reservation
 }
 
@@ -16435,21 +17123,24 @@ extend type Query {
 }
 
 extend type Mutation {
-  "番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。視聴者は使えない。"
+  """
+  番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。ルール予約か無効の予約なら、入力の設定で、有効な番組予約にする。
+  視聴者ロールのユーザーは使えない。
+  """
   createProgramReservation(input: ProgramReservationInput!): Reservation!
-  "時刻予約を作る。視聴者は使えない。"
+  "時刻予約を作る。視聴者ロールのユーザーは使えない。"
   createTimeReservation(input: TimeReservationInput!): Reservation!
-  "予約を変える。視聴者は使えない。"
+  "予約を変える。視聴者ロールのユーザーは使えない。"
   updateReservation(id: ID!, input: ReservationUpdateInput!): Reservation!
-  "予約を消す。ルール予約は消さずに無効にする。視聴者は使えない。"
+  "予約を消す。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。"
   deleteReservation(id: ID!): DeleteReservationPayload!
   """
-  予約 ids をまとめて有効か無効にする (#471)。視聴者は使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   無効にするときは、録画中の予約を飛ばし、録画を最後まで録らせる。見つからない予約も、飛ばした数に数える。一度に 500 件まで。
   """
   setReservationsEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  予約 ids をまとめて消す (#471)。ルール予約は消さずに無効にする。視聴者は使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて消す (#471)。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   録画中の予約と、見つからない予約は、飛ばした数に数える。一度に 500 件まで。
   """
   deleteReservations(ids: [ID!]!): BulkOperationPayload!
@@ -16512,7 +17203,7 @@ type RecordingSettingsOverrides {
   endMarginSeconds: Int
   "優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。"
   priority: Int
-  "分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか"
+  "分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか"
   joinSegments: Boolean
   "録画が終わったら、CM とみなす区間を見分けるかどうか。null なら従う値 (ルール予約ならルールの設定、なければ録画を終えるときの全体の設定) にする。"
   detectCm: Boolean
@@ -16563,12 +17254,12 @@ type Rule implements Node {
   avoidDuplicates: Boolean!
   "重複を避ける期間 (日)。null なら期間を区切らない。"
   duplicateWindowDays: Int
-  "イベントリレーで引き継がれた番組を、引き継ぎ先でも予約するかどうか (設計書 4.6)。"
+  "イベントリレーに追従して、リレー先の番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
-  "局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
+  "局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
   bundleSameEpisodes: Boolean!
   """
-  追っているシリーズの前の回 (録った回、予約してある回、先に流れる放送より話数の小さい回) を予約しないかどうか (設計書 4.4、#1499)。
+  追っているシリーズの前のエピソード (録画済みのエピソード、予約してあるエピソード、先に流れる放送より話数の小さいエピソード) を予約しないかどうか (設計書 4.4、#1499)。
   """
   skipEarlierEpisodes: Boolean!
   createdAt: Time!
@@ -16580,6 +17271,16 @@ type Rule implements Node {
   upcomingReservationCount: Int!
   "ルールが入るグループ (#1493)。どのグループにも入らなければ null (一覧の「その他」)。"
   group: RuleGroup
+}
+
+type RuleEdge {
+  cursor: String!
+  node: Rule!
+}
+
+type RuleConnection {
+  edges: [RuleEdge!]!
+  pageInfo: PageInfo!
 }
 
 """
@@ -16639,9 +17340,17 @@ enum RuleWarningKind {
 extend type Query {
   "すべてのルールを、作った順に返す。"
   rules: [Rule!]!
+  """
+  ルールを、作った順に、件数で分けて返す。MCP のツールのように、1 回に受け取れる応答の大きさに限りがあるクライアントが使う (設計書 9.10)。
+  """
+  ruleConnection(
+    "返す件数 (1〜50)"
+    first: Int! = 20
+    after: String
+  ): RuleConnection!
   "ルールのすべてのグループを、一覧で並べる順に返す (#1493)。"
   ruleGroups: [RuleGroup!]!
-  "保存する前のルールの、照合を重くする書き方を返す (#904)。ルールのプレビューと同じく、視聴者も使える。"
+  "保存する前のルールの、照合を重くする書き方を返す (#904)。ルールのプレビューと同じく、視聴者ロールのユーザーも使える。"
   ruleWarnings(input: RuleInput!): [RuleWarning!]!
   """
   保存する前のルールに一致する番組を、開始時刻の順に返す (設計書 4.3)。
@@ -16658,39 +17367,39 @@ extend type Query {
 
 extend type Mutation {
   """
-  ルールを作る。視聴者は使えない。
+  ルールを作る。視聴者ロールのユーザーは使えない。
   条件に、含めるキーワード、チャンネル種別、サービス、ジャンル、含める囲み文字のどれもなければ、BAD_USER_INPUT を返す (#1501)。
   """
   createRule(input: RuleInput!): Rule!
-  "ルールの内容を input で置き換える。視聴者は使えない。条件は createRule と同じく確認する。"
+  "ルールの内容を input で置き換える。視聴者ロールのユーザーは使えない。条件は createRule と同じく確認する。"
   updateRule(id: ID!, input: RuleInput!): Rule!
-  "ルールを有効または無効にする。視聴者は使えない。"
+  "ルールを有効または無効にする。視聴者ロールのユーザーは使えない。"
   setRuleEnabled(id: ID!, enabled: Boolean!): Rule!
-  "ルールを消し、消したルールの ID を返す。このルールだけに一致していた予約は、次の照合で消える。視聴者は使えない。"
+  "ルールを消し、消したルールの ID を返す。このルールだけに一致していた予約は、次の照合で消える。視聴者ロールのユーザーは使えない。"
   deleteRule(id: ID!): ID!
   """
-  ルール ids をまとめて有効か無効にする (#471)。視聴者は使えない。監査ログは 1 件ずつ残す。
+  ルール ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   見つからないルールは飛ばした数に数える。一度に 500 件まで。
   """
   setRulesEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  ルール ids をまとめて消す (#471)。視聴者は使えない。監査ログは 1 件ずつ残す。
+  ルール ids をまとめて消す (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   そのルールだけに一致していた予約は、次の照合で消える。ただし、録画中の予約は消さず、最後まで録る。
   見つからないルールは飛ばした数に数える。一度に 500 件まで。
   """
   deleteRules(ids: [ID!]!): BulkOperationPayload!
   """
-  ルール ids をまとめてグループ groupId に移す (#1493)。groupId が null なら、どのグループにも入れない。視聴者は使えない。
+  ルール ids をまとめてグループ groupId に移す (#1493)。groupId が null なら、どのグループにも入れない。視聴者ロールのユーザーは使えない。
   監査ログは 1 件ずつ残す。ルールの updatedAt は変えない。見つからないルールは飛ばした数に数える。一度に 500 件まで。
   """
   setRulesGroup(ids: [ID!]!, groupId: ID): BulkOperationPayload!
-  "ルールのグループを作り、一覧の最後に並べる (#1493)。名前の前後の空白は除く。視聴者は使えない。"
+  "ルールのグループを作り、一覧の最後に並べる (#1493)。名前の前後の空白は除く。視聴者ロールのユーザーは使えない。"
   createRuleGroup(name: String!): RuleGroup!
-  "グループの名前を変える。視聴者は使えない。"
+  "グループの名前を変える。視聴者ロールのユーザーは使えない。"
   renameRuleGroup(id: ID!, name: String!): RuleGroup!
-  "グループを ids の順に並べ直し、並べ直したすべてのグループを返す。ids には、すべてのグループを 1 回ずつ含める。視聴者は使えない。"
+  "グループを ids の順に並べ直し、並べ直したすべてのグループを返す。ids には、すべてのグループを 1 回ずつ含める。視聴者ロールのユーザーは使えない。"
   reorderRuleGroups(ids: [ID!]!): [RuleGroup!]!
-  "グループを消し、消したグループの ID を返す。中のルールは消さず、どのグループにも入らないルールに戻す。視聴者は使えない。"
+  "グループを消し、消したグループの ID を返す。中のルールは消さず、どのグループにも入らないルールに戻す。視聴者ロールのユーザーは使えない。"
   deleteRuleGroup(id: ID!): ID!
 }
 `, BuiltIn: false},
@@ -16768,13 +17477,6 @@ type Release {
   "GitHub のリリースのページの URL。"
   url: String!
   publishedAt: Time!
-}
-
-type Subscription {
-  """
-  接続を保つために、一定の間隔で届く今の時刻。
-  """
-  heartbeat: Time!
 }
 `, BuiltIn: false},
 	{Name: "../schema/search.graphqls", Input: `"""
@@ -16885,7 +17587,7 @@ type RecordingSettings {
   endMarginSeconds: Int!
   "優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。"
   priority: Int!
-  "引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
+  "引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
   joinSegments: Boolean!
   "録画が終わったら、CM とみなす区間を見分けるかどうか (設計書 6.1、#1209)。既定は false。"
   detectCm: Boolean!
@@ -16907,7 +17609,7 @@ type RuleDefaults {
   duplicateWindowDays: Int
   "イベントリレーで続く番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
-  "局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
+  "局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
   bundleSameEpisodes: Boolean!
 }
 
@@ -17025,6 +17727,8 @@ type SystemSettings {
   jikkyoChannels: [JikkyoChannelOverride!]!
   "後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。"
   postProcessingWindows: [PostProcessingWindow!]!
+  "キャプチャを残した後に、データディレクトリに残す空き容量 (バイト。設計書 7.5、#2826)。これを下回るなら、キャプチャを残さない。0 なら確認しない。既定は 1 GB。"
+  captureMinFreeBytes: Int64!
   "最後に変えた日時。一度も変えていなければ null。"
   updatedAt: Time
 }
@@ -17050,7 +17754,7 @@ input JikkyoChannelOverrideInput {
 全体の設定の変える項目。省いた項目は変えない。
 """
 input SystemSettingsInput {
-  "録画設定の既定値の変える項目。省いた項目は変えない。"
+  "録画設定の既定値の変える項目。省いた項目は変えない。cmDetector は入れられない (BAD_USER_INPUT)。全体の見分け方は、この入力の cmDetector で変える。"
   recordingDefaults: RecordingSettingsOverridesInput
   archiveRetentionDays: Int
   notificationRetentionDays: Int
@@ -17101,6 +17805,8 @@ input SystemSettingsInput {
   sleepControlEnabled: Boolean
   "0〜256。0 なら、nekonote の CPU の数から決める。"
   captionThreads: Int
+  "0 以上。0 なら、空き容量を確認せずにキャプチャを残す。"
+  captureMinFreeBytes: Int64
   """
   実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
   """
@@ -17241,7 +17947,7 @@ enum CMDetector {
 }
 `, BuiltIn: false},
 	{Name: "../schema/site_search.graphqls", Input: `"""
-ヘッダーの検索 (設計書 10.3)。番組、録画、ライブラリのファイル、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
+ヘッダーの検索 (設計書 10.3)。番組、録画、ライブラリのファイル、録画ルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
 語は空白 (全角の空白を含む) で区切り、すべての語を含むものを返す。種類ごとのフィールドは、選んだものだけを並べて探す。
 """
 type SiteSearch {
@@ -17259,7 +17965,7 @@ type SiteSearch {
   first 件より多く見つけたら、ライブラリから 1 件ずつ順に選ぶ。複数のライブラリをたどるので、ほかの種類と分けて問い合わせる。
   """
   libraryFiles("返す件数 (1〜100)" first: Int! = 5): SiteSearchLibraryFiles!
-  "録画のルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
+  "録画ルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
   rules("返す件数 (1〜100)" first: Int! = 5): SiteSearchRules!
   "ログイン中のユーザーの視聴ルール。名前か条件のキーワードに語を含むものを、作った順に返す。"
   watchRules("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchRules!
@@ -17324,7 +18030,7 @@ extend type Query {
 `, BuiltIn: false},
 	{Name: "../schema/skipped_duplicates.graphqls", Input: `"""
 ルールに一致したが、予約しなかった番組 (設計書 4.4)。同じ番組名を録画済みなので重複の回避で外したか、
-同じ回を録画済みか、同じ回を別の放送で録るので外した (#1498)。または、追っているシリーズの前の回なので外した (#1499)。
+同じエピソードを録画済みか、同じエピソードを別の放送で録るので外した (#1498)。または、追っているシリーズの前のエピソードなので外した (#1499)。
 """
 type SkippedDuplicate {
   program: Program!
@@ -17333,16 +18039,16 @@ type SkippedDuplicate {
   "外した理由。"
   reason: SkipReason!
   """
-  前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を同じサービスで最後に録った録画の終わり。
+  前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を、同じサービスか、同じイベントを流すサービスで最後に録った録画の終わり。
   OTHER_BROADCAST では null。
   """
   lastRecordedAt: Time
-  "RECORDED_EPISODE のときの、同じ回を録った録画。ほかの理由では null。"
+  "RECORDED_EPISODE のときの、同じエピソードを録った録画。ほかの理由では null。"
   recorded: SkippedRecording
-  "OTHER_BROADCAST のときの、同じ回を代わりに録る放送。番組表から消えていれば null。"
+  "OTHER_BROADCAST のときの、同じエピソードを代わりに録る放送。番組表から消えていれば null。"
   instead: Program
   """
-  EARLIER_EPISODE のときの、録った回、予約してある回、先に流れる放送のうち、シリーズ名が一致し、この放送より前に始まるものの
+  EARLIER_EPISODE のときの、録画済みのエピソード、予約してあるエピソード、先に流れる放送のうち、シリーズ名が一致し、この放送より前に始まるものの
   一番大きい話数。ほかの理由では null。
   """
   laterEpisode: Int
@@ -17354,16 +18060,16 @@ type SkippedDuplicate {
 enum SkipReason {
   "同じ番組名を期間内に録画済み (重複の回避)。"
   DUPLICATE_TITLE
-  "同じ回を録画済み (録画中を含む)。"
+  "同じエピソードを録画済み (録画中を含む)。"
   RECORDED_EPISODE
-  "同じ回を別の放送で録る。"
+  "同じエピソードを別の放送で録る。"
   OTHER_BROADCAST
-  "追っているシリーズの前の回 (録った回、予約してある回、先に流れる放送より話数が小さい)。"
+  "追っているシリーズの前のエピソード (録画済みのエピソード、予約してあるエピソード、先に流れる放送より話数が小さい)。"
   EARLIER_EPISODE
 }
 
 """
-同じ回を録った録画 (録画履歴か、録画中の録画)。録画を消しても、履歴は残る。
+同じエピソードを録った録画 (録画履歴か、録画中の録画)。録画を消しても、履歴は残る。
 """
 type SkippedRecording {
   "録った局。サービスが消えていれば null。"
@@ -17372,7 +18078,7 @@ type SkippedRecording {
   name: String!
   "録った録画の終わり。"
   endAt: Time!
-  "録った録画。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら null (#2559)。"
+  "録った録画。録画を消したか、ほかの録画ソフトからインポートした履歴なら null (#2559)。"
   recording: Recording
 }
 
@@ -17387,8 +18093,8 @@ type SkippedRule {
 
 extend type Query {
   """
-  重複の回避、同じ回のまとめ、前の回を録らない設定で予約しなかった、これから放送する番組を、放送の早い順に返す。照合と同じ計算で、その場で求める。
-  予約のある番組 (手動で予約したものなど) は返さない。手動の予約は重複の回避の対象にならないので、手動で予約すれば録れる。
+  重複の回避、エピソードのグループ化、前のエピソードを録らない設定で予約しなかった、これから放送する番組を、放送の早い順に返す。照合と同じ計算で、その場で求める。
+  予約のある番組 (手動で予約したものなど) は返さない。手動予約は重複の回避の対象にならないので、手動で予約すれば録れる。
   """
   skippedDuplicates: [SkippedDuplicate!]!
 }
@@ -17620,7 +18326,7 @@ type TimeshiftChannel {
   bufferedFrom: Time
   "バッファにある最新のチャンクの終わり。書いている途中のチャンクは、今まで録れているものとする。チャンクがなければ null。"
   bufferedUntil: Time
-  "mikan が割り振りを持ち、録っているかどうか。チューナーを予約に渡している間や、録れる mikan がいないときは false。"
+  "担当の mikan がいて、録っているかどうか。チューナーを予約に渡している間や、録れる mikan がいないときは false。"
   recording: Boolean!
 }
 
@@ -17648,7 +18354,7 @@ extend type Mutation {
   """
   removeTimeshiftChannel(serviceId: ID!): ID!
   """
-  サービス serviceId のバッファの、startAt に始まった番組 (TimeshiftProgram.startAt) を、通常の録画に昇格する (設計書 5.7)。視聴者は使えない。
+  サービス serviceId のバッファの、startAt に始まった番組 (TimeshiftProgram.startAt) を、通常の録画に昇格する (設計書 5.7)。視聴者ロールのユーザーは使えない。
   放送中の番組は、番組予約を作って続きを録り、録画が始まる前の部分をバッファから補う。作った予約を reservation で返す。
   放送の終わった番組は、予約のない録画を録画中として作り、nekonote のジョブがバッファから出力したら完了にする。作った録画を recording で返す。
   番組を破棄したか、サービスをタイムシフトで録っていなければ NOT_FOUND を、同じ番組を出力している途中なら CONFLICT を返す。
@@ -17735,6 +18441,53 @@ extend type Service {
   この tenban にタイムシフトのディレクトリがなく再生できなければ null。
   """
   timeshiftBuffer: TimeshiftBuffer
+}
+`, BuiltIn: false},
+	{Name: "../schema/unknown_drcs.graphqls", Input: `"""
+置き換える文字を引けなかった字幕と文字スーパーの外字 (#2926)。字幕の文の取り出しと、視聴の画面が送ったものを集める。
+"""
+type UnknownDrcs {
+  "外字の画像の MD5 (小文字の 32 桁の 16 進)。置き換えのテーブルのキーと同じ。"
+  md5: String!
+  width: Int!
+  height: Int!
+  "階調の数 (2 か 4)。"
+  depth: Int!
+  "画素の並び (1 画素あたり、階調の数の 2 を底とする対数のビットを、左上から行の順に詰めたもの) の Base64。"
+  pattern: String!
+  "出た回数。字幕の文の取り出しでは録画ごとに、画面ではページを開くごとに 1 回と数える。"
+  occurrences: Int!
+  firstSeenAt: Time!
+  lastSeenAt: Time!
+  "字幕の文の取り出しで初めて見つけた録画の ID。画面で出たものと、録画を消したものは null。"
+  firstRecordingId: ID
+}
+
+"視聴の画面で出た、置き換えられなかった外字 (#2926)。MD5 はサーバーが求める。"
+input DrcsGlyphInput {
+  "1〜64 画素。"
+  width: Int!
+  "1〜64 画素。"
+  height: Int!
+  "階調の数 (2 か 4)。"
+  depth: Int!
+  "画素の並びの Base64。長さは、幅と高さと階調の数から決まる長さにする。"
+  pattern: String!
+}
+
+extend type Query {
+  """
+  集めた外字のうち、置き換えのテーブルで置き換えられないものを、出た回数の多い順に返す (#2926)。管理者だけが読める。
+  """
+  unknownDrcs: [UnknownDrcs!]!
+}
+
+extend type Mutation {
+  """
+  視聴の画面で出た、置き換えられなかった外字を送る (#2926)。ログインしていれば、誰でも送れる。誰の画面で出たかは残さない。
+  1 回に 20 個まで。置き換えのテーブルで置き換えられる外字は、集めない。
+  """
+  reportUnknownDrcs(glyphs: [DrcsGlyphInput!]!): Boolean!
 }
 `, BuiltIn: false},
 	{Name: "../schema/user.graphqls", Input: `"""
@@ -17877,7 +18630,7 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーの、番組の視聴予約を付け外しする。付けてある番組に付けても、付けていない番組から外しても、そのまま返す。
-  放送が始まった番組と、過去の番組には付けられない。閲覧だけのユーザーも使える。
+  放送が始まった番組と、過去の番組には付けられない。視聴者ロールのユーザーも使える。
   同じユーザーのほかの端末に viewerSettingsChanged で通知する。
   """
   setWatchReservation(program: ID!, reserved: Boolean!): Program!
@@ -17887,13 +18640,13 @@ extend type Mutation {
 `, BuiltIn: false},
 	{Name: "../schema/watch_rules.graphqls", Input: `"""
 視聴ルール (設計書 4.8)。条件に一致する放送前の番組に、持ち主の視聴予約を自動で付ける。
-録画のルールと違ってユーザーごとの個人のもので、閲覧だけのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
+録画ルールと違ってユーザーごとの個人のもので、視聴者ロールのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
 """
 type WatchRule implements Node {
   id: ID!
   name: String!
   enabled: Boolean!
-  "番組の条件。録画のルールと同じ形で、同じく照合する。"
+  "番組の条件。録画ルールと同じ形で、同じく照合する。"
   conditions: ProgramConditions!
   createdAt: Time!
   updatedAt: Time!
@@ -17916,7 +18669,7 @@ extend type Query {
 
 extend type Mutation {
   """
-  ログイン中のユーザーの視聴ルールを作る。閲覧だけのユーザーも使える。
+  ログイン中のユーザーの視聴ルールを作る。視聴者ロールのユーザーも使える。
   すでに 50 個あれば CONFLICT を返す。同じユーザーのほかの端末に viewerSettingsChanged で通知する。
   """
   createWatchRule(input: WatchRuleInput!): WatchRule!
@@ -18268,6 +19021,8 @@ func (ec *executionContext) childFields_AnimeLibraryPastBroadcast(ctx context.Co
 	switch field.Name {
 	case "startAt":
 		return ec.fieldContext_AnimeLibraryPastBroadcast_startAt(ctx, field)
+	case "countEnd":
+		return ec.fieldContext_AnimeLibraryPastBroadcast_countEnd(ctx, field)
 	case "rerun":
 		return ec.fieldContext_AnimeLibraryPastBroadcast_rerun(ctx, field)
 	case "last":
@@ -18348,6 +19103,32 @@ func (ec *executionContext) childFields_AnimeLibraryWork(ctx context.Context, fi
 		return ec.fieldContext_AnimeLibraryWork_recentMaxEpisode(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AnimeLibraryWork", field.Name)
+}
+
+func (ec *executionContext) childFields_AnimeManualRecordDestination(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "destination":
+		return ec.fieldContext_AnimeManualRecordDestination_destination(ctx, field)
+	case "recorded":
+		return ec.fieldContext_AnimeManualRecordDestination_recorded(ctx, field)
+	case "failed":
+		return ec.fieldContext_AnimeManualRecordDestination_failed(ctx, field)
+	case "queued":
+		return ec.fieldContext_AnimeManualRecordDestination_queued(ctx, field)
+	case "url":
+		return ec.fieldContext_AnimeManualRecordDestination_url(ctx, field)
+	case "reason":
+		return ec.fieldContext_AnimeManualRecordDestination_reason(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AnimeManualRecordDestination", field.Name)
+}
+
+func (ec *executionContext) childFields_AnimeManualRecordResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "destinations":
+		return ec.fieldContext_AnimeManualRecordResult_destinations(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AnimeManualRecordResult", field.Name)
 }
 
 func (ec *executionContext) childFields_AnimeRecordApp(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -18738,6 +19519,8 @@ func (ec *executionContext) childFields_Capture(ctx context.Context, field graph
 		return ec.fieldContext_Capture_recordingId(ctx, field)
 	case "position":
 		return ec.fieldContext_Capture_position(ctx, field)
+	case "libraryFile":
+		return ec.fieldContext_Capture_libraryFile(ctx, field)
 	case "broadcastAt":
 		return ec.fieldContext_Capture_broadcastAt(ctx, field)
 	case "takenAt":
@@ -18766,6 +19549,28 @@ func (ec *executionContext) childFields_CaptureEdge(ctx context.Context, field g
 		return ec.fieldContext_CaptureEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CaptureEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_CaptureLibraryFile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "library":
+		return ec.fieldContext_CaptureLibraryFile_library(ctx, field)
+	case "path":
+		return ec.fieldContext_CaptureLibraryFile_path(ctx, field)
+	case "current":
+		return ec.fieldContext_CaptureLibraryFile_current(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptureLibraryFile", field.Name)
+}
+
+func (ec *executionContext) childFields_CaptureUsage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "count":
+		return ec.fieldContext_CaptureUsage_count(ctx, field)
+	case "bytes":
+		return ec.fieldContext_CaptureUsage_bytes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptureUsage", field.Name)
 }
 
 func (ec *executionContext) childFields_ChannelInspection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -19584,6 +20389,8 @@ func (ec *executionContext) childFields_LibraryBroadcast(ctx context.Context, fi
 		return ec.fieldContext_LibraryBroadcast_recordedUntil(ctx, field)
 	case "program":
 		return ec.fieldContext_LibraryBroadcast_program(ctx, field)
+	case "guideAvailable":
+		return ec.fieldContext_LibraryBroadcast_guideAvailable(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LibraryBroadcast", field.Name)
 }
@@ -20334,6 +21141,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_id(ctx, field)
 	case "service":
 		return ec.fieldContext_Recording_service(ctx, field)
+	case "reservationId":
+		return ec.fieldContext_Recording_reservationId(ctx, field)
 	case "eventId":
 		return ec.fieldContext_Recording_eventId(ctx, field)
 	case "name":
@@ -20402,6 +21211,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_broadcastEndedAt(ctx, field)
 	case "notBroadcast":
 		return ec.fieldContext_Recording_notBroadcast(ctx, field)
+	case "replacedProgramName":
+		return ec.fieldContext_Recording_replacedProgramName(ctx, field)
 	case "liveStats":
 		return ec.fieldContext_Recording_liveStats(ctx, field)
 	case "recordedFrom":
@@ -20728,6 +21539,8 @@ func (ec *executionContext) childFields_Reservation(ctx context.Context, field g
 		return ec.fieldContext_Reservation_service(ctx, field)
 	case "eventId":
 		return ec.fieldContext_Reservation_eventId(ctx, field)
+	case "program":
+		return ec.fieldContext_Reservation_program(ctx, field)
 	case "startAt":
 		return ec.fieldContext_Reservation_startAt(ctx, field)
 	case "endAt":
@@ -20778,6 +21591,76 @@ func (ec *executionContext) childFields_ReservationAssignment(ctx context.Contex
 		return ec.fieldContext_ReservationAssignment_peers(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ReservationAssignment", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflict(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "entries":
+		return ec.fieldContext_ReservationConflict_entries(ctx, field)
+	case "worsened":
+		return ec.fieldContext_ReservationConflict_worsened(ctx, field)
+	case "tuners":
+		return ec.fieldContext_ReservationConflict_tuners(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflict", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictAssignment(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "state":
+		return ec.fieldContext_ReservationConflictAssignment_state(ctx, field)
+	case "tuner":
+		return ec.fieldContext_ReservationConflictAssignment_tuner(ctx, field)
+	case "plannedStartAt":
+		return ec.fieldContext_ReservationConflictAssignment_plannedStartAt(ctx, field)
+	case "plannedEndAt":
+		return ec.fieldContext_ReservationConflictAssignment_plannedEndAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictAssignment", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictBlock(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "startAt":
+		return ec.fieldContext_ReservationConflictBlock_startAt(ctx, field)
+	case "endAt":
+		return ec.fieldContext_ReservationConflictBlock_endAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictBlock", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictEntry(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "reservation":
+		return ec.fieldContext_ReservationConflictEntry_reservation(ctx, field)
+	case "priority":
+		return ec.fieldContext_ReservationConflictEntry_priority(ctx, field)
+	case "enabled":
+		return ec.fieldContext_ReservationConflictEntry_enabled(ctx, field)
+	case "recording":
+		return ec.fieldContext_ReservationConflictEntry_recording(ctx, field)
+	case "fullStartAt":
+		return ec.fieldContext_ReservationConflictEntry_fullStartAt(ctx, field)
+	case "fullEndAt":
+		return ec.fieldContext_ReservationConflictEntry_fullEndAt(ctx, field)
+	case "current":
+		return ec.fieldContext_ReservationConflictEntry_current(ctx, field)
+	case "trial":
+		return ec.fieldContext_ReservationConflictEntry_trial(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictEntry", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictTuner(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "index":
+		return ec.fieldContext_ReservationConflictTuner_index(ctx, field)
+	case "types":
+		return ec.fieldContext_ReservationConflictTuner_types(ctx, field)
+	case "blocks":
+		return ec.fieldContext_ReservationConflictTuner_blocks(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictTuner", field.Name)
 }
 
 func (ec *executionContext) childFields_ReservationConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -20844,6 +21727,16 @@ func (ec *executionContext) childFields_Rule(ctx context.Context, field graphql.
 	return nil, fmt.Errorf("no field named %q was found under type Rule", field.Name)
 }
 
+func (ec *executionContext) childFields_RuleConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "edges":
+		return ec.fieldContext_RuleConnection_edges(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_RuleConnection_pageInfo(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RuleConnection", field.Name)
+}
+
 func (ec *executionContext) childFields_RuleDefaults(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "avoidDuplicates":
@@ -20856,6 +21749,16 @@ func (ec *executionContext) childFields_RuleDefaults(ctx context.Context, field 
 		return ec.fieldContext_RuleDefaults_bundleSameEpisodes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RuleDefaults", field.Name)
+}
+
+func (ec *executionContext) childFields_RuleEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "cursor":
+		return ec.fieldContext_RuleEdge_cursor(ctx, field)
+	case "node":
+		return ec.fieldContext_RuleEdge_node(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RuleEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_RuleGroup(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -21414,6 +22317,8 @@ func (ec *executionContext) childFields_SystemSettings(ctx context.Context, fiel
 		return ec.fieldContext_SystemSettings_jikkyoChannels(ctx, field)
 	case "postProcessingWindows":
 		return ec.fieldContext_SystemSettings_postProcessingWindows(ctx, field)
+	case "captureMinFreeBytes":
+		return ec.fieldContext_SystemSettings_captureMinFreeBytes(ctx, field)
 	case "updatedAt":
 		return ec.fieldContext_SystemSettings_updatedAt(ctx, field)
 	}
@@ -21636,6 +22541,30 @@ func (ec *executionContext) childFields_TunerServerStatus(ctx context.Context, f
 	return nil, fmt.Errorf("no field named %q was found under type TunerServerStatus", field.Name)
 }
 
+func (ec *executionContext) childFields_UnknownDrcs(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "md5":
+		return ec.fieldContext_UnknownDrcs_md5(ctx, field)
+	case "width":
+		return ec.fieldContext_UnknownDrcs_width(ctx, field)
+	case "height":
+		return ec.fieldContext_UnknownDrcs_height(ctx, field)
+	case "depth":
+		return ec.fieldContext_UnknownDrcs_depth(ctx, field)
+	case "pattern":
+		return ec.fieldContext_UnknownDrcs_pattern(ctx, field)
+	case "occurrences":
+		return ec.fieldContext_UnknownDrcs_occurrences(ctx, field)
+	case "firstSeenAt":
+		return ec.fieldContext_UnknownDrcs_firstSeenAt(ctx, field)
+	case "lastSeenAt":
+		return ec.fieldContext_UnknownDrcs_lastSeenAt(ctx, field)
+	case "firstRecordingId":
+		return ec.fieldContext_UnknownDrcs_firstRecordingId(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type UnknownDrcs", field.Name)
+}
+
 func (ec *executionContext) childFields_User(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -21652,6 +22581,8 @@ func (ec *executionContext) childFields_User(ctx context.Context, field graphql.
 		return ec.fieldContext_User_createdAt(ctx, field)
 	case "avatarUrl":
 		return ec.fieldContext_User_avatarUrl(ctx, field)
+	case "captureUsage":
+		return ec.fieldContext_User_captureUsage(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type User", field.Name)
 }
@@ -21861,6 +22792,20 @@ func (ec *executionContext) childFields___Type(ctx context.Context, field graphq
 // endregion ************************** internal!.gotpl ***************************
 
 // region    ***************************** args.gotpl *****************************
+
+func (ec *executionContext) field_Mutation_addBackupRecipient_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "recipient",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["recipient"] = arg0
+	return args, nil
+}
 
 func (ec *executionContext) field_Mutation_addGoogleDriveFolder_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
@@ -22650,6 +23595,20 @@ func (ec *executionContext) field_Mutation_reanalyzeRecording_args(ctx context.C
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_recordAnimeEpisodesNow_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.RecordAnimeEpisodesInput, error) {
+			return ec.unmarshalNRecordAnimeEpisodesInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecordAnimeEpisodesInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_recordAnimeEpisodes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -22725,6 +23684,20 @@ func (ec *executionContext) field_Mutation_registerPlayer_args(ctx context.Conte
 		return nil, err
 	}
 	args["key"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeBackupRecipient_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "recipient",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["recipient"] = arg0
 	return args, nil
 }
 
@@ -22869,30 +23842,52 @@ func (ec *executionContext) field_Mutation_reportAnimePlayback_args(ctx context.
 		return nil, err
 	}
 	args["recordingId"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "intervals",
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "libraryFileId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["libraryFileId"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "intervals",
 		func(ctx context.Context, v any) ([]*model.PlaybackIntervalInput, error) {
 			return ec.unmarshalNPlaybackIntervalInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPlaybackIntervalInputᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["intervals"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "anime",
+	args["intervals"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "anime",
 		func(ctx context.Context, v any) (bool, error) {
 			return ec.unmarshalNBoolean2bool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["anime"] = arg3
-	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "drama",
+	args["anime"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "drama",
 		func(ctx context.Context, v any) (bool, error) {
 			return ec.unmarshalNBoolean2bool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["drama"] = arg4
+	args["drama"] = arg5
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_reportUnknownDrcs_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "glyphs",
+		func(ctx context.Context, v any) ([]*model.DrcsGlyphInput, error) {
+			return ec.unmarshalNDrcsGlyphInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["glyphs"] = arg0
 	return args, nil
 }
 
@@ -24274,6 +25269,28 @@ func (ec *executionContext) field_Query_recordings_args(ctx context.Context, raw
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_reservationConflict_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "reservation",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["reservation"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "changes",
+		func(ctx context.Context, v any) ([]*model.ReservationConflictChange, error) {
+			return ec.unmarshalNReservationConflictChange2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChangeᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["changes"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_reservations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -24341,6 +25358,28 @@ func (ec *executionContext) field_Query_reservations_args(ctx context.Context, r
 		return nil, err
 	}
 	args["after"] = arg7
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_ruleConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
 	return args, nil
 }
 
@@ -26305,6 +27344,29 @@ func (ec *executionContext) fieldContext_AnimeLibraryPastBroadcast_startAt(_ con
 	return graphql.NewScalarFieldContext("AnimeLibraryPastBroadcast", field, false, false, "Time")
 }
 
+func (ec *executionContext) _AnimeLibraryPastBroadcast_countEnd(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryPastBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeLibraryPastBroadcast_countEnd(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CountEnd, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeLibraryPastBroadcast_countEnd(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeLibraryPastBroadcast", field, false, false, "Float")
+}
+
 func (ec *executionContext) _AnimeLibraryPastBroadcast_rerun(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryPastBroadcast) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -27065,6 +28127,176 @@ func (ec *executionContext) _AnimeLibraryWork_recentMaxEpisode(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_AnimeLibraryWork_recentMaxEpisode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AnimeLibraryWork", field, false, false, "Float")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_destination(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_destination(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Destination, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_destination(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "String")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_recorded(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_recorded(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recorded, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_recorded(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_failed(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_failed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Failed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_failed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_queued(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_queued(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Queued, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_queued(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_url(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "String")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_reason(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "String")
+}
+
+func (ec *executionContext) _AnimeManualRecordResult_destinations(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordResult_destinations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Destinations, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.AnimeManualRecordDestination) graphql.Marshaler {
+			return ec.marshalNAnimeManualRecordDestination2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestinationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordResult_destinations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AnimeManualRecordResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AnimeManualRecordDestination(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _AnimeRecordApp_destination(ctx context.Context, field graphql.CollectedField, obj *model.AnimeRecordApp) (ret graphql.Marshaler) {
@@ -29892,6 +31124,38 @@ func (ec *executionContext) fieldContext_Capture_position(_ context.Context, fie
 	return graphql.NewScalarFieldContext("Capture", field, false, false, "Float")
 }
 
+func (ec *executionContext) _Capture_libraryFile(ctx context.Context, field graphql.CollectedField, obj *model.Capture) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Capture_libraryFile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LibraryFile, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptureLibraryFile) graphql.Marshaler {
+			return ec.marshalOCaptureLibraryFile2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureLibraryFile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Capture_libraryFile(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Capture",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptureLibraryFile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Capture_broadcastAt(ctx context.Context, field graphql.CollectedField, obj *model.Capture) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -30078,6 +31342,121 @@ func (ec *executionContext) fieldContext_CaptureEdge_node(_ context.Context, fie
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _CaptureLibraryFile_library(ctx context.Context, field graphql.CollectedField, obj *model.CaptureLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureLibraryFile_library(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Library, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureLibraryFile_library(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptureLibraryFile_path(ctx context.Context, field graphql.CollectedField, obj *model.CaptureLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureLibraryFile_path(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Path, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureLibraryFile_path(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptureLibraryFile_current(ctx context.Context, field graphql.CollectedField, obj *model.CaptureLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureLibraryFile_current(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.CaptureLibraryFile().Current(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureLibraryFile_current(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureLibraryFile", field, true, true, "Boolean")
+}
+
+func (ec *executionContext) _CaptureUsage_count(ctx context.Context, field graphql.CollectedField, obj *model.CaptureUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureUsage_count(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureUsage_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureUsage", field, false, false, "Int")
+}
+
+func (ec *executionContext) _CaptureUsage_bytes(ctx context.Context, field graphql.CollectedField, obj *model.CaptureUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureUsage_bytes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Bytes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureUsage_bytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureUsage", field, false, false, "Int64")
 }
 
 func (ec *executionContext) _ChannelInspection_transportStreamId(ctx context.Context, field graphql.CollectedField, obj *model.ChannelInspection) (ret graphql.Marshaler) {
@@ -35997,6 +37376,29 @@ func (ec *executionContext) fieldContext_LibraryBroadcast_program(_ context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _LibraryBroadcast_guideAvailable(ctx context.Context, field graphql.CollectedField, obj *model.LibraryBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LibraryBroadcast_guideAvailable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GuideAvailable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LibraryBroadcast_guideAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LibraryBroadcast", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _LibraryCMSection_startSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LibraryCMSection) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -38620,7 +40022,7 @@ func (ec *executionContext) _Mutation_reportAnimePlayback(ctx context.Context, f
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ReportAnimePlayback(ctx, fc.Args["serviceId"].(*string), fc.Args["recordingId"].(*string), fc.Args["intervals"].([]*model.PlaybackIntervalInput), fc.Args["anime"].(bool), fc.Args["drama"].(bool))
+			return ec.Resolvers.Mutation().ReportAnimePlayback(ctx, fc.Args["serviceId"].(*string), fc.Args["recordingId"].(*string), fc.Args["libraryFileId"].(*string), fc.Args["intervals"].([]*model.PlaybackIntervalInput), fc.Args["anime"].(bool), fc.Args["drama"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -38692,6 +40094,50 @@ func (ec *executionContext) fieldContext_Mutation_recordAnimeEpisodes(ctx contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_recordAnimeEpisodes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_recordAnimeEpisodesNow(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_recordAnimeEpisodesNow(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RecordAnimeEpisodesNow(ctx, fc.Args["input"].(model.RecordAnimeEpisodesInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.AnimeManualRecordResult) graphql.Marshaler {
+			return ec.marshalNAnimeManualRecordResult2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_recordAnimeEpisodesNow(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AnimeManualRecordResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_recordAnimeEpisodesNow_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -38935,6 +40381,94 @@ func (ec *executionContext) fieldContext_Mutation_updateBackupSettings(ctx conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_updateBackupSettings_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_addBackupRecipient(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_addBackupRecipient(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().AddBackupRecipient(ctx, fc.Args["recipient"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BackupStatus) graphql.Marshaler {
+			return ec.marshalNBackupStatus2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBackupStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_addBackupRecipient(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BackupStatus(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_addBackupRecipient_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeBackupRecipient(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeBackupRecipient(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveBackupRecipient(ctx, fc.Args["recipient"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BackupStatus) graphql.Marshaler {
+			return ec.marshalNBackupStatus2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBackupStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeBackupRecipient(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BackupStatus(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeBackupRecipient_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -42694,6 +44228,50 @@ func (ec *executionContext) fieldContext_Mutation_promoteTimeshiftProgram(ctx co
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_promoteTimeshiftProgram_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_reportUnknownDrcs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_reportUnknownDrcs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ReportUnknownDrcs(ctx, fc.Args["glyphs"].([]*model.DrcsGlyphInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_reportUnknownDrcs(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_reportUnknownDrcs_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -49764,6 +51342,50 @@ func (ec *executionContext) fieldContext_Query_tags(_ context.Context, field gra
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_reservationConflict(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_reservationConflict(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().ReservationConflict(ctx, fc.Args["reservation"].(string), fc.Args["changes"].([]*model.ReservationConflictChange))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConflict) graphql.Marshaler {
+			return ec.marshalOReservationConflict2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflict(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_reservationConflict(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflict(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_reservationConflict_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_reservations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -49836,6 +51458,50 @@ func (ec *executionContext) fieldContext_Query_rules(_ context.Context, field gr
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Rule(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_ruleConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_ruleConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().RuleConnection(ctx, fc.Args["first"].(int), fc.Args["after"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.RuleConnection) graphql.Marshaler {
+			return ec.marshalNRuleConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_ruleConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RuleConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_ruleConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -50429,6 +52095,38 @@ func (ec *executionContext) fieldContext_Query_timeshiftProgram(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_unknownDrcs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_unknownDrcs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().UnknownDrcs(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.UnknownDrcs) graphql.Marshaler {
+			return ec.marshalNUnknownDrcs2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcsᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_unknownDrcs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_UnknownDrcs(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_users(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -50805,6 +52503,29 @@ func (ec *executionContext) fieldContext_Recording_service(_ context.Context, fi
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Recording_reservationId(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_reservationId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReservationID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_reservationId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recording", field, false, false, "ID")
 }
 
 func (ec *executionContext) _Recording_eventId(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
@@ -51686,6 +53407,29 @@ func (ec *executionContext) _Recording_notBroadcast(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_Recording_notBroadcast(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Recording", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _Recording_replacedProgramName(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_replacedProgramName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReplacedProgramName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_replacedProgramName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recording", field, false, false, "String")
 }
 
 func (ec *executionContext) _Recording_liveStats(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
@@ -54219,6 +55963,38 @@ func (ec *executionContext) fieldContext_Reservation_eventId(_ context.Context, 
 	return graphql.NewScalarFieldContext("Reservation", field, false, false, "Int")
 }
 
+func (ec *executionContext) _Reservation_program(ctx context.Context, field graphql.CollectedField, obj *model.Reservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Reservation_program(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Reservation().Program(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Program) graphql.Marshaler {
+			return ec.marshalOProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgram(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Reservation_program(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Reservation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Program(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Reservation_startAt(ctx context.Context, field graphql.CollectedField, obj *model.Reservation) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -54769,6 +56545,529 @@ func (ec *executionContext) fieldContext_ReservationAssignment_peers(_ context.C
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflict_entries(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflict) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflict_entries(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Entries, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictEntry) graphql.Marshaler {
+			return ec.marshalNReservationConflictEntry2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflict_entries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflict",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictEntry(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflict_worsened(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflict) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflict_worsened(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Worsened, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictEntry) graphql.Marshaler {
+			return ec.marshalNReservationConflictEntry2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflict_worsened(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflict",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictEntry(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflict_tuners(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflict) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflict_tuners(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tuners, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictTuner) graphql.Marshaler {
+			return ec.marshalNReservationConflictTuner2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTunerᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflict_tuners(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflict",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictTuner(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_state(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v domain.AssignmentState) graphql.Marshaler {
+			return ec.marshalNAssignmentState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐAssignmentState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "AssignmentState")
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_tuner(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_tuner(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tuner, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_tuner(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_plannedStartAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_plannedStartAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PlannedStartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_plannedStartAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_plannedEndAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_plannedEndAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PlannedEndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_plannedEndAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictBlock_startAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictBlock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictBlock_startAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictBlock_startAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictBlock", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictBlock_endAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictBlock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictBlock_endAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictBlock_endAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictBlock", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_reservation(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_reservation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reservation, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Reservation) graphql.Marshaler {
+			return ec.marshalNReservation2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservation(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_reservation(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictEntry_priority(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_priority(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Priority, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_priority(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_enabled(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_recording(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_recording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_recording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_fullStartAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_fullStartAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FullStartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_fullStartAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_fullEndAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_fullEndAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FullEndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_fullEndAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_current(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_current(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Current, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+			return ec.marshalNReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_current(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictAssignment(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictEntry_trial(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_trial(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Trial, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+			return ec.marshalOReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_trial(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictAssignment(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictTuner_index(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_index(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Index, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_index(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictTuner", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ReservationConflictTuner_types(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_types(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Types, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_types(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictTuner", field, false, false, "String")
+}
+
+func (ec *executionContext) _ReservationConflictTuner_blocks(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_blocks(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Blocks, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictBlock) graphql.Marshaler {
+			return ec.marshalNReservationConflictBlock2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlockᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_blocks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictTuner",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictBlock(ctx, field)
 		},
 	}
 	return fc, nil
@@ -55375,6 +57674,70 @@ func (ec *executionContext) fieldContext_Rule_group(_ context.Context, field gra
 	return fc, nil
 }
 
+func (ec *executionContext) _RuleConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.RuleConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.RuleEdge) graphql.Marshaler {
+			return ec.marshalNRuleEdge2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RuleEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RuleConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.RuleConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _RuleDefaults_avoidDuplicates(ctx context.Context, field graphql.CollectedField, obj *model.RuleDefaults) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -55465,6 +57828,61 @@ func (ec *executionContext) _RuleDefaults_bundleSameEpisodes(ctx context.Context
 }
 func (ec *executionContext) fieldContext_RuleDefaults_bundleSameEpisodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RuleDefaults", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _RuleEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.RuleEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleEdge", field, false, false, "String")
+}
+
+func (ec *executionContext) _RuleEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.RuleEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Rule) graphql.Marshaler {
+			return ec.marshalNRule2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRule(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Rule(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _RuleGroup_id(ctx context.Context, field graphql.CollectedField, obj *model.RuleGroup) (ret graphql.Marshaler) {
@@ -59191,29 +61609,6 @@ func (ec *executionContext) fieldContext_StreamURL_expiresAt(_ context.Context, 
 	return graphql.NewScalarFieldContext("StreamURL", field, false, false, "Time")
 }
 
-func (ec *executionContext) _Subscription_heartbeat(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
-	return graphql.ResolveFieldStream(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_heartbeat(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Subscription().Heartbeat(ctx)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
-			return ec.marshalNTime2ᚖtimeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Subscription_heartbeat(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Subscription", field, true, true, "Time")
-}
-
 func (ec *executionContext) _Subscription_viewerEvents(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -60214,6 +62609,29 @@ func (ec *executionContext) fieldContext_SystemSettings_postProcessingWindows(_ 
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _SystemSettings_captureMinFreeBytes(ctx context.Context, field graphql.CollectedField, obj *model.SystemSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SystemSettings_captureMinFreeBytes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CaptureMinFreeBytes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SystemSettings_captureMinFreeBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SystemSettings", field, false, false, "Int64")
 }
 
 func (ec *executionContext) _SystemSettings_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.SystemSettings) (ret graphql.Marshaler) {
@@ -61943,6 +64361,213 @@ func (ec *executionContext) fieldContext_TunerServerStatus_broadcastClockChecked
 	return graphql.NewScalarFieldContext("TunerServerStatus", field, false, false, "Time")
 }
 
+func (ec *executionContext) _UnknownDrcs_md5(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_md5(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Md5, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_md5(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "String")
+}
+
+func (ec *executionContext) _UnknownDrcs_width(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_width(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Width, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_width(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_height(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_height(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Height, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_height(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_depth(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_depth(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Depth, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_depth(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_pattern(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_pattern(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pattern, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_pattern(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "String")
+}
+
+func (ec *executionContext) _UnknownDrcs_occurrences(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_occurrences(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Occurrences, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_occurrences(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_firstSeenAt(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_firstSeenAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FirstSeenAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_firstSeenAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Time")
+}
+
+func (ec *executionContext) _UnknownDrcs_lastSeenAt(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_lastSeenAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastSeenAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_lastSeenAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Time")
+}
+
+func (ec *executionContext) _UnknownDrcs_firstRecordingId(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_firstRecordingId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FirstRecordingID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_firstRecordingId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "ID")
+}
+
 func (ec *executionContext) _User_id(ctx context.Context, field graphql.CollectedField, obj *model.User) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -62102,6 +64727,38 @@ func (ec *executionContext) _User_avatarUrl(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_User_avatarUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("User", field, true, true, "String")
+}
+
+func (ec *executionContext) _User_captureUsage(ctx context.Context, field graphql.CollectedField, obj *model.User) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_User_captureUsage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.User().CaptureUsage(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptureUsage) graphql.Marshaler {
+			return ec.marshalOCaptureUsage2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureUsage(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_User_captureUsage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "User",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptureUsage(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _ViewerEvent_dataChange(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEvent) (ret graphql.Marshaler) {
@@ -64783,6 +67440,69 @@ func UnmarshalDramaTitleOverrideInput(ctx context.Context, raw any) (model.Drama
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputDrcsGlyphInput(ctx context.Context, obj any) (model.DrcsGlyphInput, error) {
+	var it model.DrcsGlyphInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"width", "height", "depth", "pattern"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "width":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("width"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Width = data
+		case "height":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("height"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Height = data
+		case "depth":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("depth"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Depth = data
+		case "pattern":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pattern"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Pattern = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalDrcsGlyphInput unmarshals raw into the DrcsGlyphInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalDrcsGlyphInput(ctx context.Context, raw any) (model.DrcsGlyphInput, error) {
+	var out model.DrcsGlyphInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "DrcsGlyphInput", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputDrcsReplacementInput(ctx context.Context, obj any) (model.DrcsReplacementInput, error) {
 	var it model.DrcsReplacementInput
 	if obj == nil {
@@ -66359,6 +69079,62 @@ func UnmarshalRecordingSettingsOverridesInput(ctx context.Context, raw any) (mod
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputReservationConflictChange(ctx context.Context, obj any) (model.ReservationConflictChange, error) {
+	var it model.ReservationConflictChange
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"reservation", "priority", "enabled"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "reservation":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reservation"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Reservation = data
+		case "priority":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("priority"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Priority = data
+		case "enabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Enabled = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalReservationConflictChange unmarshals raw into the ReservationConflictChange input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalReservationConflictChange(ctx context.Context, raw any) (model.ReservationConflictChange, error) {
+	var out model.ReservationConflictChange
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "ReservationConflictChange", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputReservationUpdateInput(ctx context.Context, obj any) (model.ReservationUpdateInput, error) {
 	var it model.ReservationUpdateInput
 	if obj == nil {
@@ -66775,7 +69551,7 @@ func (ec *executionContext) unmarshalInputSystemSettingsInput(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"recordingDefaults", "archiveRetentionDays", "notificationRetentionDays", "watchProgressRetentionDays", "networkActivityEnabled", "networkActivityRetentionDays", "ruleDefaults", "mcpEnabled", "dataBroadcastIpEnabled", "externalPlayerUrlsEnabled", "iptvFeedsEnabled", "recordingDownloadsEnabled", "tvtplayChaptersEnabled", "cmDetector", "epgstationApiEnabled", "animeLinkingEnabled", "dramaLinkingEnabled", "commentSources", "drcsReplacements", "timeshiftWhileWatching", "timeshiftWhileWatchingRetentionSeconds", "historyMaxDrops", "auditRetentionDays", "auditClientInfoRetentionDays", "hibpEnabled", "webPushSubject", "thumbnailPreviewsEnabled", "sleepControlEnabled", "captionThreads", "jikkyoChannels", "postProcessingWindows"}
+	fieldsInOrder := [...]string{"recordingDefaults", "archiveRetentionDays", "notificationRetentionDays", "watchProgressRetentionDays", "networkActivityEnabled", "networkActivityRetentionDays", "ruleDefaults", "mcpEnabled", "dataBroadcastIpEnabled", "externalPlayerUrlsEnabled", "iptvFeedsEnabled", "recordingDownloadsEnabled", "tvtplayChaptersEnabled", "cmDetector", "epgstationApiEnabled", "animeLinkingEnabled", "dramaLinkingEnabled", "commentSources", "drcsReplacements", "timeshiftWhileWatching", "timeshiftWhileWatchingRetentionSeconds", "historyMaxDrops", "auditRetentionDays", "auditClientInfoRetentionDays", "hibpEnabled", "webPushSubject", "thumbnailPreviewsEnabled", "sleepControlEnabled", "captionThreads", "captureMinFreeBytes", "jikkyoChannels", "postProcessingWindows"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -66985,6 +69761,13 @@ func (ec *executionContext) unmarshalInputSystemSettingsInput(ctx context.Contex
 				return it, err
 			}
 			it.CaptionThreads = data
+		case "captureMinFreeBytes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("captureMinFreeBytes"))
+			data, err := ec.unmarshalOInt642ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CaptureMinFreeBytes = data
 		case "jikkyoChannels":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("jikkyoChannels"))
 			data, err := ec.unmarshalOJikkyoChannelOverrideInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐJikkyoChannelOverrideInputᚄ(ctx, v)
@@ -68202,6 +70985,11 @@ func (ec *executionContext) _AnimeLibraryPastBroadcast(ctx context.Context, sel 
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "countEnd":
+			out.Values[i] = ec._AnimeLibraryPastBroadcast_countEnd(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "rerun":
 			out.Values[i] = ec._AnimeLibraryPastBroadcast_rerun(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -68434,6 +71222,97 @@ func (ec *executionContext) _AnimeLibraryWork(ctx context.Context, sel ast.Selec
 		case "recentMaxEpisode":
 			out.Values[i] = ec._AnimeLibraryWork_recentMaxEpisode(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var animeManualRecordDestinationImplementors = []string{"AnimeManualRecordDestination"}
+
+func (ec *executionContext) _AnimeManualRecordDestination(ctx context.Context, sel ast.SelectionSet, obj *model.AnimeManualRecordDestination) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, animeManualRecordDestinationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AnimeManualRecordDestination")
+		case "destination":
+			out.Values[i] = ec._AnimeManualRecordDestination_destination(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recorded":
+			out.Values[i] = ec._AnimeManualRecordDestination_recorded(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failed":
+			out.Values[i] = ec._AnimeManualRecordDestination_failed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "queued":
+			out.Values[i] = ec._AnimeManualRecordDestination_queued(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._AnimeManualRecordDestination_url(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._AnimeManualRecordDestination_reason(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var animeManualRecordResultImplementors = []string{"AnimeManualRecordResult"}
+
+func (ec *executionContext) _AnimeManualRecordResult(ctx context.Context, sel ast.SelectionSet, obj *model.AnimeManualRecordResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, animeManualRecordResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AnimeManualRecordResult")
+		case "destinations":
+			out.Values[i] = ec._AnimeManualRecordResult_destinations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -69767,6 +72646,11 @@ func (ec *executionContext) _Capture(ctx context.Context, sel ast.SelectionSet, 
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "libraryFile":
+			out.Values[i] = ec._Capture_libraryFile(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "broadcastAt":
 			out.Values[i] = ec._Capture_broadcastAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -69855,6 +72739,88 @@ func (ec *executionContext) _CaptureEdge(ctx context.Context, sel ast.SelectionS
 			}
 		case "node":
 			out.Values[i] = ec._CaptureEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captureLibraryFileImplementors = []string{"CaptureLibraryFile"}
+
+func (ec *executionContext) _CaptureLibraryFile(ctx context.Context, sel ast.SelectionSet, obj *model.CaptureLibraryFile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captureLibraryFileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptureLibraryFile")
+		case "library":
+			out.Values[i] = ec._CaptureLibraryFile_library(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "path":
+			out.Values[i] = ec._CaptureLibraryFile_path(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "current":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._CaptureLibraryFile_current(ctx, field, obj)
+				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captureUsageImplementors = []string{"CaptureUsage"}
+
+func (ec *executionContext) _CaptureUsage(ctx context.Context, sel ast.SelectionSet, obj *model.CaptureUsage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captureUsageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptureUsage")
+		case "count":
+			out.Values[i] = ec._CaptureUsage_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "bytes":
+			out.Values[i] = ec._CaptureUsage_bytes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -72752,6 +75718,11 @@ func (ec *executionContext) _LibraryBroadcast(ctx context.Context, sel ast.Selec
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "guideAvailable":
+			out.Values[i] = ec._LibraryBroadcast_guideAvailable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -73754,6 +76725,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "recordAnimeEpisodesNow":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_recordAnimeEpisodesNow(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "refreshAnimeWishlist":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_refreshAnimeWishlist(ctx, field)
@@ -73792,6 +76770,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "updateBackupSettings":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_updateBackupSettings(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "addBackupRecipient":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_addBackupRecipient(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeBackupRecipient":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeBackupRecipient(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -74422,6 +77414,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "promoteTimeshiftProgram":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_promoteTimeshiftProgram(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reportUnknownDrcs":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_reportUnknownDrcs(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -76558,6 +79557,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_tags(ctx, field)
 				})
+		case "reservationConflict":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_reservationConflict(ctx, field)
+				})
 		case "reservations":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -76569,6 +79574,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_rules(ctx, field)
+				})
+		case "ruleConnection":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_ruleConnection(ctx, field)
 				})
 		case "ruleGroups":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -76672,6 +79683,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_timeshiftProgram(ctx, field)
 				})
+		case "unknownDrcs":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_unknownDrcs(ctx, field)
+				})
 		case "users":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -76773,6 +79790,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Recording_service(ctx, field, obj)
 				})
+		case "reservationId":
+			out.Values[i] = ec._Recording_reservationId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "eventId":
 			out.Values[i] = ec._Recording_eventId(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -76951,6 +79973,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 		case "notBroadcast":
 			out.Values[i] = ec._Recording_notBroadcast(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "replacedProgramName":
+			out.Values[i] = ec._Recording_replacedProgramName(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "liveStats":
@@ -78034,6 +81061,12 @@ func (ec *executionContext) _Reservation(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "program":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Reservation_program(ctx, field, obj)
+				})
 		case "startAt":
 			out.Values[i] = ec._Reservation_startAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -78170,6 +81203,246 @@ func (ec *executionContext) _ReservationAssignment(ctx context.Context, sel ast.
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ReservationAssignment_peers(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictImplementors = []string{"ReservationConflict"}
+
+func (ec *executionContext) _ReservationConflict(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflict) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflict")
+		case "entries":
+			out.Values[i] = ec._ReservationConflict_entries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "worsened":
+			out.Values[i] = ec._ReservationConflict_worsened(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tuners":
+			out.Values[i] = ec._ReservationConflict_tuners(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictAssignmentImplementors = []string{"ReservationConflictAssignment"}
+
+func (ec *executionContext) _ReservationConflictAssignment(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictAssignment) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictAssignmentImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictAssignment")
+		case "state":
+			out.Values[i] = ec._ReservationConflictAssignment_state(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tuner":
+			out.Values[i] = ec._ReservationConflictAssignment_tuner(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "plannedStartAt":
+			out.Values[i] = ec._ReservationConflictAssignment_plannedStartAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "plannedEndAt":
+			out.Values[i] = ec._ReservationConflictAssignment_plannedEndAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictBlockImplementors = []string{"ReservationConflictBlock"}
+
+func (ec *executionContext) _ReservationConflictBlock(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictBlock) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictBlockImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictBlock")
+		case "startAt":
+			out.Values[i] = ec._ReservationConflictBlock_startAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endAt":
+			out.Values[i] = ec._ReservationConflictBlock_endAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictEntryImplementors = []string{"ReservationConflictEntry"}
+
+func (ec *executionContext) _ReservationConflictEntry(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictEntry) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictEntryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictEntry")
+		case "reservation":
+			out.Values[i] = ec._ReservationConflictEntry_reservation(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "priority":
+			out.Values[i] = ec._ReservationConflictEntry_priority(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "enabled":
+			out.Values[i] = ec._ReservationConflictEntry_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recording":
+			out.Values[i] = ec._ReservationConflictEntry_recording(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fullStartAt":
+			out.Values[i] = ec._ReservationConflictEntry_fullStartAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fullEndAt":
+			out.Values[i] = ec._ReservationConflictEntry_fullEndAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "current":
+			out.Values[i] = ec._ReservationConflictEntry_current(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "trial":
+			out.Values[i] = ec._ReservationConflictEntry_trial(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictTunerImplementors = []string{"ReservationConflictTuner"}
+
+func (ec *executionContext) _ReservationConflictTuner(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictTuner) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictTunerImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictTuner")
+		case "index":
+			out.Values[i] = ec._ReservationConflictTuner_index(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "types":
+			out.Values[i] = ec._ReservationConflictTuner_types(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "blocks":
+			out.Values[i] = ec._ReservationConflictTuner_blocks(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -78388,6 +81661,44 @@ func (ec *executionContext) _Rule(ctx context.Context, sel ast.SelectionSet, obj
 	return out
 }
 
+var ruleConnectionImplementors = []string{"RuleConnection"}
+
+func (ec *executionContext) _RuleConnection(ctx context.Context, sel ast.SelectionSet, obj *model.RuleConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ruleConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RuleConnection")
+		case "edges":
+			out.Values[i] = ec._RuleConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._RuleConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var ruleDefaultsImplementors = []string{"RuleDefaults"}
 
 func (ec *executionContext) _RuleDefaults(ctx context.Context, sel ast.SelectionSet, obj *model.RuleDefaults) graphql.Marshaler {
@@ -78416,6 +81727,44 @@ func (ec *executionContext) _RuleDefaults(ctx context.Context, sel ast.Selection
 			}
 		case "bundleSameEpisodes":
 			out.Values[i] = ec._RuleDefaults_bundleSameEpisodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var ruleEdgeImplementors = []string{"RuleEdge"}
+
+func (ec *executionContext) _RuleEdge(ctx context.Context, sel ast.SelectionSet, obj *model.RuleEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ruleEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RuleEdge")
+		case "cursor":
+			out.Values[i] = ec._RuleEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "node":
+			out.Values[i] = ec._RuleEdge_node(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -80129,8 +83478,6 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	}
 
 	switch fields[0].Name {
-	case "heartbeat":
-		return ec._Subscription_heartbeat(ctx, fields[0])
 	case "viewerEvents":
 		return ec._Subscription_viewerEvents(ctx, fields[0])
 	case "dataChanged":
@@ -80319,6 +83666,11 @@ func (ec *executionContext) _SystemSettings(ctx context.Context, sel ast.Selecti
 			}
 		case "postProcessingWindows":
 			out.Values[i] = ec._SystemSettings_postProcessingWindows(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "captureMinFreeBytes":
+			out.Values[i] = ec._SystemSettings_captureMinFreeBytes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -81055,6 +84407,79 @@ func (ec *executionContext) _TunerServerStatus(ctx context.Context, sel ast.Sele
 	return out
 }
 
+var unknownDrcsImplementors = []string{"UnknownDrcs"}
+
+func (ec *executionContext) _UnknownDrcs(ctx context.Context, sel ast.SelectionSet, obj *model.UnknownDrcs) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, unknownDrcsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("UnknownDrcs")
+		case "md5":
+			out.Values[i] = ec._UnknownDrcs_md5(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "width":
+			out.Values[i] = ec._UnknownDrcs_width(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "height":
+			out.Values[i] = ec._UnknownDrcs_height(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "depth":
+			out.Values[i] = ec._UnknownDrcs_depth(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pattern":
+			out.Values[i] = ec._UnknownDrcs_pattern(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "occurrences":
+			out.Values[i] = ec._UnknownDrcs_occurrences(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "firstSeenAt":
+			out.Values[i] = ec._UnknownDrcs_firstSeenAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastSeenAt":
+			out.Values[i] = ec._UnknownDrcs_lastSeenAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "firstRecordingId":
+			out.Values[i] = ec._UnknownDrcs_firstRecordingId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var userImplementors = []string{"User", "Node"}
 
 func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj *model.User) graphql.Marshaler {
@@ -81101,6 +84526,12 @@ func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj
 				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._User_avatarUrl(ctx, field, obj)
+				})
+		case "captureUsage":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._User_captureUsage(ctx, field, obj)
 				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -82123,6 +85554,38 @@ func (ec *executionContext) marshalNAnimeLibraryWork2ᚖgithubᚗcomᚋSlashNeph
 	return ec._AnimeLibraryWork(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAnimeManualRecordDestination2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestinationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AnimeManualRecordDestination) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAnimeManualRecordDestination2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestination(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAnimeManualRecordDestination2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestination(ctx context.Context, sel ast.SelectionSet, v *model.AnimeManualRecordDestination) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AnimeManualRecordDestination!")
+		return graphql.Null
+	}
+	return ec._AnimeManualRecordDestination(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAnimeManualRecordResult2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordResult(ctx context.Context, sel ast.SelectionSet, v *model.AnimeManualRecordResult) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AnimeManualRecordResult!")
+		return graphql.Null
+	}
+	return ec._AnimeManualRecordResult(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAnimeRecordApp2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeRecordAppᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AnimeRecordApp) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -83087,6 +86550,25 @@ func (ec *executionContext) unmarshalNDramaWatchStatus2githubᚗcomᚋSlashNephy
 
 func (ec *executionContext) marshalNDramaWatchStatus2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaWatchStatus(ctx context.Context, sel ast.SelectionSet, v model.DramaWatchStatus) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) unmarshalNDrcsGlyphInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInputᚄ(ctx context.Context, v any) ([]*model.DrcsGlyphInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.DrcsGlyphInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNDrcsGlyphInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNDrcsGlyphInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInput(ctx context.Context, v any) (*model.DrcsGlyphInput, error) {
+	res, err := ec.unmarshalInputDrcsGlyphInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalNDrcsReplacement2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsReplacementᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DrcsReplacement) graphql.Marshaler {
@@ -84430,6 +87912,7 @@ var (
 	unmarshalNNotificationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐNotificationKind = map[string]domain.NotificationKind{
 		"RECORDING_STARTED":        domain.NotificationKindRecordingStarted,
 		"RECORDING_COMPLETED":      domain.NotificationKindRecordingCompleted,
+		"RECORDING_STOPPED":        domain.NotificationKindRecordingStopped,
 		"RECORDING_FAILED":         domain.NotificationKindRecordingFailed,
 		"RESERVATION_CONFLICT":     domain.NotificationKindReservationConflict,
 		"STORAGE_LOW":              domain.NotificationKindStorageLow,
@@ -84445,6 +87928,7 @@ var (
 	marshalNNotificationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐNotificationKind = map[domain.NotificationKind]string{
 		domain.NotificationKindRecordingStarted:       "RECORDING_STARTED",
 		domain.NotificationKindRecordingCompleted:     "RECORDING_COMPLETED",
+		domain.NotificationKindRecordingStopped:       "RECORDING_STOPPED",
 		domain.NotificationKindRecordingFailed:        "RECORDING_FAILED",
 		domain.NotificationKindReservationConflict:    "RESERVATION_CONFLICT",
 		domain.NotificationKindStorageLow:             "STORAGE_LOW",
@@ -85429,6 +88913,7 @@ var (
 		"COMPLETED":             domain.RecordingStateCompleted,
 		"COMPLETED_WITH_ERRORS": domain.RecordingStateCompletedWithErrors,
 		"PARTIAL":               domain.RecordingStatePartial,
+		"STOPPED":               domain.RecordingStateStopped,
 		"FAILED":                domain.RecordingStateFailed,
 	}
 	marshalNRecordingState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐRecordingState = map[domain.RecordingState]string{
@@ -85436,6 +88921,7 @@ var (
 		domain.RecordingStateCompleted:           "COMPLETED",
 		domain.RecordingStateCompletedWithErrors: "COMPLETED_WITH_ERRORS",
 		domain.RecordingStatePartial:             "PARTIAL",
+		domain.RecordingStateStopped:             "STOPPED",
 		domain.RecordingStateFailed:              "FAILED",
 	}
 )
@@ -85486,6 +88972,105 @@ func (ec *executionContext) marshalNReservationAssignment2ᚖgithubᚗcomᚋSlas
 		return graphql.Null
 	}
 	return ec._ReservationAssignment(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictAssignment!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictAssignment(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNReservationConflictBlock2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlockᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictBlock) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictBlock2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlock(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictBlock2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlock(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictBlock) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictBlock!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictBlock(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNReservationConflictChange2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChangeᚄ(ctx context.Context, v any) ([]*model.ReservationConflictChange, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.ReservationConflictChange, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNReservationConflictChange2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChange(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNReservationConflictChange2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChange(ctx context.Context, v any) (*model.ReservationConflictChange, error) {
+	res, err := ec.unmarshalInputReservationConflictChange(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNReservationConflictEntry2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntryᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictEntry) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictEntry2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntry(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictEntry2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntry(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictEntry) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictEntry!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictEntry(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNReservationConflictTuner2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTunerᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictTuner) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictTuner2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTuner(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictTuner2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTuner(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictTuner) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictTuner!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictTuner(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNReservationConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConnection(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConnection) graphql.Marshaler {
@@ -85605,12 +89190,44 @@ func (ec *executionContext) marshalNRule2ᚖgithubᚗcomᚋSlashNephyᚋkotatsu�
 	return ec._Rule(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNRuleConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleConnection(ctx context.Context, sel ast.SelectionSet, v *model.RuleConnection) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "RuleConnection!")
+		return graphql.Null
+	}
+	return ec._RuleConnection(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNRuleDefaults2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleDefaults(ctx context.Context, sel ast.SelectionSet, v *model.RuleDefaults) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "RuleDefaults!")
 		return graphql.Null
 	}
 	return ec._RuleDefaults(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNRuleEdge2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.RuleEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNRuleEdge2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNRuleEdge2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleEdge(ctx context.Context, sel ast.SelectionSet, v *model.RuleEdge) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "RuleEdge!")
+		return graphql.Null
+	}
+	return ec._RuleEdge(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNRuleGroup2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleGroupᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.RuleGroup) graphql.Marshaler {
@@ -86480,6 +90097,30 @@ func (ec *executionContext) marshalNTunerServerHealth2ᚖgithubᚗcomᚋSlashNep
 	return ec._TunerServerHealth(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNUnknownDrcs2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.UnknownDrcs) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNUnknownDrcs2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcs(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNUnknownDrcs2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcs(ctx context.Context, sel ast.SelectionSet, v *model.UnknownDrcs) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "UnknownDrcs!")
+		return graphql.Null
+	}
+	return ec._UnknownDrcs(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNUpdateUserInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUpdateUserInput(ctx context.Context, v any) (model.UpdateUserInput, error) {
 	res, err := ec.unmarshalInputUpdateUserInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -87035,6 +90676,20 @@ func (ec *executionContext) unmarshalOCaptionSettingsInput2ᚖgithubᚗcomᚋSla
 	}
 	res, err := ec.unmarshalInputCaptionSettingsInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOCaptureLibraryFile2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureLibraryFile(ctx context.Context, sel ast.SelectionSet, v *model.CaptureLibraryFile) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._CaptureLibraryFile(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOCaptureUsage2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureUsage(ctx context.Context, sel ast.SelectionSet, v *model.CaptureUsage) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._CaptureUsage(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOCommentSettingsInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCommentSettingsInput(ctx context.Context, v any) (*model.CommentSettingsInput, error) {
@@ -87766,6 +91421,20 @@ func (ec *executionContext) marshalOReservation2ᚖgithubᚗcomᚋSlashNephyᚋk
 		return graphql.Null
 	}
 	return ec._Reservation(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOReservationConflict2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflict(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflict) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ReservationConflict(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ReservationConflictAssignment(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOReservationDisabledReason2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationDisabledReason(ctx context.Context, v any) (*domain.ReservationDisabledReason, error) {

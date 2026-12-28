@@ -13,7 +13,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 )
 
-// TestLoadReservationContext は、手動の予約は予約したユーザーに、ルール予約はルールを作ったユーザーに届け、
+// TestLoadReservationContext は、手動予約は予約したユーザーに、ルール予約はルールを作ったユーザーに届け、
 // 分からなければ全員に届けることを確認する。
 func TestLoadReservationContext(t *testing.T) {
 	t.Parallel()
@@ -79,7 +79,7 @@ func TestLoadReservationContext(t *testing.T) {
 		want          *notification.ReservationContext
 	}{
 		{
-			name: "手動の予約は、予約したユーザーにだけ届ける", reservationID: byAlice,
+			name: "手動予約は、予約したユーザーにだけ届ける", reservationID: byAlice,
 			want: &notification.ReservationContext{
 				Audience: &notification.Audience{UserIDs: []uuid.UUID{alice}, ByRule: false}, Kind: "program", Rules: []notification.ReservationRule{},
 			},

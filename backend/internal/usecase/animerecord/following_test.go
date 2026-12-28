@@ -184,7 +184,6 @@ func TestRefreshFollowing(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 
 	enqueued, err := f.service.RefreshFollowing(t.Context(), f.pool, f.inserter, f.alice.UserID, testTID)
 	require.NoError(t, err)
@@ -294,7 +293,6 @@ func TestFollowingJobsTakeTurns(t *testing.T) {
 			f := newRecordFixture(t)
 			f.connect(t, f.alice, animerecord.DestinationAnnict)
 			f.connect(t, f.bob, animerecord.DestinationAnnict)
-			require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 			addAnnictWorks(t, f, len(tt.want))
 			users := map[string]uuid.UUID{"alice": f.alice.UserID, "bob": f.bob.UserID}
 
@@ -342,7 +340,6 @@ func TestRefreshFollowingInParallel(t *testing.T) {
 	const requests = 20
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	addAnnictWorks(t, f, requests)
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{Workers: nil})
 	require.NoError(t, err)

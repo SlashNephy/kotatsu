@@ -62,7 +62,8 @@ func TestRefreshTokens(t *testing.T) {
 				once.Do(func() {
 					locked <- f.lockConnectionNoWait(t, f.alice)
 					if tt.reconnect {
-						f.connect(t, f.alice)
+						// f.service は更新の問い合わせの最中で、次の問い合わせを待たせるので、別のプロセスで連携し直す。
+						f.connectWith(t, other, f.alice)
 						reconnected = f.refreshTokenEncrypted(t, f.alice)
 					}
 					if !tt.concurrent {

@@ -12,7 +12,7 @@ type OAuthAuthorization {
   redirectUri: String!
   "求められたスコープ。"
   scopes: [String!]!
-  "求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者は mcp:write を選べない。"
+  "求められたスコープのうち、ログイン中のユーザーのロールで許すもの。視聴者ロールのユーザーは mcp:write を選べない。"
   allowedScopes: [String!]!
 }
 

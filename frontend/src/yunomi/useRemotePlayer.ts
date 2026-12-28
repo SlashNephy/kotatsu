@@ -3,6 +3,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import { requestSubscription, type Environment } from 'relay-runtime';
 
 import { retryDelayMs } from '../relay/connection';
+import { graphQLErrorDetails } from '../relay/environment';
 import { isTransientError } from '../relay/transient';
 import { mutate } from '../settings/mutate';
 import type { useRemotePlayerCommandsSubscription } from './__generated__/useRemotePlayerCommandsSubscription.graphql';
@@ -252,9 +253,33 @@ export function useRemotePlayer(
       return;
     }
     changed.current = false;
-    // key は、この画面の登録で使い続ける。一時的な障害でやり直すときも同じ値を渡し、最初の応答だけが失われていても、
+    // key は、登録できるまで使い続ける。一時的な障害でやり直すときも同じ値を渡し、最初の応答だけが失われていても、
     // サーバーに同じプレイヤーを返してもらう (#2332)。
-    const key = registerKey();
+    let key = registerKey();
+    const disconnect = () => {
+      unsubscribe?.();
+      unsubscribe = null;
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+      idRef.current = null;
+    };
+    // heartbeat は、閉じていないことを伝える。スリープの間などに、サーバーがプレイヤーを閉じたとみなして消していたら、登録し直す。
+    const heartbeat = (id: string) => {
+      const latest = stateRef.current;
+      if (latest === null) {
+        return;
+      }
+      remote.update(id, remoteState(latest), false).catch((error: unknown) => {
+        if (idRef.current !== id || graphQLErrorDetails(error).code !== 'NOT_FOUND') {
+          return;
+        }
+        disconnect();
+        key = registerKey();
+        register(0);
+      });
+    };
     const register = (retries: number) => {
       // やり直すときは、そのときの状態で登録する。
       remote.register(remoteState(stateRef.current ?? initial), key).then(
@@ -276,12 +301,7 @@ export function useRemotePlayer(
             handled = commandId;
             dispatch(command, commandsRef.current, openRef.current);
           });
-          timer = setInterval(() => {
-            const latest = stateRef.current;
-            if (latest !== null) {
-              void remote.update(id, remoteState(latest), false).catch(() => {});
-            }
-          }, heartbeatMs);
+          timer = setInterval(() => heartbeat(id), heartbeatMs);
         },
         (error: unknown) => {
           // tenban の入れ替えのような一時的な障害なら、プレイヤーを開いている間は、間をおいてやり直す。
@@ -306,18 +326,14 @@ export function useRemotePlayer(
       if (retryTimer !== null) {
         clearTimeout(retryTimer);
       }
-      unsubscribe?.();
-      if (timer !== null) {
-        clearInterval(timer);
-      }
       if (announceTimer.current !== null) {
         clearTimeout(announceTimer.current);
         announceTimer.current = null;
       }
       if (idRef.current !== null) {
         remote.unregister(idRef.current);
-        idRef.current = null;
       }
+      disconnect();
     };
   }, [active, announceSoon]);
 }

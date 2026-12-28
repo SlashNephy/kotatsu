@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	// NotifyChannel は、タイムシフトの割り振りが変わったことを mikan に通知する変更通知のチャンネル。
+	// NotifyChannel は、タイムシフトの担当の行が変わったことを mikan に通知する変更通知のチャンネル。
 	NotifyChannel = "timeshift_assignments"
-	// DefaultInterval は、変化がなくても割り振りを見直す間隔。チャンネルの設定の変更や、予約の割り振りの時間に入ったことに気づくのに使う (付録 A)。
+	// DefaultInterval は、変化がなくても担当の行を見直す間隔。チャンネルの設定の変更や、予約が先回りの時間に入ったことに気づくのに使う (付録 A)。
 	DefaultInterval = 10 * time.Second
 	// Priority は、チューナーサーバーに渡す、常に録るタイムシフトの優先度 (設計書 1.6)。予約の録画にもライブ視聴にも譲る。
 	Priority = -1
@@ -42,14 +42,14 @@ type Guard func(ctx context.Context, tx pgx.Tx) error
 type SchedulerOptions struct {
 	Interval time.Duration
 	// Lead は、予約の録画がチューナーを使い始める何分前から、そのチューナーのタイムシフトを外すか。
-	// 0 なら、録画の割り振りを書く時刻の前 (recording.DefaultLead) に、この見直しの間隔の分だけ余裕を持たせる (LeadFor)。
+	// 0 なら、録画の担当の行を書く時刻の前 (recording.DefaultLead) に、この見直しの間隔の分だけ余裕を持たせる (LeadFor)。
 	Lead time.Duration
 	// PollOnly は、変更の通知を LISTEN で受けずに、ポーリングだけで知るかどうか。
 	PollOnly     bool
 	PollInterval time.Duration
 	// ShareByService は、相乗りの単位をチャンネルでなくサービスにするかどうか。EDCB で使う (#1856、PlanOptions)。
 	ShareByService bool
-	// NoPriority は、チューナーサーバーが優先度を持たないかどうか。EDCB で使う。割り振りの優先度を Priority のままにする (#2664)。
+	// NoPriority は、チューナーサーバーが優先度を持たないかどうか。EDCB で使う。担当の優先度を Priority のままにする (#2664)。
 	// 優先度を変えると、mikan がストリームを開き直す。優先度を持たないサーバーでは、開き直しても何も変わらず、バッファに穴が開くだけである。
 	NoPriority bool
 	// EPGCapture は、チューナーサーバー自身の EPG の取得 (EDCB) のために空けておくチューナーを決める設定を返す。EDCB で使う (#1856)。
@@ -60,7 +60,7 @@ type SchedulerOptions struct {
 // epgCaptureTimeout は、EPG の取得の設定を読むのを打ち切る時間。読めなければ、前に読んだものを使う。
 const epgCaptureTimeout = 5 * time.Second
 
-// Scheduler は、タイムシフトで録るチャンネルのうち、チューナーを使えるものの割り振りを書き、使えなくなったものの割り振りを消す (設計書 5.7)。
+// Scheduler は、タイムシフトで録るチャンネルのうち、チューナーを使えるものの担当の行を書き、使えなくなったものの担当の行を消す (設計書 5.7)。
 type Scheduler struct {
 	pool   *pgxpool.Pool
 	clock  clock.Clock
@@ -98,15 +98,15 @@ func NewScheduler(pool *pgxpool.Pool, clk clock.Clock, guard Guard, logger *slog
 	return &Scheduler{pool: pool, clock: clk, guard: guard, logger: logger, opts: o}
 }
 
-// LeadFor は、録画の割り振りを書く時刻の前 (recordingLead) から、タイムシフトの割り振りを外し始める時間を返す。
-// 予約へのチューナーの割り振りより前にタイムシフトを外す必要がある (設計書 5.7)。
+// LeadFor は、録画の担当の行を書く時刻の前 (recordingLead) から、タイムシフトの担当を外し始める時間を返す。
+// 録画の担当の行を書くより前にタイムシフトを外す必要がある (設計書 5.7)。
 // 二つの見直しは独立に動き、タイムシフトの見直しは interval ごとなので、recordingLead と同じにすると、
-// 外すのが最大で interval 遅れ、録画の割り振りがタイムシフトのストリームと重なりうる。interval の分だけ早めに外す。
+// 外すのが最大で interval 遅れ、録画のストリームがタイムシフトのストリームと重なりうる。interval の分だけ早めに外す。
 func LeadFor(recordingLead, interval time.Duration) time.Duration {
 	return recordingLead + interval
 }
 
-// Run は、ctx が終わるまで、始めたとき、予約か割り当てが変わったとき、Interval ごとに割り振りを見直す。
+// Run は、ctx が終わるまで、始めたとき、予約か割り当てが変わったとき、Interval ごとに担当の行を見直す。
 func (s *Scheduler) Run(ctx context.Context) error {
 	return notify.Loop(ctx, s.pool, s.logger, &notify.LoopOptions{
 		Channels: []string{reserve.NotifyChannel, assign.NotifyChannel, WatchNotifyChannel},
@@ -122,14 +122,14 @@ func (s *Scheduler) Run(ctx context.Context) error {
 
 // ScheduleResult は、1 回の見直しの結果。
 type ScheduleResult struct {
-	// Created と Deleted は、書いた割り振りと消した割り振りの数。
+	// Created と Deleted は、書いた担当の行と消した担当の行の数。
 	Created int
 	Deleted int
-	// Reprioritized は、優先度を変えた割り振りの数。
+	// Reprioritized は、優先度を変えた担当の数。
 	Reprioritized int
 }
 
-// RunOnce は、割り振りを 1 回見直す。割り振りが変わったら、mikan に通知する。
+// RunOnce は、担当の行を 1 回見直す。担当の行が変わったら、mikan に通知する。
 func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 	var result *ScheduleResult
 	now := s.clock.Now()
@@ -149,7 +149,7 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 			return err
 		}
 
-		// 優先度を変えただけなら、通知しない。録っている mikan は、割り振りを確認するときに気づく。
+		// 優先度を変えただけなら、通知しない。録っている mikan は、担当の行を確認するときに気づく。
 		if result.Created == 0 && result.Deleted == 0 {
 			return nil
 		}
@@ -187,13 +187,13 @@ func (s *Scheduler) epgCapture(ctx context.Context, now time.Time) *tunerserver.
 	}
 }
 
-// target は、割り振りを書く候補のサービスと、その割り振りの優先度。
+// target は、担当の行を書く候補のサービスと、その担当の優先度。
 type target struct {
 	serviceID int64
 	priority  int32
 }
 
-// plan は、今の設定とチューナーと予約から、タイムシフトで録るサービスの ID の集合と、割り振りを書く候補を返す。
+// plan は、今の設定とチューナーと予約から、タイムシフトで録るサービスの ID の集合と、担当の行を書く候補を返す。
 // 候補は、管理者が選んだチャンネル (チャンネル種別の並び順、サービス ID の順)、視聴している間だけ録るサービスの順に並べる。
 // capture は、EPG の取得のために空けておくチューナーを決める設定 (EDCB)。nil なら Mirakurun 互換のサーバーの数え方にする。
 func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, capture *tunerserver.EPGCapture) (map[int64]bool, []*target, error) {
@@ -243,7 +243,7 @@ func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, ca
 	for _, c := range channels {
 		targets = append(targets, &target{serviceID: c.ServiceID, priority: Priority})
 	}
-	// 視聴しているサービスの割り振りも書く。管理者が選んだチャンネルを視聴しているなら、割り振りを 2 度書かず、優先度も上げない。
+	// 視聴しているサービスの担当の行も書く。管理者が選んだチャンネルを視聴しているなら、担当の行を 2 度書かず、優先度も上げない。
 	// 優先度を上げるのは、どれかの tenban が配信を今流している間だけにする。
 	for _, c := range watched {
 		if slices.ContainsFunc(channels, func(channel *Channel) bool { return channel.ServiceID == c.ServiceID }) {
@@ -259,7 +259,7 @@ func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, ca
 	return want, targets, nil
 }
 
-// plannedTuners は、割り振りに使うチューナー。
+// plannedTuners は、タイムシフトで録るサービスを選ぶのに使うチューナー。
 type plannedTuners struct {
 	// usable は、Kotatsu が使えて、故障しておらず、チューナーサーバー自身の予約が今から Lead の間に使わないチューナー。
 	usable []*assign.Tuner
@@ -271,7 +271,7 @@ type plannedTuners struct {
 	otherIdle []string
 }
 
-// tuners は、割り振りに使うチューナーを読む。チューナーサーバー自身の予約 (EDCB の予約) が、今から Lead の間に使うチューナーは使わない (#1536)。
+// tuners は、タイムシフトで録るサービスを選ぶのに使うチューナーを読む。チューナーサーバー自身の予約 (EDCB の予約) が、今から Lead の間に使うチューナーは使わない (#1536)。
 func (s *Scheduler) tuners(ctx context.Context, q *sqlc.Queries, now time.Time) (*plannedTuners, error) {
 	tunerRows, err := q.ListTuners(ctx)
 	if err != nil {
@@ -307,10 +307,10 @@ func (s *Scheduler) tuners(ctx context.Context, q *sqlc.Queries, now time.Time) 
 	return planned, nil
 }
 
-// apply は、割り振りを want に合わせる。書いた数、消した数、優先度を変えた数を返す。
-// 新しい割り振りは、targets の順に書く。
-// 終わったことになった割り振りは、どの mikan も取らず、残すとそのチャンネルを録れなくなるので、ないものとして消し、要れば書き直す。
-// 残す割り振りの優先度が targets と違えば、優先度だけを変える。視聴している間だけ録るサービスの配信を流し終えたときと、
+// apply は、担当の行を want に合わせる。書いた数、消した数、優先度を変えた数を返す。
+// 新しい担当の行は、targets の順に書く。
+// 終わったことになった担当の行は、どの mikan も取らず、残すとそのチャンネルを録れなくなるので、ないものとして消し、要れば書き直す。
+// 残す担当の優先度が targets と違えば、優先度だけを変える。視聴している間だけ録るサービスの配信を流し終えたときと、
 // また流し始めたとき、そのサービスを管理者が選んだときと、管理者が外したサービスの視聴が続いているときである (#2664)。消して書き直すと、録っている mikan が番組の記録を閉じ、
 // バッファの番組が 2 つに分かれるので、行は残す。録っている mikan は、優先度が変わったことを見て、ストリームを開き直す。
 func apply(ctx context.Context, q *sqlc.Queries, now time.Time, targets []*target, want map[int64]bool) (*ScheduleResult, error) {

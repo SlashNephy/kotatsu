@@ -1,9 +1,11 @@
-// モックの OIDC の IdP (backend/internal/cmd/fakeidp) で、OIDC のログインを通しで確認する (#1525、設計書 9.4、9.5、11.6)。
+// モックの OIDC の IdP (backend/internal/cmd/fakeidp) で、OIDC のログインを通しで確認する (#1525、設計書 9.4、9.5、docs/testing.md)。
 // scripts/e2e-stack.sh から流す。初回セットアップの管理者 (flows.spec.ts) がいる前提なので、stack の後に流す。
 //
 // ログインのボタンからの流れはブラウザで、拒否する場面は、素の HTTP のクライアントで確認する。ログインの流れでは、
 // 何を送って何が返ったかが仕様そのものなので、リダイレクトを追わずに、そのまま確認する。
 // Playwright の request は資格情報を自動で足すので、拒否する場面には使わない。
+import { readFileSync } from 'node:fs';
+
 import { expect, test } from '@playwright/test';
 
 import { totp } from './totp';
@@ -12,6 +14,26 @@ const baseURL = process.env['KOTATSU_E2E_URL'] ?? '';
 const controlURL = process.env['KOTATSU_E2E_IDP_CONTROL_URL'] ?? '';
 // 初回セットアップで作った管理者のユーザー名 (flows.spec.ts)。自動で作るユーザーと重なる場面に使う。
 const localAdminUsername = 'e2e-admin';
+
+// queries は、画面のクエリの ID と本文の対応表。サーバーは、ここにある ID だけを受け付ける (設計書 9.1、#2864)。
+const queries = JSON.parse(
+  readFileSync(
+    new URL('../../../backend/internal/web/graph/persisted/queries.json', import.meta.url),
+    'utf8',
+  ),
+) as Record<string, string>;
+
+// documentIdOf は、名前が operation の画面の操作の ID を返す。
+function documentIdOf(operation: string): string {
+  const entry = Object.entries(queries).find(([, text]) =>
+    new RegExp(`^(query|mutation|subscription) ${operation}\\b`).test(text),
+  );
+  if (entry === undefined) {
+    throw new Error(`the screen has no operation named ${operation}`);
+  }
+
+  return entry[0];
+}
 
 // Identity は、モックの IdP が次に発行する ID トークンのユーザー。
 type Identity = {
@@ -85,8 +107,12 @@ class Client {
     });
   }
 
-  async graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const response = await this.postJSON('/internal/graphql', { query, variables });
+  // graphql は、名前が operation の画面の操作を送る。
+  async graphql<T>(operation: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const response = await this.postJSON('/internal/graphql', {
+      documentId: documentIdOf(operation),
+      variables,
+    });
     const result = (await response.json()) as { data?: T; errors?: unknown[] };
     expect(result.errors, JSON.stringify(result.errors)).toBeUndefined();
     return result.data!;
@@ -94,7 +120,10 @@ class Client {
 
   // viewerStatus は、ログインしているかを、GraphQL の viewer の応答の状態で返す。
   async viewerStatus(): Promise<number> {
-    const response = await this.postJSON('/internal/graphql', { query: '{ viewer { id } }' });
+    const response = await this.postJSON('/internal/graphql', {
+      documentId: documentIdOf('RootViewerQuery'),
+      variables: {},
+    });
     const result = (await response.json()) as { errors?: { extensions?: { code?: string } }[] };
     return result.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED')
       ? 401
@@ -152,6 +181,32 @@ test('ログインのボタンから、IdP を通ってログインする', asyn
   await page.getByRole('button', { name: 'E2E の IdPでログイン' }).click();
   await page.waitForURL((url) => url.pathname === '/');
   await expect(page.getByRole('button', { name: 'ブラウザの OIDC ユーザー' })).toBeVisible();
+  // ログインした後の画面は、映像を複数のスレッドでデコードできる (設計書 10.4)。
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+});
+
+test('別のサイトがポップアップで開いた認可の画面は、OIDC でログインしても、開いた側とのつながりを残す', async ({
+  page,
+}) => {
+  await nextIdentity({
+    subject: 'e2e-oidc-browser',
+    username: 'e2e-oidc-browser',
+    name: 'ブラウザの OIDC ユーザー',
+    groups: ['kotatsu-members'],
+  });
+  // MCP のクライアントのサイトの代わりに、何もない画面から開く。
+  await page.route('http://client.localhost/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>client</title>' }),
+  );
+  await page.goto('http://client.localhost/');
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate((url) => void window.open(url), `${baseURL}/authorize?client_id=e2e`),
+  ]);
+  // ログインしていないので、ログインの画面へ移る。
+  await popup.getByRole('button', { name: 'E2E の IdPでログイン' }).click();
+  await popup.waitForURL((url) => url.pathname === '/authorize');
+  expect(await popup.evaluate(() => window.opener !== null)).toBe(true);
 });
 
 test('ログインの始まりで、PKCE と state と nonce を付けて IdP へ送り、途中の控えを Cookie に入れる', async () => {
@@ -167,7 +222,7 @@ test('ログインの始まりで、PKCE と state と nonce を付けて IdP �
   expect(client.cookies.has('kotatsu_oidc')).toBe(true);
 });
 
-test('IdP から戻ると、セッションの Cookie を付けて / へ戻し、途中の控えを消す', async () => {
+test('IdP から戻ると、セッションの Cookie を付けて /login/return へ戻し、途中の控えを消す', async () => {
   const client = new Client();
   const location = await login(client, {
     subject: 'e2e-oidc-member',
@@ -175,13 +230,13 @@ test('IdP から戻ると、セッションの Cookie を付けて / へ戻し�
     name: 'OIDC のメンバー',
     groups: ['kotatsu-members'],
   });
-  expect(location).toBe('/');
+  expect(location).toBe('/login/return');
   expect(client.cookies.has('kotatsu_session')).toBe(true);
   expect(client.cookies.has('kotatsu_oidc')).toBe(false);
   const { viewer } = await client.graphql<{ viewer: { username: string; role: string } }>(
-    '{ viewer { username role } }',
+    'RootViewerQuery',
   );
-  expect(viewer).toEqual({ username: 'e2e-oidc-member', role: 'MEMBER' });
+  expect(viewer).toMatchObject({ username: 'e2e-oidc-member', role: 'MEMBER' });
 });
 
 test('state が違えば拒否し、セッションを作らずに途中の控えを消す', async () => {
@@ -222,8 +277,8 @@ test('自動で作るユーザーには、当たったグループのうち強�
       name: 'OIDC の管理者',
       groups: ['kotatsu-viewers', 'kotatsu-admins', 'kotatsu-members'],
     }),
-  ).toBe('/');
-  const { viewer } = await client.graphql<{ viewer: { role: string } }>('{ viewer { role } }');
+  ).toBe('/login/return');
+  const { viewer } = await client.graphql<{ viewer: { role: string } }>('RootViewerQuery');
   expect(viewer.role).toBe('ADMIN');
 });
 
@@ -272,8 +327,8 @@ test('無効にしたユーザーは、IdP で通っても拒否する', async (
     groups: ['kotatsu-members'],
   };
   const user = new Client();
-  expect(await login(user, target)).toBe('/');
-  const { viewer } = await user.graphql<{ viewer: { id: string } }>('{ viewer { id } }');
+  expect(await login(user, target)).toBe('/login/return');
+  const { viewer } = await user.graphql<{ viewer: { id: string } }>('RootViewerQuery');
 
   // 自動で作った管理者で、ログインした直後 (直近 10 分以内の認証) に無効にする。
   const admin = new Client();
@@ -283,7 +338,7 @@ test('無効にしたユーザーは、IdP で通っても拒否する', async (
     name: 'OIDC の管理者',
     groups: ['kotatsu-admins'],
   });
-  await admin.graphql('mutation($id: ID!) { disableUser(id: $id) { id disabled } }', {
+  await admin.graphql('usersDisableMutation', {
     id: viewer.id,
   });
 
@@ -302,7 +357,7 @@ test('設定の画面からの紐付けは、ほかのユーザーと紐付い�
     groups: ['kotatsu-admins'],
   });
   const password = 'kotatsu-e2e-cedar-harbor-violet-17';
-  await admin.graphql('mutation($input: CreateUserInput!) { createUser(input: $input) { id } }', {
+  await admin.graphql('usersCreateMutation', {
     input: {
       username: 'e2e-local',
       displayName: 'E2E のローカルユーザー',
@@ -365,10 +420,8 @@ test('設定の画面からの紐付けは、ほかのユーザーと紐付い�
       name: 'ローカルの IdP',
       groups: [],
     }),
-  ).toBe('/');
-  const { viewer } = await viaIdP.graphql<{ viewer: { username: string } }>(
-    '{ viewer { username } }',
-  );
+  ).toBe('/login/return');
+  const { viewer } = await viaIdP.graphql<{ viewer: { username: string } }>('RootViewerQuery');
   expect(viewer.username).toBe('e2e-local');
 });
 
@@ -411,7 +464,7 @@ test('今のセッションのほかをまとめて失効させると、ほか�
   await login(second, identity);
 
   const { revokeOtherSessions } = await first.graphql<{ revokeOtherSessions: number }>(
-    'mutation { revokeOtherSessions }',
+    'sessionsRevokeOthersMutation',
   );
   // 一式を共有するので、件数は決め打ちしない。
   expect(revokeOtherSessions).toBeGreaterThanOrEqual(1);

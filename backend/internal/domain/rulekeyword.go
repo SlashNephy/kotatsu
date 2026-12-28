@@ -34,7 +34,7 @@ var (
 	// keywordMarkSplitPattern は、作品名が読めないときに、番組名を区切るマーク。
 	keywordMarkSplitPattern = regexp.MustCompile(keywordMark())
 	// keywordWaveSubtitlePattern は、作品名の後ろの、波ダッシュで囲んだサブタイトル (作品名〜サブタイトル〜)。開きの波ダッシュの位置を 1 つ目のグループで返す。
-	// 局や回によって〜と~ (全角チルダを正規化したもの) が入れ替わり、サブタイトルも回ごとに変わるので、キーワードに入れない (#2041)。
+	// 局やエピソードによって〜と~ (全角チルダを正規化したもの) が入れ替わり、サブタイトルもエピソードごとに変わるので、キーワードに入れない (#2041)。
 	// 作品名の終わりにあるものだけを除く。後ろに続きがあれば (2026 〜全英への道〜ミズノオープン)、作品名の一部とみなす。
 	keywordWaveSubtitlePattern = regexp.MustCompile(`\S\s*([~〜])[^~〜]+[~〜]\s*$`)
 	// keywordDashSubtitlePattern は、空白の後の、ダッシュか長音符で囲んだサブタイトル (作品名 ーサブタイトルー)。開きの位置を 1 つ目のグループで返す。
@@ -102,7 +102,7 @@ func trimEnclosedSubtitle(title string) string {
 const minTrimmedKeywordLength = 2
 
 // RuleKeyword は、番組名から、ルールの番組名のキーワードにする作品名を読む (設計書 4.2、#1240)。
-// 番組表の番組や見たいリストの候補からルールを作るとき、話数やサブタイトルまでキーワードに入れると、その話にしか一致しないため。
+// 番組表の番組や見たいリストの候補からルールを作るとき、話数やサブタイトルまでキーワードに入れると、そのエピソードにしか一致しないため。
 //
 // 照合はキーワードを正規化した番組名の部分文字列として探すので、正規化した番組名の、ひと続きの部分を返す。
 // 先頭の飾り (【50周年記念】、＜日本初＞、[新]、「華◆」、「TVアニメ」) を除き、話数、サブタイトル、マーク、注記の手前までを作品名とする。
@@ -189,7 +189,7 @@ func isKeywordSeparator(r rune) bool {
 	return unicode.IsSpace(r) || strings.ContainsRune(":：-－/／・|｜", r)
 }
 
-// HasKeywordPrefix は、ほかの回の作品名 other が、作品名の候補 prefix (RuleKeywordPrefixes) で始まり、その後ろが空か、空白か区切りの記号
+// HasKeywordPrefix は、ほかのエピソードの作品名 other が、作品名の候補 prefix (RuleKeywordPrefixes) で始まり、その後ろが空か、空白か区切りの記号
 // (作品名: サブタイトル) で続くかを返す (#2041)。区切りでない文字が続くもの (作品名帳) は、別の作品名なので含めない。
 func HasKeywordPrefix(other, prefix string) bool {
 	rest, ok := strings.CutPrefix(other, prefix)
@@ -207,7 +207,7 @@ func HasEpisodeNumber(name string) bool {
 }
 
 // RuleKeywordPrefixes は、ルールのキーワード keyword を空白で区切った語の並びの、頭からの部分を、keyword より短いものから長い順に返す (#2041)。
-// 回ごとに変わるサブタイトル (作品名 サブタイトル #7) を除いた作品名の候補にする。どれも keyword の先頭のひと続きの部分なので、番組名の部分文字列になる。
+// エピソードごとに変わるサブタイトル (作品名 サブタイトル #7) を除いた作品名の候補にする。どれも keyword の先頭のひと続きの部分なので、番組名の部分文字列になる。
 func RuleKeywordPrefixes(keyword string) []string {
 	prefixes := []string{}
 	for i := len(keyword) - 1; i > 0; i-- {

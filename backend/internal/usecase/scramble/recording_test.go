@@ -2,7 +2,6 @@ package scramble_test
 
 import (
 	"encoding/json"
-	"log/slog"
 	"testing"
 	"time"
 	"uuid"
@@ -25,10 +24,9 @@ import (
 func newPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 
 	return pool
 }

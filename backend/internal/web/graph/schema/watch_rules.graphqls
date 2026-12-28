@@ -1,12 +1,12 @@
 """
 視聴ルール (設計書 4.8)。条件に一致する放送前の番組に、持ち主の視聴予約を自動で付ける。
-録画のルールと違ってユーザーごとの個人のもので、閲覧だけのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
+録画ルールと違ってユーザーごとの個人のもので、視聴者ロールのユーザーも作れる。ほかのユーザーの視聴ルールは見えない。
 """
 type WatchRule implements Node {
   id: ID!
   name: String!
   enabled: Boolean!
-  "番組の条件。録画のルールと同じ形で、同じく照合する。"
+  "番組の条件。録画ルールと同じ形で、同じく照合する。"
   conditions: ProgramConditions!
   createdAt: Time!
   updatedAt: Time!
@@ -29,7 +29,7 @@ extend type Query {
 
 extend type Mutation {
   """
-  ログイン中のユーザーの視聴ルールを作る。閲覧だけのユーザーも使える。
+  ログイン中のユーザーの視聴ルールを作る。視聴者ロールのユーザーも使える。
   すでに 50 個あれば CONFLICT を返す。同じユーザーのほかの端末に viewerSettingsChanged で通知する。
   """
   createWatchRule(input: WatchRuleInput!): WatchRule!

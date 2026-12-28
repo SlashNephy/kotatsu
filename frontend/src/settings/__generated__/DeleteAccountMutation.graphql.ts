@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<1afcad3b3979fa87a45c894dec241be9>>
+ * @generated SignedSource<<1aaf8fc4e44660067e0a58e611a86890>>
+ * @relayHash 18a6ca5311770e46e7a9c42bcb8ee5ab
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 098f4fef98eb9e55f5d3b0eb6eb3322b58c6f9b71582cb5d781402368babe23e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DeleteAccountMutation$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "18a6ca5311770e46e7a9c42bcb8ee5ab",
-    "id": null,
+    "id": "098f4fef98eb9e55f5d3b0eb6eb3322b58c6f9b71582cb5d781402368babe23e",
     "metadata": {},
     "name": "DeleteAccountMutation",
     "operationKind": "mutation",
-    "text": "mutation DeleteAccountMutation {\n  deleteAccount\n}\n"
+    "text": null
   }
 };
 })();

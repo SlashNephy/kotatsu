@@ -2,7 +2,7 @@
 // URL にだけ素の ID (サービスは Mirakurun のサービス ID、録画やルールは UUID) を出す。GraphQL の ID の形を知るのは、ここだけにする。
 
 // IdType は、URL で素の ID にする GraphQL の型。
-export type IdType = 'Service' | 'Recording' | 'Rule' | 'WatchRule';
+export type IdType = 'Service' | 'Recording' | 'Rule' | 'WatchRule' | 'Reservation';
 
 // rawPatterns は、型ごとの素の ID の形。これに合うものだけを素の ID とみなし、ほかの値 (前の形の URL、`new` など) は変えずに通す。
 const rawPatterns: Record<IdType, RegExp> = {
@@ -10,6 +10,7 @@ const rawPatterns: Record<IdType, RegExp> = {
   Recording: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   Rule: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   WatchRule: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  Reservation: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
 };
 
 function encodeBase64Url(text: string): string {

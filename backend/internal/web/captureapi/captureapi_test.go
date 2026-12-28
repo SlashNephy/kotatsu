@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/web/captureapi"
 )
 
@@ -45,15 +46,21 @@ type fixture struct {
 func newFixture(t *testing.T, dataDir string) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	return newFixtureWithFreeSpace(t, dataDir, 1<<40)
+}
+
+// newFixtureWithFreeSpace は、データディレクトリの空き容量を freeBytes とする fixture を作る。
+func newFixtureWithFreeSpace(t *testing.T, dataDir string, freeBytes uint64) *fixture {
+	t.Helper()
+
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	sessions := auth.NewSessions(&auth.SessionsOptions{IdleTimeout: 0, AbsoluteTimeout: 0, IsSecure: nil, Clock: clk})
 	tokens := map[string]string{}
 	for _, name := range []string{alice, bob} {
-		// 視聴者も、自分のキャプチャを残せる。
+		// 視聴者ロールのユーザーも、自分のキャプチャを残せる。
 		user, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{
 			Username: name, DisplayName: name, Role: domain.RoleViewer, PasswordHash: nil,
 		})
@@ -63,7 +70,7 @@ func newFixture(t *testing.T, dataDir string) *fixture {
 		tokens[name] = token
 	}
 	logger := slog.New(slog.DiscardHandler)
-	store := kago.New(nil, nil).WithDataDir(dataDir)
+	store := kago.New(nil, func(string) (uint64, error) { return freeBytes, nil }).WithDataDir(dataDir)
 	mux := http.NewServeMux()
 	mux.Handle("POST /internal/media/captures", captureapi.NewUploadHandler(pool, capture.New(store, clk, logger, maxImageBytes), logger))
 	mux.Handle("GET /internal/media/captures/{id}", captureapi.NewImageHandler(pool, store, logger))
@@ -192,6 +199,8 @@ func TestUploadRejects(t *testing.T) {
 	metadata := metadataPart(t, validMetadata())
 	withRecording := validMetadata()
 	withRecording["recordingId"] = "not-a-recording-id"
+	withLibraryFile := validMetadata()
+	withLibraryFile["libraryFile"] = "not-a-library-file-id"
 	image := part{name: captureapi.ImagePart, data: []byte(pngImage)}
 	tests := []struct {
 		name       string
@@ -218,6 +227,10 @@ func TestUploadRejects(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{name: "録画の ID でない recordingId", user: alice, parts: []part{metadataPart(t, withRecording), image}, wantStatus: http.StatusBadRequest},
+		{
+			name: "ライブラリのファイルの ID でない libraryFile", user: alice,
+			parts: []part{metadataPart(t, withLibraryFile), image}, wantStatus: http.StatusBadRequest,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -236,4 +249,14 @@ func TestUploadWithoutDataDir(t *testing.T) {
 	f := newFixture(t, "")
 	status, body := f.upload(t, alice, metadataPart(t, validMetadata()), part{name: captureapi.ImagePart, data: []byte(pngImage)})
 	assert.Equal(t, http.StatusServiceUnavailable, status, string(body))
+}
+
+// TestUploadWithLowFreeSpace は、データディレクトリの空き容量が少なければ、507 で答えることを確認する (#2826)。
+func TestUploadWithLowFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	f := newFixtureWithFreeSpace(t, t.TempDir(), settings.DefaultCaptureMinFreeBytes)
+	status, body := f.upload(t, alice, metadataPart(t, validMetadata()), part{name: captureapi.ImagePart, data: []byte(pngImage)})
+	assert.Equal(t, http.StatusInsufficientStorage, status)
+	assert.Equal(t, capture.ErrInsufficientStorage.Error()+"\n", string(body))
 }

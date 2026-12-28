@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<0049d4d8bceeaf5e6c08628eb6fe79c0>>
+ * @generated SignedSource<<edc53b872332a29a9de3e3be9b475486>>
+ * @relayHash 8d4ea8524ef8f2a503b2163ff1648be2
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID d08919476eb9f22eca670d0f45cf6dd62b36d749a453addd7570244d3ac7a359
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CaptionModelKind = "VAD" | "WHISPER" | "%future added value";
@@ -83,12 +86,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "8d4ea8524ef8f2a503b2163ff1648be2",
-    "id": null,
+    "id": "d08919476eb9f22eca670d0f45cf6dd62b36d749a453addd7570244d3ac7a359",
     "metadata": {},
     "name": "CaptionModelsDownloadMutation",
     "operationKind": "mutation",
-    "text": "mutation CaptionModelsDownloadMutation(\n  $id: String!\n) {\n  downloadCaptionModel(id: $id) {\n    kind\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

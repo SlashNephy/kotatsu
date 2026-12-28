@@ -2,6 +2,7 @@ package kyusu
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -31,13 +32,13 @@ type Instances interface {
 
 var _ Instances = new(registry.Registry)
 
-// Relay は、tenban で、HLS を担当の kyusu にプロキシする (設計書 7.3)。
+// Relay は、tenban で、HLS を受け持つ kyusu にプロキシする (設計書 7.3)。
 // ライブ視聴は GET /internal/streams/services/{id}/hls/{preset}/{audio}/{file}、録画は GET /internal/streams/recordings/{id}/hls/{preset}/{audio}/{file}、
 // タイムシフトのバッファは GET /internal/streams/timeshift/{id}/hls/{preset}/{audio}/{file}、ライブラリのファイルは
 // GET /internal/streams/library/{id}/hls/{preset}/{audio}/{file} で受け付ける。
 //
 // 同じものを同じ画質と音声で見る視聴者が 1 つのエンコーダーを共有できるよう、(サービスか録画, 画質, 音声) から決まった kyusu にプロキシする。
-// kyusu が増えたり減ったりして担当が変わると、見ている視聴者は新しい担当のエンコーダーに移る。
+// kyusu が増えたり減ったりして受け持つ kyusu が変わると、見ている視聴者は新しい kyusu のエンコーダーに移る。
 type Relay struct {
 	instances Instances
 	token     *Token
@@ -139,6 +140,8 @@ func (h *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // relay は、target に GET を送り、状態と本文をそのまま返す。
+// 本文の途中で kyusu の応答が切れたら、応答を打ち切り (http.ErrAbortHandler の panic)、クライアントに、読み終えたのではなく切れたと分からせる。
+// 普通に返ると、net/http が応答を正しく終わらせ、欠けたセグメントが完全な応答に見える。
 func (h *Relay) relay(w http.ResponseWriter, r *http.Request, target *url.URL) error {
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target.String(), nil)
 	if err != nil {
@@ -160,12 +163,33 @@ func (h *Relay) relay(w http.ResponseWriter, r *http.Request, target *url.URL) e
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, err = io.Copy(w, resp.Body)
+	// クライアントが去ると書き込みに失敗するが、net/http が context を取りやめるのは、その後になることがある。
+	// kyusu の応答が切れたかどうかは、読み込みに失敗したかどうかで見分ける。
+	body := &trackingReader{reader: resp.Body, err: nil}
+	if _, err := io.Copy(w, body); err != nil && body.err != nil && r.Context().Err() == nil {
+		h.logger.WarnContext(r.Context(), "the response from kyusu was cut off", slog.String("instance", target.Host), slog.Any("error", body.err))
+		panic(http.ErrAbortHandler)
+	}
 
-	return err
+	return nil
 }
 
-// sessionPath は、kyusu のセッションのパスを返す。担当の kyusu も、これから決める。
+// trackingReader は、読み込みに失敗したら、そのエラーを err に残す。最後まで読んだとき (io.EOF) は残さない。
+type trackingReader struct {
+	reader io.Reader
+	err    error
+}
+
+func (r *trackingReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+
+	return n, err
+}
+
+// sessionPath は、kyusu のセッションのパスを返す。受け持つ kyusu も、これから決める。
 // id には、canonical が返した ID を渡す。同じセッションには、どこから引いても同じ文字列を返す。
 func sessionPath(prefix, id, preset, audio string) string {
 	return prefix + id + "/" + preset + "/" + audio
@@ -173,7 +197,7 @@ func sessionPath(prefix, id, preset, audio string) string {
 
 // pick は、key から決まるインスタンスを選ぶ (rendezvous hashing)。インスタンスごとに、key とインスタンスの ID のハッシュを求め、
 // 最も大きいものを選ぶ。どの tenban からでも、同じ key には同じインスタンスを選び、インスタンスが増減しても、
-// 担当が変わるのは、増えたインスタンスに移る key と、減ったインスタンスが受け持っていた key だけになる。
+// 受け持つ kyusu が変わるのは、増えたインスタンスに移る key と、減ったインスタンスが受け持っていた key だけになる。
 func pick(instances []*registry.Instance, key string) *registry.Instance {
 	var best *registry.Instance
 	var bestScore uint64

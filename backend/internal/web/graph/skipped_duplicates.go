@@ -12,7 +12,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
-// skippedDuplicates は、重複の回避、同じ回のまとめ、前の回を録らない設定で予約しなかった番組を返す。
+// skippedDuplicates は、重複の回避、エピソードのグループ化、前のエピソードを録らない設定で予約しなかった番組を返す。
 func (r *Resolver) skippedDuplicates(ctx context.Context) ([]*model.SkippedDuplicate, error) {
 	if _, err := viewer(ctx); err != nil {
 		return nil, err
@@ -22,7 +22,7 @@ func (r *Resolver) skippedDuplicates(ctx context.Context) ([]*model.SkippedDupli
 		return nil, err
 	}
 	type key struct{ serviceID, eventID int64 }
-	// 見送った番組と、代わりに録る放送を、まとめて引く。
+	// スキップした番組と、代わりに録る放送を、まとめて引く。
 	keys := map[key]bool{}
 	recordedServices := map[int64]bool{}
 	for _, s := range skipped {
@@ -99,7 +99,7 @@ func (r *Resolver) skippedDuplicates(ctx context.Context) ([]*model.SkippedDupli
 	return result, nil
 }
 
-// skippedRecordings は、見送りの理由の録った録画を、ID ごとにまとめて読む (#2559)。消した録画は入らない。
+// skippedRecordings は、スキップの理由にある、録った録画を、ID ごとにまとめて読む (#2559)。消した録画は入らない。
 func (r *Resolver) skippedRecordings(ctx context.Context, skipped []*rule.SkippedDuplicate) (map[uuid.UUID]*model.Recording, error) {
 	ids := make([]uuid.UUID, 0, len(skipped))
 	for _, s := range skipped {

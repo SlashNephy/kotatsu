@@ -19,9 +19,10 @@
     },
     {
       // wasm-bindgen の CLI は、mpeg2toh264 の Cargo.lock の wasm-bindgen と同じバージョンでないと使えない。
-      // mpeg2toh264 の commit を上げるときに、合わせて手で上げる。
+      // mpeg2toh264 の commit を上げるときに、合わせて手で上げる。MPEG-2 のデコーダも同じ CLI でビルドするので、crate も合わせて上げる。
       matchFileNames: [
         'frontend/mise.mpeg2toh264.toml',
+        'frontend/vendor/mpeg2-decoder/Cargo.toml',
       ],
       matchDepNames: [
         '/wasm-bindgen/',
@@ -126,8 +127,6 @@
       customType: 'regex',
       managerFilePatterns: [
         '/^frontend/vendor/mpeg2toh264/SOURCE$/',
-        // 評価のために並べるフォーク (#2287)。更新したら、mise run //frontend:mpeg2toh264-fork でビルドし直す。
-        '/^frontend/vendor/mpeg2toh264-fork/SOURCE$/',
       ],
       matchStrings: [
         '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) currentValue=(?<currentValue>\\S+)\\ncommit=(?<currentDigest>[0-9a-f]{40})',
@@ -183,12 +182,13 @@
     },
     {
       // CI で確認する DB のバージョン。oldest と latest の 2 つのバージョンを、matrix の値として書いている。
+      // services の image: に直に書いたイメージは github-actions のマネージャーが検出するので、ここでは matrix の値だけを検出する。
       customType: 'regex',
       managerFilePatterns: [
         '/^\\.github/workflows/ci\\.yml$/',
       ],
       matchStrings: [
-        '(?<depName>docker\\.io/library/[a-z]+):(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[0-9a-f]{64}))? # renovate: (?<depType>oldest|latest)',
+        '(?:postgres|mysql|mariadb): (?<depName>[a-z]+):(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[0-9a-f]{64}))? # renovate: (?<depType>oldest|latest)',
       ],
       datasourceTemplate: 'docker',
     },

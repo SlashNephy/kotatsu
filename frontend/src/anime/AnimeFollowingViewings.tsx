@@ -27,8 +27,8 @@ const maxAvatars = 5;
 // statusStyles は、状態ごとのアイコンと色。
 const statusStyles: Record<FollowingStatus, { icon: LucideIcon; color: string }> = {
   WATCHED: { icon: Check, color: 'teal' },
-  WATCHING: { icon: Play, color: 'blue' },
-  REPEATING: { icon: Repeat, color: 'blue' },
+  WATCHING: { icon: Play, color: 'mikan' },
+  REPEATING: { icon: Repeat, color: 'mikan' },
   ON_HOLD: { icon: Pause, color: 'yellow' },
   STOP_WATCHING: { icon: Square, color: 'red' },
   WANNA_WATCH: { icon: Circle, color: 'gray' },
@@ -126,7 +126,7 @@ function Section({ tid }: { tid: number }) {
       <UnstyledButton onClick={() => setOpened((value) => !value)} aria-expanded={opened}>
         <Stack gap={4}>
           <Group gap={4} wrap="nowrap">
-            <Text size="sm" fw={600}>
+            <Text size="sm" fw={700}>
               {t('anime.following.title')}
             </Text>
             <ChevronDown

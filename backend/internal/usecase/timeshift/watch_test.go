@@ -85,12 +85,12 @@ func TestSchedulerWatched(t *testing.T) {
 
 	runSteps(t, e, []step{
 		{
-			name: "視聴しているサービスの割り振りを書く", prepare: func() {},
+			name: "視聴しているサービスの担当の行を書く", prepare: func() {},
 			wantCreated: 1, wantDeleted: 0, wantChanged: true,
 			want: []int64{grService(2)},
 		},
 		{
-			name: "視聴が続いている間は、割り振りを変えない", prepare: func() { e.clk.Advance(time.Minute) },
+			name: "視聴が続いている間は、担当の行を変えない", prepare: func() { e.clk.Advance(time.Minute) },
 			wantCreated: 0, wantDeleted: 0, wantChanged: false,
 			want: []int64{grService(2)},
 		},
@@ -141,9 +141,9 @@ func TestSchedulerWatchedKeepsConfiguredChannels(t *testing.T) {
 	assert.False(t, e.channelExists(t, 1), "設定を切ったら、視聴している間だけ録るチャンネルを消す")
 }
 
-// TestSchedulerWatchedPriority は、視聴している間だけ録るサービスの割り振りだけを、配信を流している間に限って、
+// TestSchedulerWatchedPriority は、視聴している間だけ録るサービスの担当だけを、配信を流している間に限って、
 // ライブ視聴と同じ優先度にすることを確認する (設計書 1.6、#2664)。
-// 行の種類が変わるか、配信を流し終えるか、また流し始めたら、割り振りは残したまま、優先度だけを変える。
+// 行の種類が変わるか、配信を流し終えるか、また流し始めたら、担当の行は残したまま、優先度だけを変える。
 func TestSchedulerWatchedPriority(t *testing.T) {
 	t.Parallel()
 
@@ -212,7 +212,7 @@ func TestSchedulerWatchedPriority(t *testing.T) {
 			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.WatchPriority},
 		},
 		{
-			name:              "どの tenban も流し終えたら、視聴が続いているとみなす時間の間も、割り振りを残して優先度を下げる",
+			name:              "どの tenban も流し終えたら、視聴が続いているとみなす時間の間も、担当の行を残して優先度を下げる",
 			prepare:           func() { e.leave(t, tenbanB()) },
 			wantReprioritized: 1, wantChanged: false,
 			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.Priority},
@@ -243,15 +243,15 @@ func TestSchedulerWatchedPriority(t *testing.T) {
 		if st.wantChanged {
 			assert.Greater(t, channelVersion(t, e.pool), before, st.name)
 		} else {
-			// 優先度を変えただけなら、割り振りを取る mikan を起こさない。録っている mikan は、割り振りを確認するときに気づく。
+			// 優先度を変えただけなら、担当を取る mikan を起こさない。録っている mikan は、担当の行を確認するときに気づく。
 			assert.Equal(t, before, channelVersion(t, e.pool), st.name)
 		}
 	}
-	assert.Equal(t, created, assignmentIDs(), "優先度が変わっても、割り振りを消して書き直さない")
+	assert.Equal(t, created, assignmentIDs(), "優先度が変わっても、担当の行を消して書き直さない")
 }
 
 // TestSchedulerWatchedWithoutPriority は、優先度を持たないチューナーサーバー (EDCB) では、配信を流していても、
-// 視聴している間だけ録るサービスの割り振りの優先度を変えないことを確認する (#2664)。変えると、mikan がストリームを開き直して、バッファに穴が開く。
+// 視聴している間だけ録るサービスの担当の優先度を変えないことを確認する (#2664)。変えると、mikan がストリームを開き直して、バッファに穴が開く。
 func TestSchedulerWatchedWithoutPriority(t *testing.T) {
 	t.Parallel()
 
@@ -469,7 +469,7 @@ func TestWatchesLingerPerRequest(t *testing.T) {
 }
 
 // TestWatchesIgnoresLateTouch は、流し終えたとみなして記録を消した後に、遅れていた視聴の書き込みが届いても、
-// 配信を流している記録を残さないことを確認する (設計書 5.7、#2664)。残ると、誰も見ていないのに、期限まで割り振りの優先度が視聴と同じになる。
+// 配信を流している記録を残さないことを確認する (設計書 5.7、#2664)。残ると、誰も見ていないのに、期限まで担当の優先度が視聴と同じになる。
 // 視聴の記録の行をロックして、書き込みを遅らせる。
 func TestWatchesIgnoresLateTouch(t *testing.T) {
 	t.Parallel()

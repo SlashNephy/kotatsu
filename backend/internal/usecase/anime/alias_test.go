@@ -13,7 +13,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 )
 
-// linkedEpisode は、番組か録画に結びついた話の、TID と話数の範囲。
+// linkedEpisode は、番組か録画に結びついたエピソードの、TID と話数の範囲。
 type linkedEpisode struct {
 	TID        *int32
 	CountStart *float64

@@ -17,14 +17,14 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 )
 
-// leases は、タイムシフトの割り振り (timeshift_assignments) の LeaseStore。録画と同じ Worker で、リースを取って録る。
+// leases は、タイムシフトの担当 (timeshift_assignments) の LeaseStore。録画と同じ Worker で、リースを取って録る。
 type leases struct {
 	pool *pgxpool.Pool
 }
 
 var _ recording.LeaseStore = new(leases)
 
-// NewLeases は、タイムシフトの割り振りの LeaseStore を返す。
+// NewLeases は、タイムシフトの担当の LeaseStore を返す。
 func NewLeases(pool *pgxpool.Pool) recording.LeaseStore {
 	return &leases{pool: pool}
 }
@@ -92,7 +92,7 @@ func (l *leases) ReleaseUnrecordable(ctx context.Context, now time.Time, a *reco
 	})
 }
 
-// DeleteUnrecorded は、割り振りを消す。タイムシフトには録画の行がないので、終えることは消すこと。
+// DeleteUnrecorded は、担当の行を消す。タイムシフトには録画の行がないので、終えることは消すこと。
 // 録り続けるべきチャンネルなら、neko が次の見直しで書き直す。
 func (l *leases) DeleteUnrecorded(ctx context.Context, a *recording.Assignment, holder uuid.UUID) (int64, error) {
 	return sqlc.New(l.pool).DeleteTimeshiftAssignmentByGeneration(ctx, sqlc.DeleteTimeshiftAssignmentByGenerationParams{

@@ -66,9 +66,9 @@ type cachedMetadata struct {
 	expiresAt time.Time
 }
 
-// NewFetcher は、グローバルなアドレスにだけ接続する Fetcher を返す。
-func NewFetcher(clk clock.Clock, recorder *netactivity.Recorder) *Fetcher {
-	return newFetcher(clk, newTransport(publicnet.Control), recorder)
+// NewFetcher は、guard の許すアドレスにだけ接続する Fetcher を返す。
+func NewFetcher(clk clock.Clock, guard *publicnet.Guard, recorder *netactivity.Recorder) *Fetcher {
+	return newFetcher(clk, newTransport(guard.Control), recorder)
 }
 
 // newTransport は、メタデータを取るための Transport を返す。control は接続する前にアドレスを確認する。

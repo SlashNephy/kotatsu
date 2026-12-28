@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<1ee2a671b949528aa0b5191aaa11fd97>>
+ * @generated SignedSource<<46f8c2c257617525678503027ca61417>>
+ * @relayHash 5a134d52b13f5ccb8e96cc1d200b883d
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID c35e9d473deb4627af7015f0b78dad1503592daac91f33aa4d39a87827428e11
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaSeriesSource = "OVERRIDE" | "SEARCH" | "%future added value";
@@ -14,7 +17,7 @@ export type RecordingAutoCaptionsState = "FAILED" | "GENERATED" | "NOT_CONFIGURE
 export type RecordingCMDetectionState = "DETECTED" | "FAILED" | "NOT_DETECTED" | "QUEUED" | "RUNNING" | "%future added value";
 export type RecordingFailureReason = "CANCELLED" | "PROGRAM_NOT_FOUND" | "RECORDER_UNAVAILABLE" | "STORAGE_FULL" | "STORAGE_UNAVAILABLE" | "STREAM_INTERRUPTED" | "TUNER_PREEMPTED" | "TUNER_SERVER_UNREACHABLE" | "TUNER_UNAVAILABLE" | "TUNING_REFUSED" | "%future added value";
 export type RecordingFileKind = "OTHER" | "SEGMENT" | "%future added value";
-export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "%future added value";
+export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "STOPPED" | "%future added value";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type StreamKind = "AUDIO" | "OTHER" | "PSI" | "UNKNOWN" | "VIDEO" | "%future added value";
 export type StreamRole = "BIT" | "CAPTION" | "CAT" | "CDT" | "DATA" | "ECM" | "EIT" | "NIT" | "PAT" | "PCR" | "PMT" | "RST" | "SDT" | "SDTT" | "SUPERIMPOSE" | "TOT" | "%future added value";
@@ -135,6 +138,8 @@ export type RecordingIdQuery$data = {
     readonly protected: boolean;
     readonly recordedFrom: string;
     readonly recordedUntil: string | null | undefined;
+    readonly replacedProgramName: string | null | undefined;
+    readonly reservationId: string | null | undefined;
     readonly rule: {
       readonly id: string;
     } | null | undefined;
@@ -372,94 +377,101 @@ v12 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "failureReason",
+  "name": "reservationId",
   "storageKey": null
 },
 v13 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "failureDetail",
+  "name": "failureReason",
   "storageKey": null
 },
 v14 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "protected",
+  "name": "failureDetail",
   "storageKey": null
 },
 v15 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "watched",
+  "name": "protected",
   "storageKey": null
 },
 v16 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "drops",
+  "name": "watched",
   "storageKey": null
 },
 v17 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "errors",
+  "name": "drops",
   "storageKey": null
 },
 v18 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "scrambled",
+  "name": "errors",
   "storageKey": null
 },
 v19 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "scrambleWarning",
+  "name": "scrambled",
   "storageKey": null
 },
 v20 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "scrambledRatio",
+  "name": "scrambleWarning",
   "storageKey": null
 },
 v21 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "pid",
+  "name": "scrambledRatio",
   "storageKey": null
 },
 v22 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "kind",
+  "name": "pid",
   "storageKey": null
 },
 v23 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "streamType",
+  "name": "kind",
   "storageKey": null
 },
 v24 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "componentTag",
+  "name": "streamType",
   "storageKey": null
 },
 v25 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "componentTag",
+  "storageKey": null
+},
+v26 = {
   "alias": null,
   "args": null,
   "concreteType": "StreamQuality",
@@ -467,8 +479,8 @@ v25 = {
   "name": "streamQuality",
   "plural": true,
   "selections": [
-    (v21/*:: as any*/),
     (v22/*:: as any*/),
+    (v23/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -476,44 +488,44 @@ v25 = {
       "name": "packets",
       "storageKey": null
     },
-    (v16/*:: as any*/),
     (v17/*:: as any*/),
     (v18/*:: as any*/),
-    (v23/*:: as any*/),
+    (v19/*:: as any*/),
     (v24/*:: as any*/),
+    (v25/*:: as any*/),
     (v1/*:: as any*/)
   ],
-  "storageKey": null
-},
-v26 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "transportStreamId",
   "storageKey": null
 },
 v27 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "originalNetworkId",
+  "name": "transportStreamId",
   "storageKey": null
 },
 v28 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "serviceId",
+  "name": "originalNetworkId",
   "storageKey": null
 },
 v29 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "serviceType",
+  "name": "serviceId",
   "storageKey": null
 },
 v30 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "serviceType",
+  "storageKey": null
+},
+v31 = {
   "alias": null,
   "args": null,
   "concreteType": "StreamStructureSIParameter",
@@ -557,7 +569,7 @@ v30 = {
   ],
   "storageKey": null
 },
-v31 = {
+v32 = {
   "alias": null,
   "args": null,
   "concreteType": "StreamStructure",
@@ -565,7 +577,7 @@ v31 = {
   "name": "streamStructure",
   "plural": false,
   "selections": [
-    (v26/*:: as any*/),
+    (v27/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -610,7 +622,7 @@ v31 = {
               "name": "systemId",
               "storageKey": null
             },
-            (v21/*:: as any*/)
+            (v22/*:: as any*/)
           ],
           "storageKey": null
         },
@@ -622,9 +634,9 @@ v31 = {
           "name": "streams",
           "plural": true,
           "selections": [
-            (v21/*:: as any*/),
-            (v23/*:: as any*/),
-            (v24/*:: as any*/)
+            (v22/*:: as any*/),
+            (v24/*:: as any*/),
+            (v25/*:: as any*/)
           ],
           "storageKey": null
         }
@@ -655,8 +667,8 @@ v31 = {
           "name": "transportStreams",
           "plural": true,
           "selections": [
-            (v26/*:: as any*/),
             (v27/*:: as any*/),
+            (v28/*:: as any*/),
             {
               "alias": null,
               "args": null,
@@ -711,8 +723,8 @@ v31 = {
               "name": "services",
               "plural": true,
               "selections": [
-                (v28/*:: as any*/),
-                (v29/*:: as any*/)
+                (v29/*:: as any*/),
+                (v30/*:: as any*/)
               ],
               "storageKey": null
             }
@@ -730,8 +742,8 @@ v31 = {
       "name": "services",
       "plural": true,
       "selections": [
-        (v28/*:: as any*/),
         (v29/*:: as any*/),
+        (v30/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -758,7 +770,7 @@ v31 = {
       "name": "broadcaster",
       "plural": false,
       "selections": [
-        (v27/*:: as any*/),
+        (v28/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -766,7 +778,7 @@ v31 = {
           "name": "broadcastViewPropriety",
           "storageKey": null
         },
-        (v30/*:: as any*/),
+        (v31/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -783,7 +795,7 @@ v31 = {
               "storageKey": null
             },
             (v3/*:: as any*/),
-            (v30/*:: as any*/)
+            (v31/*:: as any*/)
           ],
           "storageKey": null
         }
@@ -793,14 +805,14 @@ v31 = {
   ],
   "storageKey": null
 },
-v32 = {
+v33 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "from",
   "storageKey": null
 },
-v33 = {
+v34 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingGap",
@@ -808,7 +820,7 @@ v33 = {
   "name": "gaps",
   "plural": true,
   "selections": [
-    (v32/*:: as any*/),
+    (v33/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -819,7 +831,7 @@ v33 = {
   ],
   "storageKey": null
 },
-v34 = {
+v35 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingCMSection",
@@ -827,11 +839,11 @@ v34 = {
   "name": "cmSections",
   "plural": true,
   "selections": [
-    (v32/*:: as any*/)
+    (v33/*:: as any*/)
   ],
   "storageKey": null
 },
-v35 = {
+v36 = {
   "alias": null,
   "args": null,
   "concreteType": "JobProgress",
@@ -856,7 +868,7 @@ v35 = {
   ],
   "storageKey": null
 },
-v36 = {
+v37 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingCMDetection",
@@ -886,11 +898,11 @@ v36 = {
       "name": "videoMissingSeconds",
       "storageKey": null
     },
-    (v35/*:: as any*/)
+    (v36/*:: as any*/)
   ],
   "storageKey": null
 },
-v37 = {
+v38 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingAutoCaptions",
@@ -920,39 +932,46 @@ v37 = {
       "name": "count",
       "storageKey": null
     },
-    (v35/*:: as any*/)
+    (v36/*:: as any*/)
   ],
-  "storageKey": null
-},
-v38 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "programLost",
   "storageKey": null
 },
 v39 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "broadcastStartedAt",
+  "name": "programLost",
   "storageKey": null
 },
 v40 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "broadcastEndedAt",
+  "name": "broadcastStartedAt",
   "storageKey": null
 },
 v41 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "notBroadcast",
+  "name": "broadcastEndedAt",
   "storageKey": null
 },
 v42 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "notBroadcast",
+  "storageKey": null
+},
+v43 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "replacedProgramName",
+  "storageKey": null
+},
+v44 = {
   "alias": null,
   "args": null,
   "concreteType": "Genre",
@@ -977,14 +996,14 @@ v42 = {
   ],
   "storageKey": null
 },
-v43 = {
+v45 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "url",
   "storageKey": null
 },
-v44 = {
+v46 = {
   "alias": null,
   "args": null,
   "concreteType": "DramaEpisode",
@@ -1015,7 +1034,7 @@ v44 = {
           "name": "originalName",
           "storageKey": null
         },
-        (v43/*:: as any*/),
+        (v45/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -1054,12 +1073,12 @@ v44 = {
       "name": "episodeName",
       "storageKey": null
     },
-    (v43/*:: as any*/),
-    (v15/*:: as any*/)
+    (v45/*:: as any*/),
+    (v16/*:: as any*/)
   ],
   "storageKey": null
 },
-v45 = {
+v47 = {
   "alias": null,
   "args": null,
   "concreteType": "AnimeEpisode",
@@ -1158,90 +1177,90 @@ v45 = {
   ],
   "storageKey": null
 },
-v46 = [
+v48 = [
   (v6/*:: as any*/)
 ],
-v47 = {
+v49 = {
   "alias": null,
   "args": null,
   "concreteType": "Rule",
   "kind": "LinkedField",
   "name": "rule",
   "plural": false,
-  "selections": (v46/*:: as any*/),
-  "storageKey": null
-},
-v48 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "ruleName",
-  "storageKey": null
-},
-v49 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "thumbnailUrl",
+  "selections": (v48/*:: as any*/),
   "storageKey": null
 },
 v50 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "previewUrl",
+  "name": "ruleName",
   "storageKey": null
 },
 v51 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "watchPositionMs",
+  "name": "thumbnailUrl",
   "storageKey": null
 },
 v52 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "streamUrl",
+  "name": "previewUrl",
   "storageKey": null
 },
 v53 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "videoFormat",
+  "name": "watchPositionMs",
   "storageKey": null
 },
 v54 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "jikkyoCommentsUrl",
+  "name": "streamUrl",
   "storageKey": null
 },
 v55 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "tvtplayChapterUrl",
+  "name": "videoFormat",
   "storageKey": null
 },
 v56 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "recordedFrom",
+  "name": "jikkyoCommentsUrl",
   "storageKey": null
 },
 v57 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "recordedUntil",
+  "name": "tvtplayChapterUrl",
   "storageKey": null
 },
 v58 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "recordedFrom",
+  "storageKey": null
+},
+v59 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "recordedUntil",
+  "storageKey": null
+},
+v60 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingLiveStats",
@@ -1259,14 +1278,14 @@ v58 = {
   ],
   "storageKey": null
 },
-v59 = {
+v61 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "logoUrl",
   "storageKey": null
 },
-v60 = {
+v62 = {
   "alias": null,
   "args": null,
   "concreteType": "Service",
@@ -1294,7 +1313,7 @@ v60 = {
       ],
       "storageKey": null
     },
-    (v59/*:: as any*/),
+    (v61/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -1302,13 +1321,13 @@ v60 = {
       "kind": "LinkedField",
       "name": "jikkyo",
       "plural": false,
-      "selections": (v46/*:: as any*/),
+      "selections": (v48/*:: as any*/),
       "storageKey": null
     }
   ],
   "storageKey": null
 },
-v61 = {
+v63 = {
   "alias": null,
   "args": null,
   "concreteType": "Program",
@@ -1336,14 +1355,14 @@ v61 = {
       "selections": [
         (v6/*:: as any*/),
         (v3/*:: as any*/),
-        (v59/*:: as any*/)
+        (v61/*:: as any*/)
       ],
       "storageKey": null
     }
   ],
   "storageKey": null
 },
-v62 = {
+v64 = {
   "alias": null,
   "args": null,
   "concreteType": "Tag",
@@ -1356,7 +1375,7 @@ v62 = {
   ],
   "storageKey": null
 },
-v63 = {
+v65 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingFile",
@@ -1364,7 +1383,7 @@ v63 = {
   "name": "files",
   "plural": true,
   "selections": [
-    (v22/*:: as any*/),
+    (v23/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -1379,7 +1398,7 @@ v63 = {
       "name": "size",
       "storageKey": null
     },
-    (v43/*:: as any*/),
+    (v45/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -1515,21 +1534,21 @@ return {
               (v18/*:: as any*/),
               (v19/*:: as any*/),
               (v20/*:: as any*/),
-              (v25/*:: as any*/),
-              (v31/*:: as any*/),
-              (v33/*:: as any*/),
+              (v21/*:: as any*/),
+              (v26/*:: as any*/),
+              (v32/*:: as any*/),
               (v34/*:: as any*/),
-              (v36/*:: as any*/),
+              (v35/*:: as any*/),
               (v37/*:: as any*/),
               (v38/*:: as any*/),
               (v39/*:: as any*/),
               (v40/*:: as any*/),
               (v41/*:: as any*/),
               (v42/*:: as any*/),
+              (v43/*:: as any*/),
               (v44/*:: as any*/),
-              (v45/*:: as any*/),
+              (v46/*:: as any*/),
               (v47/*:: as any*/),
-              (v48/*:: as any*/),
               (v49/*:: as any*/),
               (v50/*:: as any*/),
               (v51/*:: as any*/),
@@ -1540,10 +1559,12 @@ return {
               (v56/*:: as any*/),
               (v57/*:: as any*/),
               (v58/*:: as any*/),
+              (v59/*:: as any*/),
               (v60/*:: as any*/),
-              (v61/*:: as any*/),
               (v62/*:: as any*/),
-              (v63/*:: as any*/)
+              (v63/*:: as any*/),
+              (v64/*:: as any*/),
+              (v65/*:: as any*/)
             ],
             "type": "Recording",
             "abstractKey": null
@@ -1616,21 +1637,21 @@ return {
               (v18/*:: as any*/),
               (v19/*:: as any*/),
               (v20/*:: as any*/),
-              (v25/*:: as any*/),
-              (v31/*:: as any*/),
-              (v33/*:: as any*/),
+              (v21/*:: as any*/),
+              (v26/*:: as any*/),
+              (v32/*:: as any*/),
               (v34/*:: as any*/),
-              (v36/*:: as any*/),
+              (v35/*:: as any*/),
               (v37/*:: as any*/),
               (v38/*:: as any*/),
               (v39/*:: as any*/),
               (v40/*:: as any*/),
               (v41/*:: as any*/),
               (v42/*:: as any*/),
+              (v43/*:: as any*/),
               (v44/*:: as any*/),
-              (v45/*:: as any*/),
+              (v46/*:: as any*/),
               (v47/*:: as any*/),
-              (v48/*:: as any*/),
               (v49/*:: as any*/),
               (v50/*:: as any*/),
               (v51/*:: as any*/),
@@ -1641,10 +1662,12 @@ return {
               (v56/*:: as any*/),
               (v57/*:: as any*/),
               (v58/*:: as any*/),
+              (v59/*:: as any*/),
               (v60/*:: as any*/),
-              (v61/*:: as any*/),
               (v62/*:: as any*/),
-              (v63/*:: as any*/)
+              (v63/*:: as any*/),
+              (v64/*:: as any*/),
+              (v65/*:: as any*/)
             ],
             "type": "Recording",
             "abstractKey": null
@@ -1655,16 +1678,15 @@ return {
     ]
   },
   "params": {
-    "cacheID": "021b7b4c2fb77d01b6d50417093a3328",
-    "id": null,
+    "id": "c35e9d473deb4627af7015f0b78dad1503592daac91f33aa4d39a87827428e11",
     "metadata": {},
     "name": "RecordingIdQuery",
     "operationKind": "query",
-    "text": "query RecordingIdQuery(\n  $id: ID!\n) {\n  viewer {\n    role\n    id\n  }\n  systemSettings {\n    externalPlayerUrlsEnabled\n    recordingDownloadsEnabled\n  }\n  tags {\n    name\n    id\n  }\n  node(id: $id) {\n    __typename\n    ... on Recording {\n      id\n      name\n      workTitle\n      description\n      startAt\n      endAt\n      state\n      failureReason\n      failureDetail\n      protected\n      watched\n      drops\n      errors\n      scrambled\n      scrambleWarning\n      scrambledRatio\n      streamQuality {\n        pid\n        kind\n        packets\n        drops\n        errors\n        scrambled\n        streamType\n        componentTag\n        role\n      }\n      streamStructure {\n        transportStreamId\n        programs {\n          number\n          pmtPid\n          pcrPid\n          cas {\n            systemId\n            pid\n          }\n          streams {\n            pid\n            streamType\n            componentTag\n          }\n        }\n        network {\n          networkId\n          name\n          transportStreams {\n            transportStreamId\n            originalNetworkId\n            satelliteFrequencyKHz\n            terrestrial {\n              areaCode\n              guardInterval\n              transmissionMode\n              frequenciesMHz\n            }\n            services {\n              serviceId\n              serviceType\n            }\n          }\n        }\n        services {\n          serviceId\n          serviceType\n          providerName\n          name\n          freeCaMode\n        }\n        broadcaster {\n          originalNetworkId\n          broadcastViewPropriety\n          siParameters {\n            parameterVersion\n            updateTime\n            tables {\n              tableId\n              description\n            }\n          }\n          broadcasters {\n            broadcasterId\n            name\n            siParameters {\n              parameterVersion\n              updateTime\n              tables {\n                tableId\n                description\n              }\n            }\n          }\n        }\n      }\n      gaps {\n        from\n        to\n      }\n      cmSections {\n        from\n      }\n      cmDetection {\n        state\n        detectedAt\n        note\n        videoMissingSeconds\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      autoCaptionsStatus {\n        state\n        generatedAt\n        model\n        count\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      programLost\n      broadcastStartedAt\n      broadcastEndedAt\n      notBroadcast\n      genres {\n        lv1\n        lv2\n      }\n      dramaEpisode {\n        series {\n          tmdbId\n          name\n          originalName\n          url\n          watchStatus\n        }\n        seriesSource\n        seasonNumber\n        episodeNumber\n        episodeName\n        url\n        watched\n      }\n      animeEpisodes {\n        syobocalTid\n        syobocalUrl\n        countStart\n        countEnd\n        subtitle\n        first\n        last\n        rerun\n        works {\n          annictUrl\n          anilistUrl\n          malUrl\n        }\n      }\n      rule {\n        id\n      }\n      ruleName\n      thumbnailUrl\n      previewUrl\n      watchPositionMs\n      streamUrl\n      videoFormat\n      jikkyoCommentsUrl\n      tvtplayChapterUrl\n      recordedFrom\n      recordedUntil\n      liveStats {\n        bitrate\n      }\n      service {\n        id\n        name\n        channelType {\n          type\n        }\n        logoUrl\n        jikkyo {\n          id\n        }\n      }\n      nextEpisodes {\n        id\n        name\n        startAt\n        ruleKeyword\n        service {\n          id\n          name\n          logoUrl\n        }\n      }\n      tags {\n        id\n        name\n      }\n      files {\n        kind\n        path\n        size\n        url\n        video {\n          codec\n          width\n          height\n          interlaced\n          frameRate\n        }\n        tuner {\n          index\n          name\n        }\n        transcodeFrameRate\n      }\n    }\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "b880ae67bbfc022f5cc85cf35ebe1aff";
+(node as any).hash = "424fd5b7971ffa8c3f1b08996bd974bc";
 
 export default node;

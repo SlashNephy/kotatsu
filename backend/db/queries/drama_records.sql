@@ -78,7 +78,7 @@ RETURNING *;
 SELECT access_token_encrypted, refresh_token_encrypted FROM drama_record_connections ORDER BY user_id, destination;
 
 -- name: InsertDramaRecord :execrows
--- 同じユーザー、番組、話、記録先の組は、1 回だけ記録する。既にあれば何もしない。
+-- 同じユーザー、番組、エピソード、記録先の組は、1 回だけ記録する。既にあれば何もしない。
 INSERT INTO drama_records (
   id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at,
   state, created_at, updated_at
@@ -135,13 +135,26 @@ INSERT INTO drama_watchlist_imports (user_id, destination, tmdb_series_id, simkl
 VALUES (@user_id, @destination, @tmdb_series_id, NULL, @status, true, @now)
 ON CONFLICT (user_id, destination, tmdb_series_id) DO NOTHING;
 
+-- name: UpdateDramaWatchlistImportAfterRecord :exec
+-- Kotatsu から記録して、もう取り込んだ作品の状態を Simkl が変えたとき (中断した作品を「見ている」に戻すなど)、変わった状態を
+-- 読んだことにする。次の取り込みで、見ただけの作品を、見ている作品に足さないため。
+-- 見ている作品にコピーしたまま残っている作品と、まだコピーしていない作品は変えず、次の取り込みで、変わった状態をコピーする。
+UPDATE drama_watchlist_imports i SET status = @status, updated_at = @now
+WHERE i.user_id = @user_id AND i.destination = @destination AND i.tmdb_series_id = @tmdb_series_id AND i.applied
+  AND NOT EXISTS (
+    SELECT 1 FROM drama_watchlist_entries e
+    WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id
+      AND e.status = CASE i.status WHEN 'watching' THEN 'watching' WHEN 'plantowatch' THEN 'wanna_watch' END
+  );
+
 -- name: DeleteDramaWatchlistImport :exec
 DELETE FROM drama_watchlist_imports WHERE user_id = @user_id AND destination = @destination AND tmdb_series_id = @tmdb_series_id;
 
 -- name: ListPendingDramaWatchlistImports :many
--- まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうかも返す。
+-- まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうか (linked) と、既に見ている作品にあるかどうか (listed) も返す。
 SELECT i.*, (EXISTS (SELECT 1 FROM program_drama_matches p WHERE p.tmdb_series_id = i.tmdb_series_id)
-  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked
+  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked,
+  EXISTS (SELECT 1 FROM drama_watchlist_entries e WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id) AS listed
 FROM drama_watchlist_imports i
 WHERE i.user_id = @user_id AND i.destination = @destination AND NOT i.applied
 ORDER BY i.tmdb_series_id;

@@ -46,7 +46,7 @@ func testNow() time.Time {
 	return time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 }
 
-// fixture は、MCP を有効にした DB と、認可サーバーと、メンバーと視聴者のユーザー。
+// fixture は、MCP を有効にした DB と、認可サーバーと、メンバーのユーザーと視聴者ロールのユーザー。
 type fixture struct {
 	db       *pgxpool.Pool
 	clock    *clocktest.Fake
@@ -59,10 +59,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 
 	clk := clocktest.NewFake(testNow())
 	users := auth.NewUsers(clk)

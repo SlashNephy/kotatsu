@@ -19,7 +19,7 @@ const programFile = "番組/録画.m2ts"
 // indexBody は、テストのインデックスのファイルの内容。
 const indexBody = "index"
 
-// segmentDirID は、テストの生成物のディレクトリの持ち主の、セグメントのファイルの ID。
+// segmentDirID は、テストの生成ファイルのディレクトリの持ち主の、セグメントのファイルの ID。
 const segmentDirID = "0199f0a0-0000-7000-8000-000000000001"
 
 // TestSegmentDirOwner は、データディレクトリの直下の、ID の名前のディレクトリから、持ち主の ID を求められることを確認する。
@@ -34,7 +34,7 @@ func TestSegmentDirOwner(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "ID の名前のディレクトリ", poolID: kago.DataPoolID, dir: segmentDirID, want: uuid.MustParse(segmentDirID)},
-		{name: "プールの中は生成物のディレクトリでない", poolID: poolMain, dir: segmentDirID, wantErr: true},
+		{name: "プールの中は生成ファイルのディレクトリでない", poolID: poolMain, dir: segmentDirID, wantErr: true},
 		{name: "ID の下のディレクトリ", poolID: kago.DataPoolID, dir: segmentDirID + "/中", wantErr: true},
 		{name: "ID でない名前", poolID: kago.DataPoolID, dir: "main", wantErr: true},
 		{name: "正規の形でない ID", poolID: kago.DataPoolID, dir: "{" + segmentDirID + "}", wantErr: true},
@@ -55,8 +55,8 @@ func TestSegmentDirOwner(t *testing.T) {
 	}
 }
 
-// TestScan は、ファイルと生成物のディレクトリを返し、隠しファイル、lost+found、シンボリックリンク、
-// 中にディレクトリのある生成物のディレクトリは返さないことを確認する。ID の名前でないディレクトリの中は、ファイルとして返す。
+// TestScan は、ファイルと生成ファイルのディレクトリを返し、隠しファイル、lost+found、シンボリックリンク、
+// 中にディレクトリのある生成ファイルのディレクトリは返さないことを確認する。ID の名前でないディレクトリの中は、ファイルとして返す。
 func TestScan(t *testing.T) {
 	t.Parallel()
 
@@ -96,10 +96,10 @@ func TestScan(t *testing.T) {
 			require.NoError(t, os.Symlink("/etc/hostname", filepath.Join(dir, "リンク.m2ts")))
 			store := kago.New(map[string]string{poolMain: dir}, nil).WithDataDir(dir)
 
-			entries, err := store.Scan(tt.poolID)
+			scanned, err := store.Scan(tt.poolID)
 			require.NoError(t, err)
 			got := map[string]int64{}
-			for _, entry := range entries {
+			for _, entry := range scanned.Entries {
 				got[entry.Path] = entry.Size
 				assert.Equal(t, kago.IsSegmentDir(tt.poolID, entry.Path), entry.SegmentDir, entry.Path)
 			}
@@ -125,4 +125,64 @@ func TestInspectChangedAt(t *testing.T) {
 	require.NoError(t, err)
 	assert.WithinDuration(t, old, entry.ModifiedAt, time.Second)
 	assert.True(t, entry.ChangedAt.After(before), "changed at %v", entry.ChangedAt)
+}
+
+// TestScanOwnSameDirectory は、いくつものマウント先が同じディレクトリを指すとき、1 つだけが中を返すことを確認する。
+// タイムシフトのチャンクと生成ファイルをプールのファイルとして扱わないよう、タイムシフトのディレクトリ、データディレクトリ、プールの順に選ぶ。
+func TestScanOwnSameDirectory(t *testing.T) {
+	t.Parallel()
+
+	const second = "second"
+	tests := []struct {
+		name            string
+		data, timeshift bool
+		// want は、中を返すマウント先。どれも返さなければ空。
+		want string
+	}{
+		{name: "2 つのプール", data: false, timeshift: false, want: poolMain},
+		{name: "プールとデータディレクトリ", data: true, timeshift: false, want: kago.DataPoolID},
+		{name: "プールとタイムシフトのディレクトリ", data: false, timeshift: true, want: ""},
+		{name: "プールとデータディレクトリとタイムシフトのディレクトリ", data: true, timeshift: true, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "20260101T000000.m2ts"), []byte("ts"), 0o600))
+			store := kago.NewOrdered(map[string]string{poolMain: dir, second: dir}, []string{poolMain, second}, nil)
+			if tt.data {
+				store = store.WithDataDir(dir)
+			}
+			if tt.timeshift {
+				store = store.WithTimeshiftDir(dir)
+			}
+
+			for _, id := range store.ScanPoolIDs() {
+				scanned, err := store.ScanOwn(id)
+				require.NoError(t, err)
+				if id == tt.want {
+					assert.Len(t, scanned.Entries, 1, id)
+				} else {
+					assert.Empty(t, scanned.Entries, id)
+				}
+			}
+		})
+	}
+}
+
+// TestInspectThroughSymlink は、シンボリックリンクのディレクトリを通るパスを、Scan が返さないものとして拒むことを確認する。
+func TestInspectThroughSymlink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "番組"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, programFile), []byte("ts"), 0o600))
+	require.NoError(t, os.Symlink("番組", filepath.Join(dir, "リンク")))
+	store := kago.New(map[string]string{poolMain: dir}, nil)
+
+	_, err := store.Inspect(poolMain, programFile, false)
+	require.NoError(t, err)
+	_, err = store.Inspect(poolMain, "リンク/録画.m2ts", false)
+	require.ErrorIs(t, err, kago.ErrInvalidPath)
 }

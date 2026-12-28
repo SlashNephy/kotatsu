@@ -52,7 +52,7 @@ FROM reservations
 WHERE coalesce(planned_end_at, end_at) > @now::timestamptz;
 
 -- name: CountRecordingAssignmentsByState :many
--- /metrics に出す、状態ごとの録画の割り振りの数。
+-- /metrics に出す、状態ごとの録画の担当の数。
 SELECT state, count(*) AS count FROM recording_assignments GROUP BY state ORDER BY state;
 
 -- name: CountTunersByState :one

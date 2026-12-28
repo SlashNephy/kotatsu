@@ -125,7 +125,7 @@ describe('サービスの並び順は、保存のボタンでまとめて保存�
     });
     await renderRoute(Route, '/admin/services', '/admin/services', environment);
     const order = await screen.findByRole('textbox', { name: '並び順' });
-    const actions = within(screen.getByRole('group', { name: 'サービスの表示' }));
+    const actions = within(screen.getByRole('group', { name: '放送局の表示' }));
 
     return { sent, order, actions };
   }
@@ -289,7 +289,7 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
     });
 
     expect(row.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
-    expect(screen.getByText('入れてください')).toBeTruthy();
+    expect(screen.getByText('空のままでは保存できません。値を入力してください')).toBeTruthy();
   });
 });
 

@@ -13,25 +13,38 @@ export type CaptureInfo = {
   // recordingId は、録画で撮ったときの録画の ID。position は、そのときの再生位置 (録画の始まりからの秒)。ライブなら、どちらも null。
   recordingId: string | null;
   position: number | null;
+  // libraryFile は、ライブラリのファイルで撮ったときのファイルの ID (#2931)。position は、ファイルの再生の 0 秒からの秒。
+  libraryFile?: string | null;
   // caption は、撮ったときに出ていた字幕の文 (#458)。出ていなければ null。
   caption: string | null;
 };
 
 // captureMetadata は、撮った場面の情報を、tenban に送る JSON の形にする。日時は RFC 3339 で送る。
-// 録画でなければ、再生位置は送らない (tenban は、録画のない再生位置を拒否する)。
+// 録画でもライブラリのファイルでもなければ、再生位置は送らない (tenban は、録画もファイルもない再生位置を残さない)。
 export function captureMetadata(info: CaptureInfo) {
   return {
     serviceName: info.serviceName,
     programName: info.programName,
     caption: info.caption,
     recordingId: info.recordingId,
-    position: info.recordingId === null ? null : info.position,
+    libraryFile: info.libraryFile ?? null,
+    position:
+      info.recordingId === null && (info.libraryFile ?? null) === null ? null : info.position,
     broadcastAt: new Date(info.time).toISOString(),
     takenAt: new Date(info.takenAt).toISOString(),
   };
 }
 
+// CaptureStorageFullError は、サーバーの空き容量が少なく、キャプチャを残せなかったこと (#2826)。
+export class CaptureStorageFullError extends Error {
+  override name = 'CaptureStorageFullError';
+}
+
+// insufficientStorage は、サーバーの空き容量が少ないときの状態コード (507)。
+const insufficientStorage = 507;
+
 // uploadCapture は、PNG の画像 image を、撮った場面の情報と一緒に、サーバーに残す。残せなければ例外を投げる。
+// サーバーの空き容量が少なければ、CaptureStorageFullError を投げる。
 export async function uploadCapture(image: Blob, info: CaptureInfo): Promise<void> {
   const body = new FormData();
   body.append(
@@ -40,6 +53,9 @@ export async function uploadCapture(image: Blob, info: CaptureInfo): Promise<voi
   );
   body.append('image', image, 'capture.png');
   const response = await fetch(uploadPath, { method: 'POST', credentials: 'same-origin', body });
+  if (response.status === insufficientStorage) {
+    throw new CaptureStorageFullError('the server is low on free space');
+  }
   if (!response.ok) {
     throw new Error(`failed to upload the capture: ${response.status}`);
   }

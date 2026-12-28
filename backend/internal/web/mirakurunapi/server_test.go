@@ -19,6 +19,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/nabe"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 	"github.com/SlashNephy/kotatsu/internal/web/mirakurunapi"
@@ -164,7 +165,7 @@ func (r *errReader) Close() error { return nil }
 func newClient(t *testing.T, source tunerserver.Client) *mirakurun.Client {
 	t.Helper()
 
-	server := httptest.NewServer(http.StripPrefix("/hub", mirakurunapi.NewServer(source, "2026.11.0", slog.New(slog.DiscardHandler))))
+	server := httptest.NewServer(http.StripPrefix("/hub", mirakurunapi.NewServer(source, new(clock.Real), "2026.11.0", slog.New(slog.DiscardHandler))))
 	t.Cleanup(server.Close)
 	client, err := mirakurun.New(&mirakurun.Options{URL: server.URL + "/hub/", HTTPClient: server.Client()})
 	require.NoError(t, err)
@@ -341,7 +342,7 @@ func TestServerStreamHead(t *testing.T) {
 
 				return io.NopCloser(bytes.NewReader([]byte{0x47})), nil
 			}
-			server := httptest.NewServer(mirakurunapi.NewServer(source, "2026.11.0", slog.New(slog.DiscardHandler)))
+			server := httptest.NewServer(mirakurunapi.NewServer(source, new(clock.Real), "2026.11.0", slog.New(slog.DiscardHandler)))
 			t.Cleanup(server.Close)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodHead, server.URL+tt.path, nil)
 			require.NoError(t, err)
@@ -447,7 +448,7 @@ func TestNabeHandlerRoutes(t *testing.T) {
 
 	token, err := nabe.NewToken("kotatsu-nabe-test-application-key-0123456789")
 	require.NoError(t, err)
-	handler := mirakurunapi.NabeHandler(testSource(), token, "2026.11.0", slog.New(slog.DiscardHandler))
+	handler := mirakurunapi.NabeHandler(testSource(), token, new(clock.Real), "2026.11.0", slog.New(slog.DiscardHandler))
 
 	tests := []struct {
 		name      string
@@ -509,7 +510,7 @@ func TestNabeThroughAPIRouter(t *testing.T) {
 	token, err := nabe.NewToken("kotatsu-nabe-test-application-key-0123456789")
 	require.NoError(t, err)
 	logger := slog.New(slog.DiscardHandler)
-	router := httpserver.NewAPIRouter(logger, nil, map[string]http.Handler{nabe.PathPrefix: mirakurunapi.NabeHandler(source, token, "2026.11.0", logger)}, nil)
+	router := httpserver.NewAPIRouter(logger, nil, map[string]http.Handler{nabe.PathPrefix: mirakurunapi.NabeHandler(source, token, new(clock.Real), "2026.11.0", logger)}, nil)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	client, err := mirakurun.New(&mirakurun.Options{URL: server.URL + nabe.PathPrefix, HTTPClient: &http.Client{Transport: &authorizing{token: token}}})

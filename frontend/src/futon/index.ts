@@ -2,6 +2,12 @@ export { cssVariablesResolver, theme } from './theme';
 export { Authorship } from './Authorship';
 export { ColorSchemeToggle } from './ColorSchemeToggle';
 export { cspNonce } from './nonce';
+export { CardTitle } from './CardTitle';
+export { StartLoading } from './StartLoading';
+export { SubTitle } from './SubTitle';
+export { ConfirmModal } from './ConfirmModal';
+export { NameDialog } from './NameDialog';
+export { useConfirm } from './useConfirm';
 export { EmptyState } from './EmptyState';
 export {
   ErrorBoundary,
@@ -9,8 +15,15 @@ export {
   ErrorRecoveryContext,
   type ErrorRecovery,
 } from './ErrorBoundary';
+export { LoadMore } from './LoadMore';
+export { clearActionNotice, notifyActionDone, notifyActionFailed, showNotice } from './notice';
+export { DateText } from './DateText';
+export { MoreMenu } from './MoreMenu';
+export { InfoPopover } from './InfoPopover';
+export { InfoField, InfoSwitch } from './InfoField';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
+export { CopyField } from './CopyField';
 export { CredentialTextInput } from './CredentialTextInput';
 export { DataTable } from './DataTable';
 export { VirtualTableBody } from './VirtualTableBody';
@@ -20,7 +33,7 @@ export { toHalfWidth } from './halfWidth';
 export { containsAllWords, normalizeForSearch, searchWords } from './searchText';
 export { LinkifiedText } from './LinkifiedText';
 export { splitProgramMarks, type ProgramMarks } from './programMarks';
-export { HighlightedText, ProgramMarkBadges, ProgramTitle } from './ProgramMarks';
+export { HighlightedText, ProgramMark, ProgramMarkBadges, ProgramTitle } from './ProgramMarks';
 export { highlightRanges, type HighlightKeyword, type HighlightRange } from './highlight';
 export { useDocumentTitle } from './useDocumentTitle';
 export { useEntryState } from './useEntryState';

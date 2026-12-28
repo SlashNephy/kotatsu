@@ -1,6 +1,10 @@
 import type { RequestParameters } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { notifications, notificationsStore } from '@mantine/notifications';
+
+import timeZoneQuery from '../futon/__generated__/timeZoneQuery.graphql';
+import { resetClientOutdated } from './clientOutdated';
 import { serverConnections } from './connection';
 import {
   fetchQuery,
@@ -9,12 +13,20 @@ import {
   isUnauthenticated,
   subscribe,
 } from './environment';
+import { requestBody } from './requestBody';
+import { isTransientError } from './transient';
 
 const operation = {
-  text: 'query viewer { viewer { id } }',
+  id: 'viewer-id',
+  text: null,
   name: 'viewer',
   operationKind: 'query',
 } as RequestParameters;
+
+// fetchQueryOf は、操作 params を、変数なしで送る。
+async function fetchQueryOf(params: RequestParameters) {
+  return fetchQuery(params, {}, {}, undefined);
+}
 
 function respond(status: number, contentType: string, body: string) {
   const fetchMock = vi.fn(
@@ -26,6 +38,8 @@ function respond(status: number, contentType: string, body: string) {
 }
 
 afterEach(() => {
+  notifications.clean();
+  resetClientOutdated();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -41,7 +55,7 @@ describe('fetchQuery', () => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: operation.text, variables: { first: 1 } }),
+      body: JSON.stringify({ documentId: 'viewer-id', variables: { first: 1 } }),
     });
   });
 
@@ -86,6 +100,70 @@ describe('fetchQuery', () => {
     expect(error).toBeInstanceOf(GraphQLRequestError);
     expect(error).toMatchObject({ message: want.message, status: want.status, code: want.code });
     expect(isUnauthenticated(error)).toBe(want.unauthenticated);
+  });
+});
+
+describe('DB が止まっている間の応答 (#2814)', () => {
+  const body =
+    '{"data":null,"errors":[{"message":"the database is unavailable","extensions":{"code":"UNAVAILABLE"}}]}';
+
+  test('query は、送り直せば通る失敗にする', async () => {
+    respond(200, 'application/json', body);
+
+    const error: unknown = await fetchQueryOf(operation).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GraphQLRequestError);
+    expect(isTransientError(error)).toBe(true);
+    expect(graphQLErrorDetails(error).code).toBe('UNAVAILABLE');
+  });
+
+  test('mutation は、送り直さないよう、応答をそのまま返す', async () => {
+    respond(200, 'application/json', body);
+
+    await expect(
+      fetchQueryOf({ ...operation, operationKind: 'mutation' } as RequestParameters),
+    ).resolves.toEqual(JSON.parse(body));
+  });
+});
+
+const outdated = () =>
+  new Response(
+    '{"errors":[{"message":"the persisted query is not available","extensions":{"code":"CLIENT_OUTDATED"}}]}',
+    { status: 400, headers: { 'Content-Type': 'application/json' } },
+  );
+const shown = () => notificationsStore.getState().notifications.map((item) => item.id);
+
+describe('画面のバージョンが古いときの応答 (#2864)', () => {
+  test('再読み込みを促す通知を 1 つだけ出し、閉じたら 10 分は出さない', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => outdated()),
+    );
+
+    const error: unknown = await fetchQueryOf(operation).catch((caught: unknown) => caught);
+    await fetchQueryOf(operation).catch(() => undefined);
+    expect(graphQLErrorDetails(error).code).toBe('CLIENT_OUTDATED');
+    expect(isTransientError(error)).toBe(false);
+    expect(shown()).toEqual(['client-outdated']);
+
+    notificationsStore.getState().notifications[0]?.onClose?.({ message: null });
+    notifications.hide('client-outdated');
+    await fetchQueryOf(operation).catch(() => undefined);
+    expect(shown()).toEqual([]);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await fetchQueryOf(operation).catch(() => undefined);
+    expect(shown()).toEqual(['client-outdated']);
+  });
+});
+
+test('Relay を通さずに送る要求も、ID だけを送る', () => {
+  const body = JSON.parse(requestBody(timeZoneQuery, { first: 1 })) as Record<string, unknown>;
+
+  expect(body).toEqual({
+    documentId: expect.stringMatching(/^[0-9a-f]{64}$/),
+    variables: { first: 1 },
   });
 });
 
@@ -170,7 +248,8 @@ describe('graphQLErrorDetails', () => {
 
 describe('subscribe', () => {
   const subscription = {
-    text: 'subscription viewerEvents { viewerEvents { unreadNotificationCount } }',
+    id: 'viewer-events-id',
+    text: null,
     name: 'viewerEvents',
     operationKind: 'subscription',
   } as RequestParameters;
@@ -234,6 +313,30 @@ describe('subscribe', () => {
     expect(isUnauthenticated(result.error)).toBe(wantUnauthenticated);
     expect(serverConnections.isReconnecting()).toBe(false);
     unsubscribe();
+  });
+
+  test('ID だけを送る', async () => {
+    const { fetchMock, unsubscribe } = start([unauthenticated]);
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      documentId: 'viewer-events-id',
+      variables: {},
+    });
+    unsubscribe();
+  });
+
+  test('画面のバージョンが古ければ、つなぎ直さずに、再読み込みを促す (#2864)', async () => {
+    vi.useFakeTimers();
+    const { fetchMock, result } = start([outdated]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(graphQLErrorDetails(result.error).code).toBe('CLIENT_OUTDATED');
+    expect(shown()).toEqual(['client-outdated']);
   });
 
   test('一時的な障害 (503) なら、つなぎ直し続ける', async () => {

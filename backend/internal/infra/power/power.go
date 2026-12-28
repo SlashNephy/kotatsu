@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // ErrUnsupported は、この OS ではスリープを扱わないことを表す。
@@ -30,9 +32,9 @@ const (
 	DefaultTaskTimeLimit = time.Minute
 	// WakeTaskName は、Windows のタスク スケジューラに登録する、起こすタスクの名前。
 	WakeTaskName = `\Kotatsu\Wake`
-	// wakeFileName は、macOS で置いた予約の時刻を書く、データディレクトリの下のファイルの名前。
-	wakeFileName = "sleep-wake"
-	// wakeTempFileSuffix は、wakeFileName を書くときの一時ファイルの名前に足す末尾。
+	// WakeFileName は、macOS で置いた予約の時刻を書く、データディレクトリの下のファイルの名前。
+	WakeFileName = "sleep-wake"
+	// wakeTempFileSuffix は、WakeFileName を書くときの一時ファイルの名前に足す末尾。
 	wakeTempFileSuffix = ".tmp"
 )
 
@@ -45,6 +47,8 @@ type Options struct {
 	DataDir string
 	// Logger は、続けられる失敗を警告する先。nil なら出さない。
 	Logger *slog.Logger
+	// Clock は、macOS で、置いた予約の時刻を過ぎたかを決める時計。nil なら OS の時計。
+	Clock clock.Clock
 	// TaskTimeLimit は、Windows の起こすタスクの実行の上限。0 なら DefaultTaskTimeLimit にする。
 	TaskTimeLimit time.Duration
 }
@@ -69,7 +73,7 @@ func newWakeFile(dataDir string) *wakeFile {
 		return &wakeFile{path: ""}
 	}
 
-	return &wakeFile{path: filepath.Join(dataDir, wakeFileName)}
+	return &wakeFile{path: filepath.Join(dataDir, WakeFileName)}
 }
 
 // read は、書いた時刻を返す。ファイルがなければ、ゼロと nil を返す。内容を時刻として読めなければ、errInvalidWakeFile を包んで返す。

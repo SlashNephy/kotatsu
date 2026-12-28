@@ -117,6 +117,49 @@ func TestNewWhisperNotConfigured(t *testing.T) {
 	}
 }
 
+// TestDataFiles は、既定の場所のモデルと、設定でデータディレクトリの下に置いたコマンドとモデルを返し、ほかの場所のものは返さないことを確認する。
+func TestDataFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	defaults := []string{"whisper/ggml-model.bin", "whisper/ggml-silero-vad.bin"}
+	tests := []struct {
+		name    string
+		cfg     *config.Captions
+		dataDir string
+		want    []string
+	}{
+		{name: "設定がない", cfg: nil, dataDir: data, want: defaults},
+		{
+			name: "データディレクトリの下",
+			cfg: &config.Captions{
+				WhisperCommand: filepath.Join(data, "whisper", "whisper-cli"), WhisperModel: filepath.Join(data, "model.bin"),
+				VADCommand: filepath.Join(data, "whisper", "whisper-vad-speech-segments"), VADModel: filepath.Join(data, "vad.bin"),
+			},
+			dataDir: data, want: append(slices.Clone(defaults), "whisper/whisper-cli", "model.bin", "whisper/whisper-vad-speech-segments", "vad.bin"),
+		},
+		{
+			name: "データディレクトリの外",
+			cfg: &config.Captions{
+				WhisperCommand: filepath.Join(dir, "whisper-cli"), WhisperModel: filepath.Join(dir, "data-model.bin"), VADCommand: "", VADModel: "",
+			},
+			dataDir: data, want: defaults,
+		},
+		{
+			name: "データディレクトリがない",
+			cfg:  &config.Captions{WhisperCommand: filepath.Join(data, "whisper-cli"), WhisperModel: "", VADCommand: "", VADModel: ""}, dataDir: "", want: defaults,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, autocaption.DataFiles(tt.cfg, tt.dataDir))
+		})
+	}
+}
+
 // TestWhisperTranscribe は、whisper-cli に日本語と、設定のモデルとスレッドの数を渡し、出力した WebVTT の字幕と進み具合を返すことを確認する。
 // モデルを省くと、データディレクトリの whisper/ggml-model.bin を使う。
 func TestWhisperTranscribe(t *testing.T) {

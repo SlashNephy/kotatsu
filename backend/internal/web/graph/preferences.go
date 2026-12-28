@@ -33,6 +33,7 @@ func isSyncedPreference(key string) bool {
 		"kotatsu.player.keymap",
 		"kotatsu.player.miniPlayer",
 		"kotatsu.player.mouseActions",
+		"kotatsu.player.panelTab",
 		"kotatsu.player.resetAudioDelayOnChannelChange",
 		"kotatsu.player.swipeControls",
 		"kotatsu.rules.collapsedGroups":

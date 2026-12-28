@@ -83,7 +83,12 @@ function fakeDirectory(files: Map<string, string | Blob>, writes: Writes) {
         kind: 'file' as const,
         getFile: () => Promise.resolve(new File([text ?? ''], name)),
         createWritable: () =>
-          Promise.resolve(new WritableStream<Uint8Array>({ write: () => writes.wait() })),
+          Promise.resolve({
+            write: () => writes.wait(),
+            seek: () => Promise.resolve(),
+            close: () => Promise.resolve(),
+            abort: () => Promise.resolve(),
+          }),
       });
     },
   };

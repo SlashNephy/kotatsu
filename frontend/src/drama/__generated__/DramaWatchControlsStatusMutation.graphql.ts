@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<e5981a7dedd68d61a3f459ae164505d0>>
+ * @generated SignedSource<<c412c4a8d3ef76a78531f62f6177b542>>
+ * @relayHash 02928a39c515d853f7a7f74304031c67
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f4f14da8942563f1743729f566d8cfb4b884b9419d421b6995474cc584e6c356
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaWatchStatus = "COMPLETED" | "WANNA_WATCH" | "WATCHING" | "%future added value";
@@ -93,12 +96,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "02928a39c515d853f7a7f74304031c67",
-    "id": null,
+    "id": "f4f14da8942563f1743729f566d8cfb4b884b9419d421b6995474cc584e6c356",
     "metadata": {},
     "name": "DramaWatchControlsStatusMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaWatchControlsStatusMutation(\n  $seriesId: Int!\n  $status: DramaWatchStatus\n) {\n  setDramaWatchStatus(seriesId: $seriesId, status: $status) {\n    tmdbId\n    watchStatus\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c83252974c28bf39d9567cc99f7d6ee9>>
+ * @generated SignedSource<<dc8e436520d2bba4ac15341858bc7b17>>
+ * @relayHash 1f8bbc37e26d027d98bb66cefb0cc1fb
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f43c28ed2122a82bd7bd66d49ca7eba48d49855ae5216dcae9001470bc4e316e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WebPushSubscriptionInput = {
@@ -99,12 +102,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "1f8bbc37e26d027d98bb66cefb0cc1fb",
-    "id": null,
+    "id": "f43c28ed2122a82bd7bd66d49ca7eba48d49855ae5216dcae9001470bc4e316e",
     "metadata": {},
     "name": "notificationsSubscribeMutation",
     "operationKind": "mutation",
-    "text": "mutation notificationsSubscribeMutation(\n  $input: WebPushSubscriptionInput!\n) {\n  subscribeWebPush(input: $input) {\n    endpoint\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

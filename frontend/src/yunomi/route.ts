@@ -1,5 +1,5 @@
 // 再生の経路を選ぶ (設計書 7.1)。端末の能力と、サーバー側でのトランスコード (kyusu) の有無と、放送の映像の種類から決める。
-import { demoStreamURL } from '../demo/streamURL';
+import { demoStreamURL, demoUhdStreamURL } from '../demo/streamURL';
 
 // Capabilities は、端末で使える再生の仕組み。
 export type Capabilities = {
@@ -11,14 +11,11 @@ export type Capabilities = {
   // hevc は、HEVC の映像を再生できるかどうか。できなければ、HEVC の画質を選ばせない。
   hevc: boolean;
   // hevcUhd は、BS4K の映像 (HEVC Main10、2160p) をそのまま再生できるかどうか (#806)。
-  // できなければ、映像を変換しない画質を選ばせない。
+  // できなければ、ブラウザの中で詰め替える経路と、kyusu の映像を変換しない画質を選ばせない。
   hevcUhd: boolean;
   // decode は、ブラウザの中で MPEG-2 をデコードして再生できるかどうか (#1516)。WASM の SIMD、worker の OffscreenCanvas、
   // GPU で描く WebGL2、AudioContext が要る。
   decode: boolean;
-  // fork は、評価のために並べるフォークのプレイヤー (#2287) でデコードして再生できるかどうか。decode の条件に加えて、
-  // 音を鳴らす AudioWorklet が要るので、安全な文脈 (https か localhost) でだけ使える。
-  fork?: boolean;
 };
 
 // passthrough は、映像を変換しない (BS4K の HEVC をそのまま送る) 画質かどうか。
@@ -38,35 +35,38 @@ export function toVideoFormat(value: string): VideoFormat {
 
 // original は、ブラウザの中で変換する経路を表す画質の名前。
 export const original = 'original';
-// decoded は、ブラウザの中でデコードする経路 (#1516) を表す画質の名前。手で選んだときだけ使い、自動では選ばない。
+// decoded は、ブラウザの中でデコードする経路 (#1516) を表す画質の名前。使える端末では、HD の番組の既定の経路にする (#2164)。
 export const decoded = 'decoded';
-// forked は、フォークのプレイヤーでデコードする経路 (#2287) を表す画質の名前。評価のために並べ、手で選んだときだけ使う。
-export const forked = 'forked';
+// remuxed は、ブラウザの中で HEVC を詰め替える経路を表す画質の名前。使える端末では、BS4K の番組の既定の経路にする。
+export const remuxed = 'remuxed';
 
 // RouteOptions は、画質のメニューに出す経路の指定。
 export type RouteOptions = {
-  // decode は、ブラウザの中でデコードする経路 (フォークを含む) を選ばせるか。どの視聴の画面でも選ばせ、
-  // デコードが追いつかずにほかの経路へ移した後は選ばせない。
+  // decode は、ブラウザの中でデコードする経路を選ばせるか。どの視聴の画面でも選ばせ、
+  // デコードが追いつかずにほかの経路へ移した後は選ばせない。選ばせるときは、既定の経路にもする (#2164)。
   decode?: boolean;
+  // remux は、ブラウザの中で詰め替える経路を選ばせるか (既定は選ばせる)。鳴らせない音声のために移した後は選ばせない。
+  remux?: boolean;
 };
 
 export type PlaybackRoute =
-  // engine は、プレイヤーの種類。fork なら、評価のために並べるフォークで再生する (#2287)。省けば、H.264 に変換するプレイヤー。
-  | { kind: 'convert'; engine?: 'fork' }
+  | { kind: 'convert' }
   | { kind: 'decode' }
+  | { kind: 'remux' }
   | { kind: 'kyusu'; preset: string }
   // unavailable は、再生できないこと。reason は、利用者に示す理由。
   | { kind: 'unavailable'; reason: 'noTranscoder' | 'noPlayer' | 'uhdNoTranscoder' | 'shv' };
 
 // defaultPreset は、kyusu の経路を選んだときの既定の画質。スマートフォンの回線を想定して控えめにする。
 const defaultPreset = '720p';
-// uhdDesktopPreset は、BS4K の映像をそのまま再生できない PC で、kyusu の経路を選んだときの既定の画質。
+// uhdConvertPreset は、BS4K の映像をそのまま再生できず、ブラウザの中での変換を使える端末 (PC のほか、スマートフォンとタブレットも含む) で、
+// kyusu の経路を選んだときの既定の画質。
 // 2K の番組ではブラウザの中で変換した元の画質で見られるので、4K の番組でも画質を落としすぎない。
-const uhdDesktopPreset = '1080p';
+const uhdConvertPreset = '1080p';
 
 // qualities は、画質のメニューに出す選択肢を返す。HD の番組では、先頭が、ブラウザの中での変換 (オリジナル)。
-// BS4K の映像は MPEG-2 でないので、ブラウザの中では変換できず、kyusu の画質だけを出す。映像を変換しない画質は、BS4K の番組で、
-// 端末がそのまま再生できるときだけ出す。8K の番組は、どの経路でも再生できない (#806)。
+// BS4K の映像は MPEG-2 でないので、ブラウザの中では変換できない。端末が HEVC をそのまま再生できるときだけ、先頭に、ブラウザの中での
+// 詰め替えを出し、kyusu の映像を変換しない画質も出す。8K の番組は、どの経路でも再生できない (#806)。
 export function qualities(
   capabilities: Capabilities,
   transcoding: Transcoding,
@@ -83,8 +83,8 @@ export function qualities(
   if (format === 'HD' && capabilities.decode && options.decode === true) {
     list.push(decoded);
   }
-  if (format === 'HD' && capabilities.fork === true && options.decode === true) {
-    list.push(forked);
+  if (format === 'UHD' && capabilities.hevcUhd && options.remux !== false) {
+    list.push(remuxed);
   }
   if (transcoding.available && capabilities.hls) {
     for (const preset of transcoding.presets) {
@@ -104,8 +104,7 @@ export function qualities(
 }
 
 // chooseRoute は、再生の経路を返す。requested は、利用者が画質のメニューで選んだもの。選べないものなら、既定に戻す。
-// 既定では、サーバーに負荷をかけない経路を選ぶ。HD の番組ではブラウザの中での変換、BS4K の番組では映像を変換しない画質を選び、
-// 使えない端末では kyusu で変換する。
+// 既定では、サーバーに負荷をかけない経路を選ぶ。HD の番組ではブラウザの中でのデコード、使えなければブラウザの中での変換を選ぶ。デコードの方が、端末の CPU を使わないため (#2164)。BS4K の番組ではブラウザの中での詰め替えを選び、使えない端末では kyusu で変換する。
 export function chooseRoute(
   capabilities: Capabilities,
   transcoding: Transcoding,
@@ -122,33 +121,36 @@ export function chooseRoute(
       return { kind: 'convert' };
     }
 
-    if (requested === forked) {
-      return { kind: 'convert', engine: 'fork' };
+    if (requested === remuxed) {
+      return { kind: 'remux' };
     }
 
     return requested === decoded ? { kind: 'decode' } : { kind: 'kyusu', preset: requested };
   }
+  if (choices.includes(remuxed)) {
+    return { kind: 'remux' };
+  }
+  if (choices.includes(decoded)) {
+    return { kind: 'decode' };
+  }
   if (choices.includes(original)) {
     return { kind: 'convert' };
   }
+  // ブラウザの中での経路を選べなければ、残りは kyusu の画質だけ。映像を変換しない画質があれば、サーバーに負荷をかけないので先に選ぶ。
   const passthrough = transcoding.presets.find(
-    (preset) => preset.passthrough && choices.includes(preset.name),
+    (candidate) => candidate.passthrough && choices.includes(candidate.name),
   );
   if (passthrough !== undefined) {
     return { kind: 'kyusu', preset: passthrough.name };
   }
-  // ブラウザの中での変換とデコードは kyusu の画質でないので、kyusu の画質だけから選ぶ。デコードする経路は、選ばれたときにだけ使う。
-  const presets = choices.filter(
-    (choice) => choice !== original && choice !== decoded && choice !== forked,
-  );
-  const preferred = format === 'UHD' && capabilities.convert ? uhdDesktopPreset : defaultPreset;
-  const preset = presets.includes(preferred) ? preferred : presets[0];
+  const preferred = format === 'UHD' && capabilities.convert ? uhdConvertPreset : defaultPreset;
+  const preset = choices.includes(preferred) ? preferred : choices[0];
   if (preset !== undefined) {
     return { kind: 'kyusu', preset };
   }
 
   // 再生できる経路がない。kyusu がいれば使えるのか、端末が HLS も再生できないのかで、理由を分ける。
-  // BS4K の番組は、ブラウザの中で変換できないので、kyusu がいなければ、どの端末でも再生できない。
+  // BS4K の番組は、ブラウザの中で変換できないので、HEVC を再生できない端末では、kyusu がいなければ再生できない。
   if (transcoding.available) {
     return { kind: 'unavailable', reason: 'noPlayer' };
   }
@@ -215,7 +217,7 @@ const vodStreamIDs: Record<(typeof vodStreamBases)[number], RegExp> = {
 
 // decodeStreamEndpoint は、url がライブ視聴か録画型の再生元 (録画、タイムシフトのバッファ、ライブラリのファイル) の TS か、
 // 同じオリジンの blob: (端末に保存した録画) なら、読みに行く URL を返す。ほかの先なら null を返す。origin は、このページのオリジン。
-// ブラウザの中でデコードする経路の worker は、受け取った URL をそのまま読まずに、決まったパスへ組み直し、
+// ブラウザの中でデコードする経路と詰め替える経路の worker は、受け取った URL をそのまま読まずに、決まったパスへ組み直し、
 // ほかのホストやパスを読まないようにする。録画型の再生元は、シークした位置から読み直すので、start=秒 を付けたまま読む (#2166)。
 export function decodeStreamEndpoint(
   url: string,
@@ -236,8 +238,10 @@ export function decodeStreamEndpoint(
   // 条件は import.meta.env.MODE を直に書き、通常のビルドでは定数の比較として消す。
   if (import.meta.env.MODE === 'demo') {
     const separator = url.indexOf('?');
-    if ((separator === -1 ? url : url.slice(0, separator)) === demoStreamURL) {
-      return separator === -1 ? demoStreamURL : `${demoStreamURL}${url.slice(separator)}`;
+    const path = separator === -1 ? url : url.slice(0, separator);
+    const demo = [demoStreamURL, demoUhdStreamURL].find((candidate) => candidate === path);
+    if (demo !== undefined) {
+      return separator === -1 ? demo : `${demo}${url.slice(separator)}`;
     }
   }
   const live = streamPath.exec(url);

@@ -22,7 +22,7 @@ func ruleInput(name string) *watch.RuleInput {
 	}
 }
 
-// TestCreateRuleValidates は、視聴ルールの名前と条件を、録画のルールと同じく検証することを確認する。
+// TestCreateRuleValidates は、視聴ルールの名前と条件を、録画ルールと同じく検証することを確認する。
 func TestCreateRuleValidates(t *testing.T) {
 	t.Parallel()
 

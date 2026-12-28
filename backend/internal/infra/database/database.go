@@ -18,6 +18,10 @@ const (
 	IdleInTransactionTimeout = "1min"
 	// StatementTimeout は、1 つの問い合わせの時間の上限 (付録 A)。マイグレーションには付けない。
 	StatementTimeout = "5min"
+	// ConnectTimeout は DB への 1 回の接続にかける時間の上限 (付録 A)。接続文字列に connect_timeout があれば、それを使う。
+	// プールは、待っている問い合わせが諦めた後も、裏で接続を続ける。応答のない接続が上限なく続くと、プールの枠を埋め、
+	// DB が戻っても、それが終わるまでつなぎ直せない。
+	ConnectTimeout = 5 * time.Second
 )
 
 // Open は PostgreSQL に接続する。接続できることを確認してから返す。
@@ -28,6 +32,9 @@ func Open(ctx context.Context, cfg *config.Database) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("failed to parse the database URL: %w", err)
 	}
 
+	if poolConfig.ConnConfig.ConnectTimeout == 0 {
+		poolConfig.ConnConfig.ConnectTimeout = ConnectTimeout
+	}
 	if cfg.Pooler {
 		// トランザクションプーリングでは、トランザクションごとに別のサーバー接続に割り当てられる。
 		// pgx の既定はサーバー側の名前付きプリペアドステートメントを使い回すので、使わない方式に変える。

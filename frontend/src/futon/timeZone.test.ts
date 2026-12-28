@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import timeZoneQuery from './__generated__/timeZoneQuery.graphql';
 import {
   defaultTimeZone,
   fromWallClock,
+  loadTimeZone,
   setTimeZone,
   timeZone,
   zonedFormat,
@@ -13,6 +15,7 @@ const hour = 3_600_000;
 
 afterEach(() => {
   setTimeZone(defaultTimeZone);
+  vi.unstubAllGlobals();
 });
 
 describe('zoneOffset', () => {
@@ -77,6 +80,35 @@ describe('zonedFormat', () => {
 describe('setTimeZone', () => {
   test('知らない名前では変えない', () => {
     expect(setTimeZone('Asia/Edo')).toBe(false);
+    expect(timeZone()).toBe(defaultTimeZone);
+  });
+});
+
+describe('loadTimeZone', () => {
+  test('サーバーに query で聞いたタイムゾーンに変える', async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(Response.json({ data: { timeZone: 'Europe/London' } })),
+    );
+    vi.stubGlobal('fetch', fetch);
+
+    await loadTimeZone();
+
+    expect(timeZone()).toBe('Europe/London');
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      documentId: timeZoneQuery.params.id,
+      variables: {},
+    });
+  });
+
+  test('読めなければ、既定のタイムゾーンのままにする', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('', { status: 401 }))),
+    );
+
+    await loadTimeZone();
+
     expect(timeZone()).toBe(defaultTimeZone);
   });
 });

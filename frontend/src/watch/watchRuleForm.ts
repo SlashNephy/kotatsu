@@ -1,5 +1,5 @@
 // 視聴ルールの編集の画面の入力と、tenban の視聴ルール (WatchRule と WatchRuleInput) を行き来させる (設計書 4.8)。
-// 番組の条件は、録画のルールと同じ入力を使う。
+// 番組の条件は、録画ルールと同じ入力を使う。
 
 import {
   emptyConditions,
@@ -38,7 +38,7 @@ export function toWatchRuleInput(form: WatchRuleForm) {
 }
 
 // toPreviewInput は、編集の画面の入力を、ルールのプレビュー (previewRule) に渡す RuleInput にする。
-// 視聴ルールは、有効期間も重複の回避も持たないので、どちらも区切らない録画のルールとして照合する。
+// 視聴ルールは、有効期間も重複の回避も持たないので、どちらも区切らない録画ルールとして照合する。
 export function toPreviewInput(form: WatchRuleForm) {
   const input = toWatchRuleInput(form);
 

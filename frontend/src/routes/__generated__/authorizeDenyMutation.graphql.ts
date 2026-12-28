@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<b181f41b996e0a2788e29fb330cd089f>>
+ * @generated SignedSource<<8802463cda62666177350eac3cfcd076>>
+ * @relayHash cb145d3b4dcb7e10b390587f6dc591ff
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID a0a297004c25503fcb854e2a1b7c31abd2153af538dd1506c8c3de1c341bc385
 
 import { ConcreteRequest } from 'relay-runtime';
 export type authorizeDenyMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "cb145d3b4dcb7e10b390587f6dc591ff",
-    "id": null,
+    "id": "a0a297004c25503fcb854e2a1b7c31abd2153af538dd1506c8c3de1c341bc385",
     "metadata": {},
     "name": "authorizeDenyMutation",
     "operationKind": "mutation",
-    "text": "mutation authorizeDenyMutation(\n  $query: String!\n) {\n  denyOAuthAuthorization(query: $query)\n}\n"
+    "text": null
   }
 };
 })();

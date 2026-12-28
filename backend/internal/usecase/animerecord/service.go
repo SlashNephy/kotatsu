@@ -88,16 +88,16 @@ type Service struct {
 	logger *slog.Logger
 	// inserter は、連携したときに、見たいリストを取り込むジョブを入れる River のクライアント。nil なら入れない。
 	inserter anime.Inserter
-	// wishlistMu は、見たいリストを取得する問い合わせを、このプロセスの中で 1 つずつにする。wishlistLast は、記録先ごとの前の問い合わせの時刻。
+	// wishlistMu は、見たいリストを取得する問い合わせを、このプロセスの中で 1 つずつにする。wishlistLast は、記録先ごとの、前の問い合わせからの経過時間。
 	wishlistMu       sync.Mutex
-	wishlistLast     map[string]time.Time
+	wishlistLast     map[string]clock.Stopwatch
 	wishlistInterval time.Duration
 	// importLocks は、ユーザーと記録先ごとの、見たいリストの取り込みを 1 つずつにするロック (*sync.Mutex)。
 	// 画面を開いたときの取り込み (#2298) が、ほかの取り込みが終わってから、取り込み直す時期を確認するのに使う。
 	importLocks sync.Map
-	// followingLimited は、記録先ごとの、視聴状況 (#1372) とフォローしている人が見ている作品 (#1968) を問い合わせない期限。
-	// 429 を返されたら進める。画面を開いたときの見たいリストの取り込み (#2298) も、この期限まで待つ。wishlistMu で守る。
-	followingLimited map[string]time.Time
+	// followingLimited は、記録先ごとの、視聴状況 (#1372) とフォローしている人が見ている作品 (#1968) を問い合わせずに待つ長さ。
+	// 429 を返されたら入れ直す。画面を開いたときの見たいリストの取り込み (#2298) も、この長さだけ待つ。wishlistMu で守る。
+	followingLimited map[string]*rateLimit
 	// artworks は、見たいリストの作品の高画質の画像を取得する先 (#1315)。nil なら取得しない。
 	artworks ArtworkSource
 }
@@ -142,8 +142,8 @@ func NewService(opts *Options) (*Service, error) {
 	return &Service{
 		clock: opts.Clock, recorder: opts.Recorder, appBox: appBox, tokenBox: tokenBox, importBox: importBox,
 		destinations: destinations, order: order, logger: opts.Logger, inserter: opts.Inserter,
-		wishlistMu: sync.Mutex{}, wishlistLast: map[string]time.Time{}, wishlistInterval: opts.WishlistInterval,
-		followingLimited: map[string]time.Time{}, importLocks: sync.Map{}, artworks: opts.Artworks,
+		wishlistMu: sync.Mutex{}, wishlistLast: map[string]clock.Stopwatch{}, wishlistInterval: opts.WishlistInterval,
+		followingLimited: map[string]*rateLimit{}, importLocks: sync.Map{}, artworks: opts.Artworks,
 	}, nil
 }
 

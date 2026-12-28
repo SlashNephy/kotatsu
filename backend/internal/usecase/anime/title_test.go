@@ -74,6 +74,64 @@ func TestParseTitle(t *testing.T) {
 		})
 	}
 
+	// 「#」を省いた後ろの数字を話数の範囲とみなすのは、範囲だと分かるときだけ。サブタイトルの数字まで読むと、見ていないエピソードを記録する。
+	ranges := []struct {
+		name       string
+		in         string
+		start, end float64
+	}{
+		{name: "a subtitle enclosed in wave dashes", in: "テスト作品 #5 ～10年目の約束～", start: 5, end: 5},
+		{name: "a subtitle attached to the episode", in: "テスト作品 #5～10年目の約束～", start: 5, end: 5},
+		{name: "a subtitle in the other wave dashes", in: "テスト作品 #5 〜10年目の約束〜", start: 5, end: 5},
+		{name: "a subtitle after a hyphen", in: "テスト作品 #5 - 10年目の約束", start: 5, end: 5},
+		{name: "a duration after a middle dot", in: "テスト作品 #1・2時間スペシャル", start: 1, end: 1},
+		{name: "a subtitle with a space after the number", in: "テスト作品 #5 ～10 years～", start: 5, end: 5},
+		{name: "a spaced subtitle in hyphens", in: "テスト作品 #5 - 24 hours -", start: 5, end: 5},
+		{name: "a subtitle with a space and no closing dash", in: "テスト作品 #5 ～10 years", start: 5, end: 5},
+		{name: "a subtitle that is only a number", in: "テスト作品 #5 ～24～[終]", start: 5, end: 5},
+		{name: "a percentage", in: "テスト作品 #5 -100%の恋", start: 5, end: 5},
+		{name: "a time of day", in: "テスト作品 #5 -10:30の電車", start: 5, end: 5},
+		{name: "a large number", in: "テスト作品 #5 -10,000回の嘘", start: 5, end: 5},
+		{name: "an ordinal", in: "テスト作品 #1 ～3回目のキス", start: 1, end: 1},
+		{name: "an enclosed subtitle with quotes", in: "テスト作品 #5 ～10「約束」～", start: 5, end: 5},
+		{name: "an enclosed subtitle with parentheses", in: "テスト作品 #5 ～10 (前編)～", start: 5, end: 5},
+		{name: "an enclosed subtitle with a dash in quotes", in: "テスト作品 #5 ～10「東～西」～", start: 5, end: 5},
+		{name: "a class name", in: "テスト作品 #1 ～3-Bの秘密", start: 1, end: 1},
+		{name: "a countdown in hyphens", in: "テスト作品 #1 - 3-2-1", start: 1, end: 1},
+		{name: "a countdown in middle dots", in: "テスト作品 #1 - 3・2・1", start: 1, end: 1},
+		{name: "a countdown in commas", in: "テスト作品 #1 - 3、2、1", start: 1, end: 1},
+		{name: "a price", in: "テスト作品 #1 - 100￥の旅", start: 1, end: 1},
+		{name: "a range at the end", in: "テスト作品 #1～3", start: 1, end: 3},
+		{name: "a range before a word with a digit", in: "テスト作品 #1-2 F-15", start: 1, end: 2},
+		{name: "a range before a star", in: "テスト作品 #1～3★一挙放送", start: 1, end: 3},
+		{name: "a spaced range with the episode counter", in: "テスト作品 #1 ～ 3話 はじまりの日", start: 1, end: 3},
+		{name: "a range attached to an enclosed subtitle", in: "テスト作品 #1～3～はじまりの日～", start: 1, end: 3},
+		{name: "a spaced range at the end", in: "テスト作品 #1 ～ 3", start: 1, end: 3},
+		{name: "a range before a mark", in: "テスト作品 #1-2[終]", start: 1, end: 2},
+		{name: "a range before a bracket", in: "テスト作品 #1～3【一挙放送】", start: 1, end: 3},
+		{name: "a range before a bracketed subtitle with a dash", in: "テスト作品 #1～2「東～西」", start: 1, end: 2},
+		{name: "a range before a subtitle", in: "テスト作品 #1-2 はじまりの日", start: 1, end: 2},
+		{name: "a range before a hyphenated word", in: "テスト作品 #1-2 A-BOY", start: 1, end: 2},
+		{name: "a range before an enclosed subtitle", in: "テスト作品 #1～3 ～はじまりの日～", start: 1, end: 3},
+		{name: "a range before a subtitle in hyphens", in: "テスト作品 #1-2 - 前後編 -", start: 1, end: 2},
+		{name: "a range with the episode counter", in: "テスト作品 #1～3話", start: 1, end: 3},
+		{name: "a range with the episode counter and a word", in: "テスト作品 #1～3話連続放送", start: 1, end: 3},
+		{name: "a marathon", in: "テスト作品 #1～3一挙放送", start: 1, end: 3},
+		{name: "a spaced marathon", in: "テスト作品 #1 ～ 3 一挙放送", start: 1, end: 3},
+		{name: "a range with the number sign", in: "テスト作品 #1～#3はじまりの日", start: 1, end: 3},
+		{name: "a range in kanji style", in: "テスト作品 第5話 - 第10話", start: 5, end: 10},
+	}
+	for _, tt := range ranges {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := anime.ParseTitle(tt.in)
+			require.True(t, ok)
+			assert.Equal(t, testTitle, got.Title)
+			assert.Equal(t, []float64{tt.start, tt.end}, []float64{got.CountStart, got.CountEnd})
+		})
+	}
+
 	for _, in := range []string{"テスト作品", "#12", "ニュース 7"} {
 		_, ok := anime.ParseTitle(in)
 		assert.False(t, ok, in)
@@ -113,7 +171,7 @@ func TestImportTitles(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestMatchTitleFallback は、しょぼいカレンダーで引けない番組を、番組名を解析して話に結びつけることを確認する。
+// TestMatchTitleFallback は、しょぼいカレンダーで引けない番組を、番組名を解析してエピソードに結びつけることを確認する。
 // ChID のないサービスの番組 (アニメ専門チャンネルのリピート放送など) も、しょぼいカレンダーに問い合わせずに結びつける。
 // 作品名が 1 つのタイトルだけに一致すれば TID を付け、複数に一致すれば付けない。
 func TestMatchTitleFallback(t *testing.T) {
@@ -144,7 +202,7 @@ func TestMatchTitleFallback(t *testing.T) {
 	assert.Equal(t, anime.SourceTitle, source)
 }
 
-// TestMatchSeriesFallback は、番組名に話数がなければ、シリーズの記述子の話数で話に結びつけることを確認する (#1311)。
+// TestMatchSeriesFallback は、番組名に話数がなければ、シリーズの記述子の話数でエピソードに結びつけることを確認する (#1311)。
 // 記述子の再放送のマークも読む。番組名に話数があれば、記述子の話数と食い違っても、番組名の話数を使う。
 func TestMatchSeriesFallback(t *testing.T) {
 	t.Parallel()
@@ -185,13 +243,15 @@ func insertNamedProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64
 	require.NoError(t, err)
 }
 
-// insertRecording は、録画を足す。imported なら、EPGStation から取り込んだ録画にする。
+// insertRecording は、録画を足す。同じサービスと開始時刻の番組が番組表にあれば、そのイベント ID を持たせて番組の録画にし、
+// なければ、時刻予約の録画と同じくイベント ID を持たせない。imported なら、EPGStation からインポートした録画にする。
 func insertRecording(t *testing.T, db *pgxpool.Pool, serviceID int64, start, end time.Time, imported bool) uuid.UUID {
 	t.Helper()
 
 	id := uuid.New()
-	_, err := db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
-		VALUES ($1, $2, 'テスト', '', $3, $4, 'completed', $3, now(), now())`, id, serviceID, start, end)
+	_, err := db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		VALUES ($1, $2, (SELECT event_id FROM programs WHERE service_id = $2 AND start_at = $3), 'テスト', '', $3, $4, 'completed', $3, now(), now())`,
+		id, serviceID, start, end)
 	require.NoError(t, err)
 	if imported {
 		_, err = db.Exec(t.Context(), `INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
@@ -202,7 +262,7 @@ func insertRecording(t *testing.T, db *pgxpool.Pool, serviceID int64, start, end
 	return id
 }
 
-// recordingEpisodes は、録画に結びついた話の、話数の始まりを並べて返す。照合していなければ nil を返す。
+// recordingEpisodes は、録画に結びついたエピソードの、話数の始まりを並べて返す。照合していなければ nil を返す。
 func recordingEpisodes(t *testing.T, db *pgxpool.Pool, recordingID uuid.UUID) []float64 {
 	t.Helper()
 
@@ -226,6 +286,7 @@ func recordingEpisodes(t *testing.T, db *pgxpool.Pool, recordingID uuid.UUID) []
 }
 
 // TestCopyToRecording は、録画を始めたときに番組の結びつきをコピーし、放送が終わった後の確定で直った結びつきもコピーし直すことを確認する。
+// 時刻予約の録画には、番組と同じ時刻に始まってもコピーしない。
 func TestCopyToRecording(t *testing.T) {
 	t.Parallel()
 
@@ -248,6 +309,10 @@ func TestCopyToRecording(t *testing.T) {
 	require.NoError(t, anime.CopyToRecording(t.Context(), db, other, grService, jst(2, 1, 30), clk.Now()))
 	assert.Nil(t, recordingEpisodes(t, db, other))
 
+	timeRecording := insertRecording(t, db, grService, jst(2, 0, 30), jst(2, 1, 30), false)
+	_, err = db.Exec(t.Context(), `UPDATE recordings SET event_id = NULL WHERE id = $1`, timeRecording)
+	require.NoError(t, err)
+
 	clk.Set(jst(2, 1, 40))
 	client.set([]*syobocal.Program{
 		syobocalProgram(101, 11, grChannel, jst(2, 0, 30), jst(2, 1, 0), "1", "", "", 0),
@@ -256,19 +321,22 @@ func TestCopyToRecording(t *testing.T) {
 	_, err = matcher.Finalize(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []float64{1, 3}, recordingEpisodes(t, db, recordingID), "the corrected link is copied again")
+	assert.Nil(t, recordingEpisodes(t, db, timeRecording), "the link is not copied to the time-reservation recording")
 }
 
-// TestMatchImported は、EPGStation から取り込んだ録画を、録画のサービスと開始時刻で照合し、照合した録画は照合し直さないことを確認する。
-// 番組を照合していれば、しょぼいカレンダーに問い合わせずにコピーする。
+// TestMatchImported は、EPGStation からインポートした録画を、録画のサービスと開始時刻で照合し、照合した録画は照合し直さないことを確認する。
+// 番組の結びつきを確定させていれば、しょぼいカレンダーに問い合わせずにコピーする。
 func TestMatchImported(t *testing.T) {
 	t.Parallel()
 
 	db, clk, client, matcher := newMatchFixture(t)
 	_, err := matcher.MatchHorizon(t.Context())
 	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `UPDATE program_anime_matches SET finalized_at = matched_at`)
+	require.NoError(t, err)
 	client.takeCalls()
 
-	// 番組を照合した録画と、番組表にない古い録画。
+	// 番組の結びつきを確定させた録画と、番組表にない古い録画。
 	copied := insertRecording(t, db, grService, jst(2, 0, 0), jst(2, 0, 30), true)
 	old := insertRecording(t, db, bsService, time.Date(2024, 4, 1, 13, 0, 0, 0, time.UTC), time.Date(2024, 4, 1, 13, 30, 0, 0, time.UTC), true)
 	// コピーが入る前に Kotatsu で録った番組の録画も照合する (#1658)。時刻予約の録画 (event_id がない) は照合しない。
@@ -297,7 +365,7 @@ func TestMatchImported(t *testing.T) {
 	assert.Empty(t, client.takeCalls())
 }
 
-// TestMatchImportedLongRecording は、それだけで問い合わせの上限 (14 の ChID と日の組) を超える、15 日以上にまたがる取り込み録画が
+// TestMatchImportedLongRecording は、それだけで問い合わせの上限 (14 の ChID と日の組) を超える、インポートした 15 日以上にまたがる録画が
 // 古い順の先頭にあっても、後の録画の照合を続けることを確認する (#1417)。そのような録画は、しょぼいカレンダーに問い合わせず、
 // 番組名の解析で照合する。終わりが遠い未来の録画でも、問い合わせる日を並べない。
 func TestMatchImportedLongRecording(t *testing.T) {

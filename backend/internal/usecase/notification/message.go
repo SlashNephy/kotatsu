@@ -46,24 +46,9 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 	case domain.NotificationKindRecordingStarted:
 		return withName("録画を始めました")
 	case domain.NotificationKindRecordingCompleted:
-		if notBroadcast, _ := payload["notBroadcast"].(bool); notBroadcast {
-			text := "予約した番組は、予定の時間に放送されませんでした"
-			if name != "" {
-				text = fmt.Sprintf("「%s」は、予定の時間に放送されませんでした", name)
-			}
-			if aired := field("airedName"); aired != "" {
-				text += fmt.Sprintf("。放送されていたのは「%s」です", aired)
-			}
-
-			return text
-		}
-
-		if warning, _ := payload["scrambleWarning"].(bool); warning {
-			// スクランブルされたまま録れた録画は、失敗にしないので、完了の通知に警告を添える (#1517)。
-			return withName("録画が終わりましたが、映像と音声がスクランブルされたままです")
-		}
-
-		return withName("録画が終わりました")
+		return recordingCompletedMessage(payload, name, field, withName)
+	case domain.NotificationKindRecordingStopped:
+		return withName("録画を中止しました")
 	case domain.NotificationKindRecordingFailed:
 		return withName("録画に失敗しました")
 	case domain.NotificationKindReservationConflict:
@@ -221,7 +206,7 @@ func recordMessage(kind domain.NotificationKind, payload map[string]any, escape 
 }
 
 // dramaRecordMessage は、見たドラマの記録を「「作品名」のシーズン1 第3話を Simkl に記録しました」の形にする (#1649)。
-// payload の name は番組名なので、話数やサブタイトルを除いた作品名にしてから書く (#1925 と同じ)。話は、シーズンと話の番号で書く。
+// payload の name は番組名なので、話数やサブタイトルを除いた作品名にしてから書く (#1925 と同じ)。エピソードは、シーズンと話数で書く。
 // 記録できなかったときは、理由を添える。
 func dramaRecordMessage(kind domain.NotificationKind, escape func(string) string, payload map[string]any) string {
 	destination := "Simkl"
@@ -270,7 +255,7 @@ func lineupChangedMessage(kind, channel string, payload map[string]any, escape f
 	// 局を並べたら、項目の中の「、」と見分けられるよう、項目を「／」でつなぐ。
 	separator := "、"
 	for _, item := range []struct{ key, servicesKey, label string }{
-		{"added", "addedServices", "新しい局"}, {"removed", "removedServices", "終わった局"},
+		{"added", "addedServices", "新しい放送局"}, {"removed", "removedServices", "終わった放送局"},
 	} {
 		if services := texts(payload[item.servicesKey]); len(services) > 0 {
 			counts = append(counts, item.label+": "+lineupServices(services, escape))
@@ -289,7 +274,7 @@ func lineupChangedMessage(kind, channel string, payload map[string]any, escape f
 			where = "地上波の " + channel + "ch"
 		}
 
-		return where + " で受かる局が、チューナーサーバーの登録と食い違っています" + detail + "。再スキャンすれば、新しい局を選べるようになります"
+		return where + " で受かる放送局が、チューナーサーバーの登録と食い違っています" + detail + "。再スキャンすれば、新しい放送局を選べるようになります"
 	}
 	where := "衛星"
 	if kind != "" {
@@ -362,4 +347,32 @@ func count(value any) int {
 	default:
 		return 0
 	}
+}
+
+// recordingCompletedMessage は、録画の完了の通知の文を作る。放送されなかった録画、予約した番組が差し替わった録画 (#2908)、
+// スクランブルされたまま録れた録画 (#1517) は、そのことを伝える。
+func recordingCompletedMessage(payload map[string]any, name string, field func(string) string, withName func(string) string) string {
+	if notBroadcast, _ := payload["notBroadcast"].(bool); notBroadcast {
+		text := "予約した番組は、予定の時間に放送されませんでした"
+		if name != "" {
+			text = fmt.Sprintf("「%s」は、予定の時間に放送されませんでした", name)
+		}
+		if aired := field("airedName"); aired != "" {
+			text += fmt.Sprintf("。放送されていたのは「%s」です", aired)
+		}
+
+		return text
+	}
+
+	text := "録画が終わりました"
+	if warning, _ := payload["scrambleWarning"].(bool); warning {
+		// スクランブルされたまま録れた録画は、失敗にしないので、完了の通知に警告を添える (#1517)。
+		text = "録画が終わりましたが、映像と音声がスクランブルされたままです"
+	}
+	if replaced := field("replacedProgramName"); replaced != "" {
+		// 予約した番組が別の番組に差し替わり、本来の番組は録画されなかった (#2908)。
+		text += fmt.Sprintf("。予約していた「%s」は録画されていません", replaced)
+	}
+
+	return withName(text)
 }

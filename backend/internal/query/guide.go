@@ -29,8 +29,20 @@ type GetGuideProgramParams struct {
 	EventID   int64
 }
 
+// clockSkew は、画面の時計がサーバーより進んでいるとみなす長さ。画面は、自分の時計の今の時刻からの時間帯で、放送中の番組を読む。
+const clockSkew = 5 * time.Minute
+
 // ListProgramsInRangeParams は、ListProgramsInRange の条件。
 type ListProgramsInRangeParams struct {
+	ServiceIDs []int64
+	FromAt     time.Time
+	ToAt       time.Time
+	// Now は、終わりが未定の番組が放送中かどうかを決める時刻。
+	Now time.Time
+}
+
+// ListArchivedProgramsInRangeParams は、ListArchivedProgramsInRange の条件。
+type ListArchivedProgramsInRangeParams struct {
 	ServiceIDs []int64
 	FromAt     time.Time
 	ToAt       time.Time
@@ -166,9 +178,9 @@ func (q *Queries) GetGuideProgram(ctx context.Context, arg GetGuideProgramParams
 	return domain.Program(result), nil
 }
 
-// ListProgramsInRange は、サービスの、期間に重なる番組を返す。
+// ListProgramsInRange は、サービスの、期間に重なる番組を返す。終わりが未定の番組は、次の番組が始まるまでを放送中とする。
 func (q *Queries) ListProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
-	result, err := sqlc.New(q.pool).ListProgramsInRange(ctx, sqlc.ListProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
+	result, err := sqlc.New(q.pool).ListProgramsInRange(ctx, sqlc.ListProgramsInRangeParams{ServiceIds: arg.ServiceIDs, ToAt: arg.ToAt, FromAt: arg.FromAt, UndecidedUntil: arg.Now.Add(clockSkew)})
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +208,7 @@ func (q *Queries) ListCurrentAndUpcomingPrograms(ctx context.Context, arg ListCu
 }
 
 // ListArchivedProgramsInRange は、サービスの、期間に重なる、放送が終わった番組を返す (過去の番組表、#1121)。
-func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
+func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListArchivedProgramsInRangeParams) ([]domain.Program, error) {
 	result, err := sqlc.New(q.pool).ListArchivedProgramsInRange(ctx, sqlc.ListArchivedProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
 	if err != nil {
 		return nil, err
@@ -207,6 +219,11 @@ func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgr
 	}
 
 	return out, nil
+}
+
+// HasProgramsInRange は、サービスに、期間に重なる番組が、番組表か過去の番組にあるかどうかを返す (#2933)。
+func (q *Queries) HasProgramsInRange(ctx context.Context, serviceID int64, from, to time.Time) (bool, error) {
+	return sqlc.New(q.pool).HasProgramsInRange(ctx, sqlc.HasProgramsInRangeParams{ServiceID: serviceID, FromAt: from, ToAt: to})
 }
 
 // GetOldestArchivedProgramStartAt は、最も古い、放送が終わった番組の開始時刻を返す。なければ pgx.ErrNoRows を返す。
@@ -244,29 +261,9 @@ func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgram
 	if len(arg.RequiredGrams) > 0 {
 		return q.searchProgramCandidatesByGrams(ctx, arg)
 	}
-	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.ProgramCandidate, len(result))
-	for i := range result {
-		out[i] = domain.ProgramCandidate(result[i])
-	}
-
-	return out, nil
-}
-
-// searchProgramCandidatesByGrams は、gram のインデックスで絞って、番組の検索の候補を 1 回分返す (#966)。
-// 引数の値ごとに計画を作らせる (plan_cache_mode = force_custom_plan)。プリペアドステートメントの汎用の計画では、
-// アーカイブの期間の行の数を少なく見積もり、期間のインデックスで読んで gram を 1 件ずつ比較するので、30 日分で 1 秒近くかかる
-// (開発用の環境の約 20 万件のアーカイブで、値ごとの計画の 9 ms に対し 850 ms)。SET LOCAL はトランザクションの中だけに効く。
-func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg SearchProgramCandidatesParams) ([]domain.ProgramCandidate, error) {
 	var out []domain.ProgramCandidate
-	err := pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
-			return fmt.Errorf("failed to set the plan cache mode: %w", err)
-		}
-		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+	err := q.withCustomPlans(ctx, func(sq *sqlc.Queries) error {
+		result, err := sq.SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 		if err != nil {
 			return err
 		}
@@ -284,6 +281,41 @@ func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg Search
 	return out, nil
 }
 
+// searchProgramCandidatesByGrams は、gram のインデックスで絞って、番組の検索の候補を 1 回分返す (#966)。
+func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg SearchProgramCandidatesParams) ([]domain.ProgramCandidate, error) {
+	var out []domain.ProgramCandidate
+	err := q.withCustomPlans(ctx, func(sq *sqlc.Queries) error {
+		result, err := sq.SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+		if err != nil {
+			return err
+		}
+		out = make([]domain.ProgramCandidate, len(result))
+		for i := range result {
+			out[i] = domain.ProgramCandidate(result[i])
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// withCustomPlans は、read の問い合わせの計画を、引数の値ごとに作らせる (plan_cache_mode = force_custom_plan)。
+// プリペアドステートメントの汎用の計画では、番組の検索の候補の数を少なく見積もり、1 回分を返すのに期間の番組をすべて読む (設計書 3.5)。
+// SET LOCAL はトランザクションの中だけに効く。
+func (q *Queries) withCustomPlans(ctx context.Context, read func(sq *sqlc.Queries) error) error {
+	return pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
+			return fmt.Errorf("failed to set the plan cache mode: %w", err)
+		}
+
+		return read(sqlc.New(tx))
+	})
+}
+
 // GetProgramForFileName は、録画ファイルの名前の見本に当てはめる番組を返す。なければ pgx.ErrNoRows を返す。
 func (q *Queries) GetProgramForFileName(ctx context.Context, arg GetProgramForFileNameParams) (domain.FileNameProgram, error) {
 	result, err := sqlc.New(q.pool).GetProgramForFileName(ctx, sqlc.GetProgramForFileNameParams(arg))
@@ -299,16 +331,6 @@ func (q *Queries) GetPresentVideoResolution(ctx context.Context, arg GetPresentV
 	result, err := sqlc.New(q.pool).GetPresentVideoResolution(ctx, sqlc.GetPresentVideoResolutionParams(arg))
 	if err != nil {
 		return nil, err
-	}
-
-	return result, nil
-}
-
-// ServiceExists は、サービスがあるかを返す。
-func (q *Queries) ServiceExists(ctx context.Context, id int64) (bool, error) {
-	result, err := sqlc.New(q.pool).ServiceExists(ctx, id)
-	if err != nil {
-		return false, err
 	}
 
 	return result, nil

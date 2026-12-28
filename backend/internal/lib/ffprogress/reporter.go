@@ -41,8 +41,11 @@ type Reporter struct {
 	last    Snapshot
 	block   Block
 	pending bool
-	saved   time.Time
-	logged  time.Time
+	// unfinished は、last を求めてから、まだ Finish を呼んでいないかどうか。最後のまとまりを Observe が書き戻したときも、
+	// 終わりのログを出すよう、pending とは別に持つ。
+	unfinished bool
+	saved      time.Time
+	logged     time.Time
 }
 
 // NewReporter は Reporter を返す。read は、それまでに FFmpeg に流した入力のバイト数を返す。分からなければ -1 を返す。
@@ -50,7 +53,7 @@ type Reporter struct {
 func NewReporter(cfg *Config, est Estimate, clk clock.Clock, read func() int64, save SaveFunc, logger *slog.Logger) *Reporter {
 	return &Reporter{
 		tracker: NewTracker(cfg, est), clock: clk, est: est, read: read, save: save, logger: logger,
-		mu: sync.Mutex{}, last: Snapshot{Ratio: 0, Remaining: nil}, block: emptyBlock(), pending: false,
+		mu: sync.Mutex{}, last: Snapshot{Ratio: 0, Remaining: nil}, block: emptyBlock(), pending: false, unfinished: false,
 		saved: time.Time{}, logged: time.Time{},
 	}
 }
@@ -66,6 +69,7 @@ func (r *Reporter) Observe(ctx context.Context, b *Block) {
 	r.last = r.tracker.Observe(now, b, r.read())
 	r.block = *b
 	r.pending = true
+	r.unfinished = true
 	if r.logged.IsZero() || now.Sub(r.logged) >= LogInterval {
 		r.logged = now
 		r.log(ctx, "FFmpeg progress")
@@ -75,16 +79,19 @@ func (r *Reporter) Observe(ctx context.Context, b *Block) {
 	}
 }
 
-// Finish は、まだ書き戻していない進み具合を、間を空けずに書き戻す。FFmpeg が終わったときに呼ぶ。
-// ジョブを止めた後にも呼ぶので、ctx が終わっていても書く。
+// Finish は、最後に求めた進み具合をログに出し、まだ書き戻していなければ、間を空けずに書き戻す。FFmpeg が終わったときに呼ぶ。
+// 前に呼んでからまとまりを 1 つも読んでいなければ、何もしない。ジョブを止めた後にも呼ぶので、ctx が終わっていても書く。
 func (r *Reporter) Finish(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.pending {
+	if !r.unfinished {
 		return
 	}
+	r.unfinished = false
 	r.log(ctx, "FFmpeg progress at the end")
-	r.flush(ctx, r.clock.Now())
+	if r.pending {
+		r.flush(ctx, r.clock.Now())
+	}
 }
 
 func (r *Reporter) flush(ctx context.Context, now time.Time) {

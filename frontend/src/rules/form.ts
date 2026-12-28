@@ -14,7 +14,7 @@ type Settings = {
   startMarginSeconds: number | null;
   endMarginSeconds: number | null;
   priority: number | null;
-  // joinSegments は、分かれた録画のファイルを1つにつなぐかどうか。null なら全体の既定値に従う。
+  // joinSegments は、分かれた録画ファイルを1つにつなぐかどうか。null なら全体の既定値に従う。
   joinSegments: boolean | null;
   // detectCm は、録画が終わったら CM の区間を見分けるかどうか (#1209)。null なら全体の設定に従う。
   detectCm: boolean | null;
@@ -39,9 +39,9 @@ export type RuleForm = ConditionsForm & {
   avoidDuplicates: boolean;
   duplicateWindowDays: number | null;
   followEventRelay: boolean;
-  // bundleSameEpisodes は、局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (#1498)。
+  // bundleSameEpisodes は、局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (#1498)。
   bundleSameEpisodes: boolean;
-  // skipEarlierEpisodes は、追っているシリーズの前の回を予約しないかどうか (#1499)。
+  // skipEarlierEpisodes は、追っているシリーズの前のエピソードを予約しないかどうか (#1499)。
   skipEarlierEpisodes: boolean;
   settings: Settings;
   validFrom: string | null;

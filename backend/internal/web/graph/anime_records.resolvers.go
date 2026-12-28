@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/dramalibrary"
@@ -102,12 +103,15 @@ func (r *mutationResolver) UpdateAnimeRecordSettings(ctx context.Context, input 
 }
 
 // ReportAnimePlayback is the resolver for the reportAnimePlayback field.
-func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error) {
+func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
 		return false, err
 	}
-	target, err := toPlaybackTarget(serviceID, recordingID)
+	target, err := r.playbackTarget(ctx, serviceID, recordingID, libraryFileID)
+	if errors.Is(err, errNotRecordable) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -115,7 +119,7 @@ func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *s
 	if err != nil {
 		return false, err
 	}
-	// 同じ区間から、見たドラマの話も決める (#1652、設計書 3.9)。アニメとドラマのどちらかが対象なら、プレイヤーは送り続ける。
+	// 同じ区間から、見たドラマのエピソードも決める (#1652、設計書 3.9)。アニメとドラマのどちらかが対象なら、プレイヤーは送り続ける。
 	// この端末で記録しないと決めたほう (#1283、#1649) は、記録しない。
 	dramaTracked := false
 	if drama {
@@ -137,6 +141,11 @@ func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *s
 // RecordAnimeEpisodes is the resolver for the recordAnimeEpisodes field.
 func (r *mutationResolver) RecordAnimeEpisodes(ctx context.Context, input model.RecordAnimeEpisodesInput) (bool, error) {
 	return r.recordAnimeEpisodes(ctx, &input)
+}
+
+// RecordAnimeEpisodesNow is the resolver for the recordAnimeEpisodesNow field.
+func (r *mutationResolver) RecordAnimeEpisodesNow(ctx context.Context, input model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error) {
+	return r.recordAnimeEpisodesNow(ctx, &input)
 }
 
 // AnimeRecordApps is the resolver for the animeRecordApps field.

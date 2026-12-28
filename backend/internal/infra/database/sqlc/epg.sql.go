@@ -21,7 +21,7 @@ WITH moved AS (
     ORDER BY p.end_at
     LIMIT $3::integer
   )
-  RETURNING service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description, name_normalized, description_normalized, extended_normalized, extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, series, episode_number, search_grams, created_at, updated_at
+  RETURNING service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description, name_normalized, description_normalized, extended_normalized, extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, series, episode_number, search_grams, vanished_at, created_at, updated_at
 )
 INSERT INTO program_archives (
   service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free,
@@ -70,6 +70,51 @@ func (q *Queries) ArchivePrograms(ctx context.Context, arg ArchiveProgramsParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteNotBroadcastPrograms = `-- name: DeleteNotBroadcastPrograms :many
+DELETE FROM programs p
+USING (SELECT unnest($1::bigint[]) AS service_id, unnest($2::bigint[]) AS event_id) v
+WHERE p.service_id = v.service_id AND p.event_id = v.event_id AND p.start_at <= $3
+  AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.service_id = p.service_id AND r.event_id = p.event_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM recordings rec
+    WHERE rec.service_id = p.service_id AND (rec.event_id = p.event_id OR rec.aired_event_id = p.event_id)
+  )
+RETURNING p.service_id, p.event_id
+`
+
+type DeleteNotBroadcastProgramsParams struct {
+	ServiceIds []int64
+	EventIds   []int64
+	Now        time.Time
+}
+
+type DeleteNotBroadcastProgramsRow struct {
+	ServiceID int64
+	EventID   int64
+}
+
+// 放送が始まった後に上流から消え、放送されなかったとみなした番組を消し、消した番組を返す (設計書 3.3、#2910)。
+// 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーへの追従は番組の行を読むので、EndVanishedPrograms で終わらせる。
+func (q *Queries) DeleteNotBroadcastPrograms(ctx context.Context, arg DeleteNotBroadcastProgramsParams) ([]DeleteNotBroadcastProgramsRow, error) {
+	rows, err := q.db.Query(ctx, deleteNotBroadcastPrograms, arg.ServiceIds, arg.EventIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteNotBroadcastProgramsRow{}
+	for rows.Next() {
+		var i DeleteNotBroadcastProgramsRow
+		if err := rows.Scan(&i.ServiceID, &i.EventID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ensureChannelType = `-- name: EnsureChannelType :exec
@@ -204,7 +249,7 @@ func (q *Queries) ListProgramArchivesWithoutSearchGrams(ctx context.Context, bat
 
 const listPrograms = `-- name: ListPrograms :many
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 ORDER BY service_id, event_id
 `
@@ -226,8 +271,10 @@ type ListProgramsRow struct {
 	VideoResolution *string
 	SeriesEpisode   *int32
 	SeriesRepeat    pgtype.Bool
+	Vanished        bool
 }
 
+// vanished は、放送中に上流から消え、消えた時刻 (vanished_at) を残した番組かどうか (設計書 3.3)。
 func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listPrograms)
 	if err != nil {
@@ -254,6 +301,7 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			&i.VideoResolution,
 			&i.SeriesEpisode,
 			&i.SeriesRepeat,
+			&i.Vanished,
 		); err != nil {
 			return nil, err
 		}
@@ -267,7 +315,7 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 
 const listProgramsOfService = `-- name: ListProgramsOfService :many
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 WHERE service_id = $1
 ORDER BY event_id
@@ -290,8 +338,10 @@ type ListProgramsOfServiceRow struct {
 	VideoResolution *string
 	SeriesEpisode   *int32
 	SeriesRepeat    pgtype.Bool
+	Vanished        bool
 }
 
+// ListPrograms と同じカラムを返す。
 func (q *Queries) ListProgramsOfService(ctx context.Context, serviceID int64) ([]ListProgramsOfServiceRow, error) {
 	rows, err := q.db.Query(ctx, listProgramsOfService, serviceID)
 	if err != nil {
@@ -318,6 +368,7 @@ func (q *Queries) ListProgramsOfService(ctx context.Context, serviceID int64) ([
 			&i.VideoResolution,
 			&i.SeriesEpisode,
 			&i.SeriesRepeat,
+			&i.Vanished,
 		); err != nil {
 			return nil, err
 		}
@@ -433,7 +484,7 @@ type ListServiceProgramNamesLikeParams struct {
 }
 
 // サービスの番組表の番組のうち、正規化した番組名が pattern (LIKE のパターン) に当たるものの、正規化した番組名 (#2041)。
-// 番組からルールを作るとき、同じ作品のほかの回を探して、回ごとに変わるサブタイトルをキーワードから除くのに使う。event_id の番組は除く。
+// 番組からルールを作るとき、同じ作品のほかのエピソードを探して、エピソードごとに変わるサブタイトルをキーワードから除くのに使う。event_id の番組は除く。
 func (q *Queries) ListServiceProgramNamesLike(ctx context.Context, arg ListServiceProgramNamesLikeParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listServiceProgramNamesLike, arg.ServiceID, arg.EventID, arg.Pattern)
 	if err != nil {

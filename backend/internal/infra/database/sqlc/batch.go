@@ -71,40 +71,45 @@ func (b *DeleteProgramsBatchResults) Close() error {
 	return b.br.Close()
 }
 
-const endUndecidedPrograms = `-- name: EndUndecidedPrograms :batchexec
-UPDATE programs SET end_at = $1, end_undecided = false, updated_at = $1
-WHERE service_id = $2 AND event_id = $3 AND end_undecided AND start_at <= $1
+const endVanishedPrograms = `-- name: EndVanishedPrograms :batchexec
+UPDATE programs SET end_at = $1, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE $2 END, updated_at = $2
+WHERE service_id = $3 AND event_id = $4 AND start_at <= $2 AND (end_undecided OR end_at > $2)
 `
 
-type EndUndecidedProgramsBatchResults struct {
+type EndVanishedProgramsBatchResults struct {
 	br     pgx.BatchResults
 	tot    int
 	closed bool
 }
 
-type EndUndecidedProgramsParams struct {
+type EndVanishedProgramsParams struct {
+	EndAt     time.Time
 	Now       time.Time
 	ServiceID int64
 	EventID   int64
 }
 
-// 放送の始まった、終了時刻が未定の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (#2607、設計書 3.3)。
-// 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14)。
-func (q *Queries) EndUndecidedPrograms(ctx context.Context, arg []EndUndecidedProgramsParams) *EndUndecidedProgramsBatchResults {
+// 放送中の番組を上流が消したら、終わったものとする (設計書 3.3)。
+// 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。その番組の終わり (@end_at) は、上流の番組から推し量る (#2910)。
+// 終了時刻の決まった番組は、局が番組表を組み直したとき (別の番組への差し替えや、別の時刻への移動) に消す。その番組は消えたと分かった時刻 (@now、@end_at と同じ) に終わらせ、
+// 消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
+// 放送が終わった番組は、アーカイブへ移すまでそのまま残す。
+func (q *Queries) EndVanishedPrograms(ctx context.Context, arg []EndVanishedProgramsParams) *EndVanishedProgramsBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {
 		vals := []interface{}{
+			a.EndAt,
 			a.Now,
 			a.ServiceID,
 			a.EventID,
 		}
-		batch.Queue(endUndecidedPrograms, vals...)
+		batch.Queue(endVanishedPrograms, vals...)
 	}
 	br := q.db.SendBatch(ctx, batch)
-	return &EndUndecidedProgramsBatchResults{br, len(arg), false}
+	return &EndVanishedProgramsBatchResults{br, len(arg), false}
 }
 
-func (b *EndUndecidedProgramsBatchResults) Exec(f func(int, error)) {
+func (b *EndVanishedProgramsBatchResults) Exec(f func(int, error)) {
 	defer b.br.Close()
 	for t := 0; t < b.tot; t++ {
 		if b.closed {
@@ -120,7 +125,62 @@ func (b *EndUndecidedProgramsBatchResults) Exec(f func(int, error)) {
 	}
 }
 
-func (b *EndUndecidedProgramsBatchResults) Close() error {
+func (b *EndVanishedProgramsBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
+const markVanishedPrograms = `-- name: MarkVanishedPrograms :batchexec
+UPDATE programs SET vanished_at = $1::timestamptz, updated_at = $1::timestamptz
+WHERE service_id = $2 AND event_id = $3 AND vanished_at IS NULL AND NOT end_undecided AND end_at <= $1::timestamptz
+`
+
+type MarkVanishedProgramsBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type MarkVanishedProgramsParams struct {
+	Now       time.Time
+	ServiceID int64
+	EventID   int64
+}
+
+// 放送されなかったとみなしたが、予約か録画があって消さなかった、放送の終わった番組に、消えた時刻 (vanished_at) を残す (設計書 3.3、#2910)。
+// 終わりは変えない。消えた時刻と終わりが違うので、予約の追従と録画は、今までどおり番組表にある番組として読む。
+// 照合は、消えた時刻を残した番組を、後に始まる番組が放送されたかの判断に使わない。
+func (q *Queries) MarkVanishedPrograms(ctx context.Context, arg []MarkVanishedProgramsParams) *MarkVanishedProgramsBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.Now,
+			a.ServiceID,
+			a.EventID,
+		}
+		batch.Queue(markVanishedPrograms, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &MarkVanishedProgramsBatchResults{br, len(arg), false}
+}
+
+func (b *MarkVanishedProgramsBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *MarkVanishedProgramsBatchResults) Close() error {
 	b.closed = true
 	return b.br.Close()
 }
@@ -627,6 +687,8 @@ ON CONFLICT (service_id, event_id) DO UPDATE SET
   episode_number = excluded.episode_number,
   -- 番組名、概要、詳細が変わらない番組は、gram を NULL で送り、今の gram を残す (#966)。同じ配列を書き直すと、GIN のインデックスも書き直すからである。
   search_grams = COALESCE(excluded.search_grams, programs.search_grams),
+  -- 上流から消えた番組が戻ったら、消えた時刻を消す。
+  vanished_at = NULL,
   updated_at = excluded.updated_at
 `
 

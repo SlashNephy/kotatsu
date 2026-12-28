@@ -1,7 +1,10 @@
 package graph_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -9,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -17,7 +21,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/googledrive"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/googletest"
@@ -156,8 +159,6 @@ func newLibraryFixture(t *testing.T) (*fixture, *libraryParts) {
 	images := new(fakeImages)
 
 	f := newFixture(t, &graph.Options{Libraries: libraries, LibrarySource: filelib.NewSource(libraries, indexer), LibraryJobs: images})
-	// 字幕の自動生成の状態は、River のジョブのテーブルから読む。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 
 	return f, &libraryParts{dir: libraryDir, images: images, indexer: indexer, dataDir: dataDir}
 }
@@ -174,7 +175,7 @@ func TestLibraries(t *testing.T) {
 			Kind string `json:"kind"`
 		} `json:"libraries"`
 	}
-	require.Empty(t, viewer.query(t, librariesQuery, map[string]any{}, &libraries), "視聴者も使える")
+	require.Empty(t, viewer.query(t, librariesQuery, map[string]any{}, &libraries), "視聴者ロールのユーザーも使える")
 	require.Len(t, libraries.Libraries, 2)
 	assert.Equal(t, poolMain, libraries.Libraries[0].Name)
 	assert.Equal(t, "POOL", libraries.Libraries[0].Kind)
@@ -357,7 +358,7 @@ func TestLibraryFile(t *testing.T) {
 	assert.InDelta(t, 1.5, made.LibraryFile.CMSections[0].StartSeconds, 1e-9)
 	assert.InDelta(t, 16.5, made.LibraryFile.CMSections[0].EndSeconds, 1e-9)
 
-	// 字幕の自動生成は、頼まれたときだけ。視聴者は頼めない。
+	// 字幕の自動生成は、頼まれたときだけ。視聴者ロールのユーザーは頼めない。
 	assert.Empty(t, made.LibraryFile.AutoCaptions)
 	assert.Equal(t, "NOT_GENERATED", made.LibraryFile.AutoCaptionsStatus.State)
 	assert.Equal(t, []string{codeForbidden},
@@ -576,4 +577,180 @@ func TestContinueWatchingLibraryFiles(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "Recording", got[0].Typename)
 	assert.Equal(t, []string{codeBadUserInput}, f.query(t, clearLibrary, map[string]any{varFileID: "../etc"}, nil))
+}
+
+// TestLibraryFileGuideAvailable は、放送当時の番組表を出せるかを、Kotatsu のサービスと、録った範囲に重なる番組の有無で決めることを確認する (#2933)。
+func TestLibraryFileGuideAvailable(t *testing.T) {
+	t.Parallel()
+
+	// serviceID は、テストの TS のサービス (ネットワーク 0x7FE0、サービス ID 0x0400) の Kotatsu のサービスの ID。
+	const serviceID = 0x7FE0*100_000 + 0x0400
+	const guideQuery = `query($library: String!, $path: String!) { libraryFile(library: $library, path: $path) {
+		index { complete } broadcast { recordedFrom recordedUntil service { name } guideAvailable } } }`
+	type result struct {
+		LibraryFile struct {
+			Index     struct{ Complete bool } `json:"index"`
+			Broadcast *struct {
+				RecordedFrom   *time.Time             `json:"recordedFrom"`
+				RecordedUntil  *time.Time             `json:"recordedUntil"`
+				Service        *struct{ Name string } `json:"service"`
+				GuideAvailable bool                   `json:"guideAvailable"`
+			} `json:"broadcast"`
+		} `json:"libraryFile"`
+	}
+
+	tests := []struct {
+		name string
+		// service は、Kotatsu にテストの TS のサービスを置くかどうか。
+		service bool
+		// program は、録った範囲に重なる番組を置くかどうか。archived なら、過去の番組 (program_archives) に置く。
+		program  bool
+		archived bool
+		// offset は、置く番組の始まりを、録った範囲の始まりからずらす時間。
+		offset time.Duration
+		// collapsed は、録り終わりを録り始めと同じにするかどうか。短いファイルでは、TOT を 1 度しか読めずにこうなる。
+		collapsed bool
+		want      bool
+	}{
+		{name: "service not received", service: false, want: false},
+		{name: "no programs", service: true, want: false},
+		{name: "program in the guide", service: true, program: true, want: true},
+		{name: "program in the archive", service: true, program: true, archived: true, want: true},
+		{name: "single TOT at the start of a program", service: true, program: true, collapsed: true, want: true},
+		{name: "program outside the recorded range", service: true, program: true, archived: true, offset: 24 * time.Hour, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, parts := newLibraryFixture(t)
+			variables := map[string]any{varLibrary: animeLibrary, varPath: episodePath}
+			var got result
+			require.Eventually(t, func() bool {
+				require.Empty(t, f.query(t, guideQuery, variables, &got))
+
+				return got.LibraryFile.Index.Complete
+			}, 10*time.Second, 20*time.Millisecond)
+			require.NotNil(t, got.LibraryFile.Broadcast)
+			from, until := got.LibraryFile.Broadcast.RecordedFrom, got.LibraryFile.Broadcast.RecordedUntil
+			require.NotNil(t, from)
+			require.NotNil(t, until)
+			if tt.collapsed {
+				collapseRecordedRange(t, parts.dataDir)
+				until = from
+			}
+
+			if tt.service {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO channel_types (type, display_name, sort_order, enabled)
+					VALUES ('GR', '地上波', 0, true) ON CONFLICT DO NOTHING`)
+				require.NoError(t, err)
+				_, err = f.pool.Exec(t.Context(), `INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel,
+					created_at, updated_at) VALUES ($1, $2, $3, 'こたつテスト1', 'こたつテスト1', 1, 'GR', '27', now(), now())`, serviceID, 0x7FE0, 0x0400)
+				require.NoError(t, err)
+			}
+			if tt.program {
+				start := from.Add(tt.offset)
+				// 過去の番組は、アーカイブへ移した日時 (archived_at) も持つ。programs にはないカラムなので、programs に入れてから移す。
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO programs (service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free,
+					name, description, name_normalized, description_normalized, extended, genres, related_items, created_at, updated_at)
+					VALUES ($1, 1, 0, $2, $3, false, true, 'テスト番組', '', 'テスト番組', '', '{}', '[]', '[]', now(), now())`,
+					serviceID, start, start.Add(until.Sub(*from)+time.Minute))
+				require.NoError(t, err)
+				if tt.archived {
+					_, err = f.pool.Exec(t.Context(), `WITH moved AS (DELETE FROM programs WHERE service_id = $1 RETURNING *)
+						INSERT INTO program_archives SELECT (jsonb_populate_record(NULL::program_archives,
+						  to_jsonb(moved) || jsonb_build_object('archived_at', now()))).* FROM moved`, serviceID)
+					require.NoError(t, err)
+				}
+			}
+
+			require.Empty(t, f.query(t, guideQuery, variables, &got))
+			assert.Equal(t, tt.service, got.LibraryFile.Broadcast.Service != nil)
+			assert.Equal(t, tt.want, got.LibraryFile.Broadcast.GuideAvailable)
+		})
+	}
+}
+
+// collapseRecordedRange は、データディレクトリ dataDir のインデックスの記録 (source.json) の録り終わりを、録り始めと同じにする。
+func collapseRecordedRange(t *testing.T, dataDir string) {
+	t.Helper()
+
+	root, err := os.OpenRoot(dataDir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	found := 0
+	require.NoError(t, fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.Name() != "source.json" {
+			return err
+		}
+		data, err := root.ReadFile(path)
+		require.NoError(t, err)
+		// 大きさと更新日時を float64 にして丸めると、別のファイルの記録とみなされるので、数のまま読む。
+		var record map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		require.NoError(t, decoder.Decode(&record))
+		broadcast, ok := record["broadcast"].(map[string]any)
+		require.True(t, ok)
+		broadcast["recordedUntil"] = broadcast["recordedFrom"]
+		data, err = json.Marshal(record)
+		require.NoError(t, err)
+		found++
+
+		return root.WriteFile(path, data, 0o600)
+	}))
+	require.Equal(t, 1, found)
+}
+
+// TestLibraryFileCapture は、ライブラリのファイルで撮ったキャプチャが、撮ったファイルが今も同じときだけ current を返すことを確認する (#2931)。
+func TestLibraryFileCapture(t *testing.T) {
+	t.Parallel()
+
+	f, parts := newLibraryFixture(t)
+	info, err := os.Stat(filepath.Join(parts.dir, filepath.FromSlash(episodePath)))
+	require.NoError(t, err)
+	ref := filelib.Ref{Library: animeLibrary, Path: episodePath}
+	fileID := filelib.FileID(ref, info.Size(), info.ModTime())
+	captureOf := func(id, library, path, file string) {
+		t.Helper()
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO captures (id, user_id, position_ms, service_name, service_name_normalized,
+			program_name_normalized, broadcast_at, taken_at, size, created_at, library_name, library_path, library_file_id)
+			VALUES ($1, $2, 90000, 'こたつテスト1', 'こたつテスト1', '', $6, $6, 1, $6, $3, $4, $5)`, id, f.userID, library, path, file, time.Now())
+		require.NoError(t, err)
+	}
+	captureOf("0192f000-0000-7000-8000-000000000001", animeLibrary, episodePath, fileID)
+	captureOf("0192f000-0000-7000-8000-000000000002", animeLibrary, episodePath, "changed-file")
+	captureOf("0192f000-0000-7000-8000-000000000003", animeLibrary, "show/missing.ts", fileID)
+
+	const query = `{ captures(first: 10) { edges { node { id position libraryFile { library path current } } } } }`
+	var got struct {
+		Captures struct {
+			Edges []struct {
+				Node struct {
+					ID          string   `json:"id"`
+					Position    *float64 `json:"position"`
+					LibraryFile *struct {
+						Library string `json:"library"`
+						Path    string `json:"path"`
+						Current bool   `json:"current"`
+					} `json:"libraryFile"`
+				} `json:"node"`
+			} `json:"edges"`
+		} `json:"captures"`
+	}
+	require.Empty(t, f.query(t, query, nil, &got))
+	current := map[string]bool{}
+	for _, edge := range got.Captures.Edges {
+		require.NotNil(t, edge.Node.LibraryFile)
+		require.NotNil(t, edge.Node.Position)
+		assert.InDelta(t, 90, *edge.Node.Position, 1e-9)
+		assert.Equal(t, animeLibrary, edge.Node.LibraryFile.Library)
+		current[edge.Node.ID] = edge.Node.LibraryFile.Current
+	}
+	assert.Equal(t, map[string]bool{
+		graph.CaptureID(uuid.MustParse("0192f000-0000-7000-8000-000000000001")): true,
+		// 撮った後にファイルを書き換えたか、消したものは、撮った場面へは移れない。
+		graph.CaptureID(uuid.MustParse("0192f000-0000-7000-8000-000000000002")): false,
+		graph.CaptureID(uuid.MustParse("0192f000-0000-7000-8000-000000000003")): false,
+	}, current)
 }

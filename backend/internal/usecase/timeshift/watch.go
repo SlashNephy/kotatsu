@@ -56,7 +56,7 @@ type WatchParser func(id string) (int64, bool)
 // Watches は、tenban で、ログインしたユーザーのライブ視聴が続いているサービスを記録する (設計書 5.7、#1408)。
 // 記録するのはサービスと期限だけで、誰が見ているかは持たない。視聴している間だけ録る設定が切れていれば、何も書かない。
 // 配信を今流しているサービスも記録し、流し終えたら消す (#2664)。視聴が続いているとみなす時間 (WatchLease) は、配信が終わっても残るので、
-// 割り振りの優先度を視聴と同じにするのは、配信を流している間だけにする。
+// 担当の優先度を視聴と同じにするのは、配信を流している間だけにする。
 type Watches struct {
 	pool    *pgxpool.Pool
 	clock   clock.Clock
@@ -174,7 +174,7 @@ func (w *Watches) leave(ctx context.Context, serviceID int64, linger time.Durati
 }
 
 // release は、サービスの配信を流し終えたとみなし、配信を流している記録を消して、neko に通知する。
-// neko は、ほかの tenban も流していなければ、割り振りの優先度を下げる。視聴が続いているとみなす期限 (WatchLease) は変えないので、録るのは続く。
+// neko は、ほかの tenban も流していなければ、担当の優先度を下げる。視聴が続いているとみなす期限 (WatchLease) は変えないので、録るのは続く。
 // 待つ間に配信がまた始まっていたら (seq が進んでいたら)、何もしない。
 func (w *Watches) release(ctx context.Context, serviceID int64, seq uint64) {
 	w.mu.Lock()

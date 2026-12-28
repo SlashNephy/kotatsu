@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<63e066969736e49b3904f92fccb38502>>
+ * @generated SignedSource<<61f33b027491ee5f6fb10abfc58bdd3d>>
+ * @relayHash 8a8754eb7621d0f2676de5309c27420c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID a6a6694e29fc232521d72759b451fddcd0ad56831244e40dbdc09324d07a1da7
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -254,12 +257,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "8a8754eb7621d0f2676de5309c27420c",
-    "id": null,
+    "id": "a6a6694e29fc232521d72759b451fddcd0ad56831244e40dbdc09324d07a1da7",
     "metadata": {},
     "name": "ProgramDetailReserveMutation",
     "operationKind": "mutation",
-    "text": "mutation ProgramDetailReserveMutation(\n  $program: ID!\n) {\n  createProgramReservation(input: {program: $program}) {\n    id\n    enabled\n    kind\n    assignment {\n      state\n      plannedStartAt\n      plannedEndAt\n      ...ReservationPeers_assignment\n    }\n    rules {\n      id\n      name\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

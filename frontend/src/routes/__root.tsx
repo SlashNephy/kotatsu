@@ -36,8 +36,11 @@ import { ConnectionStatus } from '../relay/ConnectionStatus';
 import type { RootNavQuery } from './__generated__/RootNavQuery.graphql';
 import type { RootViewerQuery } from './__generated__/RootViewerQuery.graphql';
 import classes from './__root.module.css';
-import { LineupBanner } from '../notifications/LineupBanner';
+import { LineupBanner, RememberedLineupAlert } from '../notifications/LineupBanner';
 import { WatchHost, WatchHostProvider } from '../yunomi/WatchHost';
+import { UnknownDRCSReporter } from '../yunomi/UnknownDRCSReporter';
+import { OfflineResumer } from '../offline/OfflineResumer';
+import { SeasonalOverlay } from '../seasons/SeasonalOverlay';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -95,7 +98,7 @@ function RootLayout() {
     select: (matches) => matches.some((match) => match.staticData.settingsNav),
   });
   useThemeColor();
-  // ヘッダーのロゴは、この端末で選んだアイコンにする (#1665)。
+  // ヘッダーのロゴは、外観の設定で選んだアイコンにする (#1665)。
   const [appIcon] = useAppIcon();
   // アプリのアイコンと名前は、押すとホームを開く。アイコンは飾りなので、読み上げない。
   const brand = (
@@ -189,6 +192,8 @@ function RootLayout() {
                 </Group>
                 <Group gap="md" wrap="nowrap" className={classes.headerEnd}>
                   <DataChangesSubscriber />
+                  {/* 視聴の画面に出た、置き換えられなかった外字を、管理者が登録できるようサーバーへ送る (#2926)。 */}
+                  <UnknownDRCSReporter />
                   {/* 端末をまたいで同期する設定を、サーバーと揃える (#1862)。読めなくても、ヘッダーは出す。 */}
                   <ErrorBoundary fallback={() => null}>
                     <Suspense fallback={null}>
@@ -216,6 +221,11 @@ function RootLayout() {
               </Stack>
             </SignedIn>
           </AppShell.Navbar>
+          {/* 閉じる前に始めた端末への保存を、続きから保存するか、進み具合を出す (#2837)。オフラインで開くと、自分のユーザーを
+              読めずログインしていない扱いになるので、ログインの内側に置かない。 */}
+          <OfflineResumer />
+          {/* 季節に合わせた飾り (冬の雪) を、画面の全体に重ねる。 */}
+          <SeasonalOverlay />
           <AppShell.Main id="main" tabIndex={-1} className={classes.shellMain}>
             <div
               className={classes.content}
@@ -224,7 +234,7 @@ function RootLayout() {
               data-narrow={(narrow && !settingsNav) || undefined}
             >
               {/* 衛星の局のラインナップの変化を、管理者に通知する (#1519)。読めなくても、本文は出す。 */}
-              <SignedIn fallback={null}>
+              <SignedIn fallback={null} loading={<RememberedLineupAlert />}>
                 <LineupBanner />
               </SignedIn>
               {settingsNav ? (
@@ -248,12 +258,21 @@ function RootLayout() {
 // 読み込みの間は、ヘッダーが空にならないよう、fallback を出す。
 // 読み込みに一度失敗しても、画面を移ると読み直す。読めている間は、画面を移っても作り直さない。
 // 作り直すと、ヘッダーが描き直されてちらつき、データの変更の購読もつなぎ直すため。
-function SignedIn({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
+// 読み込みの間だけ別の表示にするときは、loading を渡す。
+function SignedIn({
+  children,
+  fallback,
+  loading = fallback,
+}: {
+  children: ReactNode;
+  fallback: ReactNode;
+  loading?: ReactNode;
+}) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   return (
     <ErrorBoundary resetKey={pathname} fallback={() => fallback}>
-      <Suspense fallback={fallback}>
+      <Suspense fallback={loading}>
         <ViewerGate>{children}</ViewerGate>
       </Suspense>
     </ErrorBoundary>

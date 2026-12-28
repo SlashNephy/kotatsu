@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<dcb23f1ead574639d9b0d4f9887a4eaa>>
+ * @generated SignedSource<<8ffbfdfa41185fdc9cb11a53b821c02c>>
+ * @relayHash 6b693e797c00001f148e4c61e8d56b22
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e61f06a5533da4af582aae137c2d6adca2c89e933e1b4439e5353d20051adb9f
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PlaybackIntervalInput = {
@@ -16,6 +19,7 @@ export type usePlaybackReporterMutation$variables = {
   anime: boolean;
   drama: boolean;
   intervals: ReadonlyArray<PlaybackIntervalInput>;
+  libraryFileId?: string | null | undefined;
   recordingId?: string | null | undefined;
   serviceId?: string | null | undefined;
 };
@@ -46,14 +50,19 @@ v2 = {
 v3 = {
   "defaultValue": null,
   "kind": "LocalArgument",
-  "name": "recordingId"
+  "name": "libraryFileId"
 },
 v4 = {
   "defaultValue": null,
   "kind": "LocalArgument",
+  "name": "recordingId"
+},
+v5 = {
+  "defaultValue": null,
+  "kind": "LocalArgument",
   "name": "serviceId"
 },
-v5 = [
+v6 = [
   {
     "alias": null,
     "args": [
@@ -71,6 +80,11 @@ v5 = [
         "kind": "Variable",
         "name": "intervals",
         "variableName": "intervals"
+      },
+      {
+        "kind": "Variable",
+        "name": "libraryFileId",
+        "variableName": "libraryFileId"
       },
       {
         "kind": "Variable",
@@ -95,18 +109,20 @@ return {
       (v1/*:: as any*/),
       (v2/*:: as any*/),
       (v3/*:: as any*/),
-      (v4/*:: as any*/)
+      (v4/*:: as any*/),
+      (v5/*:: as any*/)
     ],
     "kind": "Fragment",
     "metadata": null,
     "name": "usePlaybackReporterMutation",
-    "selections": (v5/*:: as any*/),
+    "selections": (v6/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
     "argumentDefinitions": [
+      (v5/*:: as any*/),
       (v4/*:: as any*/),
       (v3/*:: as any*/),
       (v2/*:: as any*/),
@@ -115,19 +131,18 @@ return {
     ],
     "kind": "Operation",
     "name": "usePlaybackReporterMutation",
-    "selections": (v5/*:: as any*/)
+    "selections": (v6/*:: as any*/)
   },
   "params": {
-    "cacheID": "8e36192f44b6c746582b3df7e78b01ec",
-    "id": null,
+    "id": "e61f06a5533da4af582aae137c2d6adca2c89e933e1b4439e5353d20051adb9f",
     "metadata": {},
     "name": "usePlaybackReporterMutation",
     "operationKind": "mutation",
-    "text": "mutation usePlaybackReporterMutation(\n  $serviceId: ID\n  $recordingId: ID\n  $intervals: [PlaybackIntervalInput!]!\n  $anime: Boolean!\n  $drama: Boolean!\n) {\n  reportAnimePlayback(serviceId: $serviceId, recordingId: $recordingId, intervals: $intervals, anime: $anime, drama: $drama)\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "9a655e5b0ca6569ce03101da3d5c57f3";
+(node as any).hash = "b584d899bf17d640d92c742950282235";
 
 export default node;

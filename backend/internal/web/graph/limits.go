@@ -7,8 +7,6 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
-
-	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 )
 
 // complexityLimitExceeded は、複雑度が上限を超えたときのエラーコード。gqlgen の複雑度の確認が返すコードとそろえる。
@@ -20,8 +18,7 @@ const complexityLimitExceeded = "COMPLEXITY_LIMIT_EXCEEDED"
 // gqlgen の複雑度の確認は、フラグメントを展開するたびに内容をたどり直すので、展開した後の大きさに比例する時間がかかる。
 // 各フラグメントが次のフラグメントを 2 回ずつ展開すると、その大きさはフラグメントの数に対して指数的に増える (#2367)。
 // そこで、gqlgen の確認より前に、フラグメントごとの結果を使い回して数え、文書の大きさに比例する時間で済ませる。
-// 複雑度は、スキーマの公開 (__schema) の下を除き、フィールドごとに 1 以上と数えるので、フィールドの数が上限を超えるクエリは、複雑度も上限を超える。
-// ここでは __schema の下のフィールドも数えるが、スキーマの公開のクエリは 200 ほどのフィールドで、上限に届かない。
+// 複雑度は、フィールドごとに 1 以上と数えるので、フィールドの数が上限を超えるクエリは、複雑度も上限を超える。
 type queryLimits struct {
 	maxDepth      int
 	maxComplexity int
@@ -128,22 +125,4 @@ func saturatingAdd(a, b int) int {
 	}
 
 	return a + b
-}
-
-// introspectionForViewer は、スキーマの公開 (introspection) を、ログイン済みのユーザーにだけ許す (設計書 9.1)。
-type introspectionForViewer struct{}
-
-var (
-	_ graphql.HandlerExtension        = new(introspectionForViewer)
-	_ graphql.OperationContextMutator = new(introspectionForViewer)
-)
-
-func (introspectionForViewer) ExtensionName() string { return "IntrospectionForViewer" }
-
-func (introspectionForViewer) Validate(graphql.ExecutableSchema) error { return nil }
-
-func (introspectionForViewer) MutateOperationContext(ctx context.Context, rc *graphql.OperationContext) *gqlerror.Error {
-	rc.DisableIntrospection = auth.PrincipalFrom(ctx) == nil
-
-	return nil
 }

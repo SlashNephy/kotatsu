@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   chooseRoute,
   decoded,
-  forked,
   dataBroadcastEndpoint,
   dataBroadcastSource,
   hlsURL,
@@ -80,7 +79,7 @@ describe('qualities', () => {
       name: 'BS4K の映像をそのまま再生できる PC',
       capabilities: uhdPC,
       format: 'UHD' as const,
-      want: ['1080p', '720p', '360p', '720p-hevc', 'source'],
+      want: ['remuxed', '1080p', '720p', '360p', '720p-hevc', 'source'],
     },
     {
       name: 'BS4K の映像をそのまま再生できない PC',
@@ -149,15 +148,39 @@ describe('chooseRoute', () => {
 
   test.each([
     {
-      name: 'BS4K の映像をそのまま再生できる端末では、映像を変換しない画質を選ぶ',
+      name: 'BS4K の映像をそのまま再生できる端末では、ブラウザの中での詰め替えを選ぶ',
       capabilities: uhdPC,
       transcoding: withKyusu,
       requested: undefined,
       format: 'UHD' as const,
+      want: { kind: 'remux' },
+    },
+    {
+      name: 'BS4K の映像をそのまま再生できる端末では、kyusu がなくても、ブラウザの中での詰め替えを選ぶ',
+      capabilities: uhdPC,
+      transcoding: withoutKyusu,
+      requested: undefined,
+      format: 'UHD' as const,
+      want: { kind: 'remux' },
+    },
+    {
+      name: 'BS4K の番組で、kyusu の映像を変換しない画質を手で選べる',
+      capabilities: uhdPC,
+      transcoding: withKyusu,
+      requested: 'source',
+      format: 'UHD' as const,
       want: { kind: 'kyusu', preset: 'source' },
     },
     {
-      name: 'BS4K の映像をそのまま再生できない PC では、1080p に変換する',
+      name: 'BS4K の番組で保存した詰め替えは、2K の番組では選べないので既定に戻す',
+      capabilities: uhdPC,
+      transcoding: withKyusu,
+      requested: 'remuxed',
+      format: 'HD' as const,
+      want: { kind: 'convert' },
+    },
+    {
+      name: 'BS4K の映像をそのまま再生できず、ブラウザの中での変換を使える端末では、1080p に変換する',
       capabilities: pc,
       transcoding: withKyusu,
       requested: undefined,
@@ -165,7 +188,7 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: '1080p' },
     },
     {
-      name: 'BS4K の映像をそのまま再生できないスマートフォンでは、既定の画質に変換する',
+      name: 'BS4K の映像をそのまま再生できず、ブラウザの中での変換も使えない端末では、720p に変換する',
       capabilities: noHevc,
       transcoding: withKyusu,
       requested: undefined,
@@ -181,8 +204,8 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: '1080p' },
     },
     {
-      name: 'BS4K の番組は、kyusu がなければ再生できない',
-      capabilities: uhdPC,
+      name: 'BS4K の映像をそのまま再生できない端末では、kyusu がなければ BS4K の番組を再生できない',
+      capabilities: pc,
       transcoding: withoutKyusu,
       requested: undefined,
       format: 'UHD' as const,
@@ -215,67 +238,32 @@ describe('ブラウザの中でデコードする経路 (#1516)', () => {
     expect(qualities(uhdPC, withKyusu, 'HD', { decode: true })).not.toContain(decoded);
   });
 
-  test('手で選んだときだけ使い、自動では選ばない', () => {
-    expect(chooseRoute(pc, withKyusu, decoded, 'HD', { decode: true })).toEqual({
+  test.each([
+    { name: '手で選んだら使う', requested: decoded },
+    { name: '保存していなければ、自動で選ぶ (#2164)', requested: undefined },
+    { name: '選べない画質を保存していたら、自動で選ぶ', requested: '2160p' },
+  ])('$name', ({ requested }) => {
+    expect(chooseRoute(pc, withKyusu, requested, 'HD', { decode: true })).toEqual({
       kind: 'decode',
-    });
-    expect(chooseRoute(pc, withKyusu, undefined, 'HD', { decode: true })).toEqual({
-      kind: 'convert',
     });
   });
 
-  test.each([
-    {
-      name: 'kyusu がいなければ、再生できない',
-      transcoding: withoutKyusu,
-      want: { kind: 'unavailable', reason: 'noTranscoder' },
-    },
-    {
-      name: 'kyusu の既定の画質がなければ、ほかの kyusu の画質を選ぶ',
-      transcoding: { available: true, presets: presets.filter((preset) => preset.name !== '720p') },
-      want: { kind: 'kyusu', preset: '1080p' },
-    },
-  ])('ブラウザの中で変換できない端末でも、自動では選ばない: $name', ({ transcoding, want }) => {
+  test('ブラウザの中で変換できない端末でも、自動で選ぶ', () => {
     const decodeOnly: Capabilities = { ...nothing, hls: true, decode: true };
 
-    expect(chooseRoute(decodeOnly, transcoding, undefined, 'HD', { decode: true })).toEqual(want);
+    expect(chooseRoute(decodeOnly, withoutKyusu, undefined, 'HD', { decode: true })).toEqual({
+      kind: 'decode',
+    });
+  });
+
+  test('手でオリジナル（変換）を選んでいたら、変換を使う', () => {
+    expect(chooseRoute(pc, withKyusu, original, 'HD', { decode: true })).toEqual({
+      kind: 'convert',
+    });
   });
 
   test('選ばせない画面で覚えていたら、既定の経路に戻す', () => {
     expect(chooseRoute(pc, withKyusu, decoded, 'HD')).toEqual({ kind: 'convert' });
-  });
-});
-
-describe('フォークのプレイヤーの経路 (#2287)', () => {
-  // securePC は、安全な文脈 (https か localhost) で開いた、フォークでデコードできる PC。
-  const securePC: Capabilities = { ...pc, fork: true };
-
-  test('選ばせる画面で、HD の番組なら、デコードする経路の次に並べる', () => {
-    expect(qualities(securePC, withKyusu, 'HD', { decode: true }).slice(0, 3)).toEqual([
-      original,
-      decoded,
-      forked,
-    ]);
-  });
-
-  test('安全な文脈でない端末と、選ばせない画面と、BS4K の番組では並べない', () => {
-    expect(qualities(pc, withKyusu, 'HD', { decode: true })).not.toContain(forked);
-    expect(qualities(securePC, withKyusu, 'HD')).not.toContain(forked);
-    expect(qualities(securePC, withKyusu, 'UHD', { decode: true })).not.toContain(forked);
-  });
-
-  test('手で選んだときだけ、フォークで変換の経路を使い、自動では選ばない', () => {
-    expect(chooseRoute(securePC, withKyusu, forked, 'HD', { decode: true })).toEqual({
-      kind: 'convert',
-      engine: 'fork',
-    });
-    expect(chooseRoute(securePC, withKyusu, undefined, 'HD', { decode: true })).toEqual({
-      kind: 'convert',
-    });
-  });
-
-  test('安全な文脈でない端末で、保存した画質がフォークなら、既定の経路に戻す', () => {
-    expect(chooseRoute(pc, withKyusu, forked, 'HD', { decode: true })).toEqual({ kind: 'convert' });
   });
 });
 
@@ -495,6 +483,11 @@ describe('decodeStreamEndpoint', () => {
       name: 'デモの映像の後ろにパスを足したものは読まない',
       url: '/demo/stream.m2ts/../../api',
       want: null,
+    },
+    {
+      name: '4K のデモの映像も読む',
+      url: '/demo/stream-uhd.m2ts?length=1800?start=60.0',
+      want: '/demo/stream-uhd.m2ts?length=1800?start=60.0',
     },
   ])('デモのビルドで、$name', ({ url, want }) => {
     vi.stubEnv('MODE', 'demo');

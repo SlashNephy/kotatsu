@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a0628254eb8558dd7763ab04e0a3c396>>
+ * @generated SignedSource<<696cc248323ae7ebce818f19484229f7>>
+ * @relayHash 11ce000ceefaeedc0a62875ba8d1d9a0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID bd943f17470d264a23361ae93527a09040f3c2e42c78bfb894fccc1c1f49c268
 
 import { ConcreteRequest } from 'relay-runtime';
 export type useAnimeWishlistImportOnOpenMutation$variables = Record<PropertyKey, never>;
@@ -51,12 +54,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "11ce000ceefaeedc0a62875ba8d1d9a0",
-    "id": null,
+    "id": "bd943f17470d264a23361ae93527a09040f3c2e42c78bfb894fccc1c1f49c268",
     "metadata": {},
     "name": "useAnimeWishlistImportOnOpenMutation",
     "operationKind": "mutation",
-    "text": "mutation useAnimeWishlistImportOnOpenMutation {\n  refreshAnimeWishlist(force: false)\n}\n"
+    "text": null
   }
 };
 })();

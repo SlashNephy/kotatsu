@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<e79900bd575ff4e74664253ba3b8e3c2>>
+ * @generated SignedSource<<6e288c3b8b643f37d584cb836568e1c1>>
+ * @relayHash 0a16ccb515470f957f30c99d348a0bc1
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID a503a9efdfa5fd79d70cc3c1d54d7fe5098b5b00039aa174d6548a0944911b3f
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CaptionModelKind = "VAD" | "WHISPER" | "%future added value";
@@ -236,12 +239,11 @@ return {
     "selections": (v4/*:: as any*/)
   },
   "params": {
-    "cacheID": "0a16ccb515470f957f30c99d348a0bc1",
-    "id": null,
+    "id": "a503a9efdfa5fd79d70cc3c1d54d7fe5098b5b00039aa174d6548a0944911b3f",
     "metadata": {},
     "name": "CaptionModelsQuery",
     "operationKind": "query",
-    "text": "query CaptionModelsQuery {\n  captionModels {\n    kind\n    state\n    overridden\n    installed {\n      model {\n        id\n        name\n      }\n      size\n      installedAt\n    }\n    download {\n      model {\n        id\n        name\n      }\n      running\n      failed\n      progress {\n        ratio\n        remainingSeconds\n      }\n    }\n    models {\n      id\n      name\n      size\n      license\n      recommended\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

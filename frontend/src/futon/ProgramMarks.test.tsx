@@ -11,7 +11,11 @@ afterEach(cleanup);
 
 // render は、マーク (Badge) を描くため、Mantine のテーマの中で描く。
 const render = (element: ReactElement) =>
-  renderElement(<MantineProvider theme={theme}>{element}</MantineProvider>);
+  renderElement(
+    <MantineProvider env="test" theme={theme}>
+      {element}
+    </MantineProvider>,
+  );
 
 describe('ProgramTitle', () => {
   it('marks the parts of the name that the keywords match (#966)', () => {

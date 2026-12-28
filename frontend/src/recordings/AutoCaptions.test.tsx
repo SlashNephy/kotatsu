@@ -151,9 +151,7 @@ describe('AutoCaptionsHeader', () => {
   const renderHeader = (value: AutoCaptionsValue, onGenerate: (() => void) | null) =>
     render(
       <MantineProvider env="test">
-        <AutoCaptionsHeader
-          control={{ status: value, onGenerate, requesting: false, failed: false }}
-        />
+        <AutoCaptionsHeader control={{ status: value, onGenerate, requesting: false }} />
       </MantineProvider>,
     );
 
@@ -189,7 +187,7 @@ describe('AutoCaptionsHeader', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  test('視聴者には、状態だけを出す', () => {
+  test('視聴者ロールのユーザーには、状態だけを出す', () => {
     renderHeader(status({}), null);
 
     expect(screen.getByRole('status').textContent).toBe('まだ生成していません');
@@ -212,7 +210,6 @@ describe('AutoCaptionsMenuItem', () => {
                 status: { state, generatedAt: null, model: null, count: 0, progress: null },
                 onGenerate,
                 requesting: false,
-                failed: false,
               }}
             />
           </Menu.Dropdown>

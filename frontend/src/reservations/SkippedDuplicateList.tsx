@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Card, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Card, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { CopyCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -7,11 +7,19 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, ProgramTitle, zonedFormat } from '../futon';
+import {
+  EmptyState,
+  ProgramTitle,
+  zonedFormat,
+  clearActionNotice,
+  notifyActionFailed,
+  DateText,
+} from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import type { SkippedDuplicateListQuery } from './__generated__/SkippedDuplicateListQuery.graphql';
 import type { SkippedDuplicateListReserveMutation } from './__generated__/SkippedDuplicateListReserveMutation.graphql';
+import { ReserveButton } from './ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -28,8 +36,9 @@ const timeFormat = zonedFormat({
 });
 const dateFormat = zonedFormat({ year: 'numeric', month: 'numeric', day: 'numeric' });
 
-// SkippedDuplicateList は、ルールに一致したが、重複の回避、同じ回のまとめ、前の回を録らない設定で予約しなかった番組の一覧
-// (設計書 4.4、#469、#1498、#1499)。録り直したい番組は、ここから手動で予約する。手動の予約は、これらの対象にならない。
+// SkippedDuplicateList は、ルールに一致したが、重複の回避、同じエピソードをまとめる設定、前のエピソードを録らない設定で予約しなかった番組の一覧
+// (設計書 4.4、#469、#1498、#1499)。録り直したい番組は、ここから手動で予約する。手動予約は、これらの対象にならない。
+// 視聴者ロールのユーザーは予約を作れないので、一覧だけを出す (設計書 9.7)。
 export function SkippedDuplicateList() {
   const { t } = useTranslation();
   // 予約やルールが変わったら、読み直す。
@@ -38,6 +47,9 @@ export function SkippedDuplicateList() {
   const data = useLazyLoadQuery<SkippedDuplicateListQuery>(
     graphql`
       query SkippedDuplicateListQuery {
+        viewer {
+          role
+        }
         skippedDuplicates {
           program {
             id
@@ -91,18 +103,18 @@ export function SkippedDuplicateList() {
       }
     }
   `);
-  const [failed, setFailed] = useState(false);
+  const canEdit = data.viewer.role !== 'VIEWER';
   const [reservingId, setReservingId] = useState<string | null>(null);
 
   const onReserve = (programId: string) => {
-    setFailed(false);
+    clearActionNotice();
     setReservingId(programId);
     reserve({
       variables: { program: programId },
       onCompleted: (_, errors) => {
         setReservingId(null);
         if (errors != null && errors.length > 0) {
-          setFailed(true);
+          notifyActionFailed(t('reservations.skipped.reserveError'));
 
           return;
         }
@@ -111,7 +123,7 @@ export function SkippedDuplicateList() {
       },
       onError: () => {
         setReservingId(null);
-        setFailed(true);
+        notifyActionFailed(t('reservations.skipped.reserveError'));
       },
     });
   };
@@ -119,13 +131,8 @@ export function SkippedDuplicateList() {
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed">
-        {t('reservations.skipped.description')}
+        {t(canEdit ? 'reservations.skipped.description' : 'reservations.skipped.descriptionViewer')}
       </Text>
-      {failed && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(false)}>
-          {t('reservations.skipped.reserveError')}
-        </Alert>
-      )}
       {data.skippedDuplicates.length === 0 ? (
         <EmptyState icon={CopyCheck} title={t('reservations.skipped.empty')} />
       ) : (
@@ -186,12 +193,12 @@ export function SkippedDuplicateList() {
                       </Anchor>
                     </Text>
                     <Group gap="xs">
-                      <Text size="xs" c="dimmed">
+                      <DateText range>
                         {t('range', {
                           from: dateTimeFormat.format(start),
                           to: timeFormat.format(Date.parse(program.endAt)),
                         })}
-                      </Text>
+                      </DateText>
                       <Text size="xs">
                         <ServiceLabel
                           name={program.service.name}
@@ -256,16 +263,14 @@ export function SkippedDuplicateList() {
                       ))}
                     </Group>
                   </Stack>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    flex="none"
-                    loading={reserving && reservingId === program.id}
-                    disabled={reserving && reservingId !== program.id}
-                    onClick={() => onReserve(program.id)}
-                  >
-                    {t('reservations.skipped.reserve')}
-                  </Button>
+                  {canEdit && (
+                    <ReserveButton
+                      name={program.name}
+                      loading={reserving && reservingId === program.id}
+                      disabled={reserving && reservingId !== program.id}
+                      onClick={() => onReserve(program.id)}
+                    />
+                  )}
                 </Group>
               </Card>
             );

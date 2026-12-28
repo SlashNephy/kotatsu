@@ -1,5 +1,6 @@
 /**
- * @generated SignedSource<<17e39daa655b3c6c15b2a9d4b8da346a>>
+ * @generated SignedSource<<30c6eda4997fa4ade4f710f37ac08d27>>
+ * @relayHash d21774baa8a3b3f2d97a135be99ae44e
  * @lightSyntaxTransform
  */
 
@@ -7,8 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
+// @relayRequestID 7e79ae8396ab680dc0e618b78db79da6168207a037dac36e1706852c82744ce5
+
 import { ConcreteRequest } from 'relay-runtime';
-export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
+export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RECORDING_STOPPED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type notificationsSettingsQuery$variables = Record<PropertyKey, never>;
 export type notificationsSettingsQuery$data = {
@@ -196,12 +199,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "d21774baa8a3b3f2d97a135be99ae44e",
-    "id": null,
+    "id": "7e79ae8396ab680dc0e618b78db79da6168207a037dac36e1706852c82744ce5",
     "metadata": {},
     "name": "notificationsSettingsQuery",
     "operationKind": "query",
-    "text": "query notificationsSettingsQuery {\n  viewer {\n    role\n    id\n  }\n  webPushPublicKey\n  webPushSubscriptions {\n    endpoint\n    id\n  }\n  notificationPreferences {\n    kind\n    inApp\n    webPush\n    ruleReservations\n  }\n  watchReminderSettings {\n    minutesBefore\n  }\n}\n"
+    "text": null
   }
 };
 })();

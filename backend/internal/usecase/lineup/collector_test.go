@@ -31,10 +31,9 @@ func nitSection(version, number, last uint8, tsid, serviceID uint16) *ts.NIT {
 func TestCollector(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	q := sqlc.New(pool)
 	clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
 	collector := lineup.NewCollector(clk, slog.New(slog.DiscardHandler))

@@ -12,14 +12,42 @@ type Capture {
   caption: String
   "録画で撮ったときの録画の ID。ライブとタイムシフトで撮ったもの、撮った後に録画を消したものは null。"
   recordingId: ID
-  "録画で撮ったときの、録画の始まりからの再生位置 (秒)。録画でなければ null。"
+  "録画で撮ったときの、録画の始まりからの再生位置 (秒)。ライブラリのファイルで撮ったときは、ファイルの再生の 0 秒からの位置。どちらでもなければ null。"
   position: Float
+  "ライブラリのファイルで撮ったときのファイル (#2931)。ほかで撮ったものは null。"
+  libraryFile: CaptureLibraryFile
   "撮った場面の放送時刻。"
   broadcastAt: Time!
   "撮った時刻 (撮った端末の時計)。"
   takenAt: Time!
   "画像の大きさ (バイト)。"
   size: Int64!
+}
+
+"キャプチャを撮ったライブラリのファイル (#2931)。"
+type CaptureLibraryFile {
+  "ライブラリの名前。"
+  library: String!
+  "ライブラリの中のパス。"
+  path: String!
+  """
+  撮ったときと同じファイルを、今も再生できるかどうか。ファイルの大きさと更新日時だけを読んで決め、ファイルを開かない。
+  ファイルを書き換えたか、消したか、ライブラリがなくなっていれば false。撮った場面へのリンクは、true のときだけ出す。
+  """
+  current: Boolean!
+}
+
+"ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。"
+type CaptureUsage {
+  "枚数。"
+  count: Int!
+  "画像の合計の大きさ (バイト)。"
+  bytes: Int64!
+}
+
+extend type User {
+  "残したキャプチャの使用量。管理者だけが読める。ほかのユーザーには null を返す。"
+  captureUsage: CaptureUsage
 }
 
 type CaptureEdge {
@@ -35,7 +63,7 @@ type CaptureConnection {
 extend type Query {
   """
   ログイン中のユーザーのキャプチャを、残した新しい順に first 件まで返す。
-  keyword を渡すと、空白で区切ったすべての語を、番組名かサービス名に含むものだけを返す。全角と半角、大文字と小文字は区別しない。
+  keyword を渡すと、空白で区切ったすべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。全角と半角、大文字と小文字は区別しない。
   """
   captures(first: Int! = 50, after: String, keyword: String): CaptureConnection!
   "このサーバーでキャプチャを残せるか。データディレクトリ (storage.data_dir) を設定していなければ false。"

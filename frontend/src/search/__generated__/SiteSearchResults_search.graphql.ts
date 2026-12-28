@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<78181649807308abe489b6b10aab0609>>
+ * @generated SignedSource<<32b1fd9694bdfb8b2048f3e2eedcfc4a>>
  * @lightSyntaxTransform
  */
 
@@ -9,13 +9,14 @@
 
 import { ReaderFragment } from 'relay-runtime';
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
-export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "%future added value";
+export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "STOPPED" | "%future added value";
 import { FragmentRefs } from "relay-runtime";
 export type SiteSearchResults_search$data = {
   readonly programs: {
     readonly edges: ReadonlyArray<{
       readonly node: {
         readonly endAt: string;
+        readonly endUndecided: boolean;
         readonly id: string;
         readonly name: string;
         readonly reservation: {
@@ -90,6 +91,7 @@ export type SiteSearchResults_search$data = {
     readonly nodes: ReadonlyArray<{
       readonly program: {
         readonly endAt: string;
+        readonly endUndecided: boolean;
         readonly id: string;
         readonly name: string;
         readonly service: {
@@ -243,6 +245,13 @@ v11 = {
   "args": null,
   "kind": "ScalarField",
   "name": "endAt",
+  "storageKey": null
+},
+v12 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
   "storageKey": null
 };
 return {
@@ -470,6 +479,7 @@ return {
                 (v2/*:: as any*/),
                 (v3/*:: as any*/),
                 (v11/*:: as any*/),
+                (v12/*:: as any*/),
                 (v6/*:: as any*/)
               ],
               "storageKey": null
@@ -509,6 +519,7 @@ return {
                 (v2/*:: as any*/),
                 (v3/*:: as any*/),
                 (v11/*:: as any*/),
+                (v12/*:: as any*/),
                 {
                   "alias": null,
                   "args": null,
@@ -545,6 +556,6 @@ return {
 };
 })();
 
-(node as any).hash = "22894cee3ca4ccc206c419509e37a541";
+(node as any).hash = "3e83735681aa46152e3e7c4550c34eaa";
 
 export default node;

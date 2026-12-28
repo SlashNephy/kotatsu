@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<7daa7c3a60159ac5a8e1c43944f8be2d>>
+ * @generated SignedSource<<31112ea46b0a0cda3ae5e1ce6d4c3909>>
+ * @relayHash 45ecf578b3165ffbeb20c69f4c6d609c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7e20f840d56b92988748d1386a02053b10a25e0f319e387f3f5aa4508315b1fb
 
 import { ConcreteRequest } from 'relay-runtime';
 export type integrationsRevokeStreamUrlMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "45ecf578b3165ffbeb20c69f4c6d609c",
-    "id": null,
+    "id": "7e20f840d56b92988748d1386a02053b10a25e0f319e387f3f5aa4508315b1fb",
     "metadata": {},
     "name": "integrationsRevokeStreamUrlMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsRevokeStreamUrlMutation(\n  $id: ID!\n) {\n  revokeStreamUrl(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

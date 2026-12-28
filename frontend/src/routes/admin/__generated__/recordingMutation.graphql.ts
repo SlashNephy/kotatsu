@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<030f9b8fd5d0242165b705aa49bb058d>>
+ * @generated SignedSource<<f20acb4b147f4fd0b13824ab49885bcc>>
+ * @relayHash a5d1370502abba6e0d0d020c99490889
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID c56038d40ba8c39cdc11268dcdf54ef348ba2d460da8c8101cc78e09e37bd526
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -17,6 +20,7 @@ export type SystemSettingsInput = {
   auditClientInfoRetentionDays?: number | null | undefined;
   auditRetentionDays?: number | null | undefined;
   captionThreads?: number | null | undefined;
+  captureMinFreeBytes?: number | null | undefined;
   cmDetector?: CMDetector | null | undefined;
   commentSources?: ReadonlyArray<CommentSource> | null | undefined;
   dataBroadcastIpEnabled?: boolean | null | undefined;
@@ -143,12 +147,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a5d1370502abba6e0d0d020c99490889",
-    "id": null,
+    "id": "c56038d40ba8c39cdc11268dcdf54ef348ba2d460da8c8101cc78e09e37bd526",
     "metadata": {},
     "name": "recordingMutation",
     "operationKind": "mutation",
-    "text": "mutation recordingMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

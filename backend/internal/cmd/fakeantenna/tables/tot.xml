@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 時刻は、流すときに TSDuck の timeref が現在の時刻に置き換える。 -->
+<tsduck>
+  <TOT UTC_time="2026-01-01 00:00:00"/>
+</tsduck>

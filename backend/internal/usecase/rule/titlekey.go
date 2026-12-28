@@ -44,3 +44,20 @@ func isEnclosedMark(r rune) bool {
 
 	return (r >= 0x1F100 && r <= 0x1F2FF) || domain.IsEnclosedCharacter(r)
 }
+
+// ReplacedProgramName は、予約を作ったときの番組名 reserved と、録り終えたときの番組名 name を比較し、番組が別の番組に差し替わって、
+// 本来の番組が録画されなかったとみなせば、本来の番組名を返す (#2908)。そうでなければ nil を返す。
+// 囲み文字 ([新] など) と、全角と半角のような書き方の違いは比較しない (TitleKey)。延長や繰り下げのような、番組名の変わらない変更も差し替えとみなさない。
+// 放送されなかった録画 (notBroadcast) は、その記録で伝えるので、ここでは nil を返す。予約を作ったときの番組名がなければ (時刻予約など) nil。
+func ReplacedProgramName(reserved *string, name string, notBroadcast bool) *string {
+	if reserved == nil || notBroadcast {
+		return nil
+	}
+	// 番組名のない番組 (番組表がまだ届いていないなど) を予約したときは、比較する番組名がないとみなす。
+	key := TitleKey(*reserved)
+	if key == "" || key == TitleKey(name) {
+		return nil
+	}
+
+	return reserved
+}

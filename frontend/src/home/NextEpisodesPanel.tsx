@@ -1,5 +1,6 @@
-import { ActionIcon, Card, Stack, Title, Tooltip } from '@mantine/core';
-import { ListPlus } from 'lucide-react';
+import { ActionIcon, Card, Stack, Tooltip } from '@mantine/core';
+import { ListPlus, CalendarClock } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,13 +14,13 @@ import {
 
 // SeriesNextEpisode は、ホームの「続きの放送」の 1 行 (Query.nextEpisodes の要素)。
 export type SeriesNextEpisode = {
-  // watched は、シリーズの見た回のうち、話数の最も大きい録画。シリーズを見分けるのに使う。
+  // watched は、シリーズの見たエピソードのうち、話数の最も大きい録画。シリーズを見分けるのに使う。
   readonly watched: { readonly id: string };
   readonly program: NextEpisode;
 };
 
 // NextEpisodesPanel は、ホームの「続きの放送」(設計書 4.4、#1564)。ユーザーが見たシリーズごとに、次の放送を 1 件ずつ、
-// 「予約」と「このシリーズのルールを作る」と一緒に出す。出すものがなければ何も出さない。視聴者には、ボタンを出さない (設計書 9.7)。
+// 「録画予約」と「このシリーズのルールを作成」と一緒に出す。出すものがなければ何も出さない。視聴者ロールのユーザーには、ボタンを出さない (設計書 9.7)。
 export function NextEpisodesPanel({
   suggestions,
   canEdit,
@@ -31,7 +32,7 @@ export function NextEpisodesPanel({
   const createRule = useCreateSeriesRule();
   const reservation = useReserveNextEpisode();
   // seriesOf は、この画面で予約を頼んだ放送の、シリーズ (見た録画の ID)。予約した放送は、読み直すとサーバーが外し、
-  // 同じシリーズの次の回に入れ替わるので、画面を離れるまで、そのシリーズの行は予約した放送のまま出す。
+  // 同じシリーズの次のエピソードに入れ替わるので、画面を離れるまで、そのシリーズの行は予約した放送のまま出す。
   const [seriesOf, setSeriesOf] = useState<Readonly<Record<string, string>>>({});
 
   const reservedSeries = new Set(
@@ -61,9 +62,7 @@ export function NextEpisodesPanel({
 
   return (
     <Stack gap="xs" component="section" aria-label={t('recordings.nextEpisodes.title')}>
-      <Title order={3} size="h5">
-        {t('recordings.nextEpisodes.title')}
-      </Title>
+      <CardTitle icon={CalendarClock}>{t('recordings.nextEpisodes.title')}</CardTitle>
       <Card withBorder>
         <Stack gap="xs">
           {rows.map((episode) => (

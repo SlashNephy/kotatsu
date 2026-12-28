@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<37d2793e806f6776f95f28da0ff85d05>>
+ * @generated SignedSource<<f0a893543c0775fac6d633266ae68910>>
+ * @relayHash 467037540db468d99fab3e152931b8ef
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f837c8980466558895478db42b9a13c2b9d929a4d659402df52ed1a5e34b21d2
 
 import { ConcreteRequest } from 'relay-runtime';
 export type integrationsDramaTokenMutation$variables = {
@@ -81,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "467037540db468d99fab3e152931b8ef",
-    "id": null,
+    "id": "f837c8980466558895478db42b9a13c2b9d929a4d659402df52ed1a5e34b21d2",
     "metadata": {},
     "name": "integrationsDramaTokenMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsDramaTokenMutation(\n  $token: String!\n) {\n  updateDramaLinkingToken(token: $token) {\n    tokenConfigured\n    tokenHint\n  }\n}\n"
+    "text": null
   }
 };
 })();

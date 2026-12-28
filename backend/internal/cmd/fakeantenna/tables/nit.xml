@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 地上波の NIT。Mirakurun のサービスの走査は、SDT のほかに NIT も待つ。 -->
+<tsduck>
+  <NIT version="0" current="true" network_id="0x7FE0" actual="true">
+    <network_name_descriptor network_name="こたつ"/>
+    <transport_stream transport_stream_id="0x7FE0" original_network_id="0x7FE0">
+      <service_list_descriptor>
+        <service service_id="0x0400" service_type="0x01"/>
+      </service_list_descriptor>
+      <ISDB_terrestrial_delivery_system_descriptor area_code="0x05B" guard_interval="1/8" transmission_mode="mode3">
+        <frequency value="557142857"/>
+      </ISDB_terrestrial_delivery_system_descriptor>
+      <TS_information_descriptor remote_control_key_id="1" ts_name="こたつ">
+        <transmission_type transmission_type_info="0x0F">
+          <service id="0x0400"/>
+        </transmission_type>
+      </TS_information_descriptor>
+    </transport_stream>
+  </NIT>
+</tsduck>

@@ -1,8 +1,11 @@
-// モックのチューナーサーバーと Kotatsu を立てて、主な流れを順に確認する (#508、設計書 11.6)。scripts/e2e-stack.sh から流す。
+// モックのチューナーサーバーと Kotatsu を立てて、主な流れを順に確認する (#508、docs/testing.md)。scripts/e2e-stack.sh から流す。
 // 初回セットアップで作った管理者でログインしたまま、1 つのページで順に進める。
 import { devices, expect, test, type Page } from '@playwright/test';
 
 import { totp } from './totp';
+
+// tunerControlURL は、モックのチューナーサーバーの制御用のエンドポイント。放送中の番組を差し替えるのに使う。
+const tunerControlURL = process.env['KOTATSU_E2E_TUNER_CONTROL_URL'] ?? '';
 
 const admin = {
   username: 'e2e-admin',
@@ -33,7 +36,7 @@ test('初回セットアップで管理者を作り、認証アプリを登録�
   await page.getByRole('textbox', { name: '表示名', exact: true }).fill(admin.displayName);
   await page.getByRole('textbox', { name: 'パスワード', exact: true }).fill(admin.password);
   await page.getByRole('checkbox', { name: '免責事項に同意します' }).check();
-  await page.getByRole('button', { name: '管理者を作る' }).click();
+  await page.getByRole('button', { name: '管理者を作成' }).click();
   await expect(page.getByText('管理者を作りました。')).toBeVisible();
 
   await page.goto('/login');
@@ -76,7 +79,10 @@ test('ルールを作り、一致する番組をプレビューで確かめる',
 });
 
 test('ライブ視聴を始めると、偽のチューナーサーバーの映像が流れる', async () => {
+  // 画質の「自動」は、デコードできるブラウザではデコードする経路を選ぶ (#2164)。ここでは変換の経路を確認するので、
+  // 画質を変換に固定する。
   await page.goto('/live');
+  await page.evaluate(() => localStorage.setItem('kotatsu.player.quality', 'original'));
   await page
     .getByRole('link', { name: /こたつテスト1/ })
     .first()
@@ -89,6 +95,69 @@ test('ライブ視聴を始めると、偽のチューナーサーバーの映�
       timeout: 30_000,
     })
     .toBeGreaterThan(1);
+
+  // マウスで押したボタンにフォーカスが残ったままキーを押しても、マウスを映像の上へ戻したら、操作バーは隠れる (#3058)。
+  // CSS の :focus-visible も関わるので、ブラウザで確認する。
+  const player = page.locator('[data-controls-visible]');
+  const bar = player.locator('[data-player-controls][data-visible]');
+  await player.hover({ position: { x: 200, y: 60 } });
+  const captions = bar.getByRole('button', { name: '字幕', exact: true });
+  // 後のテストに字幕の表示を持ち越さないよう、2 回押して元に戻す。
+  await captions.click();
+  await captions.click();
+  await page.keyboard.press('Shift');
+  await expect(captions).toBeFocused();
+  await player.hover({ position: { x: 220, y: 70 } });
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 });
+});
+
+test('ライブ視聴の画質の「自動」では、デコードできるブラウザで、デコードの経路の映像が流れる (#2164)', async () => {
+  await page.goto('/live');
+  await page.evaluate(() => localStorage.removeItem('kotatsu.player.quality'));
+  await page
+    .getByRole('link', { name: /こたつテスト1/ })
+    .first()
+    .click();
+  await page.waitForURL(/\/live\/.+/);
+
+  // デコードの経路は <video> を使わず、worker が canvas に描く。描いた絵が変わっていくことで、映像が進んでいることを確認する。
+  const canvas = page.locator('canvas[class*="video"]');
+  await expect(canvas).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('video')).toHaveCount(0);
+  // 最初の絵が出るまで待ってから撮り、そこから絵が変わることを確認する。
+  await page.waitForTimeout(3_000);
+  const first = await canvas.screenshot();
+  await expect
+    .poll(async () => (await canvas.screenshot()).equals(first), { timeout: 30_000 })
+    .toBe(false);
+});
+
+test('ライブ視聴の間に放送中の番組が差し替わると、差し替えた後の番組を出す (設計書 3.3)', async () => {
+  await page.goto('/live');
+  await page
+    .getByRole('link', { name: /こたつテスト1/ })
+    .first()
+    .click();
+  await page.waitForURL(/\/live\/.+/);
+  // モックのチューナーサーバーが合成した、放送中の番組を出している。
+  await expect(page).toHaveTitle(/こたつテスト1 テスト番組/);
+
+  // ニュースの延長などで、放送中の番組を別のイベントの番組に差し替える。古い番組は、元の終わりより前に消える。
+  const response = await fetch(`${tunerControlURL}/replace-airing`, {
+    method: 'POST',
+    body: JSON.stringify({
+      // こたつテスト1 の Mirakurun のサービス ID (networkId 0x7FE0、serviceId 0x0400)。
+      serviceId: 0x7fe0 * 100_000 + 0x0400,
+      name: '差し替えた番組',
+      description: '差し替えた後の番組です。',
+    }),
+  });
+  expect(response.ok).toBe(true);
+
+  // 開いたままの画面が、古い番組の元の終わりを待たずに、差し替えた後の番組に替わる。
+  await expect(page).toHaveTitle(/差し替えた番組/, { timeout: 30_000 });
+  await expect(page).not.toHaveTitle(/テスト番組/);
 });
 
 test('スマートフォンで、ユーザーのメニューを何度でも開ける (#1663)', async ({
@@ -144,10 +213,11 @@ test('スマートフォンで、ユーザーのメニューを何度でも開�
   }
 });
 
-test('スマートフォンの幅で、ヘッダーと画面が横にはみ出さない (#1879)', async ({
-  browser,
-}, testInfo) => {
-  for (const width of [360, 390, 412]) {
+// 幅ごとに分ける。1 つのテストですべての幅の画面を開くと、遅い CI ではテストの時間の上限に達する。
+for (const width of [360, 390, 412]) {
+  test(`スマートフォンの幅 (${width}px) で、ヘッダーと画面が横にはみ出さない (#1879)`, async ({
+    browser,
+  }, testInfo) => {
     // スマートフォンのブラウザは、ページが横にはみ出すとレイアウトの幅を広げる。この振る舞いは isMobile で真似る。
     const context = await browser.newContext({
       ...devices['Pixel 7'],
@@ -169,7 +239,10 @@ test('スマートフォンの幅で、ヘッダーと画面が横にはみ出�
         await mobile.goto(path);
         await expect(mobile.getByRole('button', { name: admin.displayName })).toBeVisible();
         await expect(content).toBeVisible();
-        await expect(mobile.locator('main [role="status"]')).toHaveCount(0);
+        // 空の一覧 (EmptyState) も role="status" なので、読み込み中のものだけを文で選ぶ。
+        await expect(
+          mobile.locator('main').getByRole('status').filter({ hasText: '読み込んでいます' }),
+        ).toHaveCount(0);
         const layout = await mobile.evaluate(() => ({
           innerWidth: window.innerWidth,
           scrollWidth: document.documentElement.scrollWidth,
@@ -190,16 +263,18 @@ test('スマートフォンの幅で、ヘッダーと画面が横にはみ出�
     } finally {
       await context.close();
     }
-  }
-});
+  });
+}
 
 // ipv4 は、IPv4 アドレスの形。
 const ipv4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/;
 
 test('ログの画面で、IP アドレスを伏せた不具合の報告を作る (#1521)', async () => {
+  // 前のテストは、映像を再生したまま終わる。デコードを手伝う worker は、待つ間 Playwright に応答しないので、
+  // その画面で page.route を呼ぶと戻らない。先に別の画面へ移る。
+  await page.goto('/admin/logs');
   // 報告のフォームは開かない。誤って開いても GitHub に届かないよう、止めておく。
   await page.route('https://github.com/**', (route) => route.abort());
-  await page.goto('/admin/logs');
 
   // 画面では、ホスト名や IP アドレスをそのまま出す。モックのチューナーサーバーのログには、Kotatsu の 127.0.0.1 が入る。
   await expect(page.getByTestId('log-lines')).toContainText('127.0.0.1');
@@ -221,5 +296,5 @@ test('ログの画面で、IP アドレスを伏せた不具合の報告を作�
   expect(reported).not.toMatch(ipv4);
   expect(href!.length).toBeLessThanOrEqual(5500);
 
-  await page.getByRole('button', { name: 'やめる' }).click();
+  await page.getByRole('button', { name: 'キャンセル' }).click();
 });

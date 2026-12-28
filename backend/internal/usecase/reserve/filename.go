@@ -56,8 +56,8 @@ func FileNameTemplateItems() []FileNameTemplateItem {
 	return []FileNameTemplateItem{
 		{Snippet: `{{.Name}}`, Description: "番組名"},
 		{Snippet: `{{half .Name}}`, Description: "番組名 (英数字と空白を半角にする)"},
-		{Snippet: `{{.ServiceName}}`, Description: "サービス名"},
-		{Snippet: `{{half .ServiceName}}`, Description: "サービス名 (英数字と空白を半角にする)"},
+		{Snippet: `{{.ServiceName}}`, Description: "放送局名"},
+		{Snippet: `{{half .ServiceName}}`, Description: "放送局名 (英数字と空白を半角にする)"},
 		{Snippet: `{{.ChannelType}}`, Description: "放送波 (GR、BS、CS など)"},
 		{Snippet: `{{.Channel}}`, Description: "チャンネル"},
 		{Snippet: `{{.EventID}}`, Description: "番組の eventId (時刻予約では 0)"},

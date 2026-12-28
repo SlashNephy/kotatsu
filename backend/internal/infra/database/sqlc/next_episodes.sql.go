@@ -38,8 +38,8 @@ type GetRecordingNextEpisodeSourceRow struct {
 	TmdbEpisodeNumber     *int32
 }
 
-// 録画の続きの放送 (#1564) を探すため、録画の回を読む元を返す。番組名、概要、詳細と、番組 (番組表かアーカイブ) の
-// シリーズの記述子の話数と、録画が 1 つの話 (1 話分) に結びついたときの TID と話数と、録画が結びついた TMDB の作品とシーズンと話の番号。
+// 録画の続きの放送 (#1564) を探すため、録画のエピソードを読み取る元を返す。番組名、概要、詳細と、番組 (番組表かアーカイブ) の
+// シリーズの記述子の話数と、録画が 1 つのエピソード (1 話分) に結びついたときの TID と話数と、録画が結びついた TMDB の作品とシーズンとエピソードの番号。
 // 録画履歴にコピーするもの (設計書 4.4) と揃える。番組表の番組は、eventId が別の番組に使い回されることがあるので、
 // アーカイブと同じく開始の時刻でも絞る (#2381)。
 func (q *Queries) GetRecordingNextEpisodeSource(ctx context.Context, id uuid.UUID) (GetRecordingNextEpisodeSourceRow, error) {
@@ -97,7 +97,7 @@ type ListAnimeNextProgramsRow struct {
 }
 
 // しょぼいカレンダーの TID に結びついた番組のうち、話数が count より大きく、since から until までに始まる、
-// 終了時刻の決まった番組を返す (#1564)。2 話連続の放送のように 1 つの番組が複数の話に結びついたら、小さい話数で 1 行にする。
+// 終了時刻の決まった番組を返す (#1564)。2 話連続の放送のように 1 つの番組が複数のエピソードに結びついたら、小さい話数で 1 行にする。
 func (q *Queries) ListAnimeNextPrograms(ctx context.Context, arg ListAnimeNextProgramsParams) ([]ListAnimeNextProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeNextPrograms,
 		arg.SyobocalTid,
@@ -174,7 +174,7 @@ type ListAnimeNextProgramsBatchRow struct {
 }
 
 // しょぼいカレンダーの TID tids[i] ごとに、話数が counts[i] より大きく、since から until までに始まる、終了時刻の決まった番組を、
-// 放送の早い順に max_rows 件まで返す (#1564)。1 つの番組が複数の話に結びついたら、小さい話数で 1 行にする (ListAnimeNextPrograms と同じ)。
+// 放送の早い順に max_rows 件まで返す (#1564)。1 つの番組が複数のエピソードに結びついたら、小さい話数で 1 行にする (ListAnimeNextPrograms と同じ)。
 func (q *Queries) ListAnimeNextProgramsBatch(ctx context.Context, arg ListAnimeNextProgramsBatchParams) ([]ListAnimeNextProgramsBatchRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeNextProgramsBatch,
 		arg.Tids,
@@ -245,7 +245,7 @@ type ListDramaNextProgramsRow struct {
 	ServiceRank   int64
 }
 
-// TMDB の作品 tmdb_series_id のシーズン season_number の話に結びついた番組のうち、話の番号が episode_number より大きく、
+// TMDB の作品 tmdb_series_id のシーズン season_number のエピソードに結びついた番組のうち、エピソードの番号が episode_number より大きく、
 // since から until までに始まる、終了時刻の決まった番組を返す (#1564)。
 func (q *Queries) ListDramaNextPrograms(ctx context.Context, arg ListDramaNextProgramsParams) ([]ListDramaNextProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listDramaNextPrograms,
@@ -326,7 +326,7 @@ type ListDramaNextProgramsBatchRow struct {
 	ServiceRank   int64
 }
 
-// TMDB の作品 series_ids[i] のシーズン seasons[i] ごとに、話の番号が episodes[i] より大きく、since から until までに始まる、
+// TMDB の作品 series_ids[i] のシーズン seasons[i] ごとに、エピソードの番号が episodes[i] より大きく、since から until までに始まる、
 // 終了時刻の決まった番組を、放送の早い順に max_rows 件まで返す (#1564)。ListDramaNextPrograms をまとめて引く。
 func (q *Queries) ListDramaNextProgramsBatch(ctx context.Context, arg ListDramaNextProgramsBatchParams) ([]ListDramaNextProgramsBatchRow, error) {
 	rows, err := q.db.Query(ctx, listDramaNextProgramsBatch,
@@ -370,7 +370,7 @@ UNION
 SELECT h.series::text AS series FROM recording_history h WHERE h.series = ANY($1::text[])
 `
 
-// series のうち、話数のある番組表の番組か、録画履歴のシリーズ名にあるもの (#2023)。サブタイトルのない回があるかを確認する。
+// series のうち、話数のある番組表の番組か、録画履歴のシリーズ名にあるもの (#2023)。サブタイトルのないエピソードがあるかを確認する。
 func (q *Queries) ListKnownSeries(ctx context.Context, series []string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listKnownSeries, series)
 	if err != nil {
@@ -397,7 +397,7 @@ FROM recording_history
 WHERE syobocal_tid = $1::integer AND anime_count IS NOT NULL
 `
 
-// TID が syobocal_tid の話に結びついた録画履歴の話数 (#1564)。録った回を、続きの放送から外すのに使う。
+// TID が syobocal_tid のエピソードに結びついた録画履歴の話数 (#1564)。録画済みのエピソードを、続きの放送から外すのに使う。
 func (q *Queries) ListRecordedAnimeCounts(ctx context.Context, syobocalTid int32) ([]float64, error) {
 	rows, err := q.db.Query(ctx, listRecordedAnimeCounts, syobocalTid)
 	if err != nil {
@@ -429,7 +429,7 @@ type ListRecordedAnimeCountsBatchRow struct {
 	AnimeCount float64
 }
 
-// TID が tids のどれかの話に結びついた録画履歴の TID と話数 (#1564)。ListRecordedAnimeCounts をまとめて引く。
+// TID が tids のどれかのエピソードに結びついた録画履歴の TID と話数 (#1564)。ListRecordedAnimeCounts をまとめて引く。
 func (q *Queries) ListRecordedAnimeCountsBatch(ctx context.Context, tids []int32) ([]ListRecordedAnimeCountsBatchRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedAnimeCountsBatch, tids)
 	if err != nil {
@@ -461,7 +461,7 @@ type ListRecordedDramaEpisodesParams struct {
 	SeasonNumber int32
 }
 
-// TMDB の作品 tmdb_series_id のシーズン season_number の話に結びついた録画履歴の話の番号 (#1564)。録った回を、続きの放送から外すのに使う。
+// TMDB の作品 tmdb_series_id のシーズン season_number のエピソードに結びついた録画履歴の、エピソードの番号 (#1564)。録画済みのエピソードを、続きの放送から外すのに使う。
 func (q *Queries) ListRecordedDramaEpisodes(ctx context.Context, arg ListRecordedDramaEpisodesParams) ([]float64, error) {
 	rows, err := q.db.Query(ctx, listRecordedDramaEpisodes, arg.TmdbSeriesID, arg.SeasonNumber)
 	if err != nil {
@@ -502,7 +502,7 @@ type ListRecordedDramaEpisodesBatchRow struct {
 	EpisodeNumber float64
 }
 
-// TMDB の作品 series_ids[i] のシーズン seasons[i] のどれかの話に結びついた録画履歴の、作品とシーズンと話の番号 (#1564)。
+// TMDB の作品 series_ids[i] のシーズン seasons[i] のどれかのエピソードに結びついた録画履歴の、作品とシーズンとエピソードの番号 (#1564)。
 // ListRecordedDramaEpisodes をまとめて引く。
 func (q *Queries) ListRecordedDramaEpisodesBatch(ctx context.Context, arg ListRecordedDramaEpisodesBatchParams) ([]ListRecordedDramaEpisodesBatchRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedDramaEpisodesBatch, arg.SeriesIds, arg.Seasons)
@@ -536,7 +536,7 @@ type ListRecordedSeriesEpisodesBatchRow struct {
 	SeriesEpisode *int32
 }
 
-// シリーズ名が series のどれかの録画履歴の、回を読む元 (#1564)。ListRecordedSeriesEpisodes をまとめて引く。
+// シリーズ名が series のどれかの録画履歴の、エピソードを読み取る元 (#1564)。ListRecordedSeriesEpisodes をまとめて引く。
 func (q *Queries) ListRecordedSeriesEpisodesBatch(ctx context.Context, series []string) ([]ListRecordedSeriesEpisodesBatchRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedSeriesEpisodesBatch, series)
 	if err != nil {
@@ -565,7 +565,7 @@ func (q *Queries) ListRecordedSeriesEpisodesBatch(ctx context.Context, series []
 const listRecordedSeriesFamilyEpisodesBatch = `-- name: ListRecordedSeriesFamilyEpisodesBatch :many
 SELECT k.stem::text AS key_stem, h.name, h.description, h.series_episode
 FROM unnest($1::text[]) AS k(stem)
-JOIN recording_history h ON starts_with(h.series, k.stem) AND h.series <> k.stem
+JOIN recording_history h ON h.series ^@ k.stem AND h.series <> k.stem
 `
 
 type ListRecordedSeriesFamilyEpisodesBatchRow struct {
@@ -575,8 +575,9 @@ type ListRecordedSeriesFamilyEpisodesBatchRow struct {
 	SeriesEpisode *int32
 }
 
-// シリーズ名が作品名 stems のどれかで始まる (作品名そのものは除く) 録画履歴の、回を読む元 (#2023)。
+// シリーズ名が作品名 stems のどれかで始まる (作品名そのものは除く) 録画履歴の、エピソードを読み取る元 (#2023)。
 // 作品名で始まるだけでは同じ作品とは限らないので、呼ぶ側が番組名を読み直して確認する。
+// 前方一致を ^@ で書くのは、ListSeriesFamilyNextProgramsBatch と同じ理由である。
 func (q *Queries) ListRecordedSeriesFamilyEpisodesBatch(ctx context.Context, stems []string) ([]ListRecordedSeriesFamilyEpisodesBatchRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedSeriesFamilyEpisodesBatch, stems)
 	if err != nil {
@@ -603,25 +604,29 @@ func (q *Queries) ListRecordedSeriesFamilyEpisodesBatch(ctx context.Context, ste
 }
 
 const listSeriesFamilyNextProgramsBatch = `-- name: ListSeriesFamilyNextProgramsBatch :many
-SELECT k.stem::text AS key_stem, p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number,
+WITH matched AS MATERIALIZED (
+  SELECT k.stem, p.service_id, p.event_id, p.start_at, p.end_undecided, p.episode_number, p.related_items, p.name
+  FROM (SELECT unnest($3::text[]) AS stem, unnest($4::bigint[]) AS number) AS k
+  JOIN programs p ON p.series ^@ k.stem AND p.series <> k.stem AND p.episode_number IS NOT NULL AND p.episode_number > k.number
+)
+SELECT p.stem::text AS key_stem, p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number,
   p.related_items, p.name, COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
-FROM (SELECT unnest($1::text[]) AS stem, unnest($2::bigint[]) AS number) AS k
-JOIN programs p ON starts_with(p.series, k.stem) AND p.series <> k.stem AND p.episode_number IS NOT NULL AND p.episode_number > k.number
+FROM matched p
 LEFT JOIN (
   -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
   SELECT s.id AS service_id,
     row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
   FROM services s JOIN channel_types ct ON ct.type = s.channel_type
 ) so ON so.service_id = p.service_id
-WHERE p.start_at >= $3 AND p.start_at < $4 AND NOT p.end_undecided
-ORDER BY k.stem, p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
+WHERE p.start_at >= $1 AND p.start_at < $2 AND NOT p.end_undecided
+ORDER BY p.stem, p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 `
 
 type ListSeriesFamilyNextProgramsBatchParams struct {
-	Stems   []string
-	Numbers []int64
 	Since   time.Time
 	Until   time.Time
+	Stems   []string
+	Numbers []int64
 }
 
 type ListSeriesFamilyNextProgramsBatchRow struct {
@@ -636,15 +641,17 @@ type ListSeriesFamilyNextProgramsBatchRow struct {
 }
 
 // シリーズ名が作品名 stems[i] で始まり (作品名そのものは除く)、話数が numbers[i] より大きく、since から until までに始まる、
-// 終了時刻の決まった番組を、放送の早い順に返す (#2023)。番組名にサブタイトルが入り、シリーズ名が回ごとに変わる作品の回を探す。
+// 終了時刻の決まった番組を、放送の早い順に返す (#2023)。番組名にサブタイトルが入り、シリーズ名がエピソードごとに変わる作品のエピソードを探す。
 // 作品名で始まるだけでは同じ作品とは限らないので、呼ぶ側が番組名を読み直して確認する。確認する前に数を絞ると、
-// 作品名で始まる別の番組 (続編や、作品名を含む長い名前の番組) が先に並んだときに、同じ作品の回を落とすので、件数は絞らない。
+// 作品名で始まる別の番組 (続編や、作品名を含む長い名前の番組) が先に並んだときに、同じ作品のエピソードを落とすので、件数は絞らない。
+// 前方一致は ^@ で書く。starts_with で書くと、作品名ごとに SP-GiST のインデックスで検索できず、番組をすべて読む。
+// MATERIALIZED を外すと、プリペアドステートメントの汎用の計画が期間のインデックスを選び、作品名ごとに期間の番組をすべて読む。
 func (q *Queries) ListSeriesFamilyNextProgramsBatch(ctx context.Context, arg ListSeriesFamilyNextProgramsBatchParams) ([]ListSeriesFamilyNextProgramsBatchRow, error) {
 	rows, err := q.db.Query(ctx, listSeriesFamilyNextProgramsBatch,
-		arg.Stems,
-		arg.Numbers,
 		arg.Since,
 		arg.Until,
+		arg.Stems,
+		arg.Numbers,
 	)
 	if err != nil {
 		return nil, err
@@ -789,8 +796,8 @@ type ListWatchedNextEpisodeSourcesRow struct {
 	UpdatedAt             time.Time
 }
 
-// ユーザー user_id が since より後に、録画の長さの min_ratio 以上まで再生した録画の、回を読む元を、最後に見た新しい順に返す (#1564)。
-// ホームの「続きの放送」で、見たシリーズを決めるのに使う。回を読む元は GetRecordingNextEpisodeSource と揃える。
+// ユーザー user_id が since より後に、録画の長さの min_ratio 以上まで再生した録画の、エピソードを読み取る元を、最後に見た新しい順に返す (#1564)。
+// ホームの「続きの放送」で、見たシリーズを決めるのに使う。エピソードを読み取る元は GetRecordingNextEpisodeSource と揃える。
 // 録画中の録画と、長さの分からない録画は、見た割合を出せないので外す。
 func (q *Queries) ListWatchedNextEpisodeSources(ctx context.Context, arg ListWatchedNextEpisodeSourcesParams) ([]ListWatchedNextEpisodeSourcesRow, error) {
 	rows, err := q.db.Query(ctx, listWatchedNextEpisodeSources,

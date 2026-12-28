@@ -1,6 +1,9 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+
+import { settleBackgroundFetch } from './offline/backgroundFinish';
+import { recordingIdOf } from './offline/pending';
 import { CacheFirst, NetworkOnly } from 'workbox-strategies';
 
 import { notificationPath } from './notifications/link';
@@ -11,7 +14,7 @@ declare const self: ServiceWorkerGlobalScope;
 // Service Worker は、アプリの外枠 (HTML、JS、CSS、アイコン、ブラウザの中で変換する経路とデコードする経路の WebAssembly) を
 // キャッシュする (設計書 10.1)。
 // 番組データと映像はキャッシュしない。API は Service Worker を通さずに、そのままサーバーに届く。
-// 端末に保存した録画 (#480) は、画面が OPFS に書いて読むので、Service Worker は関わらない。
+// 端末に保存した録画 (#480) は、画面が OPFS に書いて読む。Background Fetch で受け取ったものだけは、Service Worker が書く (#2837、下)。
 
 // 画面の移動は、まずサーバーに取りに行く。index.html には、リクエストごとの CSP の nonce が入るからである。
 // オフラインのときだけ、プリキャッシュした外枠を返す。
@@ -47,6 +50,10 @@ registerRoute(
   ({ url }) => url.origin === self.location.origin && broadcastFontPattern.test(url.pathname),
   new CacheFirst({
     cacheName: broadcastFontCache,
+    // 字幕を描く FontFace は Origin を付けて読み、端末に保存するときの fetch は付けずに読む。応答に Vary: Origin があると
+    // (開発用のサーバーや、前に置いたプロキシ)、Origin の違いで当たらず、オフラインでは字幕をほかのフォントで描いてしまう (#2958)。
+    // フォントは Origin によって変わらないので、Vary を見ずに照らす。
+    matchOptions: { ignoreVary: true },
     plugins: [
       {
         cacheDidUpdate: async ({ cacheName, request }) => {
@@ -120,3 +127,31 @@ function parsePush(data: PushMessageData | null): PushPayload | null {
     return null;
   }
 }
+
+// 端末への保存 (#2837、設計書 7.8)。ブラウザが録画を受け取り終えたら、端末 (OPFS) に書き、保存し終えたことをページに通知する。
+// タブを閉じていても、Service Worker が書く。受け取ったものは、書き終えたらブラウザが消す。実況の過去ログを受け取れずに失敗したときも、
+// 映像を受け取れていれば保存するので、失敗したときも書いてみる。
+self.addEventListener('backgroundfetchsuccess', (event) => {
+  event.waitUntil(
+    settleBackgroundFetch(event, self.location.href).then(async (message) => {
+      if (message?.kind === 'saved') {
+        await event.updateUI().catch(() => {});
+      }
+    }),
+  );
+});
+self.addEventListener('backgroundfetchfail', (event) => {
+  event.waitUntil(settleBackgroundFetch(event, self.location.href));
+});
+
+// 中止したら、書きかけのディレクトリを消す。
+self.addEventListener('backgroundfetchabort', (event) => {
+  event.waitUntil(settleBackgroundFetch(event, self.location.href));
+});
+
+// ブラウザが出す進み具合を押したら、保存した録画の一覧を開く。
+self.addEventListener('backgroundfetchclick', (event) => {
+  if (recordingIdOf(event.registration.id) !== null) {
+    event.waitUntil(self.clients.openWindow(new URL('offline', self.registration.scope).href));
+  }
+});

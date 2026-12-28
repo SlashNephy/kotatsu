@@ -18,7 +18,7 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 	if err != nil {
 		return nil, err
 	}
-	// neko は、この設定のままサービスを割り振るので、設定していない構成で、録れない割り振りを作らないようにする。
+	// neko は、この設定のままサービスの担当の行を作るので、設定していない構成で、録れない担当の行を作らないようにする。
 	if input.TimeshiftWhileWatching != nil && *input.TimeshiftWhileWatching && !r.store.HasTimeshiftDir() {
 		return nil, NewError(CodeConflict, "timeshift is not configured on this instance; set storage.timeshift_dir")
 	}
@@ -72,10 +72,13 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 		CaptionThreads:           input.CaptionThreads,
 		JikkyoChannels:           jikkyoChannels,
 		PostProcessingWindows:    windows,
+		CaptureMinFreeBytes:      input.CaptureMinFreeBytes,
 	})
 	if err != nil {
 		return nil, settingsError(err)
 	}
+	// 登録した外字は、集めた外字の一覧から消す (#2926)。設定は保存できたので、消せなくても失敗にしない。一覧は、登録した外字を出さない。
+	r.forgetRegisteredDRCS(ctx, replacements)
 	// 実況のチャンネルの対応を変えたら、このインスタンスでは、キャッシュした対応を待たずに使う。ほかのインスタンスは、少しの間で読み直す。
 	if jikkyoChannels != nil && r.jikkyoTable != nil {
 		r.jikkyoTable.Invalidate()

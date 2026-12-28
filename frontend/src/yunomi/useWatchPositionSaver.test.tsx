@@ -1,6 +1,8 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import useWatchPositionSaverLibraryMutation from './__generated__/useWatchPositionSaverLibraryMutation.graphql';
+import useWatchPositionSaverMutation from './__generated__/useWatchPositionSaverMutation.graphql';
 import { useLibraryPositionSaver, useWatchPositionSaver } from './useWatchPositionSaver';
 
 // saved は、モックの mutation に渡った再生位置 (ミリ秒)。
@@ -20,6 +22,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   saved.length = 0;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('useWatchPositionSaver', () => {
@@ -51,6 +54,23 @@ describe('useWatchPositionSaver', () => {
   });
 });
 
+describe('タブを閉じるときの保存', () => {
+  test('録画は、録画の mutation を keepalive で送る', () => {
+    const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
+    vi.stubGlobal('fetch', fetch);
+    renderHook(() => useWatchPositionSaver('rec', () => 50, true));
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.keepalive).toBe(true);
+    expect(JSON.parse(init.body as string)).toEqual({
+      documentId: useWatchPositionSaverMutation.params.id,
+      variables: { id: 'rec', positionMs: 50_000 },
+    });
+  });
+});
+
 describe('useLibraryPositionSaver', () => {
   test('ライブラリのファイルも、止めたら保存し、タブを閉じるときはライブラリの mutation を keepalive で送る', () => {
     const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
@@ -70,9 +90,8 @@ describe('useLibraryPositionSaver', () => {
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.keepalive).toBe(true);
     expect(JSON.parse(init.body as string)).toEqual({
-      query: expect.stringContaining('saveLibraryWatchPosition') as unknown,
+      documentId: useWatchPositionSaverLibraryMutation.params.id,
       variables: { id: 'file', positionMs: 50_000 },
     });
-    vi.unstubAllGlobals();
   });
 });

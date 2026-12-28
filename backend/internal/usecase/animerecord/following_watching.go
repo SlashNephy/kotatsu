@@ -96,7 +96,7 @@ func (a *Annict) FollowingWatching(ctx context.Context, token, cursor string) (*
 		after = cursor
 	}
 	variables := map[string]any{"cursor": after, "users": annictFollowingWatchingUsers, "works": annictFollowingWatchingWorks}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	page := &FollowingWatchingPage{Entries: []*FollowingWatchingEntry{}, Next: ""}
@@ -182,7 +182,7 @@ func parseAniListFollowingWatchingCursor(cursor string) (*aniListFollowingWatchi
 func (a *AniList) FollowingWatching(ctx context.Context, token, cursor string) (*FollowingWatchingPage, error) {
 	page := &FollowingWatchingPage{Entries: []*FollowingWatchingEntry{}, Next: ""}
 	if cursor == "" {
-		viewer, _, err := a.wishlistCursor(ctx, token, "")
+		viewer, err := a.viewerID(ctx, token)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func (a *AniList) followingUsersPage(ctx context.Context, token string, c *aniLi
 		} `json:"Page"`
 	}
 	variables := map[string]any{"userId": c.viewer, aniListVariablePage: c.page, aniListVariablePerPage: aniListFollowingWatchingPage}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	page := &FollowingWatchingPage{Entries: []*FollowingWatchingEntry{}, Next: ""}
@@ -275,7 +275,7 @@ func (a *AniList) followingListPage(ctx context.Context, token string, c *aniLis
 		} `json:"Page"`
 	}
 	variables := map[string]any{"userIds": c.userIDs, aniListVariablePage: c.page, aniListVariablePerPage: aniListFollowingWatchingPage}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	page := &FollowingWatchingPage{Entries: []*FollowingWatchingEntry{}, Next: ""}
@@ -308,8 +308,8 @@ func (s *Service) fetchFollowingWatching(ctx context.Context, destination Destin
 	defer s.wishlistMu.Unlock()
 	name := destination.Name()
 	// 記録先が 429 を返してから、示された長さがたつまでは、問い合わせない (視聴状況の取得と同じ)。
-	if until := s.followingLimited[name]; time.Now().Before(until) {
-		return nil, &RateLimitError{RetryAfter: time.Until(until)}
+	if wait := s.limitedForLocked(name); wait > 0 {
+		return nil, &RateLimitError{RetryAfter: wait}
 	}
 	entries := []*FollowingWatchingEntry{}
 	// users は、引いた人。Annict は人ごとに作品を返すので、フォローしている人の上限 (maxFollowingViewings) を、ここで当てる。
@@ -320,12 +320,12 @@ func (s *Service) fetchFollowingWatching(ctx context.Context, destination Destin
 			return nil, err
 		}
 		page, err := destination.FollowingWatching(ctx, token, cursor)
-		s.wishlistLast[name] = time.Now()
+		s.wishlistLast[name] = s.clock.StartStopwatch()
 		if err != nil {
 			// 見たいリストは取り込めたものとして残すので、問い合わせ直す日時は連携に残らない。画面を開くたびに
 			// 問い合わせ直さないよう、このプロセスの中で待つ (#2298)。
 			if errors.Is(err, ErrRateLimited) {
-				s.followingLimited[name] = time.Now().Add(retryDelay(err))
+				s.followingLimited[name] = &rateLimit{since: s.clock.StartStopwatch(), wait: retryDelay(err)}
 			}
 
 			return nil, err
@@ -465,10 +465,11 @@ func (s *Service) followingWatchingCandidates(ctx context.Context, db sqlc.DBTX,
 			SeasonYear: nil, SeasonName: nil, ImageURL: nil, FetchedAt: time.Time{},
 		})
 	}
-	sources, err := wishlistSources(ctx, q, entries)
+	mappings, err := wishlistMappings(ctx, q, entries)
 	if err != nil {
 		return nil, nil, err
 	}
+	sources := groupWishlistSources(entries, mappings)
 	watchers := map[int32][]*FollowingWatcher{}
 	for tid, list := range sources {
 		// 1 つの TID に、同じ記録先の作品が複数対応すると、同じ人が何度も出るので、記録先とユーザー名で 1 人にする。

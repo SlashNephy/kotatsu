@@ -29,7 +29,7 @@ func TestFindSkippedDuplicates(t *testing.T) {
 		wantSkipped  bool
 		wantReserved bool
 	}{
-		{name: "期間内に録画済みなら見送る", window: new(7), otherRule: false, manual: false, wantSkipped: true, wantReserved: false},
+		{name: "期間内に録画済みならスキップする", window: new(7), otherRule: false, manual: false, wantSkipped: true, wantReserved: false},
 		{name: "期間より前に録画したなら予約する", window: new(1), otherRule: false, manual: false, wantSkipped: false, wantReserved: true},
 		{name: "重複の回避をしないルールにも一致すれば予約する", window: new(7), otherRule: true, manual: false, wantSkipped: false, wantReserved: true},
 		{name: "手動で予約した番組は返さない", window: new(7), otherRule: false, manual: true, wantSkipped: false, wantReserved: true},

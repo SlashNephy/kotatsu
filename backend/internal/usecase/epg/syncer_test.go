@@ -249,8 +249,76 @@ func TestSyncerSyncsAllAfterReconnect(t *testing.T) {
 	runSyncer(t, syncer)
 
 	require.Eventually(t, func() bool { return f.fake.EventSubscribers() == 1 }, waitFor, tick)
-	// 最初の接続と、失敗した 3 回の後の接続し直しのたびに、全量を取得し直す。
-	assert.GreaterOrEqual(t, upstream.fullFetches.Load(), int32(4))
+	// 接続に失敗した 3 回と、つながった後に、全量を取得し直す。
+	require.Eventually(t, func() bool { return upstream.fullFetches.Load() >= 4 }, waitFor, tick)
+}
+
+// changingEvents は、at 回目にイベントストリームを開く直前に change を呼ぶ。closeFirst なら、最初のストリームはすぐに終わる。
+type changingEvents struct {
+	epg.EventSource
+
+	opened     atomic.Int32
+	at         int32
+	change     func()
+	closeFirst bool
+}
+
+func (e *changingEvents) OpenEvents(ctx context.Context) (tunerserver.EventStream, error) {
+	n := e.opened.Add(1)
+	if n == e.at {
+		e.change()
+	}
+	if n == 1 && e.closeFirst {
+		return closedStream{}, nil
+	}
+
+	return e.EventSource.OpenEvents(ctx)
+}
+
+// closedStream は、すぐに終わるイベントストリーム。
+type closedStream struct{}
+
+var _ tunerserver.EventStream = closedStream{}
+
+func (closedStream) Next() (*tunerserver.Event, error) { return nil, io.EOF }
+
+func (closedStream) Close() error { return nil }
+
+// TestSyncerCatchesChangesBeforeSubscribing は、イベントを購読していない間に変わった番組を、次の定期の照合を待たずに反映することを確認する。
+// 購読する前の変化は、チューナーサーバーがイベントで送り直さない。
+func TestSyncerCatchesChangesBeforeSubscribing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		at         int32
+		closeFirst bool
+	}{
+		{name: "最初に購読する直前", at: 1, closeFirst: false},
+		{name: "全量の照合の下限の間隔より短い間につなぎ直す直前", at: 2, closeFirst: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			events := &changingEvents{EventSource: f.client, at: tt.at, closeFirst: tt.closeFirst, change: func() {
+				assert.NoError(t, f.fake.ExtendProgram(programID(7), 30*time.Minute))
+			}}
+			// 時計を止めて、つなぎ直したときに、全量の照合から下限の間隔が経っていないようにする。
+			syncer := epg.NewSyncer(f.reconciler, events, clocktest.NewFake(testNow()), slog.New(slog.DiscardHandler), &epg.SyncerOptions{
+				FullSyncInterval:    time.Hour,
+				MinFullSyncInterval: 200 * time.Millisecond,
+				BatchWindow:         20 * time.Millisecond,
+				BackoffInitial:      20 * time.Millisecond,
+			})
+			runSyncer(t, syncer)
+
+			require.Eventually(t, func() bool {
+				return f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 7 AND end_at = $2", serviceID(), programStart(9)) == 1
+			}, waitFor, tick)
+		})
+	}
 }
 
 // failOnceUpstream は、サービスを指定した番組の取得を、最初の 1 回だけ失敗させる。

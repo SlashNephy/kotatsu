@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a6f64a82cf935c165eeb2625d234a360>>
+ * @generated SignedSource<<31bc5fed66d4cf24c37933876e353eb0>>
+ * @relayHash 9da4a6b01183d4494bb337b62c101008
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f1e71e6a1a66322263b7cfac582f59b9587f85bf796d53ad608acb91b30389bd
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RuleGroupHeaderRenameMutation$variables = {
@@ -92,12 +95,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9da4a6b01183d4494bb337b62c101008",
-    "id": null,
+    "id": "f1e71e6a1a66322263b7cfac582f59b9587f85bf796d53ad608acb91b30389bd",
     "metadata": {},
     "name": "RuleGroupHeaderRenameMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleGroupHeaderRenameMutation(\n  $id: ID!\n  $name: String!\n) {\n  renameRuleGroup(id: $id, name: $name) {\n    id\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

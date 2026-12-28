@@ -16,7 +16,7 @@ var (
 		`)\s*(?:「([^「」]*)」|『([^『』]*)』)`)
 	// plainSummaryPattern は、概要の、サブタイトルの無い話数 (2 回目の読み方)。「第N回」は地の文に紛れやすいので読まない。
 	plainSummaryPattern = regexp.MustCompile(`(?i)(?:#` + summaryNumber + `|第` + summaryNumber + `話|(?:chapter|episode|ep)\.?` + summaryNumber + `)`)
-	// referencePattern は、ほかの回を指す語。同じ文で、一致した位置より前にあれば、その一致は破棄する。
+	// referencePattern は、ほかのエピソードを指す語。同じ文で、一致した位置より前にあれば、その一致は破棄する。
 	referencePattern = regexp.MustCompile(`前回|次回|予告`)
 )
 
@@ -33,14 +33,14 @@ const (
 	sentenceBreaks = "。\n」』"
 )
 
-// summaryEpisode は、概要から読んだ回。
+// summaryEpisode は、概要から読んだエピソード。
 type summaryEpisode struct {
 	number    int
 	subtitle  string
 	uncertain bool
 }
 
-// readSummary は、概要から回を読む。かぎ括弧のサブタイトルが付いた話数を先に探し、見つからなければサブタイトルの無い話数を探す。
+// readSummary は、概要からエピソードを読む。かぎ括弧のサブタイトルが付いた話数を先に探し、見つからなければサブタイトルの無い話数を探す。
 func readSummary(text string) *summaryEpisode {
 	if s := readQuotedSummary(text); s != nil {
 		return s
@@ -145,7 +145,7 @@ func plainSubtitle(after string) string {
 	return line
 }
 
-// refersOther は、一致した位置より前の同じ文に、ほかの回を指す語 (前回、次回、予告) があるかを返す。
+// refersOther は、一致した位置より前の同じ文に、ほかのエピソードを指す語 (前回、次回、予告) があるかを返す。
 func refersOther(text string, at int) bool {
 	sentence := text[:at]
 	if i := strings.LastIndexAny(sentence, sentenceBreaks); i >= 0 {
@@ -156,7 +156,7 @@ func refersOther(text string, at int) bool {
 	return referencePattern.MatchString(sentence)
 }
 
-// applySummary は、概要から読んだ回を、番組名から読んだ回に当てはめる。
+// applySummary は、概要から読んだエピソードを、番組名から読んだエピソードに当てはめる。
 func applySummary(ep *Episode, s *summaryEpisode) {
 	switch {
 	case s == nil:

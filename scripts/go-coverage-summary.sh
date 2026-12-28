@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Go のテストのカバレッジのプロファイルから、合計を Markdown のテーブルで出す (設計書 11.6)。
+# Go のテストのカバレッジのプロファイルから、合計を Markdown のテーブルで出す (docs/testing.md)。
 # 全体の値に加えて、生成コード ("Code generated ... DO NOT EDIT." の行を持つファイル) と、
 # 開発用の道具 (internal/cmd、internal/testutil) を除いた、手で書いたコードの値を出す。
 # 生成コードはテストで通らないので、全体の値だけでは、手で書いたコードの変化が見えないためである。

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,21 +31,29 @@ import (
 )
 
 const (
-	// importSource は、import_sources に記録する取り込み元のソフトの名前。
+	// importSource は、import_sources に記録するインポート元のソフトの名前。
 	importSource = "epgstation"
 	// mirakurunIDBase は、Mirakurun の ID の桁の区切り。番組の ID は「サービスの ID × 100000 + eventId」になる。
 	mirakurunIDBase = 100000
 	// maxRuleNameLength は、ルールの名前の上限 (Kotatsu のルールの名前の上限と同じ)。
 	maxRuleNameLength = 200
+	// maxKeywordLength は、キーワードの長さの上限 (Kotatsu のルールの条件の上限と同じ)。
+	maxKeywordLength = 1000
+	// maxExcludeWords は、除外キーワードの語の数の上限。語の並べ方をすべて書くので、語が増えると正規表現が長くなりすぎる。
+	maxExcludeWords = 3
+	// maxNotedKeywordLength は、メモに残すキーワードの長さの上限。メモの長さの上限を超えると、ルールをインポートできない。
+	maxNotedKeywordLength = 200
 	// maxDuplicateWindowDays は、重複を避ける期間の上限 (Kotatsu のルールの上限と同じ)。
 	maxDuplicateWindowDays = 3650
+	// hoursPerDay は、1 日の時間の数。
+	hoursPerDay = 24
 	// pgUniqueViolation は、一意制約の違反を表す PostgreSQL のエラーコード。
 	pgUniqueViolation = "23505"
 )
 
 //go:generate go tool go-enum --values --nocomments
 
-// Kind は、取り込むデータの種類。import_sources の kind に記録する。
+// Kind は、インポートするデータの種類。import_sources の kind に記録する。
 //
 // ENUM(
 // rule // ルール。
@@ -54,32 +63,32 @@ const (
 // )
 type Kind string
 
-// ApplyOptions は、取り込みの条件。
+// ApplyOptions は、インポートの条件。
 type ApplyOptions struct {
 	// Pools は、EPGStation の録画の保存先ディレクトリの名前から、Kotatsu のプール ID への対応。
 	Pools map[string]string
-	// UserID は、取り込んだルールと予約を作ったことにするユーザー。
+	// UserID は、インポートしたルールと予約を作ったことにするユーザー。
 	UserID uuid.UUID
 }
 
-// Result は取り込みの結果。
+// Result はインポートの結果。
 type Result struct {
-	// Imported は、種類ごとの、取り込んだ数。
+	// Imported は、種類ごとの、インポートした数。
 	Imported map[Kind]int
-	// AlreadyImported は、種類ごとの、前に取り込んでいたので飛ばした数。
+	// AlreadyImported は、種類ごとの、前にインポートしていたので飛ばした数。
 	AlreadyImported map[Kind]int
-	// Skipped は、取り込めなかったデータと、その理由。
+	// Skipped は、インポートできなかったデータと、その理由。
 	Skipped []*Skipped
 }
 
-// Skipped は、取り込めなかったデータ。
+// Skipped は、インポートできなかったデータ。
 type Skipped struct {
 	Kind     Kind
 	SourceID int64
 	Reason   string
 }
 
-// skipError は、そのデータを取り込まずに次へ進むことを表す。Error は飛ばした理由を返す。
+// skipError は、そのデータをインポートせずに次へ進むことを表す。Error は飛ばした理由を返す。
 type skipError struct {
 	reason string
 }
@@ -102,22 +111,22 @@ type Importer struct {
 	inserter     analysis.Inserter
 }
 
-// NewImporter は Importer を作る。inserter は、取り込んだ録画を解析するジョブを投入する。
+// NewImporter は Importer を作る。inserter は、インポートした録画を解析するジョブを投入する。
 func NewImporter(clk clock.Clock, recorder audit.Recorder, inserter analysis.Inserter) *Importer {
 	return &Importer{
 		clock: clk, rules: rule.NewRules(clk, recorder), reservations: reserve.NewReservations(clk, recorder), inserter: inserter,
 	}
 }
 
-// Database は、取り込みに使う DB。*pgxpool.Pool が満たす。
+// Database は、インポートに使う DB。*pgxpool.Pool が満たす。
 type Database interface {
 	sqlc.DBTX
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// Apply は、snapshot を Kotatsu に取り込む。
-// データごとに 1 つのトランザクションで書き込み、取り込んだことを import_sources に記録する。
-// 前に取り込んだデータは飛ばすので、何度実行しても同じものを二重に作らない。
+// Apply は、snapshot を Kotatsu にインポートする。
+// データごとに 1 つのトランザクションで書き込み、インポートしたことを import_sources に記録する。
+// 前にインポートしたデータは飛ばすので、何度実行しても同じものを二重に作らない。
 func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, opts *ApplyOptions) (*Result, error) {
 	serviceIDs, err := sqlc.New(db).ListServiceIDs(ctx)
 	if err != nil {
@@ -163,7 +172,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 	return a.result, nil
 }
 
-// applier は、1 回の取り込みの状態を持つ。
+// applier は、1 回のインポートの状態を持つ。
 type applier struct {
 	importer *Importer
 	db       Database
@@ -176,10 +185,10 @@ type applier struct {
 	result *Result
 }
 
-// errAlreadyImported は、前に取り込んだデータであることを表す。トランザクションを巻き戻すのに使う。
+// errAlreadyImported は、前にインポートしたデータであることを表す。トランザクションを巻き戻すのに使う。
 var errAlreadyImported = errors.New("already imported")
 
-// apply は、1 つのデータを 1 つのトランザクションで取り込む。create が作った行の ID を import_sources に記録する。
+// apply は、1 つのデータを 1 つのトランザクションでインポートする。create が作った行の ID を import_sources に記録する。
 // create が skipError を返したら、巻き戻して理由を結果に残し、次へ進む。
 func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create func(tx pgx.Tx) (uuid.UUID, error)) error {
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
@@ -219,8 +228,8 @@ func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create f
 	return nil
 }
 
-// isSkip は、err が、そのデータだけを取り込まずに済ませてよいエラーかどうかを返す。
-// Kotatsu の検証に通らないデータや、EPG にない番組の予約は、取り込みを止めずに飛ばす。
+// isSkip は、err が、そのデータだけをインポートせずに済ませてよいエラーかどうかを返す。
+// Kotatsu の検証に通らないデータや、EPG にない番組の予約は、インポートを止めずに飛ばす。
 func isSkip(err error) bool {
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
 		return true
@@ -303,11 +312,11 @@ func (a *applier) ruleInput(r *Rule) *rule.Input {
 		AvoidDuplicates:     r.AvoidDuplicate,
 		DuplicateWindowDays: window,
 		FollowEventRelay:    false,
-		// 「重複を避ける」を付けていたルールは、局をまたいだ同じ回も 1 本だけ録る (#1498)。
+		// 「重複を避ける」を付けていたルールは、局をまたいだ同じエピソードも 1 本だけ録る (#1498)。
 		BundleSameEpisodes: r.AvoidDuplicate,
-		// EPGStation に前の回を録らない設定はないので、切で取り込む (#1499)。
+		// EPGStation に前のエピソードを録らない設定はないので、切でインポートする (#1499)。
 		SkipEarlierEpisodes: false,
-		// 取り込んだルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
+		// インポートしたルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
 		GroupID:   nil,
 		KeepGroup: false,
 	}
@@ -316,10 +325,14 @@ func (a *applier) ruleInput(r *Rule) *rule.Input {
 // ruleConditions は、EPGStation のルールの条件を、Kotatsu のルールの条件に変換する。表せない項目は、破棄したことを notes に返す。
 func ruleConditions(r *Rule) (*match.Conditions, []string) {
 	notes := []string{}
+	exclude, ok := excludeKeywords(&r.IgnoreKeyword)
+	if !ok {
+		notes = append(notes, "除外キーワード "+truncate(r.IgnoreKeyword.Keyword, maxNotedKeywordLength)+" (すべての語を含む番組だけを除く条件にできない)")
+	}
 	conditions := &match.Conditions{
 		Keywords:           keywords(&r.Keyword),
 		KeywordMatch:       match.KeywordMatchAll,
-		ExcludeKeywords:    keywords(&r.IgnoreKeyword),
+		ExcludeKeywords:    exclude,
 		ChannelTypes:       []string{},
 		ServiceIDs:         []int64{},
 		ExcludeServiceIDs:  []int64{},
@@ -342,16 +355,16 @@ func ruleConditions(r *Rule) (*match.Conditions, []string) {
 		conditions.Genres = append(conditions.Genres, &match.Genre{Lv1: genre.Genre, Lv2: genre.SubGenre})
 	}
 	for _, t := range r.Times {
-		timeRange, ok := timeRangeOf(t, r.IsTimeSpecification)
+		timeRanges, ok := timeRangesOf(t, r.IsTimeSpecification)
 		if !ok {
 			notes = append(notes, "曜日のない時刻の条件")
 
 			continue
 		}
-		conditions.TimeRanges = append(conditions.TimeRanges, timeRange)
+		conditions.TimeRanges = append(conditions.TimeRanges, timeRanges...)
 	}
 	if r.IsTimeSpecification {
-		notes = append(notes, "時刻指定 (番組の時刻の条件として取り込んだ)")
+		notes = append(notes, "時刻指定 (番組の時刻の条件としてインポートした)")
 	}
 
 	return conditions, notes
@@ -390,9 +403,90 @@ func keywords(option *KeywordOption) []*match.Keyword {
 	return result
 }
 
-// timeRangeOf は、EPGStation の時刻の条件を Kotatsu の時刻の範囲に変換する。曜日がなければ false を返す。
+// excludeKeywords は、EPGStation の除外キーワードを Kotatsu の除外キーワードに変換する。
+// EPGStation は空白で区切ったすべての語を 1 つの項目の中に含む番組だけを除く。Kotatsu はどれか 1 つの除外キーワードに一致した番組を除くので、
+// 語ごとのキーワードに分けず、語をどの順に並べても一致する 1 つの正規表現にする。
+// 語の端どうしが重なった番組名 (「ニュース スポーツ」に対する「ニュースポーツ」) には一致しないが、除かずに録画するだけなので許容する。
+// 語が多いか長くて正規表現にできなければ、除外キーワードを破棄して false を返す。語の一部だけで除くと、録画するはずの番組を録り逃すためである。
+func excludeKeywords(option *KeywordOption) ([]*match.Keyword, bool) {
+	separated := keywords(option)
+	if option.Regexp {
+		return separated, true
+	}
+	words := distinctKeywords(separated)
+	if len(words) <= 1 {
+		return words, true
+	}
+	if len(words) > maxExcludeWords {
+		return []*match.Keyword{}, false
+	}
+
+	// 照合では正規表現を正規化しないので、語を先に正規化する。
+	quoted := make([]string, 0, len(words))
+	for _, word := range words {
+		quoted = append(quoted, regexp.QuoteMeta(domain.Normalize(word.Text)))
+	}
+	orders := []string{}
+	for _, order := range permutations(quoted) {
+		orders = append(orders, strings.Join(order, ".*"))
+	}
+	// 概要と詳細は改行を含むので、改行をはさんだ語にも一致させる。
+	pattern := "(?s)" + strings.Join(orders, "|")
+	if utf8.RuneCountInString(pattern) > maxKeywordLength {
+		return []*match.Keyword{}, false
+	}
+
+	return []*match.Keyword{{Text: pattern, Regexp: true, CaseSensitive: option.CaseSensitive, Fields: words[0].Fields}}, true
+}
+
+// distinctKeywords は、同じ語と、ほかの語の一部になっている語を除いて返す。
+// 「再 再放送」のような語では、「再放送」を含めば「再」も含む。
+func distinctKeywords(words []*match.Keyword) []*match.Keyword {
+	texts := make([]string, 0, len(words))
+	for _, word := range words {
+		text := domain.Normalize(word.Text)
+		if !word.CaseSensitive {
+			text = strings.ToLower(text)
+		}
+		texts = append(texts, text)
+	}
+	distinct := []*match.Keyword{}
+	for i, word := range words {
+		covered := false
+		for j, text := range texts {
+			// 同じ語は最初の 1 つを残す。
+			if i != j && strings.Contains(text, texts[i]) && (text != texts[i] || j < i) {
+				covered = true
+
+				break
+			}
+		}
+		if !covered {
+			distinct = append(distinct, word)
+		}
+	}
+
+	return distinct
+}
+
+// permutations は、words のすべての並べ方を返す。
+func permutations(words []string) [][]string {
+	if len(words) <= 1 {
+		return [][]string{words}
+	}
+	result := [][]string{}
+	for i, first := range words {
+		for _, rest := range permutations(slices.Delete(slices.Clone(words), i, i+1)) {
+			result = append(result, append([]string{first}, rest...))
+		}
+	}
+
+	return result
+}
+
+// timeRangesOf は、EPGStation の時刻の条件を Kotatsu の時刻の範囲に変換する。曜日がなければ false を返す。
 // 番組の照合では Start と Range が時、時刻指定のルールでは秒を表す。Start がなければ終日とする。
-func timeRangeOf(t *SearchTime, timeSpecification bool) (*match.TimeRange, bool) {
+func timeRangesOf(t *SearchTime, timeSpecification bool) ([]*match.TimeRange, bool) {
 	weekdays := []int{}
 	for weekday := range 7 {
 		if t.Week&(1<<weekday) != 0 {
@@ -400,18 +494,36 @@ func timeRangeOf(t *SearchTime, timeSpecification bool) (*match.TimeRange, bool)
 		}
 	}
 	if len(weekdays) == 0 {
-		return nil, false
+		return []*match.TimeRange{}, false
 	}
-	startMinute, durationMinutes := 0, 24*60
-	if t.Start != nil && t.Range != nil {
-		if timeSpecification {
-			startMinute, durationMinutes = *t.Start/60, max(*t.Range/60, 1)
-		} else {
-			startMinute, durationMinutes = *t.Start*60, *t.Range*60
-		}
+	switch {
+	case t.Start == nil || t.Range == nil:
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: 0, DurationMinutes: hoursPerDay * 60}}, true
+	case timeSpecification:
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: *t.Start / 60, DurationMinutes: max(*t.Range/60, 1)}}, true
+	default:
+		return hourRangesOf(weekdays, *t.Start, *t.Range), true
+	}
+}
+
+// hourRangesOf は、start 時から hours 時間の範囲を、Kotatsu の時刻の範囲に変換する。
+// EPGStation は番組の始まる曜日と時を別々に確認するので、火曜日の 23 時から 3 時間の条件は、火曜日の 0 時台、1 時台、23 時台に一致する。
+// Kotatsu の範囲は 0 時をまたぐと次の曜日へ続くので、0 時で 2 つに分け、どちらも同じ曜日にする。
+// hours が 0 以下の範囲は、そのまま返して条件の検証で拒ませる。除くと、時刻で絞り込まないルールになる。
+func hourRangesOf(weekdays []int, start, hours int) []*match.TimeRange {
+	start %= hoursPerDay
+	if hours >= hoursPerDay {
+		start, hours = 0, hoursPerDay
+	}
+	afterMidnight := start + hours - hoursPerDay
+	if afterMidnight <= 0 {
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: start * 60, DurationMinutes: hours * 60}}
 	}
 
-	return &match.TimeRange{Weekdays: weekdays, StartMinute: startMinute, DurationMinutes: durationMinutes}, true
+	return []*match.TimeRange{
+		{Weekdays: weekdays, StartMinute: start * 60, DurationMinutes: (hoursPerDay - start) * 60},
+		{Weekdays: slices.Clone(weekdays), StartMinute: 0, DurationMinutes: afterMidnight * 60},
+	}
 }
 
 // ruleName は、ルールの名前を、キーワードから作る。キーワードがなければ、EPGStation のルールの ID を使う。
@@ -420,14 +532,20 @@ func ruleName(r *Rule) string {
 	if name == "" {
 		return "EPGStation #" + strconv.FormatInt(r.ID, 10)
 	}
-	if utf8.RuneCountInString(name) > maxRuleNameLength {
-		name = string([]rune(name)[:maxRuleNameLength])
-	}
 
-	return name
+	return truncate(name, maxRuleNameLength)
 }
 
-// droppedFields は、Kotatsu に取り込まない録画の設定のうち、値が入っているものの説明を返す。
+// truncate は、text を先頭の limit 文字までにする。
+func truncate(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+
+	return string([]rune(text)[:limit])
+}
+
+// droppedFields は、Kotatsu にインポートしない録画の設定のうち、値が入っているものの説明を返す。
 // 末尾の欠けの許容 (allowEndLack) は、EPGStation の既定で有効なので、メモに残すと、ほとんどのルールに同じ注記が付く。そのため残さない。
 func droppedFields(tagIDs []int64, directory, recordedFormat string) []string {
 	notes := []string{}
@@ -444,17 +562,17 @@ func droppedFields(tagIDs []int64, directory, recordedFormat string) []string {
 	return notes
 }
 
-// memo は、取り込み元と、取り込めなかった項目をメモにする。
+// memo は、インポート元と、インポートできなかった項目をメモにする。
 func memo(kind string, sourceID int64, notes []string) string {
-	text := fmt.Sprintf("EPGStation の%s #%d から取り込みました。", kind, sourceID)
+	text := fmt.Sprintf("EPGStation の%s #%d からインポートしました。", kind, sourceID)
 	if len(notes) > 0 {
-		text += "\n取り込めなかった項目: " + strings.Join(notes, "、")
+		text += "\nインポートできなかった項目: " + strings.Join(notes, "、")
 	}
 
 	return text
 }
 
-// reserve は、EPGStation の手動予約から Kotatsu の予約を作る。開始済みの予約は取り込まない。
+// reserve は、EPGStation の手動予約から Kotatsu の予約を作る。開始済みの予約はインポートしない。
 func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *Reserve) (uuid.UUID, error) {
 	if !r.StartAt.After(a.importer.clock.Now()) {
 		return uuid.Nil(), skip("the reservation has already started")
@@ -483,7 +601,7 @@ func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *Reserve) (uuid.UUID
 	return created.ID, nil
 }
 
-// createReservation は、時刻予約か番組予約を作る。番組予約の番組がすでに予約されていれば、取り込まない。
+// createReservation は、時刻予約か番組予約を作る。番組予約の番組がすでに予約されていれば、インポートしない。
 func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, overrides *domain.RecordingOverrides) (*domain.Reservation, error) {
 	if r.IsTimeSpecified {
 		return a.importer.reservations.CreateTime(ctx, tx, a.actor, &reserve.TimeInput{
@@ -495,7 +613,7 @@ func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, 
 	}
 	reservation, created, err := a.importer.reservations.CreateProgram(ctx, tx, a.actor, &reserve.ProgramInput{
 		ServiceID: *r.ProgramID / mirakurunIDBase, EventID: *r.ProgramID % mirakurunIDBase,
-		FollowEventRelay: r.IsEventRelay, Overrides: overrides,
+		FollowEventRelay: r.IsEventRelay, Overrides: overrides, EnableExisting: false,
 	})
 	if err != nil {
 		return nil, err
@@ -507,7 +625,7 @@ func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, 
 	return reservation, nil
 }
 
-// recordingAndPublish は、録画を取り込み、録画の変更を通知する (#868)。
+// recordingAndPublish は、録画をインポートし、録画の変更を通知する (#868)。
 func (a *applier) recordingAndPublish(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.UUID, error) {
 	recordingID, err := a.recording(ctx, tx, r)
 	if err != nil || recordingID == uuid.Nil() {
@@ -521,7 +639,7 @@ func (a *applier) recordingAndPublish(ctx context.Context, tx pgx.Tx, r *Recordi
 }
 
 // recording は、EPGStation の録画済みの番組と、そのファイルを Kotatsu の録画として記録する。
-// 録画中の番組と、プールを対応付けたディレクトリにファイルがない録画は取り込まない。
+// 録画中の番組と、プールを対応付けたディレクトリにファイルがない録画はインポートしない。
 func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.UUID, error) {
 	if r.IsRecording {
 		return uuid.Nil(), skip("the program is still being recorded")
@@ -606,16 +724,13 @@ func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.
 }
 
 // dropAndState は、ドロップの集計と、録画の状態を返す。集計がなければ、どれも 0 にする。
-// Kotatsu の録画と同じく、ドロップがあればエラーありの完了にする。
+// Kotatsu の録画と同じく、ドロップがあれば、録画の状態をドロップありにする。
 func dropAndState(drop *DropLog) (*DropLog, domain.RecordingState) {
 	if drop == nil {
 		drop = &DropLog{ErrorCount: 0, DropCount: 0, ScramblingCount: 0}
 	}
-	if drop.DropCount > 0 {
-		return drop, domain.RecordingStateCompletedWithErrors
-	}
-
-	return drop, domain.RecordingStateCompleted
+	// 途切れた区間は、インポートした後に解析して求める。
+	return drop, domain.FinishedRecordingState(false, drop.DropCount)
 }
 
 // encodeProgramInfo は、録画の詳細とジャンルを、Kotatsu の録画の extended と genres の JSON にする。

@@ -1,5 +1,6 @@
 import type { CanvasMainThreadRenderer, Controller, MPEGTSFeeder, TextRenderer } from 'aribb24.js';
 
+import { createBuiltinSoundPlayer } from './builtinSound';
 import {
   broadcastExtendedFontUrl,
   broadcastExtendedUnicodeRange,
@@ -13,6 +14,7 @@ import {
   drcsTextReplacements,
   prepareDRCS,
   recordDRCS,
+  reportDRCS,
 } from './drcs';
 import type { PlayerMedia } from './playerMedia';
 
@@ -148,6 +150,8 @@ export function fontAwareRenderer(
       const text = (args[1] ?? [])
         .map((token) => (token.tag === 'Character' ? token.character : ''))
         .join('');
+      // 置き換えられなかった外字は、字幕も文字スーパーも、管理者がまとめて登録できるようサーバーに送る (#2926)。
+      reportDRCS(args[1] ?? []);
       const draw = () => {
         prepareDRCS(args[0].fontsize, args[1] ?? []);
         super.render(...args);
@@ -200,6 +204,8 @@ export function createCaptions(
     }
   };
   let destroyed = false;
+  // sounds は、字幕と文字スーパーが指示する内蔵音 (速報チャイムなど) を、プレイヤーの音量とミュートに合わせて鳴らす (#2922)。
+  const sounds = createBuiltinSoundPlayer(media);
 
   const feed = (layer: Layer, item: Feed) => {
     if (item.kind === 'b24') {
@@ -259,6 +265,8 @@ export function createCaptions(
         renderer.getPresentationCanvas().dataset.overlay = 'captions';
         controller.attachFeeder(feeder);
         controller.attachRenderer(renderer);
+        // aribb24.js は、出している層の字幕が内蔵音を指示したら、字幕を出すときに 1 回だけ通知する。隠している層では鳴らさない。
+        controller.on('BuiltinSound', ({ sound }) => sounds.play(sound));
         // 字幕の文は、字幕の層からだけ取り出す。文字スーパーは、速報などで字幕の流れとは別のものなので、履歴に入れない。
         const text =
           type === 'Caption' && onText !== undefined
@@ -314,6 +322,7 @@ export function createCaptions(
     destroy: () => {
       destroyed = true;
       queue = [];
+      sounds.close();
       for (const { controller, renderer, text } of layers ?? []) {
         controller.detachMedia();
         controller.detachFeeder();

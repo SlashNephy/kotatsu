@@ -34,7 +34,7 @@ describe('Authorship', () => {
     },
   ])('$name', ({ createdBy, updatedBy, automatic, want }) => {
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <Authorship
           createdAt="2026-10-16T00:00:00Z"
           createdBy={createdBy}

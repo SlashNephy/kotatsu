@@ -10,7 +10,7 @@ type RecordingSettings {
   endMarginSeconds: Int!
   "優先度 (-10〜10)。チューナーが足りないときは、高い予約から割り当てる。"
   priority: Int!
-  "引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
+  "引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)"
   joinSegments: Boolean!
   "録画が終わったら、CM とみなす区間を見分けるかどうか (設計書 6.1、#1209)。既定は false。"
   detectCm: Boolean!
@@ -32,7 +32,7 @@ type RuleDefaults {
   duplicateWindowDays: Int
   "イベントリレーで続く番組も予約するかどうか (設計書 4.6)。"
   followEventRelay: Boolean!
-  "局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
+  "局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。"
   bundleSameEpisodes: Boolean!
 }
 
@@ -150,6 +150,8 @@ type SystemSettings {
   jikkyoChannels: [JikkyoChannelOverride!]!
   "後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。"
   postProcessingWindows: [PostProcessingWindow!]!
+  "キャプチャを残した後に、データディレクトリに残す空き容量 (バイト。設計書 7.5、#2826)。これを下回るなら、キャプチャを残さない。0 なら確認しない。既定は 1 GB。"
+  captureMinFreeBytes: Int64!
   "最後に変えた日時。一度も変えていなければ null。"
   updatedAt: Time
 }
@@ -175,7 +177,7 @@ input JikkyoChannelOverrideInput {
 全体の設定の変える項目。省いた項目は変えない。
 """
 input SystemSettingsInput {
-  "録画設定の既定値の変える項目。省いた項目は変えない。"
+  "録画設定の既定値の変える項目。省いた項目は変えない。cmDetector は入れられない (BAD_USER_INPUT)。全体の見分け方は、この入力の cmDetector で変える。"
   recordingDefaults: RecordingSettingsOverridesInput
   archiveRetentionDays: Int
   notificationRetentionDays: Int
@@ -226,6 +228,8 @@ input SystemSettingsInput {
   sleepControlEnabled: Boolean
   "0〜256。0 なら、nekonote の CPU の数から決める。"
   captionThreads: Int
+  "0 以上。0 なら、空き容量を確認せずにキャプチャを残す。"
+  captureMinFreeBytes: Int64
   """
   実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
   """

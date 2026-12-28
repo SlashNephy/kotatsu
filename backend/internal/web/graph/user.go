@@ -14,13 +14,14 @@ const userType = "User"
 
 func toUser(user *domain.User) *model.User {
 	return &model.User{
-		ID:          GlobalID(userType, user.ID.String()),
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
-		Role:        user.Role,
-		Disabled:    user.DisabledAt != nil,
-		CreatedAt:   user.CreatedAt,
-		AvatarURL:   nil,
+		ID:           GlobalID(userType, user.ID.String()),
+		Username:     user.Username,
+		DisplayName:  user.DisplayName,
+		Role:         user.Role,
+		Disabled:     user.DisabledAt != nil,
+		CreatedAt:    user.CreatedAt,
+		AvatarURL:    nil,
+		CaptureUsage: nil,
 	}
 }
 

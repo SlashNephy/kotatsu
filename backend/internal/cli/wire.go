@@ -81,6 +81,7 @@ func newAccessParts(deps *Deps, logger *slog.Logger) (*accessParts, error) {
 		newStreamSigner,
 		newCalendarFeeds,
 		newIPTVFeeds,
+		publicNetworkOf,
 		newAuthorizationServer,
 		wire.Struct(new(accessParts), "*"),
 	))

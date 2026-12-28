@@ -1,0 +1,79 @@
+# 実物のチューナーサーバーに、Kotatsu のクライアントのテストを向けるための構成 (#2966、docs/testing.md)。
+# scripts/test-tuner-servers.sh が起動し、テストが終わったら消す。開発用の構成は、リポジトリの直下の compose.yaml にある。
+#
+# イメージのバージョンは Renovate が上げる。このフォルダだけを変えた PR では、CI は tuner-servers のジョブだけを走らせる
+# (scripts/ci-changes.sh)。
+name: kotatsu-tuner-servers
+
+services:
+  # 放送波の代わりになる TS を流す (backend/internal/cmd/fakeantenna)。バイナリは scripts/test-tuner-servers.sh が作る。
+  antenna:
+    build: ../../backend/scripts/testts
+    image: kotatsu-testts
+    entrypoint: [/usr/local/bin/fakeantenna, -listen, 0.0.0.0:8000, -ts, /test.ts]
+    init: true
+    environment:
+      # 起動のたびに、新しいバージョンを GitHub に問い合わせない。
+      TSDUCK_NO_VERSION_CHECK: "1"
+    volumes:
+      - ${FAKEANTENNA:?FAKEANTENNA must point to the fakeantenna binary}:/usr/local/bin/fakeantenna:ro
+      - ../../backend/testdata/ts/test.ts:/test.ts:ro
+    ports:
+      - 127.0.0.1::8000
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8000/healthz]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+  mirakurun:
+    image: chinachu/mirakurun:4.3.0@sha256:7d90b29c5ff0df85c70fdd1513f560f315e743a47fe9d6237d9ebff1cb3f4352
+    init: true
+    environment:
+      TZ: Asia/Tokyo
+      # カードリーダーは使わない。付けないと、起動のときにカードリーダーのデーモンを起動し、npm からパッケージを取得する。
+      DISABLE_PCSCD: "1"
+      DISABLE_B25_TEST: "1"
+    volumes:
+      - ./mirakurun/server.yml:/app-config/server.yml:ro
+      - ./mirakurun/tuners.yml:/app-config/tuners.yml:ro
+      - ./mirakurun/channels.yml:/app-config/channels.yml:ro
+      - ./mirakurun/fetch-ts:/opt/bin/fetch-ts:ro
+    ports:
+      - 127.0.0.1::40772
+    depends_on:
+      antenna:
+        condition: service_healthy
+
+  mirakc:
+    image: mirakc/mirakc:3.4.97@sha256:835f2063ecace74b95b04479154d74feb9b697308dfd976b5215778b9ddd5b6c
+    init: true
+    environment:
+      TZ: Asia/Tokyo
+      MIRAKC_CONFIG: /etc/mirakc/config.yml
+      RUST_LOG: info
+    volumes:
+      - ./mirakc/config.yml:/etc/mirakc/config.yml:ro
+    tmpfs:
+      - /var/lib/mirakc/epg
+    ports:
+      - 127.0.0.1::40772
+    depends_on:
+      antenna:
+        condition: service_healthy
+
+  # アンテナより先に起動すると、起動時のサービスの走査に失敗したまま戻らないので、アンテナを待つ。
+  mahiron:
+    image: ghcr.io/rokoucha/mahiron:5.3.4@sha256:3c31b3fc151b235911a73ebe0fe567f46a381672d3edcc0f386f3b6e6eab63be
+    init: true
+    environment:
+      TZ: Asia/Tokyo
+    volumes:
+      - ./mahiron:/app/config:ro
+    tmpfs:
+      - /app/db:mode=1777
+    ports:
+      - 127.0.0.1::40772
+    depends_on:
+      antenna:
+        condition: service_healthy

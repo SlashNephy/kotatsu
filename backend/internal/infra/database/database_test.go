@@ -3,6 +3,7 @@ package database_test
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/url"
 	"slices"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -36,11 +38,11 @@ func TestMigrateAppliesToEmptyDatabase(t *testing.T) {
 
 	require.ErrorIs(t, database.CheckSchema(t.Context(), pool), database.ErrSchemaOutdated, "an empty database must be rejected")
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	require.NoError(t, database.CheckSchema(t.Context(), pool))
 
 	// 2 回目は何も適用しない。
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	require.NoError(t, database.CheckSchema(t.Context(), pool))
 
 	var applied int
@@ -67,7 +69,7 @@ func TestMigrateTo(t *testing.T) {
 			name: "rejects a version older than the database",
 			prepare: func(t *testing.T, pool *pgxpool.Pool) {
 				t.Helper()
-				require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+				require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			},
 			version: middle, wantErr: true,
 		},
@@ -90,7 +92,7 @@ func TestMigrateTo(t *testing.T) {
 			assert.Equal(t, tt.version, current)
 			require.ErrorIs(t, database.CheckSchema(t.Context(), pool), database.ErrSchemaOutdated)
 
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			require.NoError(t, database.CheckSchema(t.Context(), pool))
 		})
 	}
@@ -103,7 +105,7 @@ func TestMigrateRenormalizesDashVariants(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	now := time.Now()
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -152,7 +154,7 @@ func TestMigrateRenormalizesDashVariants(t *testing.T) {
 	exec(`INSERT INTO recordings (id, service_id, name, description, name_normalized, description_normalized, start_at, end_at, state, recorded_from, created_at, updated_at)
 		VALUES ($1, 3273601024, '作品名〜副題〜', '', '作品名〜副題〜', '', $2, $2, 'completed', $2, $2, $2)`, recordingID, now)
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var serviceName string
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT name_normalized FROM services").Scan(&serviceName))
@@ -197,6 +199,109 @@ func TestMigrateRenormalizesDashVariants(t *testing.T) {
 	assert.Equal(t, "作品名~副題~", recordingName)
 }
 
+// TestMigrateRematchesOffsetAnime は、StOffset を重ねて足して誤って結びつけた番組と録画を、照合し直す対象に戻すことを確認する。
+// 正しい結びつきと、繰り下げのない放送の結びつきは残す。
+func TestMigrateRematchesOffsetAnime(t *testing.T) {
+	t.Parallel()
+
+	const version = 20261226135955
+	versions := database.MigrationVersions()
+	pool := open(t, databasetest.New(t))
+	logger := slog.New(slog.DiscardHandler)
+	require.NoError(t, database.MigrateTo(t.Context(), logger, pool, versions[slices.Index(versions, version)-1]))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	const serviceID = 3273601024
+	base := time.Date(2026, 12, 24, 16, 0, 0, 0, time.UTC)
+	exec("INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
+	exec(`INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+		VALUES ($1, 32736, 1024, 'テレビ', 'テレビ', 1, 'GR', '27', $2, $2)`, serviceID, base)
+	// PID 1 は 1 時間繰り下げた放送、PID 2 は繰り下げのない放送。
+	exec(`INSERT INTO anime_episode_broadcasts (pid, tid, channel_id, start_at, end_at, offset_seconds, episode_count) VALUES
+		(1, 10, 5, $1, $1::timestamptz + interval '30 minutes', 3600, 26), (2, 20, 5, $1, $1::timestamptz + interval '30 minutes', 0, 1)`, base)
+	exec("INSERT INTO syobocal_lookups (channel_id, day_start, fetched_at) VALUES (5, now() - interval '60 hours', now()), (5, now() - interval '1 hour', now())")
+
+	tests := []struct {
+		name string
+		// start は、base からの番組の始まり。
+		start time.Duration
+		// pid は、結びついた放送。0 なら、どの作品にも結びついていない。
+		pid int32
+		// program は、番組の結びつきを持つかどうか。持たなければ、録画の結びつきだけを持つ。
+		program bool
+		// imported は、インポートした録画かどうか。
+		imported bool
+		// rematch は、照合し直す対象に戻すかどうか。history は、録画履歴のエピソードを残すかどうか。
+		rematch bool
+		history bool
+	}{
+		{name: "1 時間後の別の番組に結びついた、番組のあるインポートした録画", start: time.Hour + 2*time.Minute, pid: 1, program: true, imported: true, rematch: true, history: false},
+		{name: "1 時間後の別の番組に結びついた番組", start: time.Hour, pid: 1, program: true, imported: false, rematch: true, history: false},
+		{name: "1 時間後の別の番組に結びついた、番組のない録画", start: time.Hour + time.Minute, pid: 1, program: false, imported: false, rematch: true, history: false},
+		{name: "繰り下げた放送の時刻で、結びつかなかった番組", start: 0, pid: 0, program: true, imported: false, rematch: true, history: true},
+		{name: "繰り下げた放送に正しく結びついた番組", start: 5 * time.Minute, pid: 1, program: true, imported: false, rematch: false, history: true},
+		{name: "繰り下げのない放送に、後で放送が移って重ならなくなった番組", start: 3 * time.Hour, pid: 2, program: true, imported: false, rematch: false, history: true},
+		{name: "放送のない時刻の、結びつかなかった番組", start: 4 * time.Hour, pid: 0, program: true, imported: false, rematch: false, history: true},
+	}
+	recordings := make([]uuid.UUID, len(tests))
+	for i, tt := range tests {
+		start, end := base.Add(tt.start), base.Add(tt.start+30*time.Minute)
+		recordings[i] = id.New()
+		exec(`INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+			VALUES ($1, $2, $3, 'テスト', '', $4, $5, 'completed', $4, $4, $4)`, recordings[i], serviceID, i, start, end)
+		exec(`INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at, recording_id, syobocal_tid, anime_count)
+			VALUES ($1, $2, 'テスト', 'テスト', $3, $4, $3, $5, 10, 26)`, id.New(), serviceID, start, end, recordings[i])
+		exec("INSERT INTO recording_anime_matches (recording_id, matched_at) VALUES ($1, $2)", recordings[i], start)
+		if tt.program {
+			exec(`INSERT INTO program_archives (service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
+				name_normalized, description_normalized, extended, genres, related_items, created_at, updated_at, archived_at)
+				VALUES ($1, $2, $2, $3, $4, false, true, 'テスト', '', 'テスト', '', '{}', '[]', '[]', $3, $3, $3)`, serviceID, i, start, end)
+			exec("INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at, finalized_at) VALUES ($1, $2, $3, $2, $2)", serviceID, start, i)
+		}
+		if tt.imported {
+			exec("INSERT INTO import_sources (source, kind, source_id, target_id, created_at) VALUES ('epgstation', 'recorded', '1', $1, $2)", recordings[i], start)
+		}
+		exec("INSERT INTO library_anime_matches (service_id, start_at, matched_at) VALUES ($1, $2, $2)", serviceID, start)
+		if tt.pid == 0 {
+			continue
+		}
+		exec(`INSERT INTO recording_anime_episodes (recording_id, position, source, syobocal_tid, syobocal_pid, is_first, is_last)
+			VALUES ($1, 0, 'syobocal', 10, $2, false, false)`, recordings[i], tt.pid)
+		exec(`INSERT INTO library_anime_episodes (service_id, start_at, position, source, syobocal_tid, syobocal_pid, is_first, is_last)
+			VALUES ($1, $2, 0, 'syobocal', 10, $3, false, false)`, serviceID, start, tt.pid)
+		if tt.program {
+			exec(`INSERT INTO program_anime_episodes (service_id, start_at, position, source, syobocal_tid, syobocal_pid, is_first, is_last)
+				VALUES ($1, $2, 0, 'syobocal', 10, $3, false, false)`, serviceID, start, tt.pid)
+		}
+	}
+
+	require.NoError(t, database.MigrateTo(t.Context(), logger, pool, version))
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var finalized, matched, history, library bool
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT
+				EXISTS (SELECT 1 FROM program_anime_matches WHERE service_id = $1 AND start_at = $2 AND finalized_at IS NOT NULL),
+				EXISTS (SELECT 1 FROM recording_anime_matches WHERE recording_id = $3),
+				EXISTS (SELECT 1 FROM recording_history WHERE recording_id = $3 AND syobocal_tid IS NOT NULL),
+				EXISTS (SELECT 1 FROM library_anime_matches WHERE service_id = $1 AND start_at = $2)`,
+				serviceID, base.Add(tt.start), recordings[i]).Scan(&finalized, &matched, &history, &library))
+			assert.Equal(t, tt.program && !tt.rematch, finalized)
+			assert.Equal(t, (tt.program && !tt.imported) || !tt.rematch, matched, "the recording of a program is rewritten when the program is matched again")
+			assert.Equal(t, tt.history, history)
+			assert.Equal(t, !tt.rematch, library)
+		})
+	}
+	var lookups int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM syobocal_lookups").Scan(&lookups))
+	assert.Equal(t, 1, lookups)
+}
+
 // TestMigrateConcurrently は、kotatsu migrate を同時に実行しても、どれも失敗せず、マイグレーションを一度ずつ適用することを確認する。
 // Helm のフックの Job と手で実行した migrate、2 つの helm upgrade などで重なりうる。
 func TestMigrateConcurrently(t *testing.T) {
@@ -209,7 +314,7 @@ func TestMigrateConcurrently(t *testing.T) {
 		pool := open(t, cfg)
 		go func() {
 			errs <- database.WithMigrationLock(t.Context(), slog.New(slog.DiscardHandler), pool, func(ctx context.Context) error {
-				return database.Migrate(ctx, slog.New(slog.DiscardHandler), pool)
+				return database.Migrate(ctx, slog.New(slog.DiscardHandler), new(clock.Real), pool)
 			})
 		}()
 	}
@@ -278,7 +383,7 @@ func TestCheckSchema(t *testing.T) {
 			t.Parallel()
 
 			pool := open(t, databasetest.New(t))
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			tt.setup(t, pool)
 
 			err := database.CheckSchema(t.Context(), pool)
@@ -296,12 +401,12 @@ func TestMigrateDoesNotLowerMinBinaryVersion(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	// 新しいバイナリが下限を上げたあとに、古いバイナリで migrate を実行した場合を再現する。
 	raised := database.CompatibleSince + 1
 	raiseMinBinaryVersion(t, pool, raised)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	got, err := sqlc.New(pool).GetMinBinaryVersion(t.Context())
 	require.NoError(t, err)
@@ -314,7 +419,7 @@ func TestMigrateFillsRecordingsNormalized(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now()
 	_, err := pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
@@ -358,7 +463,7 @@ func TestMigrateFillsRecordingsNormalized(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(),
@@ -386,7 +491,7 @@ func TestMigrateFillsCapturesNormalized(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now()
 	userID := id.New()
@@ -417,7 +522,7 @@ func TestMigrateFillsCapturesNormalized(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM captures WHERE caption_normalized IS NULL").Scan(&remaining))
@@ -442,7 +547,7 @@ func TestMigrateFillsAutoCaptionSearchGrams(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now().Truncate(time.Microsecond)
 	earlier := now.Add(-time.Hour)
@@ -498,7 +603,7 @@ func TestMigrateFillsAutoCaptionSearchGrams(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(),
@@ -527,7 +632,7 @@ func TestMigrateFillsRecordingHistorySeries(t *testing.T) {
 	const filled = "書き換えない"
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now()
 	_, err := pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
@@ -558,7 +663,7 @@ func TestMigrateFillsRecordingHistorySeries(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM recording_history WHERE series IS NULL").Scan(&remaining))
@@ -759,7 +864,7 @@ func TestMigrateRereadsSeriesWithDashVariants(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	for i, h := range histories {
 		t.Run(h.name, func(t *testing.T) {
@@ -784,6 +889,44 @@ func TestMigrateRereadsSeriesWithDashVariants(t *testing.T) {
 			} else {
 				assert.Equal(t, new(p.series), series)
 				assert.Equal(t, new(int32(3)), number)
+			}
+		})
+	}
+}
+
+// TestOpenGivesUpSilentServer は、接続を受け付けても応答しないサーバーにつなぐとき、待ち続けずにエラーを返すことを確認する。
+// 待ち続けると、プールの枠を埋め、DB が戻ってもつなぎ直せない。待つ上限は、接続文字列の connect_timeout で変えられる。
+func TestOpenGivesUpSilentServer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		params string
+		within time.Duration
+	}{
+		{name: "default", params: "", within: 4 * database.ConnectTimeout},
+		{name: "connect_timeout in the URL", params: "&connect_timeout=1", within: database.ConnectTimeout - time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// 受け付けた接続は読まずに放っておく。
+			listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = listener.Close() })
+			done := make(chan error, 1)
+			go func() {
+				url := "postgres://kotatsu@" + listener.Addr().String() + "/kotatsu?sslmode=disable" + tt.params
+				_, err := database.Open(t.Context(), &config.Database{URL: config.Secret(url), Pooler: false})
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				require.Error(t, err)
+				assert.True(t, database.IsUnavailable(err), "%v", err)
+			case <-time.After(tt.within):
+				t.Fatal("the connection attempt did not give up")
 			}
 		})
 	}

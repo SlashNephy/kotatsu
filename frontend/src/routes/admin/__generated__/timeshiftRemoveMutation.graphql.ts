@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<09415d79494eda1f8a81350e0e4f0bd2>>
+ * @generated SignedSource<<7de958903c558b670c353d3d14c3ed02>>
+ * @relayHash df589276b3a972115fed64217cb14103
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 75fb5d4d4833cb8b2f8f217b6bf150ee59088bdca943b787305a6a4502275de1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type timeshiftRemoveMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "df589276b3a972115fed64217cb14103",
-    "id": null,
+    "id": "75fb5d4d4833cb8b2f8f217b6bf150ee59088bdca943b787305a6a4502275de1",
     "metadata": {},
     "name": "timeshiftRemoveMutation",
     "operationKind": "mutation",
-    "text": "mutation timeshiftRemoveMutation(\n  $serviceId: ID!\n) {\n  removeTimeshiftChannel(serviceId: $serviceId)\n}\n"
+    "text": null
   }
 };
 })();

@@ -63,7 +63,7 @@ func TestSubcommandAcceptsCodenameAndAlias(t *testing.T) {
 	}{
 		{codename: "tenban", alias: "server"},
 		{codename: "neko", alias: "scheduler"},
-		{codename: "mikan", alias: "recorder"},
+		{codename: mikanCommand, alias: "recorder"},
 		{codename: roleNekonote, alias: "worker"},
 		{codename: roleKyusu, alias: "transcoder"},
 	}
@@ -199,6 +199,32 @@ func TestRoleLogsDisplayNameUntilCanceled(t *testing.T) {
 	assert.Contains(t, buf.String(), `"msg":"role stopped"`)
 	assert.Contains(t, buf.String(), `"msg":"config loaded"`)
 	assert.NotContains(t, buf.String(), "hunter2")
+}
+
+// TestRegistryLogsDisplayNames は、登録簿に載せる処理のログに、役割名を併記したロールの名前を残すことを確認する (設計書 0.4)。
+func TestRegistryLogsDisplayNames(t *testing.T) {
+	t.Parallel()
+
+	errRegistry := errors.New("the registry failed")
+	var (
+		mu  sync.Mutex
+		buf bytes.Buffer
+	)
+	opts := testOptions(slog.New(slog.NewJSONHandler(&lockedWriter{mu: &mu, w: &buf}, nil)), cli.DefaultRoles(), validEnv)
+	opts.RunRegistry = func(ctx context.Context, logger *slog.Logger, _ *cli.Deps, roles []string, _ string) error {
+		assert.Equal(t, []string{mikanCommand}, roles)
+		logger.InfoContext(ctx, "registered")
+
+		return errRegistry
+	}
+	cmd := cli.NewCommand(opts)
+	// DB を使わないロールで確認する。
+	cmd.SetArgs([]string{mikanCommand})
+
+	require.ErrorIs(t, cmd.ExecuteContext(t.Context()), errRegistry)
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Contains(t, buf.String(), `"roles":["mikan (recorder)"]`)
 }
 
 func TestUnknownSubcommandFails(t *testing.T) {
@@ -363,7 +389,7 @@ func TestMigrateRunsMigrationWithoutStartingRoles(t *testing.T) {
 	}
 
 	opts := testOptions(slog.New(slog.DiscardHandler), roles, validEnv)
-	opts.Migrate = func(context.Context, *slog.Logger, *pgxpool.Pool) error {
+	opts.Migrate = func(context.Context, *slog.Logger, clock.Clock, *pgxpool.Pool) error {
 		migrated.Store(true)
 
 		return nil
@@ -383,6 +409,47 @@ func TestMigrateRunsMigrationWithoutStartingRoles(t *testing.T) {
 	assert.False(t, started.Load())
 }
 
+// TestTenbanRegistersPersistedQueriesBeforeStarting は、tenban が、画面のクエリの対応表を登録してから起動し、
+// 登録できなければ起動しないことを確認する (#2830)。対応表を使わないロールは、登録しない。
+func TestTenbanRegistersPersistedQueriesBeforeStarting(t *testing.T) {
+	t.Parallel()
+
+	errRegister := errors.New("failed to register")
+	errStarted := errors.New("started")
+	tests := []struct {
+		name           string
+		command        string
+		registerErr    error
+		wantRegistered bool
+		wantErr        error
+	}{
+		{name: "tenban は、登録してから起動する", command: roleTenban, registerErr: nil, wantRegistered: true, wantErr: errStarted},
+		{name: "tenban は、登録できなければ起動しない", command: roleTenban, registerErr: errRegister, wantRegistered: true, wantErr: errRegister},
+		{name: "ほかのロールは、登録しない", command: mikanCommand, registerErr: errRegister, wantRegistered: false, wantErr: errStarted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var registered atomic.Bool
+			roles := cli.DefaultRoles()
+			for _, role := range roles {
+				role.Run = func(context.Context, *slog.Logger, *cli.Deps) error { return errStarted }
+			}
+			opts := testOptions(slog.New(slog.DiscardHandler), roles, validEnv)
+			opts.RegisterPersistedQueries = func(_ context.Context, _ *cli.Deps, queries map[string]string) (time.Time, error) {
+				registered.Store(len(queries) > 0)
+
+				return time.Now(), tt.registerErr
+			}
+			cmd := cli.NewCommand(opts)
+			cmd.SetArgs([]string{tt.command})
+			require.ErrorIs(t, cmd.ExecuteContext(t.Context()), tt.wantErr)
+			assert.Equal(t, tt.wantRegistered, registered.Load())
+		})
+	}
+}
+
 // testOptions は、DB に接続しない Options を返す。
 func testOptions(logger *slog.Logger, roles []*cli.Role, lookupEnv config.LookupEnv) *cli.Options {
 	return &cli.Options{
@@ -394,7 +461,7 @@ func testOptions(logger *slog.Logger, roles []*cli.Role, lookupEnv config.Lookup
 			return nil, nil
 		},
 		CheckSchema: func(context.Context, *pgxpool.Pool) error { return nil },
-		Migrate:     func(context.Context, *slog.Logger, *pgxpool.Pool) error { return nil },
+		Migrate:     func(context.Context, *slog.Logger, clock.Clock, *pgxpool.Pool) error { return nil },
 		RunRegistry: func(ctx context.Context, _ *slog.Logger, _ *cli.Deps, _ []string, _ string) error {
 			<-ctx.Done()
 
@@ -405,6 +472,9 @@ func testOptions(logger *slog.Logger, roles []*cli.Role, lookupEnv config.Lookup
 		},
 		WatchChanges: func(context.Context, *slog.Logger, *cli.Deps) (cli.ChangeFeed, error) {
 			return idleChanges{}, nil
+		},
+		RegisterPersistedQueries: func(context.Context, *cli.Deps, map[string]string) (time.Time, error) {
+			return time.Now(), nil
 		},
 		LogSetupToken: func(context.Context, *slog.Logger, clock.Clock, *pgxpool.Pool) error {
 			return nil
@@ -454,6 +524,9 @@ const anyLocalPort = "127.0.0.1:0"
 
 // allCommand は、全ロールを 1 つのプロセスで動かすサブコマンド。
 const allCommand = "all"
+
+// mikanCommand は、録画のロール (mikan) だけを動かすサブコマンドの名前。
+const mikanCommand = "mikan"
 
 var _ io.Writer = new(lockedWriter)
 

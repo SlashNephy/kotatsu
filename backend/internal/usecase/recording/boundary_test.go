@@ -104,6 +104,11 @@ func TestRecorderConsecutiveReservations(t *testing.T) {
 				secondStream.next(t, eitPFPacketsFrom(&secondCC, 0x0400, 6, 7))
 				if tt.switchAt.After(boundary.Add(margin)) {
 					// 前の番組の予定の終わりを過ぎても、放送中なので、前の録画は止めずに延ばす。後の録画は、開始を待つ。
+					// 延長している間も EIT[p/f] は届き続ける。届かなくなると延ばすのをやめるので、延ばす単位より短い間隔で送る。
+					for at := boundary; at.Before(tt.switchAt.Add(-time.Minute)); at = at.Add(4 * time.Minute) {
+						f.clock.Advance(at.Sub(f.clock.Now()))
+						firstStream.next(t, eitPFPacketsFrom(&firstCC, 0x0400, 6, 7))
+					}
 					f.clock.Advance(tt.switchAt.Add(-time.Minute).Sub(f.clock.Now()))
 					select {
 					case err := <-firstDone:

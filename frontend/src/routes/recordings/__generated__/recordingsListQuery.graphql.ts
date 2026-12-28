@@ -1,5 +1,6 @@
 /**
- * @generated SignedSource<<239a5b6d1944fcd5c037b8284502fb06>>
+ * @generated SignedSource<<0104a7994bd9c855e02823fd09e531f0>>
+ * @relayHash bfdb78e7746c578b08c4b873d9926eb3
  * @lightSyntaxTransform
  */
 
@@ -7,12 +8,13 @@
 /* eslint-disable */
 // @ts-nocheck
 
+// @relayRequestID c1e2ecb8c69ec40348fee9e2a038fc8a2496558f18f24995c0041956bed19222
+
 import { ConcreteRequest } from 'relay-runtime';
 export type CaptionSource = "ARIB" | "AUTO" | "%future added value";
 export type KeywordField = "DESCRIPTION" | "EXTENDED" | "NAME" | "%future added value";
 export type KeywordMatch = "ALL" | "ANY" | "%future added value";
-export type RecordingOrder = "NEWEST_FIRST" | "OLDEST_FIRST" | "%future added value";
-export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "%future added value";
+export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "STOPPED" | "%future added value";
 export type RecordingFilter = {
   captionKeywordMatch?: KeywordMatch | null | undefined;
   captionKeywords?: ReadonlyArray<CaptionKeywordInput> | null | undefined;
@@ -43,7 +45,6 @@ export type recordingsListQuery$variables = {
   after?: string | null | undefined;
   filter?: RecordingFilter | null | undefined;
   first: number;
-  order: RecordingOrder;
 };
 export type recordingsListQuery$data = {
   readonly recordings: {
@@ -69,6 +70,7 @@ export type recordingsListQuery$data = {
         readonly protected: boolean;
         readonly recordedFrom: string;
         readonly recordedUntil: string | null | undefined;
+        readonly replacedProgramName: string | null | undefined;
         readonly scrambleWarning: boolean;
         readonly scrambled: number;
         readonly service: {
@@ -122,12 +124,7 @@ v2 = {
   "kind": "LocalArgument",
   "name": "first"
 },
-v3 = {
-  "defaultValue": null,
-  "kind": "LocalArgument",
-  "name": "order"
-},
-v4 = [
+v3 = [
   {
     "kind": "Variable",
     "name": "after",
@@ -142,81 +139,83 @@ v4 = [
     "kind": "Variable",
     "name": "first",
     "variableName": "first"
-  },
-  {
-    "kind": "Variable",
-    "name": "order",
-    "variableName": "order"
   }
 ],
-v5 = {
+v4 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "id",
   "storageKey": null
 },
-v6 = {
+v5 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "name",
   "storageKey": null
 },
-v7 = {
+v6 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "startAt",
   "storageKey": null
 },
-v8 = {
+v7 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "endAt",
   "storageKey": null
 },
-v9 = {
+v8 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "state",
   "storageKey": null
 },
-v10 = {
+v9 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "protected",
   "storageKey": null
 },
-v11 = {
+v10 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "drops",
   "storageKey": null
 },
-v12 = {
+v11 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "errors",
   "storageKey": null
 },
-v13 = {
+v12 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "scrambled",
   "storageKey": null
 },
-v14 = {
+v13 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "scrambleWarning",
+  "storageKey": null
+},
+v14 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "replacedProgramName",
   "storageKey": null
 },
 v15 = {
@@ -376,8 +375,8 @@ v27 = {
   "name": "tags",
   "plural": true,
   "selections": [
-    (v5/*:: as any*/),
-    (v6/*:: as any*/)
+    (v4/*:: as any*/),
+    (v5/*:: as any*/)
   ],
   "storageKey": null
 },
@@ -437,8 +436,7 @@ return {
     "argumentDefinitions": [
       (v0/*:: as any*/),
       (v1/*:: as any*/),
-      (v2/*:: as any*/),
-      (v3/*:: as any*/)
+      (v2/*:: as any*/)
     ],
     "kind": "Fragment",
     "metadata": null,
@@ -446,7 +444,7 @@ return {
     "selections": [
       {
         "alias": null,
-        "args": (v4/*:: as any*/),
+        "args": (v3/*:: as any*/),
         "concreteType": "RecordingConnection",
         "kind": "LinkedField",
         "name": "recordings",
@@ -468,6 +466,7 @@ return {
                 "name": "node",
                 "plural": false,
                 "selections": [
+                  (v4/*:: as any*/),
                   (v5/*:: as any*/),
                   (v6/*:: as any*/),
                   (v7/*:: as any*/),
@@ -496,7 +495,7 @@ return {
                     "name": "service",
                     "plural": false,
                     "selections": [
-                      (v6/*:: as any*/),
+                      (v5/*:: as any*/),
                       (v26/*:: as any*/)
                     ],
                     "storageKey": null
@@ -522,15 +521,14 @@ return {
     "argumentDefinitions": [
       (v2/*:: as any*/),
       (v0/*:: as any*/),
-      (v1/*:: as any*/),
-      (v3/*:: as any*/)
+      (v1/*:: as any*/)
     ],
     "kind": "Operation",
     "name": "recordingsListQuery",
     "selections": [
       {
         "alias": null,
-        "args": (v4/*:: as any*/),
+        "args": (v3/*:: as any*/),
         "concreteType": "RecordingConnection",
         "kind": "LinkedField",
         "name": "recordings",
@@ -552,6 +550,7 @@ return {
                 "name": "node",
                 "plural": false,
                 "selections": [
+                  (v4/*:: as any*/),
                   (v5/*:: as any*/),
                   (v6/*:: as any*/),
                   (v7/*:: as any*/),
@@ -580,9 +579,9 @@ return {
                     "name": "service",
                     "plural": false,
                     "selections": [
-                      (v6/*:: as any*/),
+                      (v5/*:: as any*/),
                       (v26/*:: as any*/),
-                      (v5/*:: as any*/)
+                      (v4/*:: as any*/)
                     ],
                     "storageKey": null
                   },
@@ -601,16 +600,15 @@ return {
     ]
   },
   "params": {
-    "cacheID": "78afec878952e35f9bf7a3fce95f0d6a",
-    "id": null,
+    "id": "c1e2ecb8c69ec40348fee9e2a038fc8a2496558f18f24995c0041956bed19222",
     "metadata": {},
     "name": "recordingsListQuery",
     "operationKind": "query",
-    "text": "query recordingsListQuery(\n  $first: Int!\n  $after: String\n  $filter: RecordingFilter\n  $order: RecordingOrder!\n) {\n  recordings(first: $first, after: $after, filter: $filter, order: $order) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        state\n        protected\n        drops\n        errors\n        scrambled\n        scrambleWarning\n        cmDetectionNote\n        cmVideoMissingSeconds\n        recordedFrom\n        recordedUntil\n        gaps {\n          from\n          to\n        }\n        watchPositionMs\n        watched\n        thumbnailUrl\n        previewUrl\n        watchFrame {\n          url\n          x\n          y\n          width\n          height\n          sheetWidth\n          sheetHeight\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n        tags {\n          id\n          name\n        }\n      }\n      captionMatches {\n        source\n        from\n        text\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "26d22433995eba9aa6738a2006e5edaa";
+(node as any).hash = "e38b3bc46253829a93c218764b34f144";
 
 export default node;

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<50eb8a27dd5ecb065d0847f553d4df73>>
+ * @generated SignedSource<<805e0def937b1451670d07d67146f66f>>
+ * @relayHash 6fad55cd8d82f9b0e6fed66b65b9907f
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID aaef268d14a33f7748d28a558dde32b1b3e87ca4ed42fc13b28ab7724b9fb154
 
 import { ConcreteRequest } from 'relay-runtime';
 export type librarySearchQuery$variables = {
@@ -161,12 +164,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "6fad55cd8d82f9b0e6fed66b65b9907f",
-    "id": null,
+    "id": "aaef268d14a33f7748d28a558dde32b1b3e87ca4ed42fc13b28ab7724b9fb154",
     "metadata": {},
     "name": "librarySearchQuery",
     "operationKind": "query",
-    "text": "query librarySearchQuery(\n  $library: String!\n  $path: String!\n  $query: String!\n) {\n  librarySearch(library: $library, path: $path, query: $query) {\n    truncated\n    hits {\n      folderNames\n      entry {\n        name\n        path\n        size\n        modifiedAt\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

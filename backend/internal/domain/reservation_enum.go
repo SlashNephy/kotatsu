@@ -102,7 +102,7 @@ func (x AssignmentState) Value() (driver.Value, error) {
 }
 
 const (
-	// ルール予約の録画の録り始めに、EIT[p/f] で同じ回を録画済みと分かったので、録画をやめたこと。
+	// ルール予約の録画の録り始めに、EIT[p/f] で同じエピソードを録画済みと分かったので、録画をやめたこと。
 	ReservationDisabledReasonRecordedEpisode ReservationDisabledReason = "recorded_episode"
 )
 

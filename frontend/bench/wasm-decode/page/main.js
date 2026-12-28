@@ -212,6 +212,16 @@ const plans = {
         ['none', 'offset', 'subarray', 'copy'].map((upload) => decodeStep(file, 'product', upload)),
       ),
     ),
+  // decoders は、製品の 2 つのデコーダ (独自実装の product と FFmpeg の product-ffmpeg) を、製品と同じ上げ方で、
+  // mpeg2toh264 の変換と並べて、映像 2 つで交互に 2 回ずつ計測する (#2164)。変換は打ち切れないので、30 秒を通して変換する。
+  decoders: () =>
+    [0, 1].flatMap(() =>
+      ['mandel_1440.ts', 'testsrc2_1440.ts'].flatMap((file) => [
+        decodeStep(file, 'product', 'offset'),
+        decodeStep(file, 'product-ffmpeg', 'offset'),
+        { label: `${file}、mpeg2toh264`, run: () => runConvert(file) },
+      ]),
+    ),
   variants: () =>
     [0, 1].flatMap(() =>
       ['product', 'O3', 'O3-simd', 'O3-lto', 'O3-simd-lto', 'O2-simd-lto', 'Os-simd-lto'].map(

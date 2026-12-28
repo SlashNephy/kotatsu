@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<14dcc4bc3d14127d86886cbf77347cba>>
+ * @generated SignedSource<<94ddb014580d03855af3d8f051528c40>>
+ * @relayHash b6abbd621faa20ac63a7d2d3c0a1c9c7
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 8f89eb1f1da8ce0fe8c3696ae5a8b2d14abaf815987890d288dce06787d4455e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -326,12 +329,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "b6abbd621faa20ac63a7d2d3c0a1c9c7",
-    "id": null,
+    "id": "8f89eb1f1da8ce0fe8c3696ae5a8b2d14abaf815987890d288dce06787d4455e",
     "metadata": {},
     "name": "RulePreviewQuery",
     "operationKind": "query",
-    "text": "query RulePreviewQuery(\n  $input: RuleInput!\n) {\n  ruleWarnings(input: $input) {\n    kind\n    exclude\n    index\n  }\n  previewRule(input: $input, first: 30) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

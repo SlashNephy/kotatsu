@@ -10,6 +10,6 @@ type TimeshiftChannel struct {
 	// BufferedFrom と BufferedUntil は、バッファにある範囲。チャンクがなければ nil。
 	BufferedFrom  *time.Time
 	BufferedUntil *time.Time
-	// Recording は、mikan が割り振りを持ち、録っているかどうか。
+	// Recording は、担当の mikan がいて、録っているかどうか。
 	Recording bool
 }

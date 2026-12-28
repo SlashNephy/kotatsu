@@ -280,11 +280,5 @@ func (c *session) do(ctx context.Context, fn func(ctx context.Context, access st
 }
 
 func (c *session) once(ctx context.Context, fn func(ctx context.Context, access string) error) error {
-	done, err := c.service.wait(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-
-	return fn(ctx, c.access)
+	return c.service.inTurn(ctx, func(ctx context.Context) error { return fn(ctx, c.access) })
 }

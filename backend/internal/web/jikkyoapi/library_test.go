@@ -96,7 +96,9 @@ func TestLibraryCommentsHandler(t *testing.T) {
 			require.NotNil(t, body.Channel)
 			assert.Equal(t, "jk1", body.Channel.ID)
 			require.NotNil(t, body.Origin)
-			assert.True(t, body.Origin.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("JST", 9*3600))))
+			// 基準は、再生の 0 秒 (最初の I フレーム) の放送時刻。テストの TS の TOT は、その約 2 秒後に届く。
+			tot := time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("JST", 9*3600))
+			assert.WithinDuration(t, tot.Add(-1987*time.Millisecond), *body.Origin, time.Millisecond)
 			assert.NotNil(t, f.fake.query.Load(), "過去ログ API に問い合わせる")
 		})
 	}

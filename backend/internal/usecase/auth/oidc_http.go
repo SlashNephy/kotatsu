@@ -224,7 +224,8 @@ func (o *OIDC) CallbackHandler(db Database, client func(*http.Request) *ClientIn
 			return
 		}
 		o.sessions.SetCookie(w, r, outcome.login.Token, outcome.login.Session)
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		// ログインの前に開いていた画面は、ブラウザのタブに保存しているので、画面に戻させる。
+		http.Redirect(w, r, "/login/return", http.StatusSeeOther)
 	})
 }
 

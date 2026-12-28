@@ -54,6 +54,8 @@ export function useMediaSession(
   player: PlayerSnapshot,
   commands: PlayerCommands,
   autoPictureInPicture = false,
+  // enabled は、OS に通知するかどうか。並べた画面 (#2925) では、アクティブな枚だけが通知する。
+  enabled = true,
 ): void {
   const commandsRef = useRef(commands);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
@@ -74,25 +76,29 @@ export function useMediaSession(
   const playbackRate = state?.playbackRate;
 
   useEffect(() => {
-    if (!('mediaSession' in navigator)) {
+    if (!enabled || !('mediaSession' in navigator)) {
       return;
     }
     navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
-  }, [playing]);
+  }, [playing, enabled]);
 
   // 止めたり再開したりするたびに none を挟むと、OS のメディアの操作が出たり消えたりするので、離れたときだけ none にする。
   useEffect(() => {
-    if (!('mediaSession' in navigator)) {
+    if (!enabled || !('mediaSession' in navigator)) {
       return;
     }
 
     return () => {
       navigator.mediaSession.playbackState = 'none';
     };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) {
+    if (
+      !enabled ||
+      !('mediaSession' in navigator) ||
+      !('setPositionState' in navigator.mediaSession)
+    ) {
       return;
     }
     navigator.mediaSession.setPositionState(
@@ -100,18 +106,22 @@ export function useMediaSession(
         ? undefined
         : { duration, position, playbackRate },
     );
-  }, [duration, position, playbackRate]);
+  }, [duration, position, playbackRate, enabled]);
 
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) {
+    if (
+      !enabled ||
+      !('mediaSession' in navigator) ||
+      !('setPositionState' in navigator.mediaSession)
+    ) {
       return;
     }
 
     return () => navigator.mediaSession.setPositionState(undefined);
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
-    if (!('mediaSession' in navigator)) {
+    if (!enabled || !('mediaSession' in navigator)) {
       return;
     }
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -124,7 +134,7 @@ export function useMediaSession(
     return () => {
       navigator.mediaSession.metadata = null;
     };
-  }, [title, artist, artwork]);
+  }, [title, artist, artwork, enabled]);
 
   // 使える操作だけを OS に出す。使える操作が変わったら (局の一覧を読んだ、データ放送を出したなど)、出し直す。
   const available = mediaSessionCommands
@@ -132,7 +142,7 @@ export function useMediaSession(
     .map(([action]) => action)
     .join(',');
   useEffect(() => {
-    if (!('mediaSession' in navigator)) {
+    if (!enabled || !('mediaSession' in navigator)) {
       return;
     }
     const actions = mediaSessionCommands.filter(([action]) =>
@@ -149,12 +159,12 @@ export function useMediaSession(
         navigator.mediaSession.setActionHandler(action, null);
       }
     };
-  }, [available]);
+  }, [available, enabled]);
   // 自動で別のウィンドウに出す設定は、ほかのタブで変えても追うので、変わったら登録し直す。
   // 知らない操作を渡すと例外を投げるブラウザがあるので、受け付けなければ何もしない。
   const pictureInPicture = autoPictureInPicture && commands.pictureInPicture !== undefined;
   useEffect(() => {
-    if (!pictureInPicture || !('mediaSession' in navigator)) {
+    if (!enabled || !pictureInPicture || !('mediaSession' in navigator)) {
       return;
     }
     const action = 'enterpictureinpicture' as MediaSessionAction;
@@ -167,5 +177,5 @@ export function useMediaSession(
     }
 
     return () => navigator.mediaSession.setActionHandler(action, null);
-  }, [pictureInPicture]);
+  }, [pictureInPicture, enabled]);
 }

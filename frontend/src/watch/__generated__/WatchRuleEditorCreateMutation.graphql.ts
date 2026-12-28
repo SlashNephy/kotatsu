@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<3b4d4e9251d63a0da59b78f5470d63d7>>
+ * @generated SignedSource<<077b8d4a1561af3fa78d5712a29f4c99>>
+ * @relayHash 72b6ca9d50a24a6ca797f592bd66f2e9
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 3bf283abbfb46e04ceded702213c3bfb231b25a44bbc9d19c53a13f854dc0e98
 
 import { ConcreteRequest } from 'relay-runtime';
 export type KeywordField = "DESCRIPTION" | "EXTENDED" | "NAME" | "%future added value";
@@ -111,12 +114,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "72b6ca9d50a24a6ca797f592bd66f2e9",
-    "id": null,
+    "id": "3bf283abbfb46e04ceded702213c3bfb231b25a44bbc9d19c53a13f854dc0e98",
     "metadata": {},
     "name": "WatchRuleEditorCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchRuleEditorCreateMutation(\n  $input: WatchRuleInput!\n) {\n  createWatchRule(input: $input) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

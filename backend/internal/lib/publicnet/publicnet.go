@@ -5,7 +5,10 @@ package publicnet
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/netip"
+	"slices"
 	"syscall"
 )
 
@@ -70,15 +73,67 @@ func IsPublic(addr netip.Addr) bool {
 	return true
 }
 
-// Control は、net.Dialer の Control に渡し、グローバルでないアドレスへの接続を ErrNonPublicAddress で拒否する。
-func Control(_, address string, _ syscall.RawConn) error {
+// lanPrefixBits は、IPv6 のネットワークの 1 つのリンクに割り当てる、プレフィックスの長さ (RFC 4291)。
+// DHCPv6 で割り当てたアドレスは、インターフェースに /128 で付くことがあるので、これより長いプレフィックスは、この長さに広げる。
+const lanPrefixBits = 64
+
+// Guard は、インターネットのアドレスへの接続だけを許す (設計書 7.4)。
+// LAN の機器がグローバルな IPv6 アドレスを持つことがあるので、IsPublic のアドレスでも、自身のインターフェースと同じネットワークへの
+// 接続は拒否する (#2827)。
+type Guard struct {
+	interfaces func() ([]net.Addr, error)
+	logger     *slog.Logger
+}
+
+// NewGuard は Guard を返す。
+func NewGuard(logger *slog.Logger) *Guard {
+	return &Guard{interfaces: net.InterfaceAddrs, logger: logger}
+}
+
+// Control は、net.Dialer の Control に渡し、インターネットでないアドレスへの接続を ErrNonPublicAddress で拒否する。
+func (g *Guard) Control(_, address string, _ syscall.RawConn) error {
 	addrPort, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return fmt.Errorf("failed to parse the address %s: %w", address, err)
 	}
-	if !IsPublic(addrPort.Addr()) {
+	if !g.allows(addrPort.Addr()) {
 		return fmt.Errorf("%w: %s", ErrNonPublicAddress, addrPort.Addr())
 	}
 
 	return nil
+}
+
+func (g *Guard) allows(addr netip.Addr) bool {
+	if !IsPublic(addr) {
+		return false
+	}
+	addr = addr.Unmap()
+	contains := func(prefix netip.Prefix) bool { return prefix.Contains(addr) }
+
+	return !slices.ContainsFunc(g.ownNetworks(), contains)
+}
+
+// ownNetworks は、自身のインターフェースに付いたグローバルなアドレスのネットワークを返す。
+// アドレスは動いている間にも変わる (IPv6 のプレフィックスの振り直しなど) ので、接続するたびに読む。
+// 読めなければ、IsPublic だけで確認する。読めない環境で、外部との通信をすべて止めないためである。
+func (g *Guard) ownNetworks() []netip.Prefix {
+	addrs, err := g.interfaces()
+	if err != nil {
+		g.logger.Warn("failed to list the interface addresses; hosts in the same network are not detected", slog.Any("error", err))
+
+		return []netip.Prefix{}
+	}
+	networks := make([]netip.Prefix, 0, len(addrs))
+	for _, addr := range addrs {
+		prefix, err := netip.ParsePrefix(addr.String())
+		if err != nil || !IsPublic(prefix.Addr()) || prefix.Bits() == 0 {
+			continue
+		}
+		if prefix.Addr().Is6() && prefix.Bits() > lanPrefixBits {
+			prefix = netip.PrefixFrom(prefix.Addr(), lanPrefixBits)
+		}
+		networks = append(networks, prefix.Masked())
+	}
+
+	return networks
 }

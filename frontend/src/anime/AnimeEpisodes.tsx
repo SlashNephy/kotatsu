@@ -1,7 +1,9 @@
-import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
+import { ExternalLink } from 'lucide-react';
+import { Group, Stack, Text, Menu } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
+import { ProgramMark, MoreMenu } from '../futon';
 import type { RecordAnimeEpisodesInput } from './__generated__/RecordAnimeButtonMutation.graphql';
 import { AnimeFollowingViewings } from './AnimeFollowingViewings';
 import { RecordAnimeButton } from './RecordAnimeButton';
@@ -13,7 +15,7 @@ export type AnimeWorkItem = {
   readonly malUrl: string | null | undefined;
 };
 
-// AnimeEpisodeItem は、番組や録画に結びついた話 (設計書 3.8)。
+// AnimeEpisodeItem は、番組や録画に結びついたエピソード (設計書 3.8)。
 export type AnimeEpisodeItem = {
   readonly syobocalTid: number | null | undefined;
   readonly syobocalUrl: string | null | undefined;
@@ -42,7 +44,7 @@ export function episodeLabel(
   return t('anime.episodeRange', { from: countStart, to: countEnd });
 }
 
-// episodeLinks は、話のリンクを、Annict、AniList、MyAnimeList、しょぼいカレンダーの順に、重ねずに並べる。
+// episodeLinks は、エピソードのリンクを、Annict、AniList、MyAnimeList、しょぼいカレンダーの順に、重ねずに並べる。
 export function episodeLinks(
   t: TFunction,
   episode: AnimeEpisodeItem,
@@ -63,10 +65,10 @@ export function episodeLinks(
   return result;
 }
 
-// AnimeEpisodes は、番組と録画の詳細に、結びついた話の話数とサブタイトル、作品のページへのリンクを出す (設計書 3.8)。
-// 2 話連続の放送のように、1 つの番組が複数の話に結びつけば、1 話ずつ並べる。結びついた話がなければ、何も出さない。
-// record を渡せば、結びついた話を、連携した記録先に手で記録するボタンを置く (#1232)。作品に結びついた話がなければ置かない。
-// 作品のページへのリンクは、話ごとに並べず、最後の 1 行にまとめる。
+// AnimeEpisodes は、番組と録画の詳細に、結びついたエピソードの話数とサブタイトル、作品のページへのリンクを出す (設計書 3.8)。
+// 2 話連続の放送のように、1 つの番組が複数のエピソードに結びつけば、1 話ずつ並べる。結びついたエピソードがなければ、何も出さない。
+// record を渡せば、結びついたエピソードを、連携した記録先に手で記録するボタンを置く (#1232)。作品に結びついたエピソードがなければ置かない。
+// 作品のページへのリンクは、エピソードごとに並べず、右上のメニューにまとめる。
 export function AnimeEpisodes({
   episodes,
   record,
@@ -80,7 +82,7 @@ export function AnimeEpisodes({
   }
   const recordable =
     record !== undefined && episodes.some((episode) => episode.syobocalUrl != null);
-  // 2 話連続の放送は、同じ作品の話が並ぶので、作品ごとに 1 つ出す。
+  // 2 話連続の放送は、同じ作品のエピソードが並ぶので、作品ごとに 1 つ出す。
   const tids = [...new Set(episodes.flatMap((episode) => episode.syobocalTid ?? []))];
   // 2 話連続の放送は、同じ作品のページを指すので、重ねずに 1 つずつ出す。
   const links = episodes
@@ -89,42 +91,49 @@ export function AnimeEpisodes({
 
   return (
     <Stack gap="xs" data-testid="anime-episodes">
-      <Stack gap={2}>
-        {episodes.map((episode) => {
-          const label = episodeLabel(t, episode.countStart, episode.countEnd);
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+        <Stack gap={2} miw={0}>
+          {episodes.map((episode) => {
+            const label = episodeLabel(t, episode.countStart, episode.countEnd);
 
-          return (
-            // 話は ID を持たないので、作品と話数とサブタイトルで見分ける。
-            <Group
-              key={`${episode.syobocalUrl}/${episode.countStart}/${episode.countEnd}/${episode.subtitle}`}
-              gap="xs"
-              wrap="wrap"
-            >
-              {label !== null && (
-                <Text size="sm" fw={600}>
-                  {label}
-                </Text>
-              )}
-              {episode.subtitle != null && <Text size="sm">{`「${episode.subtitle}」`}</Text>}
-              {episode.first && (
-                <Badge size="sm" variant="light" color="teal">
-                  {t('anime.first')}
-                </Badge>
-              )}
-              {episode.last && (
-                <Badge size="sm" variant="light" color="grape">
-                  {t('anime.last')}
-                </Badge>
-              )}
-              {episode.rerun && (
-                <Badge size="sm" variant="light" color="gray">
-                  {t('anime.rerun')}
-                </Badge>
-              )}
-            </Group>
-          );
-        })}
-      </Stack>
+            return (
+              // エピソードは ID を持たないので、作品と話数とサブタイトルで見分ける。
+              <Group
+                key={`${episode.syobocalUrl}/${episode.countStart}/${episode.countEnd}/${episode.subtitle}`}
+                gap="xs"
+                wrap="wrap"
+              >
+                {label !== null && (
+                  <Text size="sm" fw={700}>
+                    {label}
+                  </Text>
+                )}
+                {episode.subtitle != null && <Text size="sm">{`「${episode.subtitle}」`}</Text>}
+                {episode.first && <ProgramMark>{t('anime.first')}</ProgramMark>}
+                {episode.last && <ProgramMark>{t('anime.last')}</ProgramMark>}
+                {episode.rerun && <ProgramMark>{t('anime.rerun')}</ProgramMark>}
+              </Group>
+            );
+          })}
+        </Stack>
+        {/* 作品のページへのリンクは、めったに使わないので、メニューにまとめる。 */}
+        {links.length > 0 && (
+          <MoreMenu name={t('anime.work')}>
+            {links.map((link) => (
+              <Menu.Item
+                key={link.href}
+                component="a"
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                leftSection={<ExternalLink size={16} aria-hidden />}
+              >
+                {link.label}
+              </Menu.Item>
+            ))}
+          </MoreMenu>
+        )}
+      </Group>
       {recordable && (
         <Group gap="xs">
           <RecordAnimeButton input={record} label={t('anime.record.button')} />
@@ -133,21 +142,6 @@ export function AnimeEpisodes({
       {tids.map((tid) => (
         <AnimeFollowingViewings key={tid} tid={tid} />
       ))}
-      {links.length > 0 && (
-        <Group gap="sm" wrap="wrap">
-          {links.map((link) => (
-            <Anchor
-              key={link.href}
-              size="sm"
-              href={link.href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {link.label}
-            </Anchor>
-          ))}
-        </Group>
-      )}
     </Stack>
   );
 }

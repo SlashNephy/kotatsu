@@ -186,6 +186,9 @@ func (i *Importer) replaceChannels(ctx context.Context, params *sqlc.InsertAnime
 		if err := q.LockAnimeImport(ctx, SourceSayaDefinitions); err != nil {
 			return fmt.Errorf("failed to lock the import of %s: %w", SourceSayaDefinitions, err)
 		}
+		if err := q.LockAnimeChannels(ctx); err != nil {
+			return fmt.Errorf("failed to lock the anime channels: %w", err)
+		}
 		if err := q.DeleteAnimeChannelDefinitions(ctx); err != nil {
 			return fmt.Errorf("failed to delete the channel definitions: %w", err)
 		}

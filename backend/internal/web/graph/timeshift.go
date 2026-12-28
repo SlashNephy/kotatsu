@@ -27,8 +27,8 @@ func (r *Resolver) timeshiftChannels(ctx context.Context) ([]*model.TimeshiftCha
 }
 
 // setTimeshiftChannel は、サービスをタイムシフトで録るチャンネルにし、変えた後のチャンネルを返す。
-// タイムシフトのディレクトリがない tenban では足させない。neko は、足されたチャンネルをそのまま割り振るので、
-// 設定していない構成で、録れない割り振りを作らないようにする。
+// タイムシフトのディレクトリがない tenban では足させない。neko は、足されたチャンネルの担当の行をそのまま作るので、
+// 設定していない構成で、録れない担当の行を作らないようにする。
 func (r *Resolver) setTimeshiftChannel(ctx context.Context, serviceGlobalID string, retentionSeconds *int) (*model.TimeshiftChannel, error) {
 	_, actor, err := r.administratorActor(ctx, "only administrators can change timeshift channels")
 	if err != nil {

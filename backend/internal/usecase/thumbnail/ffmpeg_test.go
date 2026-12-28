@@ -2,8 +2,10 @@ package thumbnail_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
+	"io"
 	"os"
 	"testing"
 	"time"
@@ -35,6 +37,24 @@ func indexOf(t *testing.T, path string) []ts.IndexEntry {
 	return index
 }
 
+// strictExtractor はフレームを取り出せなければ、その理由でテストを失敗にする。
+// Generator は取り出せないフレームを飛ばすので、画像の枚数だけを見ても、なぜ足りないかが分からない。
+type strictExtractor struct {
+	t         *testing.T
+	extractor thumbnail.Extractor
+}
+
+var _ thumbnail.Extractor = new(strictExtractor)
+
+func (e *strictExtractor) Extract(ctx context.Context, r io.Reader, size thumbnail.Size) ([]byte, error) {
+	e.t.Helper()
+
+	frame, err := e.extractor.Extract(ctx, r, size)
+	assert.NoError(e.t, err)
+
+	return frame, err
+}
+
 // TestFFmpeg は、本物の FFmpeg で、合成した TS から代表画像とプレビュー画像を作ることを確認する。
 // FFmpeg のない環境 (CI など) では飛ばす。
 func TestFFmpeg(t *testing.T) {
@@ -48,7 +68,7 @@ func TestFFmpeg(t *testing.T) {
 	index := indexOf(t, testTS)
 	require.Len(t, index, 12)
 
-	result, err := thumbnail.NewGenerator(ffmpeg, &thumbnail.Options{Preview: true, Interval: time.Second}).
+	result, err := thumbnail.NewGenerator(&strictExtractor{t: t, extractor: ffmpeg}, &thumbnail.Options{Preview: true, Interval: time.Second}).
 		Generate(t.Context(), []thumbnail.Segment{{Path: testTS, Start: 0, Index: index, Open: nil}})
 	require.NoError(t, err)
 	assert.Equal(t, image.Pt(thumbnail.ThumbnailWidth, thumbnail.ThumbnailHeight), decode(t, result.Thumbnail).Bounds().Size())
@@ -86,7 +106,7 @@ func TestFFmpegCodecs(t *testing.T) {
 			index := indexOf(t, tt.path)
 			require.Len(t, index, 4)
 
-			result, err := thumbnail.NewGenerator(ffmpeg, &thumbnail.Options{Preview: true, Interval: time.Second}).
+			result, err := thumbnail.NewGenerator(&strictExtractor{t: t, extractor: ffmpeg}, &thumbnail.Options{Preview: true, Interval: time.Second}).
 				Generate(t.Context(), []thumbnail.Segment{{Path: tt.path, Start: 0, Index: index, Open: nil}})
 			require.NoError(t, err)
 			assert.Equal(t, image.Pt(thumbnail.ThumbnailWidth, thumbnail.ThumbnailHeight), decode(t, result.Thumbnail).Bounds().Size())

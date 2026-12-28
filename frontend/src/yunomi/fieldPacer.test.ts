@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
 
+import { AudioTimeline } from './audioTimeline';
+import { DecodeClock } from './decodeClock';
 import { FieldPacer } from './fieldPacer';
+import { PictureQueue } from './pictureQueue';
 
 // clockAt は、PTS = 時刻 (ミリ秒) × 90 + offset の時計を返す。
 const clockAt =
@@ -85,5 +88,38 @@ describe('FieldPacer', () => {
     expect(pacer.interval).toBeCloseTo(refresh);
     expect(resumed).toBeCloseTo((5_000 + refresh) * 90);
     expect(pacer.resyncs).toBe(0);
+  });
+
+  test('音が最後のフレームの途中で尽きたら、同じフィールドを映し続ける', () => {
+    const lead = 0.1;
+    const frame = 3003;
+    // 音はフレームの 2 枚のフィールドの境目の直前で終わる。
+    const audioEnd = 10 * frame + frame / 2 - 100;
+    const timeline = new AudioTimeline({ lead });
+    timeline.schedule(0, audioEnd, 0);
+    const clock = new DecodeClock();
+    const pacer = new FieldPacer();
+    const queue = new PictureQueue<number>(() => {});
+    for (let i = 0; i <= 10; i++) {
+      queue.push({
+        pts: i * frame,
+        duration: frame,
+        interlaced: true,
+        topFieldFirst: true,
+        slot: i,
+      });
+    }
+    const shown: string[] = [];
+    for (let time = 0; time < 2_000; time += refresh) {
+      clock.observe(timeline.ptsAt(time / 1_000)!, time, timeline.rateAt(time / 1_000));
+      const target = pacer.onVsync(time, (perf) => clock.at(perf), clock.rate);
+      const choice = target === null ? null : queue.choose(target);
+      if (choice !== null && time / 1_000 > lead + audioEnd / 90_000 + 0.1) {
+        shown.push(`${choice.picture.slot}:${choice.parity}`);
+      }
+    }
+
+    expect(shown.length).toBeGreaterThan(60);
+    expect(new Set(shown)).toEqual(new Set(['10:0']));
   });
 });

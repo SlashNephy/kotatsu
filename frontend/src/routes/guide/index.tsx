@@ -14,10 +14,10 @@ import {
   Title,
 } from '@mantine/core';
 import { CalendarDays, CalendarX2, ChevronLeft, ChevronRight, Clock, Sunrise } from 'lucide-react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Suspense, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql } from 'react-relay';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../changes/DataChanges';
@@ -36,10 +36,13 @@ import { GuideViewEditor, type EditableGuideView } from '../../guide/GuideViewEd
 import { broadcastDay, dateOf, receivedUntil } from '../../guide/layout';
 import { ProgramDetail } from '../../guide/ProgramDetail';
 import { collapseSharedColumns } from '../../guide/sharedEvent';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { guideQuery } from './__generated__/guideQuery.graphql';
+import type { guideReservationProgramQuery } from './__generated__/guideReservationProgramQuery.graphql';
+import pageClasses from '../../guide/GuidePage.module.css';
 import classes from './index.module.css';
 import { zonedFormat } from '../../futon';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type GuideSearch = {
   // date は、表示する放送日 (YYYY-MM-DD)。省くと、いまの放送日。
@@ -51,7 +54,8 @@ type GuideSearch = {
   // view は、適用する番組表ビューの ID。省くと、絞り込まない。
   view?: string;
   // reservation は、詳細を開きたい番組の予約の ID。番組表を読んだら、その予約の番組を program にして外す。
-  // ホームのこれからの予約から開くときに使う。予約からは番組の ID が分からないので、番組表の中から探す。
+  // ホームのこれからの予約から開くときに使う。一覧で予約ごとに番組を取得しないよう、まず番組表の中から探し、
+  // 番組表にない局の予約だけ、予約から番組を取得する。
   reservation?: string;
 };
 
@@ -122,19 +126,13 @@ function GuidePage() {
   const { view } = Route.useSearch();
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.page}>
       <Title order={2}>{t('guide.title')}</Title>
-      {/* ビューを外したら、エラーの表示を消して読み直す。 */}
+      {/* ビューを外したら、エラーの表示を消して読み直す。key で作り直すと、ビューを変えるたびに、見ていた時刻を失う。 */}
       <ErrorBoundary
-        key={view ?? ''}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
+        resetKey={view}
+        fallback={(error, retry) =>
+          view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
             // 消したビューのリンクを開いたときは、ビューを外して開き直せるようにする。
             <Alert color="amber">
               {t('guide.view.notFound')}{' '}
@@ -147,7 +145,7 @@ function GuidePage() {
               </Anchor>
             </Alert>
           ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
+            <LoadErrorAlert error={error} retry={retry} />
           )
         }
       >
@@ -321,16 +319,36 @@ function Guide() {
     search.reservation !== undefined
       ? guidePrograms.find((program) => program.reservation?.id === search.reservation)
       : guidePrograms.find((program) => program.id === search.program);
-  // 予約から開いたときは、その予約の番組の詳細を開き、URL を番組の ID に置き換える。番組が見つからなければ、予約を外すだけにする。
+  // 予約から開いたときは、その予約の番組の詳細を開き、URL を番組の ID に置き換える。
+  // 番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の予約は、番組表の中にないので、予約から番組を取得する。
+  // それでも番組が見つからなければ (時刻予約や、番組表から消えた番組)、予約を外すだけにする。
+  const environment = useRelayEnvironment();
   useEffect(() => {
-    if (search.reservation === undefined) {
+    // 日付やビューを移った直後は、前の番組表のまま描くので、移った先の番組表を読み終えてから探す。
+    if (search.reservation === undefined || loading) {
       return;
     }
-    void navigate({
-      search: (prev) => ({ ...prev, reservation: undefined, program: focused?.id ?? prev.program }),
-      replace: true,
+    const open = (program: string | undefined) =>
+      void navigate({
+        search: (prev) => ({ ...prev, reservation: undefined, program: program ?? prev.program }),
+        replace: true,
+      });
+    if (focused !== undefined) {
+      open(focused.id);
+
+      return;
+    }
+    const subscription = fetchQuery<guideReservationProgramQuery>(
+      environment,
+      reservationProgramQuery,
+      { id: search.reservation },
+    ).subscribe({
+      next: (found) => open(found.node?.program?.id),
+      error: () => open(undefined),
     });
-  }, [navigate, search.reservation, focused]);
+
+    return () => subscription.unsubscribe();
+  }, [navigate, environment, search.reservation, focused, loading]);
 
   // offset は、選んだ日の、今日からの日数。日付の移動のボタンに使う。
   const offset = Math.round((selectedFrom - today.from) / day);
@@ -385,7 +403,7 @@ function Guide() {
   });
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.body}>
       <div className={classes.toolbar}>
         <Group gap="xs">
           <Button
@@ -442,8 +460,9 @@ function Guide() {
                       }
                     }}
                     onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      if (value !== '') {
+                      // 年を打ち直す途中では、0002 年のような日付になるので、min から max までの日になるまで移らない。
+                      const { value, validity } = event.currentTarget;
+                      if (value !== '' && validity.valid) {
                         moveTo(Math.round((dayFrom(value, today.from) - today.from) / day), true);
                       }
                     }}
@@ -514,26 +533,29 @@ function Guide() {
           />
         )}
         <Group gap="xs" wrap="nowrap" className={classes.end}>
-          <Select
-            size="xs"
-            w={160}
-            aria-label={t('guide.view.label')}
-            // URL のビューが消えていても、「すべての番組」を選び直して外せるよう、URL の値をそのまま使う。
-            value={search.view ?? ''}
-            onChange={(value) =>
-              void navigate({
-                search: (prev) => ({
-                  ...prev,
-                  view: value === '' ? undefined : (value ?? undefined),
-                }),
-              })
-            }
-            data={[
-              { value: '', label: t('guide.view.all') },
-              ...data.guideViews.map((view) => ({ value: view.id, label: view.name })),
-            ]}
-            allowDeselect={false}
-          />
+          {/* ビューがなければ、選べるものが「すべての番組」しかないので、欄を出さない。 */}
+          {(data.guideViews.length > 0 || search.view !== undefined) && (
+            <Select
+              size="xs"
+              w={160}
+              aria-label={t('guide.view.label')}
+              // URL のビューが消えていても、「すべての番組」を選び直して外せるよう、URL の値をそのまま使う。
+              value={search.view ?? ''}
+              onChange={(value) =>
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    view: value === '' ? undefined : (value ?? undefined),
+                  }),
+                })
+              }
+              data={[
+                { value: '', label: t('guide.view.all') },
+                ...data.guideViews.map((view) => ({ value: view.id, label: view.name })),
+              ]}
+              allowDeselect={false}
+            />
+          )}
           <Button
             variant="default"
             size="xs"
@@ -568,7 +590,7 @@ function Guide() {
         </Group>
       </div>
       {/* 日付やビューを変えたときは、読み終えるまで前の番組表を出し、その上に読み込み中を重ねる。 */}
-      <Box pos="relative">
+      <Box className={pageClasses.grid}>
         <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1 }} />
         {columns.length === 0 ? (
           <EmptyState icon={CalendarX2} title={t('guide.empty')} hint={t('guide.emptyHint')} />
@@ -585,6 +607,7 @@ function Guide() {
                   )
                 : undefined
             }
+            columnsKey={`${type}:${view ?? ''}`}
             scrollKey={scrollKey}
             scrollProgram={keepTime ? undefined : focused?.id}
             scrollTime={
@@ -622,3 +645,16 @@ function Guide() {
     </Stack>
   );
 }
+
+// reservationProgramQuery は、番組表の中に見つからない予約の番組を、予約から取得する。
+const reservationProgramQuery = graphql`
+  query guideReservationProgramQuery($id: ID!) {
+    node(id: $id) {
+      ... on Reservation {
+        program {
+          id
+        }
+      }
+    }
+  }
+`;

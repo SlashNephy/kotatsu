@@ -23,6 +23,8 @@ export type OfflineMeta = {
   // timeZone は、保存したときのサーバーの表示のタイムゾーン。オフラインでは読み込めないので、これで日時を書く。
   timeZone: string;
   savedAt: string;
+  // saveId は、保存するたびに作る UUID。同じ録画を保存し直したものと見分ける。付けていなかったバージョンが保存したものにはない。
+  saveId?: string;
 };
 
 // metaVersion は、OfflineMeta の形のバージョン。形を変えたら上げ、古いバージョンは読めないものとして扱う。
@@ -102,8 +104,8 @@ export function hasRoom(estimate: StorageEstimate, required: number): boolean {
 export type OfflineSupport = 'supported' | 'noStorage' | 'noConverter';
 
 // offlineSupport は、この端末で、録画を保存して再生できるかを返す。
-// 保存した TS は、ブラウザの中で変換して再生する (設計書 7.2) ので、変換の使えない端末と、
-// ブラウザの中で変換できない BS4K と 8K の録画は、保存しても見られない。
+// 保存した TS は、ブラウザの中で変換して再生する (設計書 7.2) ので、変換の使えない端末では、保存しても見られない。
+// ブラウザの中で変換できない BS4K と 8K の録画は、見られる端末が限られるので、どの端末でも保存できないようにする。
 export function offlineSupport(
   scope: typeof globalThis,
   convert: boolean,

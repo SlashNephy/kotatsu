@@ -119,7 +119,7 @@ export const IncludeArchive: Story = {
   }),
 };
 
-// 視聴者から見たとき。ルールを作るボタンを出さない。
+// 視聴者ロールのユーザーから見たとき。ルールを作るボタンを出さない。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
 // 結果の番組を押して、番組の詳細を開いたとき。

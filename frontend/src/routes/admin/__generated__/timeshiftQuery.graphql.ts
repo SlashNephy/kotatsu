@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<3f901cf4e1ca68aaa53b60f600d29906>>
+ * @generated SignedSource<<ceb5ea1b2d11211e68774e098a2e6214>>
+ * @relayHash 840d327f4941bdf992fc751921622c27
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 2f4845d40ed42c5e7a4d4c696fe52415d6622e228e142c61019c8e3000446ef1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type timeshiftQuery$variables = Record<PropertyKey, never>;
@@ -212,12 +215,11 @@ return {
     "selections": (v4/*:: as any*/)
   },
   "params": {
-    "cacheID": "840d327f4941bdf992fc751921622c27",
-    "id": null,
+    "id": "2f4845d40ed42c5e7a4d4c696fe52415d6622e228e142c61019c8e3000446ef1",
     "metadata": {},
     "name": "timeshiftQuery",
     "operationKind": "query",
-    "text": "query timeshiftQuery {\n  services {\n    id\n    name\n    logoUrl\n    serviceId\n    channelType {\n      displayName\n    }\n  }\n  timeshiftAvailable\n  systemSettings {\n    timeshiftWhileWatching\n    timeshiftWhileWatchingRetentionSeconds\n  }\n  timeshiftChannels {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        displayName\n      }\n    }\n    retentionSeconds\n    bufferedFrom\n    bufferedUntil\n    recording\n  }\n}\n"
+    "text": null
   }
 };
 })();

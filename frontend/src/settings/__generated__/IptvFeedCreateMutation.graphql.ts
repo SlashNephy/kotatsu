@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<f842146dc9dbd9e4854dbc85af9a89c7>>
+ * @generated SignedSource<<4aa1733d3a919f5f33d79386ae217235>>
+ * @relayHash d2508348e7011eda563b49240a7b17cf
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 6f93093c11c19f190bce1d192e224c206faa0a0354bb9c439e84123e70eb9acf
 
 import { ConcreteRequest } from 'relay-runtime';
 export type IptvFeedCreateMutation$variables = Record<PropertyKey, never>;
@@ -66,12 +69,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "d2508348e7011eda563b49240a7b17cf",
-    "id": null,
+    "id": "6f93093c11c19f190bce1d192e224c206faa0a0354bb9c439e84123e70eb9acf",
     "metadata": {},
     "name": "IptvFeedCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation IptvFeedCreateMutation {\n  createIptvFeed {\n    playlistPath\n    guidePath\n  }\n}\n"
+    "text": null
   }
 };
 })();

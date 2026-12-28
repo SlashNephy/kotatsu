@@ -1,4 +1,4 @@
-// Command fakeidp は、E2E テストのためのモックの OIDC の IdP を起動する (#1525、設計書 11.6)。
+// Command fakeidp は、E2E テストのためのモックの OIDC の IdP を起動する (#1525、docs/testing.md)。
 //
 // internal/testutil/oidctest の IdP を、決まったアドレスで待ち受けさせる。認可のエンドポイントは、人の操作をまねずに、
 // その場でコードを作って redirect_uri に戻す。制御用のエンドポイント (本物の IdP にはないもの) は、別のアドレスで待ち受け、

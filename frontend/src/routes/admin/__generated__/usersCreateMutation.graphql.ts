@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<352613d296b1de3a096e08afbbc4c223>>
+ * @generated SignedSource<<fe3ab73b1735f8e844fa2ba8b36c650a>>
+ * @relayHash 2ebf411c34fe251ad4e4aafb8781013f
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID db0727df86b3568fe9445064d7f9300fcd574b1c41fbc508087e7f599e0597d9
 
 import { ConcreteRequest } from 'relay-runtime';
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
@@ -88,12 +91,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "2ebf411c34fe251ad4e4aafb8781013f",
-    "id": null,
+    "id": "db0727df86b3568fe9445064d7f9300fcd574b1c41fbc508087e7f599e0597d9",
     "metadata": {},
     "name": "usersCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation usersCreateMutation(\n  $input: CreateUserInput!\n) {\n  createUser(input: $input) {\n    id\n    username\n  }\n}\n"
+    "text": null
   }
 };
 })();

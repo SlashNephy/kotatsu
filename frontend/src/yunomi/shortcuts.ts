@@ -245,7 +245,7 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-// useKeymap は、この端末の割り当てと、それを変える関数を返す。null を渡すと、既定に戻す。ほかのタブで変えても追う。
+// useKeymap は、今の割り当てと、それを変える関数を返す。null を渡すと、既定に戻す。ほかのタブで変えても追う。
 export function useKeymap(): [Keymap, (keymap: Keymap | null) => void] {
   // 文字列で購読し、描くたびに別の割り当てを作らないようにする。
   const raw = useSyncExternalStore(subscribe, loadKeymapRaw);

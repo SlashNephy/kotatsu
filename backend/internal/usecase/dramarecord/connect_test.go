@@ -1,10 +1,13 @@
 package dramarecord_test
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -153,6 +156,40 @@ func TestDisconnect(t *testing.T) {
 
 	err = f.service.Disconnect(t.Context(), f.pool, audit.User(f.alice.UserID), f.alice.UserID, dramarecord.DestinationSimkl)
 	require.ErrorIs(t, err, dramarecord.ErrNotConnected)
+}
+
+// TestRequestsAreSpaced は、連携するとき、連携を外すとき、ユーザーを消すときも、Simkl への問い合わせの間を空けることを確認する (設計書 3.9)。
+func TestRequestsAreSpaced(t *testing.T) {
+	t.Parallel()
+
+	const interval = 200 * time.Millisecond
+	f := newFixture(t)
+	service := f.newServiceWithInterval(t, interval)
+	// elapsed は、fn にかかった時間を返す。間を空けるのは OS の時計で待つので、OS の時計で計測する。
+	elapsed := func(fn func()) time.Duration {
+		started := time.Now()
+		fn()
+
+		return time.Since(started)
+	}
+
+	assert.GreaterOrEqual(t, elapsed(func() { f.connectWith(t, service, f.alice) }), interval, "between the token and the account name")
+	assert.GreaterOrEqual(t, elapsed(func() {
+		require.NoError(t, service.Disconnect(t.Context(), f.pool, audit.User(f.alice.UserID), f.alice.UserID, dramarecord.DestinationSimkl))
+	}), interval, "before revoking the token of the connection")
+	assert.GreaterOrEqual(t, elapsed(func() { f.connectWith(t, service, f.bob) }), 2*interval, "before and after the token")
+	var finish func(context.Context)
+	require.NoError(t, pgx.BeginFunc(t.Context(), f.pool, func(tx pgx.Tx) error {
+		var err error
+		finish, err = service.PrepareUserErasure(t.Context(), tx, f.bob.UserID)
+
+		return err
+	}))
+	assert.GreaterOrEqual(t, elapsed(func() { finish(t.Context()) }), interval, "before revoking the token of the deleted user")
+
+	f.simkl.Lock()
+	defer f.simkl.Unlock()
+	assert.Len(t, f.simkl.Revoked, 2)
 }
 
 // TestLogSecrets は、ログの報告からマスクする値として、アプリのシークレットと、連携のアクセストークンと更新のトークンを返すことを確認する (#1521)。

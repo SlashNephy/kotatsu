@@ -1,7 +1,6 @@
 package graph_test
 
 import (
-	"log/slog"
 	"testing"
 	"uuid"
 
@@ -18,9 +17,8 @@ import (
 func TestLoaderFailsEveryKeyWhenTheQueryFails(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	// 閉じたプールでは、クエリが失敗する。
 	pool.Close()
 

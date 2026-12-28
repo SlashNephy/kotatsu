@@ -1,7 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { saveFullscreenLandscape } from './landscapeLock';
+import { PlayerTileContext } from './playerTile';
 import { useFullscreen } from './useFullscreen';
 
 const lock = vi.fn((_orientation: string) => Promise.resolve());
@@ -145,5 +147,114 @@ describe('useFullscreen の別のウィンドウ (#2812)', () => {
       other.dispatchEvent(new Event('fullscreenchange'));
     });
     expect(result.current.active).toBe(true);
+  });
+});
+
+describe('useFullscreen の全画面の代わり (#2775)', () => {
+  test('全画面の API が使えなければ、ウィンドウいっぱいに広げ、もう一度押すか Esc で戻す', async () => {
+    // 外枠が画面から外れたら戻すので、文書に入れておく。
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.style.cssText = 'color: red;';
+    const { result } = renderHook(() => useFullscreen({ current: box }));
+
+    await act(async () => result.current.toggle());
+    expect(result.current.active).toBe(true);
+    expect(box.style.position).toBe('fixed');
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(result.current.active).toBe(false);
+    expect(box.style.cssText).toBe('color: red;');
+
+    await act(async () => result.current.toggle());
+    await act(async () => result.current.toggle());
+    expect(result.current.active).toBe(false);
+    expect(box.style.position).toBe('');
+  });
+
+  test('全画面を拒まれたら、理由をコンソールに出し、ウィンドウいっぱいに広げる', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.requestFullscreen = vi.fn(() => Promise.reject(new TypeError('not allowed')));
+    const { result } = renderHook(() => useFullscreen({ current: box }));
+
+    await act(async () => result.current.toggle());
+    expect(warn).toHaveBeenCalledOnce();
+    expect(result.current.active).toBe(true);
+    expect(box.style.position).toBe('fixed');
+    warn.mockRestore();
+    await act(async () => result.current.toggle());
+    expect(box.style.position).toBe('');
+  });
+
+  test('広げたままプレイヤーを作り直しても (局を替えたとき)、広げたままにし、外枠が外れたら戻す', async () => {
+    const frame = document.createElement('div');
+    document.body.append(frame);
+    const first = renderHook(() => useFullscreen({ current: frame }));
+    await act(async () => first.result.current.toggle());
+    first.unmount();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    const second = renderHook(() => useFullscreen({ current: frame }));
+    expect(second.result.current.active).toBe(true);
+    expect(frame.style.position).toBe('fixed');
+
+    frame.remove();
+    second.unmount();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(frame.style.position).toBe('');
+  });
+});
+
+describe('useFullscreen の並べた画面 (#2925)', () => {
+  // tile は、並べた画面の 1 枚の全画面を描く。
+  function tile() {
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.requestFullscreen = vi.fn(() => {
+      setFullscreen(box);
+
+      return Promise.resolve();
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        PlayerTileContext.Provider,
+        { value: { active: true, tune: () => {}, fullscreenTarget: null } },
+        children,
+      );
+
+    return renderHook(() => useFullscreen({ current: box }), { wrapper });
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  test('ほかの枚を全画面にしている間、この枚は全画面とみなさない', async () => {
+    const first = tile();
+    const second = tile();
+
+    await act(async () => first.result.current.toggle());
+    expect(first.result.current.active).toBe(true);
+    expect(second.result.current.active).toBe(false);
+  });
+
+  test('ほかの枚を広げている間に押したら、その枚を戻して、この枚を広げる', async () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    const first = tile();
+    const second = tile();
+
+    await act(async () => first.result.current.toggle());
+    expect(first.result.current.active).toBe(true);
+    expect(second.result.current.active).toBe(false);
+    await act(async () => second.result.current.toggle());
+    expect(first.result.current.active).toBe(false);
+    expect(second.result.current.active).toBe(true);
+    await act(async () => second.result.current.toggle());
+    expect(second.result.current.active).toBe(false);
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
   });
 });

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<bc2a797de9b9a160644f1b93e51ada9e>>
+ * @generated SignedSource<<fc95582eacc9dfa02e4a26a1b126f734>>
+ * @relayHash f29f713bcd41aa15c13e2beed94bda42
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID b151180636ddac8ecad20241f3f932689b2cb678c9f25e703188089a8618dba9
 
 import { ConcreteRequest } from 'relay-runtime';
 export type securityDeletePasskeyMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "f29f713bcd41aa15c13e2beed94bda42",
-    "id": null,
+    "id": "b151180636ddac8ecad20241f3f932689b2cb678c9f25e703188089a8618dba9",
     "metadata": {},
     "name": "securityDeletePasskeyMutation",
     "operationKind": "mutation",
-    "text": "mutation securityDeletePasskeyMutation(\n  $id: ID!\n) {\n  deletePasskey(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

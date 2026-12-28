@@ -27,9 +27,9 @@ type GetSleepActivityRow struct {
 	Airing     int64
 }
 
-// OS をスリープさせないかの判定に使う、録っている割り振りと、録画する予定の時刻に入っている予約の数 (#1522、設計書 11.7)。
-// 引き継ぎ待ちの割り振りも、古い mikan が録り続けているので、録っているとみなす。
-// 予約は、録画の割り振りを書く対象 (ListDueReservations) と同じく、有効で割り当てを計算済みのものを、
+// OS をスリープさせないかの判定に使う、録っている担当の数と、録画する予定の時刻に入っている予約の数 (#1522、設計書 11.7)。
+// 引き継ぎ待ちの担当も、古い mikan が録り続けているので、録っているとみなす。
+// 予約は、録画の担当の行を書く対象 (ListDueReservations) と同じく、有効で割り当てを計算済みのものを、
 // マージン込みで、開始マージンを前の録画に譲った後の、録画する予定の時刻で見る。
 func (q *Queries) GetSleepActivity(ctx context.Context, now time.Time) (GetSleepActivityRow, error) {
 	row := q.db.QueryRow(ctx, getSleepActivity, now)

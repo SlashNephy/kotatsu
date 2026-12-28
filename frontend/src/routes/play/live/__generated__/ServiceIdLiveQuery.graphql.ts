@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<7b5f9b001ae226bf01e50b1d920e5673>>
+ * @generated SignedSource<<af6f05865b6a7349d550d7135637556c>>
+ * @relayHash 06f17ffbc93a8eb37d4358c554ce3d2b
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID bc2211b453b19edd3d6b194a63134d06d7a4d4e519a9837e609f6ae5fe81dfc4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type VideoCodec = "H264" | "HEVC" | "%future added value";
@@ -70,6 +73,7 @@ export type ServiceIdLiveQuery$data = {
     readonly id: string;
     readonly name: string;
     readonly networkId: number;
+    readonly remoteControlKeyId: number | null | undefined;
     readonly serviceId: number;
   }>;
   readonly systemSettings: {
@@ -486,6 +490,13 @@ v14 = {
     {
       "alias": null,
       "args": null,
+      "kind": "ScalarField",
+      "name": "remoteControlKeyId",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
       "concreteType": "ChannelType",
       "kind": "LinkedField",
       "name": "channelType",
@@ -567,16 +578,15 @@ return {
     ]
   },
   "params": {
-    "cacheID": "c6e6468c2de80e5e815e86e7186e5546",
-    "id": null,
+    "id": "bc2211b453b19edd3d6b194a63134d06d7a4d4e519a9837e609f6ae5fe81dfc4",
     "metadata": {},
     "name": "ServiceIdLiveQuery",
     "operationKind": "query",
-    "text": "query ServiceIdLiveQuery(\n  $id: ID!\n  $from: Time!\n  $to: Time!\n) {\n  node(id: $id) {\n    __typename\n    ... on Service {\n      name\n      logoUrl\n      streamUrl\n      videoFormat\n      jikkyoChannelId\n      jikkyo {\n        id\n        name\n      }\n      timeshiftPrograms {\n        startAt\n      }\n      timeshiftBuffer {\n        from\n        gaps {\n          from\n          to\n        }\n        streamUrl\n        hlsUrl\n      }\n    }\n    id\n  }\n  guide(from: $from, to: $to, services: [$id]) {\n    programs {\n      id\n      name\n      description\n      extended {\n        heading\n        text\n      }\n      startAt\n      endAt\n      endUndecided\n      audios {\n        componentType\n        languages\n        samplingRate\n      }\n    }\n  }\n  transcoding {\n    available\n    presets {\n      name\n      codec\n      passthrough\n      videoBitrate\n    }\n  }\n  systemSettings {\n    dataBroadcastIpEnabled\n    externalPlayerUrlsEnabled\n    timeshiftWhileWatching\n  }\n  services {\n    id\n    name\n    networkId\n    serviceId\n    channelType {\n      type\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "540956389f4bd8d3a8c7f6105e0adfc1";
+(node as any).hash = "823cb8751ec37295cddee6ec3986ae3c";
 
 export default node;

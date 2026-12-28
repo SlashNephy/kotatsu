@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<0968ec7b98205ebbfc0bff0e17ff624b>>
+ * @generated SignedSource<<c52ef2769de0df50008adf7bd6b344c6>>
+ * @relayHash 925e3ff7806c0d121c9d93350422ccf5
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 0cd372ed5d2830859e3dbb7c5a1ff027c26492b1f77908904840570ab7a5c89d
 
 import { ConcreteRequest } from 'relay-runtime';
 export type StoragePoolInput = {
@@ -104,12 +107,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "925e3ff7806c0d121c9d93350422ccf5",
-    "id": null,
+    "id": "0cd372ed5d2830859e3dbb7c5a1ff027c26492b1f77908904840570ab7a5c89d",
     "metadata": {},
     "name": "storagePoolMutation",
     "operationKind": "mutation",
-    "text": "mutation storagePoolMutation(\n  $id: String!\n  $input: StoragePoolInput!\n) {\n  updateStoragePool(id: $id, input: $input) {\n    id\n    priority\n    minFreeBytes\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
-import { Alert, Anchor, Stack, Title } from '@mantine/core';
-import { Tv } from 'lucide-react';
+import { Button, Group, Stack, Title } from '@mantine/core';
+import { LayoutGrid, Tv } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,11 +16,11 @@ import {
   useDocumentTitle,
   useWakeAt,
 } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
 import type { liveServicesQuery } from './__generated__/liveServicesQuery.graphql';
 import { NowPlayingGrid } from '../../guide/NowPlayingGrid';
 import { NowPlayingTabs } from '../../guide/NowPlayingTabs';
 import { nowPlayingTabs, useNowPlayingTabs } from '../../guide/useNowPlayingTabs';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/live/')({
   component: LivePage,
@@ -38,20 +38,20 @@ function LivePage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('live.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <Group justify="space-between">
+        <Title order={2}>{t('live.title')}</Title>
+        {/* 複数の局を 1 つの画面に並べて見る (#2925)。 */}
+        <Button
+          component={Link}
+          to="/live/multi"
+          variant="default"
+          size="xs"
+          leftSection={<LayoutGrid size={14} />}
+        >
+          {t('live.multi.open')}
+        </Button>
+      </Group>
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Services range={range} onExpire={refresh} />
         </Suspense>
@@ -103,6 +103,7 @@ function Services({ range, onExpire }: { range: LiveRange; onExpire: () => void 
             name
             startAt
             endAt
+            endUndecided
             sharedFrom {
               id
             }

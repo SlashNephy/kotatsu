@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<62d2e4f314ff5962b4b25524670cc452>>
+ * @generated SignedSource<<8564d34886490d6d5e01827af2cc6c98>>
+ * @relayHash a3f4d41c4012bc7d5c1743ca19db37e9
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID dfd2816790b60f3b6a5374711c9a7e2b917b66a9a1827206a43fdac42403347d
 
 import { ConcreteRequest } from 'relay-runtime';
 export type recordingsDeleteMutation$variables = {
@@ -81,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a3f4d41c4012bc7d5c1743ca19db37e9",
-    "id": null,
+    "id": "dfd2816790b60f3b6a5374711c9a7e2b917b66a9a1827206a43fdac42403347d",
     "metadata": {},
     "name": "recordingsDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation recordingsDeleteMutation(\n  $ids: [ID!]!\n) {\n  deleteRecordings(ids: $ids) {\n    processed\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

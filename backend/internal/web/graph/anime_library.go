@@ -16,7 +16,7 @@ import (
 // animeLibraryWorkType は、視聴管理の画面の作品の ID の種類。
 const animeLibraryWorkType = "AnimeLibraryWork"
 
-// animeLibrary は、ログイン中のユーザーの見たいリストの作品を、次の話と次の放送と録画と並べて返す (#1231)。
+// animeLibrary は、ログイン中のユーザーの見たいリストの作品を、次のエピソードと次の放送と録画と並べて返す (#1231)。
 // 管理者が連携を無効にしていれば、何も引かずに、無効であることだけを返す。
 func (r *Resolver) animeLibrary(ctx context.Context) (*model.AnimeLibrary, error) {
 	principal, err := viewer(ctx)
@@ -81,7 +81,9 @@ func libraryWorkModel(work *animerecord.LibraryWork, programs map[string]*model.
 		RecentMaxEpisode: work.RecentMaxEpisode,
 	}
 	for _, past := range work.RecentBroadcasts {
-		result.RecentBroadcasts = append(result.RecentBroadcasts, &model.AnimeLibraryPastBroadcast{StartAt: past.StartAt, Rerun: past.Rerun, Last: past.Last})
+		result.RecentBroadcasts = append(result.RecentBroadcasts, &model.AnimeLibraryPastBroadcast{
+			StartAt: past.StartAt, CountEnd: past.CountEnd, Rerun: past.Rerun, Last: past.Last,
+		})
 	}
 	if work.Image != nil {
 		result.ImageURL = new(animeimage.Path(work.Image.Destination, work.Image.WorkID, work.Image.URL))

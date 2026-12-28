@@ -60,7 +60,7 @@ type fakeListEntry struct {
 	ID     int32
 	Title  string
 	Status string
-	// Next は、Annict の次に見る話。Progress は、AniList の見終えた話数。
+	// Next は、Annict の次に見るエピソード。Progress は、AniList の見終えた話数。
 	Next     *fakeEpisode
 	Progress *int
 	// Episodes は全話数、Season と SeasonYear は放送の時期 (記録先の名前のまま)、Image は画像の URL。空なら返さない。

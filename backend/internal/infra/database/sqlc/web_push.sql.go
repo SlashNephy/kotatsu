@@ -13,6 +13,19 @@ import (
 	"uuid"
 )
 
+const deleteAllWebPushSubscriptions = `-- name: DeleteAllWebPushSubscriptions :execrows
+DELETE FROM web_push_subscriptions
+`
+
+// 全ユーザーの購読を消す。VAPID のキーを作り直すと、前のキーでの購読には送れなくなる。
+func (q *Queries) DeleteAllWebPushSubscriptions(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAllWebPushSubscriptions)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredWebPushSubscription = `-- name: DeleteExpiredWebPushSubscription :exec
 DELETE FROM web_push_subscriptions WHERE id = $1 AND p256dh = $2 AND auth = $3
 `
@@ -26,6 +39,15 @@ type DeleteExpiredWebPushSubscriptionParams struct {
 // プッシュサービスが失効を返した購読を消す。送った後に、同じ端末が購読し直していたら (キーが変わっていたら)、消さない。
 func (q *Queries) DeleteExpiredWebPushSubscription(ctx context.Context, arg DeleteExpiredWebPushSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, deleteExpiredWebPushSubscription, arg.ID, arg.P256DH, arg.Auth)
+	return err
+}
+
+const deleteVAPIDKeys = `-- name: DeleteVAPIDKeys :exec
+DELETE FROM vapid_keys WHERE id
+`
+
+func (q *Queries) DeleteVAPIDKeys(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteVAPIDKeys)
 	return err
 }
 
@@ -79,6 +101,22 @@ SELECT id, public_key, private_key_ciphertext, created_at FROM vapid_keys WHERE 
 
 func (q *Queries) GetVAPIDKeys(ctx context.Context) (VAPIDKey, error) {
 	row := q.db.QueryRow(ctx, getVAPIDKeys)
+	var i VAPIDKey
+	err := row.Scan(
+		&i.ID,
+		&i.PublicKey,
+		&i.PrivateKeyCiphertext,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getVAPIDKeysForUpdate = `-- name: GetVAPIDKeysForUpdate :one
+SELECT id, public_key, private_key_ciphertext, created_at FROM vapid_keys WHERE id FOR UPDATE
+`
+
+func (q *Queries) GetVAPIDKeysForUpdate(ctx context.Context) (VAPIDKey, error) {
+	row := q.db.QueryRow(ctx, getVAPIDKeysForUpdate)
 	var i VAPIDKey
 	err := row.Scan(
 		&i.ID,

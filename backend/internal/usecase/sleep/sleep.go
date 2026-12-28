@@ -54,13 +54,13 @@ type Activity struct {
 	// Disabled は、管理者が画面で、OS のスリープを扱わないようにしているかどうか (#1869)。
 	// true なら、ほかの値によらず、スリープさせ、起こす予約も置かない。
 	Disabled bool
-	// Recordings は、mikan が録っている、録画とタイムシフトの割り振りの数。
+	// Recordings は、mikan が録っている、録画とタイムシフトの担当の数。
 	Recordings int64
 	// Encodings は、動いている後処理のジョブ (録画の変換、CM の区間の見分け、チャプターの書き込み) の数。
 	Encodings int64
 	// Viewers は、このプロセスが流しているライブの配信と、ライブのトランスコードのセッションの数。録画の再生は入れない。
 	Viewers int64
-	// Airing は、録画する予定の時刻に入っていて、まだ終わっていない予約の数。割り振りを mikan が取る前の予約を拾う。
+	// Airing は、録画する予定の時刻に入っていて、まだ終わっていない予約の数。担当を mikan が取る前の予約を拾う。
 	Airing int64
 	// NextStart は、今より後に始まる次の予約の、録画する予定の開始 (マージン込み)。なければゼロ。
 	NextStart time.Time

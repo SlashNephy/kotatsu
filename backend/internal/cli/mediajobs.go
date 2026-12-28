@@ -42,7 +42,7 @@ type mediaJobParts struct {
 	chapters       *transcode.ChaptersWorker
 }
 
-// mediaStoreOf は、録画のファイルを置く保存先プールを返す。設定だけを持つので、後処理のジョブで 1 つを共有する。
+// mediaStoreOf は、録画ファイルを置く保存先プールを返す。設定だけを持つので、後処理のジョブで 1 つを共有する。
 func mediaStoreOf(deps *Deps) *kago.Store {
 	return storeOf(deps.Config)
 }
@@ -76,7 +76,7 @@ func newLiveThumbnailWorker(pool *pgxpool.Pool, inserter *jobs.Client, clk clock
 	return thumbnail.NewLiveWorker(pool, inserter, clk)
 }
 
-// newAnalyzeWorker は、取り込んだ録画のファイルを読み直してインデックスと集計を作り、画像を作るジョブに渡す Worker を作る (設計書 6.3)。
+// newAnalyzeWorker は、インポートした録画ファイルを読み直してインデックスと集計を作り、画像を作るジョブに渡す Worker を作る (設計書 6.3)。
 // インデックスが変わらず画像もあれば、画像を作り直さない (#2012)。プレビュー画像があるかは、作る設定のときだけ確認する。
 func newAnalyzeWorker(pool *pgxpool.Pool, store *kago.Store, clk clock.Clock, inserter *jobs.Client) *analysis.AnalyzeWorker {
 	return analysis.NewAnalyzeWorker(pool, store, clk, inserter, previewsEnabled(pool), func(ctx context.Context, recordingID uuid.UUID) (bool, error) {
@@ -84,7 +84,7 @@ func newAnalyzeWorker(pool *pgxpool.Pool, store *kago.Store, clk clock.Clock, in
 	})
 }
 
-// newJoinWorker は、引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐ Worker を作る (設計書 5.4)。
+// newJoinWorker は、引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐ Worker を作る (設計書 5.4)。
 // つないだあとは、インデックスと集計を作り直すために、解析のジョブに渡す。管理者が有効にしていれば、TvtPlay のチャプターのファイルを、
 // つないだセグメントで書き直させる (#1737)。
 func newJoinWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, logger *slog.Logger) *segjoin.JoinWorker {
@@ -92,8 +92,8 @@ func newJoinWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client,
 }
 
 // newFinalizeWorker は、つないだファイルを、元のセグメントと置き換える Worker を作る (#1719)。
-func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, logger *slog.Logger) *segjoin.FinalizeWorker {
-	return segjoin.NewFinalizeWorker(pool, store, inserter, logger.With(slog.String("component", "segjoin")))
+func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, clk clock.Clock, logger *slog.Logger) *segjoin.FinalizeWorker {
+	return segjoin.NewFinalizeWorker(pool, store, inserter, logger.With(slog.String("component", "segjoin")), clk.Now)
 }
 
 // newSettleSweepWorker は、名前が確定しないまま残った録画を探して、確定させるジョブを投入する Worker を作る (#2449)。

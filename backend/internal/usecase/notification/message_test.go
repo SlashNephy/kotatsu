@@ -69,6 +69,16 @@ func TestMessage(t *testing.T) {
 			payload: map[string]any{keyNotBroadcast: true}, want: "予約した番組は、予定の時間に放送されませんでした",
 		},
 		{
+			name: "予約した番組が差し替わり、スクランブルされたまま録れた録画の完了", kind: domain.NotificationKindRecordingCompleted, location: tokyo,
+			payload: map[string]any{keyName: programName, "replacedProgramName": "ドキュメンタリー", "scrambleWarning": true},
+			want:    "「こたつ特集」の録画が終わりましたが、映像と音声がスクランブルされたままです。予約していた「ドキュメンタリー」は録画されていません",
+		},
+		{
+			name: "予約した番組が差し替わった録画の完了 (#2908)", kind: domain.NotificationKindRecordingCompleted, location: tokyo,
+			payload: map[string]any{keyName: programName, "replacedProgramName": "ドキュメンタリー"},
+			want:    "「こたつ特集」の録画が終わりました。予約していた「ドキュメンタリー」は録画されていません",
+		},
+		{
 			name: "スクランブルされたまま録れた録画の完了", kind: domain.NotificationKindRecordingCompleted, location: tokyo,
 			payload: map[string]any{keyName: programName, "scrambleWarning": true, "scrambledRatio": 0.99},
 			want:    "「こたつ特集」の録画が終わりましたが、映像と音声がスクランブルされたままです",
@@ -81,7 +91,7 @@ func TestMessage(t *testing.T) {
 		{
 			name: "局のラインナップの変化は、数が 0 の項目を書かない", kind: domain.NotificationKindLineupChanged, location: tokyo,
 			payload: map[string]any{keyLineupKind: "BS", keyNetworkID: 4, keyAdded: 3, keyRemoved: 0},
-			want:    "BS のチャンネルが放送で変わりました（新しい局 3）。チューナーサーバーのチャンネルをスキャンし直してください",
+			want:    "BS のチャンネルが放送で変わりました（新しい放送局 3）。チューナーサーバーのチャンネルをスキャンし直してください",
 		},
 		{
 			name: "局の並びがあれば、衛星の新しい局を中継器とサービスで書く", kind: domain.NotificationKindLineupChanged, location: tokyo,
@@ -89,7 +99,7 @@ func TestMessage(t *testing.T) {
 				keyLineupKind: "BS", keyNetworkID: 4, keyAdded: 1, keyRemoved: 0,
 				keyAddedServices: []any{"BS15 のサービス 103"}, keyRemovedServices: []any{},
 			},
-			want: "BS のチャンネルが放送で変わりました（新しい局: BS15 のサービス 103）。チューナーサーバーのチャンネルをスキャンし直してください",
+			want: "BS のチャンネルが放送で変わりました（新しい放送局: BS15 のサービス 103）。チューナーサーバーのチャンネルをスキャンし直してください",
 		},
 		{
 			name: "新しい局と終わった局を並べるときは、項目を／でつなぎ、名前を半角にする", kind: domain.NotificationKindLineupChanged, location: tokyo,
@@ -98,7 +108,7 @@ func TestMessage(t *testing.T) {
 				keyAddedServices:   []string{"CS2 のサービス 55", "CS4 のサービス 56"},
 				keyRemovedServices: []string{"ＣＳこたつ（サービス 57）"},
 			},
-			want: "CS のチャンネルが放送で変わりました（新しい局: CS2 のサービス 55、CS4 のサービス 56／終わった局: CSこたつ（サービス 57））。" +
+			want: "CS のチャンネルが放送で変わりました（新しい放送局: CS2 のサービス 55、CS4 のサービス 56／終わった放送局: CSこたつ（サービス 57））。" +
 				"チューナーサーバーのチャンネルをスキャンし直してください",
 		},
 		{
@@ -107,7 +117,7 @@ func TestMessage(t *testing.T) {
 				keyLineupKind: "BS", keyNetworkID: 4, keyAdded: 7, keyRemoved: 0,
 				keyAddedServices: []string{"サービス 1", "サービス 2", "サービス 3", "サービス 4", "サービス 5", "サービス 6", "サービス 7"},
 			},
-			want: "BS のチャンネルが放送で変わりました（新しい局: サービス 1、サービス 2、サービス 3、サービス 4、サービス 5、ほか 2 局）。" +
+			want: "BS のチャンネルが放送で変わりました（新しい放送局: サービス 1、サービス 2、サービス 3、サービス 4、サービス 5、ほか 2 局）。" +
 				"チューナーサーバーのチャンネルをスキャンし直してください",
 		},
 		{
@@ -116,13 +126,13 @@ func TestMessage(t *testing.T) {
 				keyLineupKind: "GR", "channel": "27", keyNetworkID: 32736, keyAdded: 1, keyRemoved: 0,
 				keyAddedServices: []any{"こたつテレビ（サービス 1032）"},
 			},
-			want: "地上波の 27ch で受かる局が、チューナーサーバーの登録と食い違っています（新しい局: こたつテレビ（サービス 1032））。" +
-				"再スキャンすれば、新しい局を選べるようになります",
+			want: "地上波の 27ch で受かる放送局が、チューナーサーバーの登録と食い違っています（新しい放送局: こたつテレビ（サービス 1032））。" +
+				"再スキャンすれば、新しい放送局を選べるようになります",
 		},
 		{
 			name: "地上波は、チャンネルで受かる局の食い違いを書く", kind: domain.NotificationKindLineupChanged, location: tokyo,
 			payload: map[string]any{keyLineupKind: "GR", "channel": "27", keyNetworkID: 32736, keyAdded: 1, keyRemoved: 0},
-			want:    "地上波の 27ch で受かる局が、チューナーサーバーの登録と食い違っています（新しい局 1）。再スキャンすれば、新しい局を選べるようになります",
+			want:    "地上波の 27ch で受かる放送局が、チューナーサーバーの登録と食い違っています（新しい放送局 1）。再スキャンすれば、新しい放送局を選べるようになります",
 		},
 		{
 			name: "地上波の続けて選局できないチャンネルは、チャンネルを並べる", kind: domain.NotificationKindLineupChanged, location: tokyo,
@@ -137,7 +147,7 @@ func TestMessage(t *testing.T) {
 		{
 			name: "DB から読み直した局のラインナップの変化は、数が float64 で届く", kind: domain.NotificationKindLineupChanged, location: tokyo,
 			payload: map[string]any{keyLineupKind: "CS", keyNetworkID: float64(6), keyAdded: float64(1), keyRemoved: float64(2)},
-			want:    "CS のチャンネルが放送で変わりました（新しい局 1、終わった局 2）。チューナーサーバーのチャンネルをスキャンし直してください",
+			want:    "CS のチャンネルが放送で変わりました（新しい放送局 1、終わった放送局 2）。チューナーサーバーのチャンネルをスキャンし直してください",
 		},
 		{name: "録画の失敗", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{keyName: programName}, location: tokyo, want: "「こたつ特集」の録画に失敗しました"},
 		{
@@ -210,7 +220,7 @@ func TestMessage(t *testing.T) {
 			want:    "「アニメ #03」をAnnictに記録しました",
 		},
 		{
-			name: "作品名に残った話数が、記録した話の一部なら、話数を書く", kind: domain.NotificationKindAnimeRecorded, location: tokyo,
+			name: "作品名に残った話数が、記録したエピソードの話数の一部なら、話数を書く", kind: domain.NotificationKindAnimeRecorded, location: tokyo,
 			payload: map[string]any{keyName: "アニメ　＃３", keyDestination: annict, keyEpisodes: "#3、#4"},
 			want:    "「アニメ #3」の#3、#4をAnnictに記録しました",
 		},
@@ -235,14 +245,14 @@ func TestMessage(t *testing.T) {
 			want:    "「こたつ特集」の#3をAniListに記録できませんでした（連携していません）",
 		},
 		{
-			name: "見たドラマの記録は、番組名から読んだ作品名とシーズンと話を書く", kind: domain.NotificationKindDramaRecorded, location: tokyo,
+			name: "見たドラマの記録は、番組名から読んだ作品名とシーズンとエピソードを書く", kind: domain.NotificationKindDramaRecorded, location: tokyo,
 			payload: map[string]any{keyName: "土曜ドラマ「こたつの家」　＃３「冬支度」", keyDestination: simkl, keyEpisodes: "シーズン1 第3話"},
 			want:    "「こたつの家」のシーズン1 第3話をSimklに記録しました",
 		},
 		{
 			name: "見たドラマを記録できなかったときは、理由を添える", kind: domain.NotificationKindDramaRecordFailed, location: tokyo,
-			payload: map[string]any{keyName: "こたつの家 #3", keyDestination: simkl, keyEpisodes: "特別編 第1話", "reason": "Simkl に話が見つかりません"},
-			want:    "「こたつの家」の特別編 第1話をSimklに記録できませんでした（Simkl に話が見つかりません）",
+			payload: map[string]any{keyName: "こたつの家 #3", keyDestination: simkl, keyEpisodes: "特別編 第1話", "reason": "Simkl にエピソードが見つかりません"},
+			want:    "「こたつの家」の特別編 第1話をSimklに記録できませんでした（Simkl にエピソードが見つかりません）",
 		},
 		{
 			name: "材料のないドラマの記録", kind: domain.NotificationKindDramaRecorded, location: tokyo,
@@ -296,7 +306,7 @@ func TestMessageEscaped(t *testing.T) {
 				keyLineupKind: "BS", keyNetworkID: 4, keyAdded: 1, keyRemoved: 1,
 				keyAddedServices: []any{"BS15 のサービス 103"}, keyRemovedServices: []any{"*こたつ*（サービス 191）"},
 			},
-			want: "<BS> のチャンネルが放送で変わりました（新しい局: <BS15 のサービス 103>／終わった局: <*こたつ*（サービス 191）>）。" +
+			want: "<BS> のチャンネルが放送で変わりました（新しい放送局: <BS15 のサービス 103>／終わった放送局: <*こたつ*（サービス 191）>）。" +
 				"チューナーサーバーのチャンネルをスキャンし直してください",
 		},
 		{

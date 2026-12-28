@@ -76,7 +76,7 @@ describe('captureFileName', () => {
       want: '%unknown%-ニュース７.png',
     },
     {
-      name: '録画のファイル名と同じ Go のテンプレートの書き方を使える (#1707)',
+      name: '録画ファイルの名前と同じ Go のテンプレートの書き方を使える (#1707)',
       template:
         '{{.StartAt.Format "2006-01-02"}}({{weekdayJa .StartAt}}) {{.StartAt.Format "15.04.05"}} [{{.ServiceName}}] {{.Name}}',
       want: '2026-10-16(金) 21.05.09 [NHK総合1・東京] ニュース７.png',

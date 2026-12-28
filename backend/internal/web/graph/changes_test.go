@@ -173,7 +173,7 @@ func TestDataChangedAdmin(t *testing.T) {
 		want bool
 	}{
 		{name: "管理者", role: domain.RoleAdmin, want: true},
-		{name: "閲覧者", role: domain.RoleViewer, want: false},
+		{name: "視聴者ロール", role: domain.RoleViewer, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

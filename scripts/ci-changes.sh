@@ -9,13 +9,13 @@
 #   引数に --all を渡すと、標準入力を読まずに、すべてを走らせる (main への push と手で動かしたとき)。
 set -euo pipefail
 
-go=false generate=false web=false deploy=false mpeg2toh264=false ffmpeg=false
-image=false pnpm_audit=false kube_linter=false
+go=false generate=false web=false deploy=false mpeg2toh264=false mpeg2_decoder=false ffmpeg=false
+image=false pnpm_audit=false kube_linter=false mutation=false tuner_servers=false
 codeql_actions=false codeql_go=false codeql_js=false codeql_python=false codeql_cpp=false
 
 all() {
-  go=true generate=true web=true deploy=true mpeg2toh264=true ffmpeg=true
-  image=true pnpm_audit=true kube_linter=true
+  go=true generate=true web=true deploy=true mpeg2toh264=true mpeg2_decoder=true ffmpeg=true
+  image=true pnpm_audit=true kube_linter=true mutation=true tuner_servers=true
   codeql_actions=true codeql_go=true codeql_js=true codeql_python=true codeql_cpp=true
 }
 
@@ -27,13 +27,34 @@ else
 
     case "$file" in
       # ツールのバージョンと CI 自体の変更は、すべてのジョブに関わる。
-      mise.toml | mise.lock | .github/workflows/ci.yml | .github/workflows/image.yml | .github/actions/* | scripts/ci-changes.sh)
+      mise.toml | mise.lock | .github/workflows/ci.yml | .github/workflows/image.yml | .github/workflows/smoke.yml | .github/actions/* | scripts/ci-changes.sh)
         all
         continue
         ;;
       # Trivy と kube-linter のバージョンは、イメージとマニフェストの検査に関わる。
       mise.scan.toml | mise.scan.lock)
         image=true kube_linter=true
+        continue
+        ;;
+      # ミューテーションテストのツールとスクリプトは、そのジョブだけに関わる。
+      backend/mise.mutation.toml | mise.mutation.lock | scripts/list-surviving-mutants.py | scripts/update-pr-comment.sh)
+        mutation=true
+        [[ "$file" == *.py ]] && codeql_python=true
+        continue
+        ;;
+      # 決まりの検査は、いつも走る checks のジョブだけが使う。check_local.py は手元だけで使い、テストを checks のジョブで流す。
+      scripts/check.py | scripts/test_check.py | scripts/check_local.py | scripts/test_check_local.py | scripts/checklib/* | scripts/checks/*)
+        [[ "$file" == *.py ]] && codeql_python=true
+        continue
+        ;;
+      # 実物のチューナーサーバーの構成とスクリプトは、それを使うテストだけに関わる。
+      docker/tuner-servers/* | scripts/test-tuner-servers.sh)
+        tuner_servers=true
+        continue
+        ;;
+      # 設計書の既定値の一覧は、実装の既定値と照合する generate のジョブだけに関わる (#2960)。
+      docs/spec.v1.md)
+        generate=true
         continue
         ;;
       # 文書と、開発の道具の設定は、どのジョブにも関わらない。
@@ -47,20 +68,24 @@ else
     # ただし、画面が送る GraphQL の操作 (Relay の生成物) は、Go のテストで深さと複雑度の上限に収まるかを確認する (#2368)。
     case "$file" in
       frontend/src/__generated__/* | frontend/src/*/__generated__/*) go=true ;;
-      frontend/* | deploy/* | .github/*) ;;
+      # 画面の環境 (frontend/mise.<環境>.toml) のロックファイルは、ルートにまとめて置く ([monorepo] lockfile = true)。
+      frontend/* | deploy/* | .github/* | mise.mpeg2toh264.lock | mise.demo-stream.lock | mise.wasm-decode-bench.lock) ;;
       *) go=true ;;
     esac
 
     # 生成物の確認。Go の生成に加え、zxcvbn のバンドルを画面の依存で作るので、その依存にも関わる。
     case "$file" in
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml | frontend/patches/* | frontend/zxcvbn/* | frontend/schema.graphql | frontend/public/icons/* | frontend/mise.toml) generate=true ;;
-      frontend/* | deploy/* | .github/*) ;;
+      # クエリの ID と本文の対応表は、Go の生成ではなく、画面のジョブで作り直して確認する (#2862)。
+      backend/internal/web/graph/persisted/*.json) ;;
+      frontend/* | deploy/* | .github/* | mise.mpeg2toh264.lock | mise.demo-stream.lock | mise.wasm-decode-bench.lock) ;;
       *) generate=true ;;
     esac
 
     # 画面。Go の変更は、GraphQL のスキーマが変われば生成した frontend/schema.graphql も変わるので、それで拾う。
     case "$file" in
-      frontend/*) web=true ;;
+      # クエリの ID と本文の対応表は、画面のクエリから生成するので、手で書き換えられていないかを画面のジョブで確認する (#2862)。
+      frontend/* | backend/internal/web/graph/persisted/*.json) web=true ;;
       backend/* | go.work | go.work.sum | deploy/* | .github/* | \
         scripts/next-version.sh | mise.dev.toml | mise.dev.lock | compose.yaml | docker/* | \
         Dockerfile | .dockerignore | .goreleaser.yaml) ;;
@@ -74,7 +99,12 @@ else
 
     # mpeg2toh264 のプレイヤーのビルド。
     case "$file" in
-      frontend/vendor/mpeg2toh264/* | frontend/public/mpeg2toh264/* | frontend/vendor/mpeg2toh264-fork/* | frontend/public/mpeg2toh264-fork/* | frontend/scripts/build-mpeg2toh264.sh | frontend/mise.mpeg2toh264.toml | frontend/mise.mpeg2toh264.lock) mpeg2toh264=true ;;
+      frontend/vendor/mpeg2toh264/* | frontend/public/mpeg2toh264/* | frontend/scripts/build-mpeg2toh264.sh | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2toh264=true ;;
+    esac
+
+    # ブラウザ内でデコードする経路の MPEG-2 のデコーダのテストとビルド。
+    case "$file" in
+      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/bench/mpeg2-decoder/* | frontend/bench/wasm-decode/page/ts.js | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
     esac
 
     # ブラウザ内でデコードする経路の WASM の FFmpeg のビルド。
@@ -87,9 +117,22 @@ else
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml) pnpm_audit=true ;;
     esac
 
+    # ミューテーションテスト。対象は scripts/list-surviving-mutants.py の TARGETS と揃える。
+    case "$file" in
+      *_test.go | *_enum.go | *_gen.go) ;;
+      backend/internal/domain/*.go | backend/internal/usecase/assign/*.go | backend/internal/usecase/rule/*.go) mutation=true ;;
+    esac
+
+    # 実物のチューナーサーバーに向けるテスト (#2966)。クライアントと、放送波の代わりの TS を流すモックのアンテナに関わる。
+    case "$file" in
+      backend/internal/infra/mirakurun/* | backend/internal/domain/tunerserver/* | backend/internal/cmd/fakeantenna/* | \
+        backend/scripts/testts/* | backend/testdata/ts/test.ts) tuner_servers=true ;;
+    esac
+
     # CodeQL で解析する言語。
     case "$file" in
       .github/*) codeql_actions=true ;;
+      backend/internal/web/graph/persisted/*.json) ;;
       backend/* | go.work | go.work.sum) codeql_go=true ;;
     esac
     case "$file" in
@@ -118,8 +161,11 @@ echo "generate=$generate"
 echo "web=$web"
 echo "deploy=$deploy"
 echo "mpeg2toh264=$mpeg2toh264"
+echo "mpeg2-decoder=$mpeg2_decoder"
 echo "ffmpeg=$ffmpeg"
 echo "image=$image"
 echo "pnpm-audit=$pnpm_audit"
 echo "kube-linter=$kube_linter"
+echo "mutation=$mutation"
+echo "tuner-servers=$tuner_servers"
 echo "codeql=[$(IFS=,; echo "${codeql[*]}")]"

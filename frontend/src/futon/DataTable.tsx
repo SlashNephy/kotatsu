@@ -12,6 +12,8 @@ export function DataTable({ styles, ...props }: Props) {
   return (
     <Table
       verticalSpacing="xs"
+      // 冬の雪 (SeasonalOverlay) を、見出しの行の上に薄く積もらせる。すぐ上の説明に掛からない高さにする。
+      data-snow-ledge="thin"
       {...props}
       striped
       withRowBorders={false}

@@ -38,11 +38,10 @@ func TestLogReportMasksGoogleSecrets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			dbConfig := databasetest.New(t)
+			dbConfig := databasetest.NewMigrated(t)
 			pool, err := database.Open(t.Context(), dbConfig)
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 			env := testEnv()
 			env["KOTATSU_DATABASE_URL"] = dbConfig.URL.Value()
 			lookupEnv := func(key string) (string, bool) {

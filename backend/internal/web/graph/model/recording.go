@@ -11,6 +11,7 @@ import (
 // Recording は録画 (設計書 5.5、8.2)。サービスは、リゾルバで dataloader から引く。
 type Recording struct {
 	ID                       string                         `json:"id"`
+	ReservationID            *string                        `json:"reservationId,omitempty"`
 	EventID                  *int                           `json:"eventId,omitempty"`
 	Name                     string                         `json:"name"`
 	Description              string                         `json:"description"`
@@ -33,6 +34,7 @@ type Recording struct {
 	BroadcastStartedAt       *time.Time                     `json:"broadcastStartedAt,omitempty"`
 	BroadcastEndedAt         *time.Time                     `json:"broadcastEndedAt,omitempty"`
 	NotBroadcast             bool                           `json:"notBroadcast"`
+	ReplacedProgramName      *string                        `json:"replacedProgramName,omitempty"`
 	RecordedFrom             time.Time                      `json:"recordedFrom"`
 	RecordedUntil            *time.Time                     `json:"recordedUntil,omitempty"`
 	Tags                     []*Tag                         `json:"tags"`

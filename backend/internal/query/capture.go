@@ -17,7 +17,7 @@ var ErrInvalidCaptureLimit = errors.New("the capture limit must be at least 1")
 
 // CaptureListQuery は、キャプチャの一覧の条件。
 type CaptureListQuery struct {
-	// Keyword は、探す言葉。空白で区切ると、すべての語を、番組名かサービス名に含むものだけを返す。空なら絞らない。
+	// Keyword は、探す言葉。空白で区切ると、すべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。空なら絞らない。
 	Keyword string
 	// Before は、これより前 (古い) のキャプチャだけを返すためのカーソル。nil なら最も新しいものから返す。
 	Before *domain.CapturePosition
@@ -68,11 +68,17 @@ func CaptureFromRow(row *sqlc.Capture) *domain.Capture {
 		position = new(time.Duration(*row.PositionMs) * time.Millisecond)
 	}
 
+	var libraryFile *domain.CaptureLibraryFile
+	if row.LibraryName != nil && row.LibraryPath != nil && row.LibraryFileID != nil {
+		libraryFile = &domain.CaptureLibraryFile{Library: *row.LibraryName, Path: *row.LibraryPath, FileID: *row.LibraryFileID}
+	}
+
 	return &domain.Capture{
 		ID:          row.ID,
 		UserID:      row.UserID,
 		RecordingID: row.RecordingID,
 		Position:    position,
+		LibraryFile: libraryFile,
 		ServiceName: row.ServiceName,
 		ProgramName: row.ProgramName,
 		Caption:     row.Caption,
@@ -86,4 +92,24 @@ func CaptureFromRow(row *sqlc.Capture) *domain.Capture {
 // escapeLike は、LIKE の特別な文字 (%、_、\) を、文字そのものとして探すようにエスケープする。
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// CaptureUsage は、ユーザーが残したキャプチャの枚数と、画像の合計の大きさ (バイト)。
+type CaptureUsage struct {
+	Count int64
+	Bytes int64
+}
+
+// CaptureUsages は、ユーザー userIDs ごとの、キャプチャの使用量を返す (#2826)。キャプチャのないユーザーは、結果に含まない。
+func (q *Queries) CaptureUsages(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]CaptureUsage, error) {
+	rows, err := sqlc.New(q.pool).SumCapturesByUsers(ctx, userIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to sum the captures of the users: %w", err)
+	}
+	usages := make(map[uuid.UUID]CaptureUsage, len(rows))
+	for _, row := range rows {
+		usages[row.UserID] = CaptureUsage{Count: row.Count, Bytes: row.Bytes}
+	}
+
+	return usages, nil
 }

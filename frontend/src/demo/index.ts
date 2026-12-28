@@ -12,6 +12,7 @@ import {
 import { authResponse } from './auth';
 import { createDemoCaptures, type DemoCaptures } from './captures';
 import { createRootValue } from './data';
+import { documentText } from './documents';
 import { createEventHub } from './events';
 import { createExecutor, type Executor, type Variables } from './executor';
 import { demoCommentsPath, demoRecordedComments, installFakeJikkyo } from './jikkyo';
@@ -19,7 +20,7 @@ import { demoCommentsPath, demoRecordedComments, installFakeJikkyo } from './jik
 // 静的なデモ (#832) のエントリーポイント。`vp build --mode demo` のときだけ main.tsx が読み込む。
 // tenban の代わりに、GraphQL と /auth/* の応答をブラウザの中で返す。
 
-type GraphQLBody = { query?: string; variables?: Variables | null };
+type GraphQLBody = { documentId?: string; variables?: Variables | null };
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -62,7 +63,12 @@ export function interceptFetch(
         const request = new Request(input, init);
         const body = (await request.json()) as GraphQLBody;
 
-        return json(await current.executor.execute(body.query ?? '', body.variables ?? {}));
+        return json(
+          await current.executor.execute(
+            documentText({ id: body.documentId }),
+            body.variables ?? {},
+          ),
+        );
       }
       if (url.pathname.startsWith('/internal/auth/')) {
         const replaced = current.auth[url.pathname];
@@ -111,7 +117,7 @@ function createNetwork(executor: Executor, hold?: Hold) {
       if (hold?.(operation, variables) === true) {
         return;
       }
-      executor.execute(operation.text ?? '', variables).then(
+      executor.execute(documentText(operation), variables).then(
         (result) => {
           sink.next(result as GraphQLResponse);
           sink.complete();
@@ -126,7 +132,7 @@ function createNetwork(executor: Executor, hold?: Hold) {
       let iterator: AsyncIterator<unknown> | undefined;
       void (async () => {
         try {
-          const results = await executor.subscribe(operation.text ?? '', variables);
+          const results = await executor.subscribe(documentText(operation), variables);
           iterator = results[Symbol.asyncIterator]();
           if (stopped) {
             await iterator.return?.();

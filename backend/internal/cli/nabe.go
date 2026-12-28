@@ -51,7 +51,7 @@ func newNabeHandler(deps *Deps, logger *slog.Logger) (http.Handler, error) {
 		return nil, err
 	}
 
-	return httpserver.StopOnShutdown(mirakurunapi.NabeHandler(server, token, buildinfo.Get().Version, logger.With(slog.String("component", "nabe")))), nil
+	return httpserver.StopOnShutdown(mirakurunapi.NabeHandler(server, token, deps.Clock, buildinfo.Get().Version, logger.With(slog.String("component", "nabe")))), nil
 }
 
 // nabeTuner は、EDCB のチューナーサーバーのうち、ストリームだけを nabe から受け取る (#1535)。

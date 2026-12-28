@@ -167,7 +167,7 @@ func TestPIDRoleOf(t *testing.T) {
 	}
 }
 
-// TestJudgedDrops は、判定に数えるドロップを、映像と音声の PID のドロップだけにすることを確認する。
+// TestJudgedDrops は、判定対象のドロップを、映像と音声の PID のドロップだけにすることを確認する。
 func TestJudgedDrops(t *testing.T) {
 	t.Parallel()
 

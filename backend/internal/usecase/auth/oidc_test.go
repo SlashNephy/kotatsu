@@ -80,6 +80,15 @@ func newOIDCFixture(t *testing.T, autoCreate auth.OIDCAutoCreate) *oidcFixture {
 func (f *oidcFixture) login(t *testing.T, change func(t *testing.T, f *oidcFixture, token *string, callback *auth.OIDCCallback)) (*auth.LoginResult, error) {
 	t.Helper()
 
+	return f.loginWith(t, f.db, change)
+}
+
+// loginWith は login と同じくログインし、完了させるときだけ db を使う。
+func (f *oidcFixture) loginWith(
+	t *testing.T, db auth.Database, change func(t *testing.T, f *oidcFixture, token *string, callback *auth.OIDCCallback),
+) (*auth.LoginResult, error) {
+	t.Helper()
+
 	login, err := f.oidc.Begin(t.Context(), f.db, f.client)
 	require.NoError(t, err)
 	redirect, err := f.idp.Authorize(login.AuthorizationURL)
@@ -93,7 +102,7 @@ func (f *oidcFixture) login(t *testing.T, change func(t *testing.T, f *oidcFixtu
 		change(t, f, &token, callback)
 	}
 
-	return f.oidc.Complete(t.Context(), f.db, token, callback, f.client)
+	return f.oidc.Complete(t.Context(), db, token, callback, f.client)
 }
 
 func (f *oidcFixture) count(t *testing.T, query string, args ...any) int {
@@ -115,7 +124,7 @@ func (f *oidcFixture) linkedUser(t *testing.T) *auth.User {
 	return user
 }
 
-// autoCreateGroups は、管理者、メンバー、閲覧者のグループを 1 つずつ決めた自動作成の設定。
+// autoCreateGroups は、管理者、メンバー、視聴者ロールのグループを 1 つずつ決めた自動作成の設定。
 func autoCreateGroups() auth.OIDCAutoCreate {
 	return auth.OIDCAutoCreate{
 		Enabled: true, GroupsClaim: groupsClaim,
@@ -518,14 +527,14 @@ func TestOIDCHandlers(t *testing.T) {
 	assert.Empty(t, cookie(auth.CookieName))
 	assert.Empty(t, cookie(auth.OIDCCookieName), "the login state cookie must be cleared")
 
-	// 正しく戻ってくれば、セッションの Cookie を受け取り、ホームへ進む。
+	// 正しく戻ってくれば、セッションの Cookie を受け取り、ログインの前の画面へ戻す画面へ進む。
 	require.NoError(t, json.Unmarshal(do(http.MethodPost, server.URL+"/internal/auth/oidc").body, &begin))
 	assert.NotEmpty(t, cookie(auth.OIDCCookieName))
 	redirect, err = f.idp.Authorize(begin.AuthorizationURL)
 	require.NoError(t, err)
 	resp = do(http.MethodGet, callback(redirect))
 	assert.Equal(t, http.StatusSeeOther, resp.status)
-	assert.Equal(t, "/", resp.location)
+	assert.Equal(t, "/login/return", resp.location)
 	assert.NotEmpty(t, cookie(auth.CookieName), "the session cookie must be set")
 	assert.Empty(t, cookie(auth.OIDCCookieName))
 

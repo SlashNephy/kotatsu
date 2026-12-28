@@ -36,6 +36,11 @@ describe('loadQuality', () => {
       storage: memoryStorage({ 'kotatsu.player.quality': '' }),
       want: undefined,
     },
+    {
+      name: '以前に並べていたフォークの画質は、ブラウザの中でデコードする経路として返す',
+      storage: memoryStorage({ 'kotatsu.player.quality': 'forked' }),
+      want: 'decoded',
+    },
     { name: '読めなければ undefined', storage: throwing, want: undefined },
     { name: 'localStorage がなければ undefined', storage: null, want: undefined },
   ])('$name', ({ storage, want }) => {

@@ -29,6 +29,11 @@ const (
 // shutdownKey は、停止を始めたら閉じるチャネルを、リクエストの context に入れるキー。
 type shutdownKey struct{}
 
+// expiredDeadline は、必ず過ぎている期限を返す。書き込みの期限にすると、止まっている書き込みがすぐに失敗する。
+func expiredDeadline() time.Time {
+	return time.Unix(1, 0)
+}
+
 // StopOnShutdown は、サーバーが停止を始めたら、リクエストの context を取りやめ、書き込みも打ち切るミドルウェアを返す。
 // ライブ視聴や録画の配信のような、終わらないストリームを包む。包まないリクエストは、停止の間も終わるまで待つ。
 //
@@ -66,7 +71,7 @@ func StopOnShutdown(next http.Handler) http.Handler {
 			select {
 			case <-returned:
 			case <-timer.C:
-				_ = controller.SetWriteDeadline(time.Now())
+				_ = controller.SetWriteDeadline(expiredDeadline())
 			}
 		}()
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -88,24 +93,52 @@ func StopEventStreamsOnShutdown(next http.Handler) http.Handler {
 	})
 }
 
-// Serve は ln で handler を公開し、ctx が終わったら処理中のリクエストを待ってから止まる。
-// ctx が終わって正常に止まったときは nil を返す。
-// 終わらないストリームは、StopOnShutdown で包んでおけば、停止を始めたときに打ち切り、待たない。
-func Serve(ctx context.Context, logger *slog.Logger, ln net.Listener, handler http.Handler) error {
+// Server は、停止の間も処理中のリクエストを待つ HTTP サーバー。NewServer で作り、Serve を 1 度だけ呼ぶ。
+type Server struct {
+	http   *http.Server
+	logger *slog.Logger
+	// startShutdown は、停止を始めたことを、StopOnShutdown で包んだハンドラーに伝える。
+	startShutdown func()
+	shutdown      <-chan struct{}
+}
+
+// NewServer は、handler を公開する Server を返す。
+func NewServer(logger *slog.Logger, handler http.Handler) *Server {
 	shutdown := make(chan struct{})
 	startShutdown := sync.OnceFunc(func() { close(shutdown) })
-	defer startShutdown()
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
-		BaseContext: func(net.Listener) context.Context {
-			// リクエストの context をシグナルで打ち切らず、Shutdown が処理中のリクエストを待てるようにする。
-			return context.WithValue(context.WithoutCancel(ctx), shutdownKey{}, (<-chan struct{})(shutdown))
-		},
-		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	server.RegisterOnShutdown(startShutdown)
+
+	return &Server{http: server, logger: logger, startShutdown: startShutdown, shutdown: shutdown}
+}
+
+// DisableKeepAlives は、次のリクエストを待っている接続を閉じ、これから返す応答でも接続を使い回させない。
+// 流している応答は切らず、新しい接続も受け付ける。止める前に視聴者につなぎ直してもらうときに呼ぶ。呼ばないと、ブラウザが
+// 開けたままの接続を使い回し、つなぎ直しても、止まるサーバーにまたつながる。
+func (s *Server) DisableKeepAlives() {
+	s.http.SetKeepAlivesEnabled(false)
+}
+
+// Serve は ln で handler を公開し、ctx が終わったら処理中のリクエストを待ってから止まる。
+// ctx が終わって正常に止まったときは nil を返す。
+// 終わらないストリームは、StopOnShutdown で包んでおけば、停止を始めたときに打ち切り、待たない。
+func Serve(ctx context.Context, logger *slog.Logger, ln net.Listener, handler http.Handler) error {
+	return NewServer(logger, handler).Serve(ctx, ln)
+}
+
+// Serve は、関数の Serve と同じく、ln で公開し、ctx が終わったら処理中のリクエストを待ってから止まる。
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	defer s.startShutdown()
+	server, logger := s.http, s.logger
+	server.BaseContext = func(net.Listener) context.Context {
+		// リクエストの context をシグナルで打ち切らず、Shutdown が処理中のリクエストを待てるようにする。
+		return context.WithValue(context.WithoutCancel(ctx), shutdownKey{}, s.shutdown)
+	}
 
 	logger.InfoContext(ctx, "http server started", slog.String("addr", ln.Addr().String()))
 
@@ -191,7 +224,7 @@ func StopWhenRevoked(w http.ResponseWriter, r *http.Request, next http.Handler, 
 			select {
 			case <-returned:
 			case <-timer.C:
-				_ = controller.SetWriteDeadline(time.Now())
+				_ = controller.SetWriteDeadline(expiredDeadline())
 			}
 
 			return

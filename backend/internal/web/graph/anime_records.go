@@ -8,9 +8,12 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
 	"github.com/SlashNephy/kotatsu/internal/lib/secretbox"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
+	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
@@ -107,25 +110,63 @@ func (r *Resolver) animeRecordSettings(ctx context.Context, userID uuid.UUID) (*
 	}, nil
 }
 
-// toPlaybackTarget は、プレイヤーの報告の対象を、usecase の形にする。サービスか録画の、どちらか 1 つだけを受け付ける。
-func toPlaybackTarget(serviceID, recordingID *string) (*animerecord.Target, error) {
-	if (serviceID == nil) == (recordingID == nil) {
-		return nil, NewError(CodeBadUserInput, "exactly one of serviceId and recordingId is required")
+// errNotRecordable は、再生したものが記録の対象にならないことを表す。リゾルバは、エラーにせず false を返す。
+var errNotRecordable = errors.New("the playback is not recordable")
+
+// playbackTarget は、プレイヤーの報告の対象を、usecase の形にする。サービス、録画、ライブラリのファイルの、どれか 1 つだけを受け付ける。
+// ライブラリのファイルは、ファイルの中から読んだ放送にする (#2930)。ファイルがないか、記録に使える放送の情報がなければ errNotRecordable を返す。
+func (r *Resolver) playbackTarget(ctx context.Context, serviceID, recordingID, libraryFileID *string) (*animerecord.Target, error) {
+	given := 0
+	for _, id := range []*string{serviceID, recordingID, libraryFileID} {
+		if id != nil {
+			given++
+		}
 	}
-	if serviceID != nil {
+	if given != 1 {
+		return nil, NewError(CodeBadUserInput, "exactly one of serviceId, recordingId and libraryFileId is required")
+	}
+	switch {
+	case serviceID != nil:
 		id, err := parseServiceGlobalID(*serviceID)
 		if err != nil {
 			return nil, err
 		}
 
-		return &animerecord.Target{ServiceID: new(id), RecordingID: nil}, nil
+		return &animerecord.Target{ServiceID: new(id), RecordingID: nil, Library: nil}, nil
+	case recordingID != nil:
+		id, err := parseRecordingID(*recordingID)
+		if err != nil {
+			return nil, err
+		}
+
+		return &animerecord.Target{ServiceID: nil, RecordingID: new(id), Library: nil}, nil
+	default:
+		return r.libraryPlaybackTarget(ctx, *libraryFileID)
 	}
-	id, err := parseRecordingID(*recordingID)
+}
+
+// libraryPlaybackTarget は、ライブラリのファイル globalID の放送を、報告の対象にする (#2930)。ネットワークか、放送時間の決まった番組を
+// 読めなかったファイルは、記録の対象にせず errNotRecordable を返す。ファイルが消えたときも、プレイヤーに送るのをやめさせるため同じにする。
+func (r *Resolver) libraryPlaybackTarget(ctx context.Context, globalID string) (*animerecord.Target, error) {
+	_, ref, err := ParseLibraryFileID(globalID)
+	if err != nil {
+		return nil, NewError(CodeBadUserInput, err.Error())
+	}
+	b, err := r.librarySource.Broadcast(ctx, ref)
+	if errors.Is(err, medialib.ErrNotFound) || errors.Is(err, filelib.ErrNotAFile) || errors.Is(err, filelib.ErrNoBroadcast) {
+		return nil, errNotRecordable
+	}
 	if err != nil {
 		return nil, err
 	}
+	if b.NetworkID == nil || b.Program == nil || b.Program.Start == nil || b.Program.Duration == nil || *b.Program.Duration <= 0 {
+		return nil, errNotRecordable
+	}
 
-	return &animerecord.Target{ServiceID: nil, RecordingID: new(id)}, nil
+	return &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: &anime.LibraryBroadcast{
+		ServiceID: int64(*b.NetworkID)*serviceIDBase + int64(b.ServiceID),
+		StartAt:   *b.Program.Start, EndAt: b.Program.Start.Add(*b.Program.Duration), Name: b.Program.Name,
+	}}, nil
 }
 
 // toIntervals は、プレイヤーが送った区間を、usecase の形にする。
@@ -164,7 +205,7 @@ func animeRecordError(err error) error {
 // maxRecordTitleRunes は、手で記録するときに受け取る作品名の長さの上限。
 const maxRecordTitleRunes = 200
 
-// recordAnimeEpisodes は、ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに記録するジョブを入れる (#1232)。
+// recordAnimeEpisodes は、ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに記録するジョブを入れる (#1232)。
 func (r *Resolver) recordAnimeEpisodes(ctx context.Context, input *model.RecordAnimeEpisodesInput) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
@@ -191,7 +232,45 @@ func (r *Resolver) recordAnimeEpisodes(ctx context.Context, input *model.RecordA
 	return true, nil
 }
 
-// manualTarget は、手で記録する話の入力を、usecase の形にする。番組、録画、作品のどれか 1 つを受け付ける。
+// recordAnimeEpisodesNow は、ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに、その場で記録して結果を返す (#2920)。
+// recordAnimeEpisodes と違い、管理者が連携を無効にしていれば、記録済みと見分けられるよう、FORBIDDEN を返す。
+func (r *Resolver) recordAnimeEpisodesNow(ctx context.Context, input *model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target, err := r.manualTarget(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	if r.animeRecords == nil {
+		return nil, NewError(CodeForbidden, "anime records are not available")
+	}
+	result, err := r.animeRecords.RecordManuallyNow(ctx, r.db, r.jobs, principal.UserID, target)
+	if err != nil {
+		switch {
+		case errors.Is(err, animerecord.ErrNothingToRecord):
+			return nil, NewError(CodeBadUserInput, err.Error())
+		case errors.Is(err, animerecord.ErrAlreadyRecorded):
+			return nil, NewError(CodeConflict, err.Error())
+		case errors.Is(err, animerecord.ErrUnavailable):
+			return nil, NewError(CodeForbidden, "anime records are not available; ask an administrator to enable them")
+		default:
+			return nil, animeRecordError(err)
+		}
+	}
+	destinations := make([]*model.AnimeManualRecordDestination, 0, len(result.Destinations))
+	for _, d := range result.Destinations {
+		destinations = append(destinations, &model.AnimeManualRecordDestination{
+			Destination: d.Destination, Recorded: d.Recorded, Failed: d.Failed, Queued: d.Queued,
+			URL: nonEmpty(d.URL), Reason: nonEmpty(d.Reason),
+		})
+	}
+
+	return &model.AnimeManualRecordResult{Destinations: destinations}, nil
+}
+
+// manualTarget は、手で記録するエピソードの入力を、usecase の形にする。番組、録画、作品のどれか 1 つを受け付ける。
 func (r *Resolver) manualTarget(ctx context.Context, input *model.RecordAnimeEpisodesInput) (*animerecord.ManualTarget, error) {
 	given := 0
 	for _, set := range []bool{input.Program != nil, input.Recording != nil, input.Tid != nil} {

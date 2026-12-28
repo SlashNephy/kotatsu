@@ -160,7 +160,7 @@ describe('数と文字の欄は、欄を離れたときか Enter で保存する
 
     await act(async () => fireEvent.blur(priority));
 
-    expect(screen.getByText('-10〜10 の整数で入れてください')).toBeDefined();
+    expect(screen.getByText('値が大きすぎます。-10〜10 の整数を入力してください')).toBeDefined();
     expect(priority).toHaveProperty('value', '11');
     expect(sent).toEqual([]);
   });
@@ -178,7 +178,7 @@ describe('数と文字の欄は、欄を離れたときか Enter で保存する
 
     await act(async () => fireEvent.blur(template));
 
-    expect(screen.getByText('入れてください')).toBeDefined();
+    expect(screen.getByText('空のままでは保存できません。値を入力してください')).toBeDefined();
     expect(sent).toEqual([]);
   });
 
@@ -251,7 +251,7 @@ describe('字幕の自動生成のスレッドの数 (#1869)', () => {
 });
 
 describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740)', () => {
-  test('同じ回をまとめる設定を切ったら、その項目だけをすぐ保存する (#1498)', async () => {
+  test('同じエピソードをまとめる設定を切ったら、その項目だけをすぐ保存する (#1498)', async () => {
     const sent: unknown[] = [];
     const environment = respondWith((input) => {
       sent.push(input);
@@ -260,7 +260,7 @@ describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740
     });
     await renderRoute(Route, '/admin/recording', '/admin/recording', environment);
     const bundle = await screen.findByRole('switch', {
-      name: '局をまたいで同じ回をまとめ、最初の放送だけを予約する',
+      name: '放送局をまたいで同じエピソードをまとめ、最初の放送だけを予約する',
     });
     expect(bundle).toHaveProperty('checked', true);
 
@@ -327,7 +327,7 @@ describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740
     const detectCm = await screen.findByRole('switch', {
       name: /^録画が終わったらCMの区間を解析する/,
     });
-    const joinSegments = screen.getByRole('switch', { name: /^分かれた録画のファイルを/ });
+    const joinSegments = screen.getByRole('switch', { name: /^分かれた録画ファイルを/ });
 
     await act(async () => fireEvent.click(detectCm));
     await act(async () => fireEvent.click(joinSegments));
@@ -420,7 +420,7 @@ describe('後処理を始める時間帯 (#2613)', () => {
 
     fireEvent.change(end, { target: { value: '22:00' } });
     await act(async () => fireEvent.blur(end));
-    expect(screen.getByText('始まりと終わりを同じにはできません')).toBeTruthy();
+    expect(screen.getByText('始まりと終わりが同じです。違う時刻にしてください')).toBeTruthy();
     expect(sent).toEqual([]);
 
     fireEvent.change(end, { target: { value: '05:00' } });

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<d0fc70685fcbf4eb160e566585c16fa8>>
+ * @generated SignedSource<<773869f1ccf2a61134e0ed435e89b2d6>>
+ * @relayHash ba4d97173001d947a3ee78a8da3ee57a
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 0e2bdc78877309d06bf86f7cc4ed391ee599632e64decc4433c61d398dc2517e
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -620,12 +623,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "ba4d97173001d947a3ee78a8da3ee57a",
-    "id": null,
+    "id": "0e2bdc78877309d06bf86f7cc4ed391ee599632e64decc4433c61d398dc2517e",
     "metadata": {},
     "name": "reservationsQuery",
     "operationKind": "query",
-    "text": "query reservationsQuery(\n  $from: Time!\n  $to: Time!\n  $states: [AssignmentState!]\n  $kinds: [ReservationKind!]\n  $rule: ID\n  $ruleId: ID!\n  $withRule: Boolean!\n  $first: Int!\n  $after: String\n) {\n  viewer {\n    role\n    id\n  }\n  ruleFilter: node(id: $ruleId) @include(if: $withRule) {\n    __typename\n    ... on Rule {\n      name\n    }\n    id\n  }\n  reservations(from: $from, to: $to, states: $states, kinds: $kinds, rule: $rule, first: $first, after: $after) {\n    edges {\n      node {\n        id\n        kind\n        name\n        startAt\n        endAt\n        enabled\n        disabledReason\n        disabledService {\n          name\n          id\n        }\n        service {\n          name\n          logoUrl\n          channelType {\n            type\n          }\n          id\n        }\n        assignment {\n          state\n          tuner\n          plannedStartAt\n          plannedEndAt\n          ...ReservationPeers_assignment\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -19,7 +19,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 )
 
-// kindSegment は、録画のファイルのうち、セグメントの種類。
+// kindSegment は、録画ファイルのうち、セグメントの種類。
 const kindSegment = "segment"
 
 // errUndefinedColumn は、マイグレーションで消えたカラムを古いバイナリが読んだときのエラー (#2195)。DB には届いているので、IsUnavailable ではない。
@@ -137,7 +137,7 @@ func closedSegments(files []recordedFile) []bool {
 }
 
 // TestRecorderReleasesHandoverOnUnmountedPool は、引き継いだ mikan にも、録画設定のプールがマウントされておらず、ほかに mikan がいれば、
-// 止まる mikan のセグメントがあっても、割り振りを手放してほかの mikan に任せることを確認する (#524、#2195)。
+// 止まる mikan のセグメントがあっても、担当を手放してほかの mikan に任せることを確認する (#524、#2195)。
 // 止まる mikan はもう止まるので、この mikan が録れなければ、録画が欠ける。
 func TestRecorderReleasesHandoverOnUnmountedPool(t *testing.T) {
 	t.Parallel()
@@ -166,8 +166,8 @@ func TestRecorderReleasesHandoverOnUnmountedPool(t *testing.T) {
 	require.ErrorIs(t, wait(t, newDone), recording.ErrRecorderUnavailable)
 }
 
-// TestRecorderRechecksAfterRetryingFirstSegment は、録り始めに同じ回かを確認し直す録画 (#1500) でも、最初のセグメントを作れずに
-// やり直した後に、確認し直すことを確認する (#2195)。同じ回なら録画をやめ、別の回なら録り続ける。
+// TestRecorderRechecksAfterRetryingFirstSegment は、録り始めに同じエピソードかを確認し直す録画 (#1500) でも、最初のセグメントを作れずに
+// やり直した後に、確認し直すことを確認する (#2195)。同じエピソードなら録画をやめ、別のエピソードなら録り続ける。
 func TestRecorderRechecksAfterRetryingFirstSegment(t *testing.T) {
 	t.Parallel()
 
@@ -176,8 +176,8 @@ func TestRecorderRechecksAfterRetryingFirstSegment(t *testing.T) {
 		history     string
 		wantStopped bool
 	}{
-		{name: "先に録った同じ回があれば、やり直した後にやめる", history: recheckDescription, wantStopped: true},
-		{name: "先に録った回が別の回なら、やり直した後に録る", history: recheckOther, wantStopped: false},
+		{name: "先に録った同じエピソードがあれば、やり直した後にやめる", history: recheckDescription, wantStopped: true},
+		{name: "先に録ったエピソードが別のエピソードなら、やり直した後に録る", history: recheckOther, wantStopped: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -205,6 +205,9 @@ func TestRecorderRechecksAfterRetryingFirstSegment(t *testing.T) {
 				return
 			}
 			require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
+			// セグメントを作っても、録画がまだ最初のデータを読んでいないことがある。読む前に時計を進めると、待つ上限の起点が
+			// 進めた後の時刻になり、上限が来ないので、読んだと記録するまで待つ (#2975)。
+			logs.waitForMessage(t, "received the first data")
 			f.clock.Advance(recording.EpisodeRecheckTimeout)
 			require.Eventually(t, func() bool { return f.startedEvents(t) == 1 }, waitTimeout, 10*time.Millisecond)
 			cancel(errStopForTest)

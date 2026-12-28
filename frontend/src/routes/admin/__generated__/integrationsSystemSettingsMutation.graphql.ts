@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<d52d6069b0029536c9a8eb7f330bf03e>>
+ * @generated SignedSource<<983c89533ee4e01494dd5acbd4119251>>
+ * @relayHash 897f0e4122e7466726e192242ac868f9
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 6fb01e11657a44d0e22da69f823b298800885c8637f8cdebf0e24c4194e5c46a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -17,6 +20,7 @@ export type SystemSettingsInput = {
   auditClientInfoRetentionDays?: number | null | undefined;
   auditRetentionDays?: number | null | undefined;
   captionThreads?: number | null | undefined;
+  captureMinFreeBytes?: number | null | undefined;
   cmDetector?: CMDetector | null | undefined;
   commentSources?: ReadonlyArray<CommentSource> | null | undefined;
   dataBroadcastIpEnabled?: boolean | null | undefined;
@@ -83,6 +87,7 @@ export type integrationsSystemSettingsMutation$variables = {
 };
 export type integrationsSystemSettingsMutation$data = {
   readonly updateSystemSettings: {
+    readonly commentSources: ReadonlyArray<CommentSource>;
     readonly updatedAt: string | null | undefined;
   };
 };
@@ -120,6 +125,13 @@ v1 = [
         "kind": "ScalarField",
         "name": "updatedAt",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "commentSources",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -143,16 +155,15 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a12b25c4ee4abc9a18567796c8c69402",
-    "id": null,
+    "id": "6fb01e11657a44d0e22da69f823b298800885c8637f8cdebf0e24c4194e5c46a",
     "metadata": {},
     "name": "integrationsSystemSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsSystemSettingsMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "7072b84396d4d91cdbf88a8328f88ccb";
+(node as any).hash = "18f243b4a34873b02fb50c383bcf7a04";
 
 export default node;

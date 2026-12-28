@@ -10,10 +10,10 @@ type TitleMenuProps = {
   genres: readonly { readonly lv1: number; readonly lv2: number }[];
   // workTitle は、tenban が番組名から読んだ作品名 (Program.workTitle、Recording.workTitle)。
   workTitle: string;
-  // anime は、しょぼいカレンダーの話に結びついているかどうか。アニメの記録先へのリンクがあるので、Filmarks では探さない。
+  // anime は、しょぼいカレンダーのエピソードに結びついているかどうか。アニメの記録先へのリンクがあるので、Filmarks では探さない。
   anime: boolean;
   service: { readonly name: string; readonly channelType: { readonly type: string } };
-  // label は、メニューを開くボタンの名前。渡さなければ「ほかのサイトで探す」。
+  // label は、メニューを開くボタンの名前。渡さなければ「ほかのサイトで検索」。
   label?: string;
   // children は、探すリンクの後ろに足す項目 (録画の削除など)。
   children?: ReactNode;

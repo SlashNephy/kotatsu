@@ -31,8 +31,9 @@ const (
 	AnnictPageSize = 50
 	// AniListBatchSize は、AniList に 1 回に問い合わせる MyAnimeList の ID の数。AniList の 1 ページの上限。
 	AniListBatchSize = 50
-	// maxAniListPages は、1 回の AniListIDsByMAL で取得するページの数の上限。50 件の ID に 250 作品まで対応できる。
-	maxAniListPages = 5
+	// MaxAniListPages は、AniListBatchSize 件までの MyAnimeList の ID に対応する作品を取得するページの数の上限。50 件の ID に
+	// 250 作品まで対応できる。
+	MaxAniListPages = 5
 )
 
 var (
@@ -173,48 +174,53 @@ func (c *Client) AnnictWorks(ctx context.Context, token string, seasons []string
 	return page, nil
 }
 
-// AniListIDsByMAL は、MyAnimeList の作品 ID (AniListBatchSize 件まで) に対応する、AniList の作品 ID を返す。見つからない ID は含めない。
-// AniList の公開 API なので、トークンは使わない。1 つの MyAnimeList の作品に複数の作品が対応すると、1 ページに収まらないので、続きのページも引く。
-func (c *Client) AniListIDsByMAL(ctx context.Context, malIDs []int32) (map[int32]int32, error) {
+// AniListPage は、MyAnimeList の作品 ID に対応する、AniList の作品の 1 ページ。
+type AniListPage struct {
+	// IDs は、MyAnimeList の作品 ID から、AniList の作品 ID へのマップ。見つからない ID は含めない。
+	// 1 つの MyAnimeList の作品に複数の作品が対応するときは、小さい ID にする。
+	IDs map[int32]int32
+	// HasNext は、続きのページがあるかどうか。
+	HasNext bool
+}
+
+// AniListIDsByMAL は、MyAnimeList の作品 ID (AniListBatchSize 件まで) に対応する、AniList の作品 ID の page ページ目 (1 から) を返す。
+// AniList の公開 API なので、トークンは使わない。1 つの MyAnimeList の作品に複数の作品が対応すると、1 ページに収まらないことがある。
+// 続きのページは、呼ぶ側で、問い合わせの間隔を空けて取得する。
+func (c *Client) AniListIDsByMAL(ctx context.Context, malIDs []int32, page int) (*AniListPage, error) {
 	if len(malIDs) > AniListBatchSize {
 		return nil, fmt.Errorf("too many MyAnimeList IDs: %d", len(malIDs))
 	}
 	const query = `query ($ids: [Int], $page: Int, $perPage: Int) {
   Page(page: $page, perPage: $perPage) { media(idMal_in: $ids, type: ANIME) { id idMal } pageInfo { hasNextPage } } }`
-	result := map[int32]int32{}
-	for page := 1; page <= maxAniListPages; page++ {
-		var data struct {
-			Page *struct {
-				Media []*struct {
-					ID    int32  `json:"id"`
-					IDMal *int32 `json:"idMal"`
-				} `json:"media"`
-				PageInfo struct {
-					HasNextPage bool `json:"hasNextPage"`
-				} `json:"pageInfo"`
-			} `json:"Page"`
-		}
-		variables := map[string]any{"ids": malIDs, "page": page, "perPage": AniListBatchSize}
-		if err := c.post(ctx, c.aniListURL, "", query, variables, &data); err != nil {
-			return nil, err
-		}
-		if data.Page == nil {
-			return result, nil
-		}
-		for _, media := range data.Page.Media {
-			if media != nil && media.IDMal != nil {
-				// 1 つの MyAnimeList の作品に複数の AniList の作品が対応するときは、小さい ID を使う。
-				if current, ok := result[*media.IDMal]; !ok || media.ID < current {
-					result[*media.IDMal] = media.ID
-				}
+	var data struct {
+		Page *struct {
+			Media []*struct {
+				ID    int32  `json:"id"`
+				IDMal *int32 `json:"idMal"`
+			} `json:"media"`
+			PageInfo struct {
+				HasNextPage bool `json:"hasNextPage"`
+			} `json:"pageInfo"`
+		} `json:"Page"`
+	}
+	variables := map[string]any{"ids": malIDs, "page": page, "perPage": AniListBatchSize}
+	if err := c.post(ctx, c.aniListURL, "", query, variables, &data); err != nil {
+		return nil, err
+	}
+	result := &AniListPage{IDs: map[int32]int32{}, HasNext: false}
+	if data.Page == nil {
+		return result, nil
+	}
+	for _, media := range data.Page.Media {
+		if media != nil && media.IDMal != nil {
+			if current, ok := result.IDs[*media.IDMal]; !ok || media.ID < current {
+				result.IDs[*media.IDMal] = media.ID
 			}
 		}
-		if !data.Page.PageInfo.HasNextPage {
-			return result, nil
-		}
 	}
+	result.HasNext = data.Page.PageInfo.HasNextPage
 
-	return nil, errors.New("too many AniList works for the MyAnimeList IDs")
+	return result, nil
 }
 
 // graphQLResponse は、GraphQL の応答。

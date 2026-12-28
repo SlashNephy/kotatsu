@@ -1,6 +1,7 @@
 package httpserver_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -15,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
@@ -48,7 +51,7 @@ func TestHealthEndpoints(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), &fakePinger{err: tt.pingErr}, time.Minute), nil, nil)
+			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), new(clock.Real), &fakePinger{err: tt.pingErr}, time.Minute), nil, nil)
 
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
@@ -65,7 +68,7 @@ func TestReadyzWithRealDatabase(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 
-	mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), pool, 0), nil, nil)
+	mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), new(clock.Real), pool, 0), nil, nil)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
@@ -84,17 +87,20 @@ func TestReadyzStaysReadyWithinGrace(t *testing.T) {
 	tests := []struct {
 		name       string
 		grace      time.Duration
+		elapsed    time.Duration
 		wantStatus int
 	}{
-		{name: "within the grace period", grace: time.Hour, wantStatus: http.StatusOK},
-		{name: "without a grace period", grace: 0, wantStatus: http.StatusServiceUnavailable},
+		{name: "within the grace period", grace: time.Hour, elapsed: time.Hour - time.Second, wantStatus: http.StatusOK},
+		{name: "after the grace period", grace: time.Hour, elapsed: time.Hour, wantStatus: http.StatusServiceUnavailable},
+		{name: "without a grace period", grace: 0, elapsed: 0, wantStatus: http.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			clk := clocktest.NewFake(time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC))
 			pinger := &fakePinger{err: nil}
-			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), pinger, tt.grace), nil, nil)
+			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), clk, pinger, tt.grace), nil, nil)
 			readyz := func() int {
 				rec := httptest.NewRecorder()
 				mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
@@ -104,6 +110,7 @@ func TestReadyzStaysReadyWithinGrace(t *testing.T) {
 			require.Equal(t, http.StatusOK, readyz())
 
 			pinger.err = errors.New("down")
+			clk.Advance(tt.elapsed)
 			assert.Equal(t, tt.wantStatus, readyz())
 		})
 	}
@@ -279,6 +286,72 @@ func TestServeCutsStuckStreamsOnShutdown(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server kept waiting for the stuck stream")
 	}
+}
+
+// TestServerDisableKeepAlives は、DisableKeepAlives を呼ぶと、次のリクエストを待っている接続を閉じ、流している応答は切らず、
+// その後のリクエストの接続も使い回させないことを確認する。
+func TestServerDisableKeepAlives(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stream" {
+			_, _ = io.WriteString(w, "begin,")
+			_ = http.NewResponseController(w).Flush()
+			<-release
+		}
+		_, _ = io.WriteString(w, "end")
+	})
+	ln, err := httpserver.Listen(t.Context(), "127.0.0.1:0")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	server := httpserver.NewServer(slog.New(slog.DiscardHandler), handler)
+	served := make(chan error, 1)
+	go func() {
+		served <- server.Serve(ctx, ln)
+	}()
+
+	// open は、接続を開いて path へのリクエストを送り、応答の読み口を返す。
+	open := func(path string) *bufio.Reader {
+		conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", ln.Addr().String())
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+		_, err = io.WriteString(conn, "GET "+path+" HTTP/1.1\r\nHost: example.com\r\n\r\n")
+		require.NoError(t, err)
+
+		return bufio.NewReader(conn)
+	}
+	// read は、1 つの応答を読み終え、本文と、サーバーが接続を閉じると伝えたかを返す。
+	read := func(reader *bufio.Reader) (string, bool) {
+		res, err := http.ReadResponse(reader, nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+
+		return string(body), res.Close
+	}
+	idle := open("/")
+	_, closing := read(idle)
+	require.False(t, closing)
+	stream := open("/stream")
+	_, err = stream.Peek(1)
+	require.NoError(t, err)
+
+	server.DisableKeepAlives()
+
+	_, err = idle.ReadByte()
+	require.ErrorIs(t, err, io.EOF)
+	later := open("/")
+	body, closing := read(later)
+	assert.Equal(t, "end", body)
+	assert.True(t, closing)
+	close(release)
+	body, _ = read(stream)
+	assert.Equal(t, "begin,end", body)
+	cancel()
+	require.NoError(t, <-served)
 }
 
 func TestListenFailsWhenAddressIsInUse(t *testing.T) {

@@ -1,8 +1,9 @@
 // 画質の「自動」で、デコードが追いつかない端末の段階を下げる (#1513、設計書 7.1)。
-// 段階のテーブルは、上から、オリジナル (ブラウザの中で変換) → kyusu の 1080p → 720p → 540p → 360p。
+// 段階のテーブルは、上から、オリジナル (ブラウザの中でデコードか変換) → kyusu の 1080p → 720p → 540p → 360p。
+// オリジナルの段階は、自動で選ぶ経路に合わせ、デコードできる端末ではデコード、できなければ変換にする (#2164)。
 
 import { audioOnlyBitrate, audioStep } from './networkQuality';
-import { decoded, forked, original, type PlaybackRoute, type Preset } from './route';
+import { decoded, original, type PlaybackRoute, type Preset, remuxed } from './route';
 
 // autoQuality は、画質のメニューの「自動」を表す名前。保存した画質がこれか、保存していなければ、自動で上げ下げする。
 export const autoQuality = 'auto';
@@ -16,7 +17,7 @@ const originalHeight = 1081;
 
 // ladderHeight は、段階のテーブルに載る画質の高さを返す。載らない画質 (HEVC、60p、映像を変換しないもの) は null。
 function ladderHeight(name: string): number | null {
-  if (name === original) {
+  if (name === original || name === decoded) {
     return originalHeight;
   }
   const match = /^(\d+)p$/.exec(name);
@@ -25,9 +26,9 @@ function ladderHeight(name: string): number | null {
 }
 
 // qualityHeight は、画質の高さを返す。段階のテーブルに載らない画質も、名前の先頭の高さで比較する。分からなければ null。
-// 映像を変換しない画質 (source) は BS4K の 2160p。音声だけの画質は audioOnlyHeight。
+// 映像を変換しない画質 (ブラウザの中での詰め替えと、kyusu の source) は BS4K の 2160p。音声だけの画質は audioOnlyHeight。
 export function qualityHeight(name: string): number | null {
-  if (name === 'source') {
+  if (name === remuxed || name === 'source') {
     return 2160;
   }
   if (name === audioStep) {
@@ -47,15 +48,22 @@ export function qualityHeight(name: string): number | null {
 export type Rung = { name: string; height: number; bitrate: number | null };
 
 // ladder は、選べる画質から段階のテーブルを作る。高い順に並べる。kyusu の段階は H.264 のものだけを使う。
-export function ladder(choices: readonly string[], presets: readonly Preset[]): Rung[] {
+// オリジナルの段階は、top (original か decoded) の 1 つだけにする。選べなければ、オリジナルの段階を置かない。
+export function ladder(
+  choices: readonly string[],
+  presets: readonly Preset[],
+  top: string = original,
+): Rung[] {
   const rungs: Rung[] = [];
   for (const name of choices) {
     const height = ladderHeight(name);
     if (height === null) {
       continue;
     }
-    if (name === original) {
-      rungs.push({ name, height, bitrate: null });
+    if (name === original || name === decoded) {
+      if (name === top) {
+        rungs.push({ name, height, bitrate: null });
+      }
       continue;
     }
     const preset = presets.find((candidate) => candidate.name === name);
@@ -78,9 +86,11 @@ export const audioOnlyHeight = 0;
 export function routeQuality(route: PlaybackRoute): string | null {
   switch (route.kind) {
     case 'convert':
-      return route.engine === 'fork' ? forked : original;
+      return original;
     case 'decode':
       return decoded;
+    case 'remux':
+      return remuxed;
     case 'kyusu':
       return route.preset;
     default:
@@ -126,7 +136,11 @@ export function capRoute(
     return base;
   }
 
-  return rung.name === original ? { kind: 'convert' } : { kind: 'kyusu', preset: rung.name };
+  if (rung.name === original) {
+    return { kind: 'convert' };
+  }
+
+  return rung.name === decoded ? { kind: 'decode' } : { kind: 'kyusu', preset: rung.name };
 }
 
 // networkCap は、回線のために自動で下げた段階の上限 (高さ。音声だけなら audioOnlyHeight)。回線は選局し直しても変わらないので、
@@ -168,4 +182,22 @@ export function lowerDecodeCap(height: number): void {
 // resetDecodeCapForTest は、テストの間で上限を破棄する。
 export function resetDecodeCapForTest(): void {
   decodeCap = null;
+}
+
+// decodeAbandoned は、ブラウザの中でデコードする経路が間に合わず、ほかの経路へ移したか (#2164)。端末の重さは選局し直しても
+// 変わらないので、デコードの上限と同じく、タブの中で持つ。画面ごとに持つと、「自動」でこの経路を選ぶ端末では、選局するたびに
+// この経路で始め、間に合わずに映像が止まる。読み込み直すと破棄する。
+let decodeAbandoned = false;
+
+export function loadDecodeAbandoned(): boolean {
+  return decodeAbandoned;
+}
+
+export function abandonDecodeInTab(): void {
+  decodeAbandoned = true;
+}
+
+// resetDecodeAbandonedForTest は、テストの間で破棄する。
+export function resetDecodeAbandonedForTest(): void {
+  decodeAbandoned = false;
 }

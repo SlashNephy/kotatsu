@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ddff58481c9bae9dfadabcd2f6db0bee>>
+ * @generated SignedSource<<531a829428c4e831a4f2070a7adc7ec7>>
+ * @relayHash 3021fd0df3edb7c762607b12b32a8838
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7cda08c10480aae7e5eedd6d9f2223070b2791df87edeaa3443356162932f7b1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PinButtonMutation$variables = {
@@ -84,12 +87,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "3021fd0df3edb7c762607b12b32a8838",
-    "id": null,
+    "id": "7cda08c10480aae7e5eedd6d9f2223070b2791df87edeaa3443356162932f7b1",
     "metadata": {},
     "name": "PinButtonMutation",
     "operationKind": "mutation",
-    "text": "mutation PinButtonMutation(\n  $id: ID!\n  $pinned: Boolean!\n) {\n  setServicePinned(id: $id, pinned: $pinned) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

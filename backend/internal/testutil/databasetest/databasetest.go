@@ -1,4 +1,4 @@
-// Package databasetest は、本物の PostgreSQL を使うテストのために、テストごとに空のデータベースを用意する。
+// Package databasetest は、本物の PostgreSQL を使うテストのために、テストごとにデータベースを用意する。
 //
 // 接続先は環境変数 KOTATSU_TEST_DATABASE_URL で与える。データベースを作れる権限が要る。
 // 未設定なら、ローカルではテストを飛ばし、CI (環境変数 CI がある) では失敗させる。
@@ -10,9 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"os"
-	"strconv"
 	"testing"
 	"time"
 
@@ -41,43 +39,72 @@ func MustRunInCI() bool {
 }
 
 // New は空のデータベースを作り、その接続先を返す。データベースはテストの終了時に消す。
+// マイグレーションを適用したデータベースが要るテストは、NewMigrated を使う。
 func New(tb testing.TB) *config.Database {
 	tb.Helper()
 
-	adminURL, ok := os.LookupEnv(EnvURL)
-	if !ok || adminURL == "" {
-		if MustRunInCI() {
-			tb.Fatalf("%s must be set in CI", EnvURL)
-		}
-		tb.Skipf("%s is not set; skipping a test that needs PostgreSQL", EnvURL)
+	requireDatabase(tb)
+
+	name, err := createDatabase(tb.Context(), "")
+	require.NoError(tb, err)
+
+	return use(tb, name)
+}
+
+// adminURL は、データベースを作る権限のある接続先を返す。未設定なら空を返す。
+func adminURL() string {
+	return os.Getenv(EnvURL)
+}
+
+// requireDatabase は、DB の接続先がなければ、テストを飛ばすか、失敗にする。
+func requireDatabase(tb testing.TB) {
+	tb.Helper()
+
+	if adminURL() != "" {
+		return
+	}
+	if MustRunInCI() {
+		tb.Fatalf("%s must be set in CI", EnvURL)
+	}
+	tb.Skipf("%s is not set; skipping a test that needs PostgreSQL", EnvURL)
+}
+
+// createDatabase は、テスト用のデータベースを作り、その名前を返す。template が空でなければ、そのデータベースを複製する。
+func createDatabase(ctx context.Context, template string) (string, error) {
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", fmt.Errorf("failed to generate a database name: %w", err)
+	}
+	name := "kotatsu_test_" + hex.EncodeToString(suffix)
+	sql := "CREATE DATABASE " + pgx.Identifier{name}.Sanitize()
+	if template != "" {
+		sql += " TEMPLATE " + pgx.Identifier{template}.Sanitize()
 	}
 
-	// 管理用の接続は、作るときと消すときだけつなぐ。テストの間つなぎっぱなしにすると、
-	// 並行に走るテストの数だけ接続を使い、PostgreSQL の接続数の上限に当たる。
-	name := "kotatsu_test_" + randomSuffix(tb)
-	require.NoError(tb, execAdmin(tb.Context(), adminURL, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()))
+	return name, execAdmin(ctx, adminURL(), sql)
+}
+
+// use は、テスト用のデータベース name の接続先を返す。データベースはテストの終了時に消す。
+func use(tb testing.TB, name string) *config.Database {
+	tb.Helper()
+
 	tb.Cleanup(func() {
 		// tb.Context() はクリーンアップの時点で終わっているので、別の context を使う。
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := execAdmin(ctx, adminURL, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+		if err := execAdmin(ctx, adminURL(), "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
 			tb.Errorf("failed to drop the test database %s: %v", name, err)
 		}
 	})
-
-	u, err := url.Parse(adminURL)
+	cfg, err := databaseConfig(adminURL(), name)
 	require.NoError(tb, err)
-	u.Path = "/" + name
-	// 接続プールの上限の既定値は CPU の数なので、CPU の多いマシンで多くのテストを並べて走らせると、
-	// PostgreSQL の接続数の上限に当たる。テストでは小さく抑える。
-	query := u.Query()
-	query.Set("pool_max_conns", strconv.Itoa(maxConnsPerTest))
-	u.RawQuery = query.Encode()
 
-	return &config.Database{URL: config.Secret(u.String()), Pooler: false}
+	return cfg
 }
 
 // execAdmin は、管理用の接続で sql を実行し、接続を閉じる。
+// 接続は、作るときと消すときだけつなぐ。テストの間つなぎっぱなしにすると、並行に走るテストの数だけ接続を使い、
+// PostgreSQL の接続数の上限に当たる。
 func execAdmin(ctx context.Context, adminURL, sql string) error {
 	admin, err := pgx.Connect(ctx, adminURL)
 	if err != nil {
@@ -91,14 +118,4 @@ func execAdmin(ctx context.Context, adminURL, sql string) error {
 	}
 
 	return nil
-}
-
-func randomSuffix(tb testing.TB) string {
-	tb.Helper()
-
-	b := make([]byte, 8)
-	_, err := rand.Read(b)
-	require.NoError(tb, err)
-
-	return hex.EncodeToString(b)
 }

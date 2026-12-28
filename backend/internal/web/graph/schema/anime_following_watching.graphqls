@@ -41,7 +41,7 @@ type AnimeFollowingWatching {
 extend type Query {
   """
   ログイン中のユーザーがフォローしている人が「見てる」にした作品の、これからの放送を返す (#1968)。見たいリストと一緒に取り込んだものを返し、
-  外部には問い合わせない。視聴者も使える。
+  外部には問い合わせない。視聴者ロールのユーザーも使える。
   """
   animeFollowingWatching: AnimeFollowingWatching!
 }
@@ -49,7 +49,7 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーがフォローしている人が見ている作品 tid を録るルールを作る (#1968)。ルールの作り方は、createAnimeWishlistRule と同じ。
-  視聴者は使えない。候補にない作品なら NOT_FOUND を、予約済みの作品なら CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
+  視聴者ロールのユーザーは使えない。候補にない作品なら NOT_FOUND を、予約済みの作品なら CONFLICT を返す。同時に呼ばれても、作るのは 1 つだけ。
   """
   createAnimeFollowingWatchingRule(tid: Int!): Rule!
 }

@@ -228,7 +228,7 @@ func decodeRecordedFile(d *decoder) *RecordedFile {
 	f := new(RecordedFile)
 	d.structure(func(d *decoder) {
 		f.ID = d.u32()
-		_ = d.str() // 録画のファイルのパス
+		_ = d.str() // 録画ファイルのパス
 		f.Title = d.str()
 		f.Start = d.systemTime()
 		f.Duration = time.Duration(d.u32()) * time.Second

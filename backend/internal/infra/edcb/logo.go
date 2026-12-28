@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -26,17 +27,19 @@ func logoTypePreference() []int {
 	return []int{5, 2, 4, 1, 3, 0}
 }
 
-// logoMap は、読んだロゴの ID の対応と、読んだ時刻。
+// logoMap は、読んだロゴの ID の対応と、読んでからの経過時間。
 type logoMap struct {
-	mu       sync.Mutex
-	ids      map[ServiceKey]int
-	loadedAt time.Time
+	mu  sync.Mutex
+	ids map[ServiceKey]int
+	// age は、ids を読んでからの経過時間。まだ読んでいなければ nil。
+	age clock.Stopwatch
 }
 
 // ServiceLogo は、EDCB が集めたサービスのロゴの PNG を返す (#1537、設計書 3.1)。
 //   - サービスとロゴの ID の対応は、LogoData.ini の [LogoIDMap] から読む (キーは ONID と SID を 4 桁ずつの 16 進、値はロゴの ID)。
 //   - 画像は、LogoData\{ONID}_{ロゴの ID}_000_{種類}.png を FILE_COPY2 で取る (BonCtrl/BonCtrl.cpp)。
 //   - EDCB がロゴを集めていなければ tunerserver.ErrLogoUnavailable を返す。tenban は、録画とタイムシフトの TS から集めたロゴを返す。
+//     集めたロゴはサービスのロゴの ID で探すので、対応があり、画像だけがないときに限る (Services)。
 //     EDCB は、ロゴを集める設定を有効にしていないと、LogoData.ini を書かない。
 //
 // TSID はロゴの ID の対応に含まれないので、サービス ID (ONID × 100000 + SID) から引ける。
@@ -76,21 +79,27 @@ func (s *TunerServer) ServiceLogo(ctx context.Context, id int64) ([]byte, error)
 }
 
 // logoIDs は、サービスとロゴの ID の対応を返す。logoMapTTL の間は、前に読んだものを使う。
+// 読み直せなければ (EDCB に届かないなど)、前に読んだものがあれば使い続ける。一時的に届かないだけで、
+// サービスのロゴの ID を消し、ロゴを出さなくなるのを避ける。
 func (s *TunerServer) logoIDs(ctx context.Context) (map[ServiceKey]int, error) {
 	s.logos.mu.Lock()
 	defer s.logos.mu.Unlock()
-	if s.logos.ids != nil && time.Since(s.logos.loadedAt) < logoMapTTL {
+	if s.logos.ids != nil && s.logos.age.Elapsed() < logoMapTTL {
 		return s.logos.ids, nil
 	}
 	files, err := s.client.Files(ctx, []string{logoMapFile})
 	if err != nil {
+		if s.logos.ids != nil {
+			return s.logos.ids, nil
+		}
+
 		return nil, err
 	}
 	data := []byte{}
 	if len(files) > 0 {
 		data = files[0].Data
 	}
-	s.logos.ids, s.logos.loadedAt = ParseLogoMap(data), time.Now()
+	s.logos.ids, s.logos.age = ParseLogoMap(data), s.clock.StartStopwatch()
 
 	return s.logos.ids, nil
 }

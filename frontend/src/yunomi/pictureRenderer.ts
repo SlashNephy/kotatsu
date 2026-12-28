@@ -4,6 +4,7 @@
 // 上下の行 a、b の間からはみ出した量で、織り (o) と bob ((a+b)/2) をなだらかに混ぜる。はみ出しても、前のフレームと比較して
 // 止まっている画素は o を使う (縁取りのある字や細い横線が、フィールドごとに上下に揺れないように)。
 // 色差 (4:2:0) も同じ規則で埋め、止まっている度合いは輝度で決めたものを使う。
+// 画素の縦横比を掛けて横に引き伸ばすときは (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を線形に補間する。縦はそのまま使う。
 // 映像を拡大するとき (#1654、#2276) は、解除したフレームを、元の (符号化された) 大きさのテクスチャに描き、拡大 (pictureUpscaler) に
 // 渡して canvas へ描かせる。拡大は、yadif に渡すときと同じ PictureScaler の約束で呼ぶ。擬似 HDR (#1656) も、同じ処理が
 // canvas へ描く最後のステップで描く。拡大せずに擬似 HDR で描くときは、映す大きさのテクスチャに描いて渡す。
@@ -89,16 +90,22 @@ uniform vec4 uThresholds;
 uniform mat3 uMatrix;
 out vec4 fragColor;
 
-float y(ivec2 p) { return texelFetch(uY, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).r; }
-float py(ivec2 p) { return texelFetch(uPrevY, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).r; }
+// gu は、描く画素の横の位置 (0〜1)。Y、U、V のテクスチャは線形で補間して読むので、画素の縦横比を掛けて横に引き伸ばすときは
+// (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を補間した値になる。最も近い画素を取ると、横の 3 画素のうち
+// 1 画素を 2 回描くことになり、字の縁がぎざぎざになり、線の太さがそろわない。行は画素の中心を読むので、縦は補間しない
+// (フィールドの行を混ぜない)。横の位置は、読む画素によらず同じなので、引数の x は使わない。
+float gu;
+float rowOf(int row, float height) { return (float(clamp(row, 0, int(height) - 1)) + 0.5) / height; }
+float y(ivec2 p) { return texture(uY, vec2(gu, rowOf(p.y, uSource.y))).r; }
+float py(ivec2 p) { return texture(uPrevY, vec2(gu, rowOf(p.y, uSource.y))).r; }
 vec2 c(ivec2 p) {
-  ivec2 q = clamp(p, ivec2(0), ivec2(uSource) / 2 - 1);
-  return vec2(texelFetch(uU, q, 0).r, texelFetch(uV, q, 0).r);
+  vec2 at = vec2(gu, rowOf(p.y, floor(uSource.y / 2.0)));
+  return vec2(texture(uU, at).r, texture(uV, at).r);
 }
-float by(ivec2 p) { return texelFetch(uBottomY, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).r; }
+float by(ivec2 p) { return texture(uBottomY, vec2(gu, rowOf(p.y, uSource.y))).r; }
 vec2 bc(ivec2 p) {
-  ivec2 q = clamp(p, ivec2(0), ivec2(uSource) / 2 - 1);
-  return vec2(texelFetch(uBottomU, q, 0).r, texelFetch(uBottomV, q, 0).r);
+  vec2 at = vec2(gu, rowOf(p.y, floor(uSource.y / 2.0)));
+  return vec2(texture(uBottomU, at).r, texture(uBottomV, at).r);
 }
 
 // keepAt は、このフィールドにない輝度の行 m で、もう片方のフィールドの値をそのまま使う度合いを返す。
@@ -119,6 +126,7 @@ float keepAt(ivec2 m) {
 void main() {
   // 描く先は行を下から数え、元の画像は上から数える。
   vec2 uv = vec2(gl_FragCoord.x / uOutput.x, 1.0 - gl_FragCoord.y / uOutput.y);
+  gu = uv.x;
   ivec2 p = ivec2(uv * uSource);
   ivec2 q = ivec2(uv * uSource * 0.5);
   float luma;
@@ -218,7 +226,7 @@ export class PictureRenderer {
   private picture: Size = { width: 0, height: 0 };
   // frame は、フレームの元の (符号化された) 大きさ。拡大するときはこの大きさで解除してから拡大する。
   // 地上波の 1440×1080 を、映す大きさ (1920×1080) に伸ばしてから拡大すると、1080p の画面では拡大しなくなり、
-  // 大きな画面でも、最近傍で伸ばした画素を拡大することになる。
+  // 大きな画面でも、横に補間して伸ばした画素を拡大することになる。
   private frame: Size = { width: 0, height: 0 };
   // scaler は、フレームを拡大か擬似 HDR で描く処理。どちらもしなければ null。box は、絵を映す矩形の端末の画素での大きさ。
   private scaler: PictureScaler | null = null;
@@ -656,8 +664,9 @@ function texture(gl: WebGL2RenderingContext, width: number, height: number): Web
   const target = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, target);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, width, height);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  // 横に引き伸ばすときに隣り合う画素の間を補間するよう、線形で読む (シェーダーの gu)。行は画素の中心を読むので、縦は混ざらない。
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 

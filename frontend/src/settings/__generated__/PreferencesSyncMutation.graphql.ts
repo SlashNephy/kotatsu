@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<03da0ec8d03d316d98ae304ea70250f2>>
+ * @generated SignedSource<<b600b97cc9c81cdf2c707bc7be01de84>>
+ * @relayHash ae7343ff3d58c99745e16df825ce7784
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e37055f25e179560970caba1b5ab149d1b713f2d4c4f36a72abc590d177f27f1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CommentSource = "NICOLOG" | "NX_JIKKYO" | "%future added value";
@@ -128,12 +131,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "ae7343ff3d58c99745e16df825ce7784",
-    "id": null,
+    "id": "e37055f25e179560970caba1b5ab149d1b713f2d4c4f36a72abc590d177f27f1",
     "metadata": {},
     "name": "PreferencesSyncMutation",
     "operationKind": "mutation",
-    "text": "mutation PreferencesSyncMutation(\n  $input: PlayerSettingsInput!\n) {\n  updatePlayerSettings(input: $input) {\n    preferences {\n      key\n      value\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

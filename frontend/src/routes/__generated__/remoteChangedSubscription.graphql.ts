@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<b7609ced7223760b0e92fe7acb99b031>>
+ * @generated SignedSource<<dffd1eb395cf30a76c44ea763c8c998c>>
+ * @relayHash 1076777446071b6cc91fe57273a2a4c4
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID ccafbc2080d5f34ee0724a998d24ea917df1d8094670cd2c5fe7c84c6ae22d94
 
 import { ConcreteRequest } from 'relay-runtime';
 export type remoteChangedSubscription$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "1076777446071b6cc91fe57273a2a4c4",
-    "id": null,
+    "id": "ccafbc2080d5f34ee0724a998d24ea917df1d8094670cd2c5fe7c84c6ae22d94",
     "metadata": {},
     "name": "remoteChangedSubscription",
     "operationKind": "subscription",
-    "text": "subscription remoteChangedSubscription {\n  playersChanged\n}\n"
+    "text": null
   }
 };
 })();

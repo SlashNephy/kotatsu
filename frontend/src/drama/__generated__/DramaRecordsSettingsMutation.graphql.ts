@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<aed3198c35e2658b42ddcbd43e1fa44b>>
+ * @generated SignedSource<<a167bb29104114eadcc0c58b0dffa34d>>
+ * @relayHash 98168b86b6cdfb4485443222469a7e2c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 515e319ba42d6d592d16dae641bf34a306d17252ab96ea69549bce389ffccabe
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordSettingsInput = {
@@ -76,12 +79,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "98168b86b6cdfb4485443222469a7e2c",
-    "id": null,
+    "id": "515e319ba42d6d592d16dae641bf34a306d17252ab96ea69549bce389ffccabe",
     "metadata": {},
     "name": "DramaRecordsSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaRecordsSettingsMutation(\n  $input: DramaRecordSettingsInput!\n) {\n  updateDramaRecordSettings(input: $input) {\n    thresholdPercent\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a1aa93ae2d0b3331f9296da69e3d05e7>>
+ * @generated SignedSource<<22f753dc7522f000c82ccc62df3b3e4e>>
+ * @relayHash 49bfd526172dfd055ab025ca7c613241
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 617ddd266679c56bbba6c170ecedb2e6c120262a4bac1e1796f0d96139e132f9
 
 import { ConcreteRequest } from 'relay-runtime';
 export type ServiceIdTimeshiftPromoteMutation$variables = {
@@ -111,12 +114,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "49bfd526172dfd055ab025ca7c613241",
-    "id": null,
+    "id": "617ddd266679c56bbba6c170ecedb2e6c120262a4bac1e1796f0d96139e132f9",
     "metadata": {},
     "name": "ServiceIdTimeshiftPromoteMutation",
     "operationKind": "mutation",
-    "text": "mutation ServiceIdTimeshiftPromoteMutation(\n  $serviceId: ID!\n  $startAt: Time!\n) {\n  promoteTimeshiftProgram(serviceId: $serviceId, startAt: $startAt) {\n    recording {\n      id\n    }\n    reservation {\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

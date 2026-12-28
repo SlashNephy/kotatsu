@@ -5,6 +5,8 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // スクランブルされたまま届いた TS を見分けるパラメーター (#1517、設計書 5.3、7.1、付録 A)。
@@ -184,7 +186,7 @@ func NewScrambleDetector(opts ScrambleDetectorOptions) *ScrambleDetector {
 		opts.MinPartialPackets = DefaultScrambleMinPartialPackets
 	}
 	if opts.Now == nil {
-		opts.Now = time.Now
+		opts.Now = new(clock.Real).Now
 	}
 
 	return &ScrambleDetector{

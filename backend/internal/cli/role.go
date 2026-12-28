@@ -26,6 +26,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/innertoken"
 	"github.com/SlashNephy/kotatsu/internal/lib/logring"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
 	"github.com/SlashNephy/kotatsu/internal/usecase/epg"
 	"github.com/SlashNephy/kotatsu/internal/usecase/metrics"
@@ -54,6 +55,8 @@ type Deps struct {
 	Clock          clock.Clock
 	// Network は、外部との通信の記録 (#1369)。
 	Network *netactivity.Recorder
+	// PublicNetwork は、外部が示した URL へ接続するときに、インターネットのアドレスかを確認する (設計書 7.4)。
+	PublicNetwork *publicnet.Guard
 	// InstanceID は、このプロセスのインスタンスの ID。リースの持ち主や、インスタンスの登録簿に使う。
 	InstanceID uuid.UUID
 	// Jobs は River のクライアント。ジョブはドメインの書き込みと同じトランザクションで InsertTx で投入する。
@@ -108,7 +111,7 @@ func (r *Role) DisplayName() string {
 }
 
 // DefaultRoles は全ロールを返す。呼び出しのたびに新しい値を返すので、呼び出し側で書き換えてよい。
-// neko 以外のロールの本体は未実装で、起動ログを出して終了を待つだけである。
+// tenban と kyusu の本体は serve が組み立てるので、ここの Run は、起動ログを出して終了を待つだけである。
 func DefaultRoles() []*Role {
 	return []*Role{
 		{
@@ -162,7 +165,7 @@ func runNeko(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 			return err
 		}
 	}
-	// EDCB は、自分で EPG を取得するので、タイムシフトの割り振りは、そのためにチューナーを空けておく (#1856)。
+	// EDCB は、自分で EPG を取得するので、タイムシフトの担当の行を書くときは、そのためにチューナーを空けておく (#1856)。
 	var epgCapture tunerserver.EPGCaptureReporter
 	if reporter, ok := tuner.(tunerserver.EPGCaptureReporter); ok {
 		epgCapture = reporter
@@ -261,7 +264,8 @@ func runNekonote(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 		return nil
 	}
 
-	if err := deps.Jobs.Start(ctx); err != nil {
+	// River は、Start に渡した context が終わると、実行中のジョブもすぐに取りやめる。終わるのを待てるよう、終了のシグナルを伝えない。
+	if err := deps.Jobs.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("failed to start the River client: %w", err)
 	}
 	<-ctx.Done()
@@ -389,7 +393,7 @@ func waitEDCBStreams(ctx context.Context, logger *slog.Logger, deps *Deps) {
 
 // newEDCBClient は、EpgTimerSrv の CtrlCmd のクライアントを返す。
 func newEDCBClient(deps *Deps) (*edcb.Client, error) {
-	client, err := edcb.New(&edcb.Options{Address: deps.Config.Tuner.EDCB.Address, DialTimeout: 0, RequestTimeout: 0, Dial: nil, StreamIdleTimeout: 0})
+	client, err := edcb.New(&edcb.Options{Address: deps.Config.Tuner.EDCB.Address, DialTimeout: 0, RequestTimeout: 0, Dial: nil, StreamIdleTimeout: 0, Clock: deps.Clock})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the EDCB client: %w", err)
 	}
@@ -397,8 +401,8 @@ func newEDCBClient(deps *Deps) (*edcb.Client, error) {
 	return client, nil
 }
 
-// runMikan は、ctx が終わるまで、割り振りを取って録画する (設計書 1.5、5 章)。
-// 止めるときは、録画中の割り振りを残し、ほかの mikan か、再起動した mikan に続きを任せる。
+// runMikan は、ctx が終わるまで、担当を取って録画する (設計書 1.5、5 章)。
+// 止めるときは、録画中の担当を残し、ほかの mikan か、再起動した mikan に続きを任せる。
 func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 	logger.InfoContext(ctx, "role started")
 	defer logger.InfoContext(ctx, "role stopped")
@@ -429,10 +433,10 @@ func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 	recorder := recording.NewRecorder(deps.DB, deps.Clock, tuner, store, settings.RecordingDefaults, location,
 		logger.With(slog.String("component", "recorder")), &recording.RecorderOptions{
 			TuningTime: 0, Tick: 0, RetryInterval: 0, ReleaseAfter: 0,
-			Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), DatabaseTimeout: 0, PersistentErrorRetry: 0,
+			Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), DatabaseTimeout: 0, PersistentErrorRetry: 0, SyncFile: nil,
 		})
 	recordingOptions := mikanWorkerOptions(deps)
-	// 録画できずに手放したら、取らずにいる期限を登録簿に書き、古いバイナリの mikan が割り振りを任せずに取るようにする (#2200)。
+	// 録画できずに手放したら、取らずにいる期限を登録簿に書き、古いバイナリの mikan が担当を任せずに取るようにする (#2200)。
 	// タイムシフトは録画とは別に手放すので、書かない。
 	recordingOptions.OnCooldown = recording.PauseAcquiring(deps.DB, deps.InstanceID)
 	worker := recording.NewWorker(deps.DB, deps.Clock, deps.InstanceID, logger, recorder.Session(), recording.NewRecordingLeases(deps.DB), recordingOptions)
@@ -441,7 +445,7 @@ func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 		return worker.Run(ctx)
 	}
 
-	// タイムシフトのディレクトリを設定していれば、タイムシフトの割り振りも、同じインスタンスの ID で取って録る (設計書 5.7)。
+	// タイムシフトのディレクトリを設定していれば、タイムシフトの担当も、同じインスタンスの ID で取って録る (設計書 5.7)。
 	timeshiftLogger := logger.With(slog.String("component", "timeshift"))
 	timeshiftRecorder := timeshift.NewRecorder(deps.DB, deps.Clock, tuner, store, timeshiftLogger, &timeshift.RecorderOptions{
 		ChunkDuration: 0, Backoff: nil, Tick: 0, Peers: recording.AlivePeers(deps.DB, deps.Clock, deps.InstanceID), SpliceTimeout: 0,
@@ -456,7 +460,7 @@ func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 // kindLabel は、種類ごとに分けて出すメトリクスの、種類のラベルの名前。
 const kindLabel = "kind"
 
-// registerUnreachable は、mikan の Worker が録っている割り振りのリースを、DB に届かないか、DB のエラーで延長できていない時間を、
+// registerUnreachable は、mikan の Worker が録っている担当のリースを、DB に届かないか、DB のエラーで延長できていない時間を、
 // /metrics に出す (設計書 11.3)。
 // DB が止まっていても録り続けるので (#1073)、止まっている長さは、ここで見る。
 func registerUnreachable(deps *Deps, kind string, worker *recording.Worker) {
@@ -492,14 +496,14 @@ func runAlongside(ctx context.Context, logger *slog.Logger, main, side func(cont
 	return err
 }
 
-// mikanWorkerOptions は、mikan が割り振りを取る Worker の設定を返す。録画とタイムシフトで同じものを使う。
+// mikanWorkerOptions は、mikan が担当を取る Worker の設定を返す。録画とタイムシフトで同じものを使う。
 func mikanWorkerOptions(deps *Deps) *recording.WorkerOptions {
 	return &recording.WorkerOptions{
-		LeaseTTL: 0, RenewInterval: 0, AcquireInterval: 0, HandoverTimeout: 0, ReleaseCooldown: 0,
+		LeaseTTL: 0, RenewInterval: 0, AcquireInterval: 0, HandoverTimeout: 0, ReleaseCooldown: 0, DatabaseTimeout: 0,
 		// mikan を複数のマシンで動かしても、時計のずれでリースを取り違えないよう、DB の時刻で決める (#526)。
 		DatabaseClock: true,
 		PollOnly:      deps.Config.Database.Pooler, PollInterval: 0,
-		// ローリング更新で、DB のスキーマがこのバイナリより新しくなったら、新しい mikan に割り振りを任せる (#2195)。
+		// ローリング更新で、DB のスキーマがこのバイナリより新しくなったら、新しい mikan に担当を任せる (#2195)。
 		DeferAcquire: recording.DeferToCompatiblePeers(deps.DB, deps.Clock, deps.InstanceID, database.LatestVersion()),
 		OnCooldown:   nil,
 	}

@@ -1,7 +1,7 @@
-// Package timeshift は、タイムシフトの割り振りを扱う。
+// Package timeshift は、タイムシフトの担当を扱う。
 //
-// neko の Scheduler が、タイムシフトで録るチャンネルのうち、チューナーを使えるものの割り振り (timeshift_assignments) を書く。
-// チューナーは予約の録画が先に使うので、予約の割り振りの時間に入ったチューナーのタイムシフトは外す。
+// neko の Scheduler が、タイムシフトで録るチャンネルのうち、チューナーを使えるものの担当の行 (timeshift_assignments) を書く。
+// チューナーは予約の録画が先に使うので、先回りの時間までに予約が使うチューナーのタイムシフトは外す。
 package timeshift
 
 import (

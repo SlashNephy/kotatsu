@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a7286956d90e70a2f17a2cff93eb7531>>
+ * @generated SignedSource<<41754ccf2890b19923951566c1b67521>>
+ * @relayHash 9c342c76743f6f2686ba2b5f25527714
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID ef6f8ba9f921dac5c038bbc0c4d61b4c638aefc23de95b60ac52f1957343586c
 
 import { ConcreteRequest } from 'relay-runtime';
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
@@ -79,12 +82,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "9c342c76743f6f2686ba2b5f25527714",
-    "id": null,
+    "id": "ef6f8ba9f921dac5c038bbc0c4d61b4c638aefc23de95b60ac52f1957343586c",
     "metadata": {},
     "name": "settingsViewerQuery",
     "operationKind": "query",
-    "text": "query settingsViewerQuery {\n  viewer {\n    role\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a6ecc2010d4fdc197f71f830beb4405f>>
+ * @generated SignedSource<<471a8fabd992263e46dadf73bc8fc05a>>
+ * @relayHash 9d564e7b731703f57f03620f8d53599e
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 787993e6820abdeb8e96f29fbbfb3738142ceac9f8c0393bd6c4d628ee0092ce
 
 import { ConcreteRequest } from 'relay-runtime';
 export type LineupBannerQuery$variables = Record<PropertyKey, never>;
@@ -126,12 +129,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "9d564e7b731703f57f03620f8d53599e",
-    "id": null,
+    "id": "787993e6820abdeb8e96f29fbbfb3738142ceac9f8c0393bd6c4d628ee0092ce",
     "metadata": {},
     "name": "LineupBannerQuery",
     "operationKind": "query",
-    "text": "query LineupBannerQuery {\n  notifications(first: 5, unreadOnly: true, kinds: [LINEUP_CHANGED]) {\n    edges {\n      node {\n        id\n        message\n        occurredAt\n        readAt\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

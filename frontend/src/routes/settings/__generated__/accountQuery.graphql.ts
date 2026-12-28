@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<82229907c57972c535e802845ff1ef42>>
+ * @generated SignedSource<<43930d20c76246d6e6966e247d470c6d>>
+ * @relayHash efe89edc4ed5233519298daf16de8664
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 6b65cf255326c14355f0494271441832138c3cf0230f7357ae10bc3b0560ae63
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -157,12 +160,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "efe89edc4ed5233519298daf16de8664",
-    "id": null,
+    "id": "6b65cf255326c14355f0494271441832138c3cf0230f7357ae10bc3b0560ae63",
     "metadata": {},
     "name": "accountQuery",
     "operationKind": "query",
-    "text": "query accountQuery {\n  animeRecordSettings {\n    enabled\n    thresholdPercent\n    watchingOnFirst\n    watchingOnEpisode\n    watchedOnLast\n    notifyWishlist\n    destinations {\n      destination\n      available\n      connection {\n        accountName\n        connectedAt\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

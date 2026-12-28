@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<600c3a0b0adcc5ed6d38fce365419ef5>>
+ * @generated SignedSource<<764184195cf9e79ba9fe2b4b21ef6d3e>>
+ * @relayHash c066b84c71012c062e84d64da0ca7e90
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 8aa7454d5bf45687678b3bdc5ce21413fe5fe752583cbcdc9019f54ecabc3958
 
 import { ConcreteRequest } from 'relay-runtime';
 export type FileNameTemplateFieldHelpQuery$variables = Record<PropertyKey, never>;
@@ -119,12 +122,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "c066b84c71012c062e84d64da0ca7e90",
-    "id": null,
+    "id": "8aa7454d5bf45687678b3bdc5ce21413fe5fe752583cbcdc9019f54ecabc3958",
     "metadata": {},
     "name": "FileNameTemplateFieldHelpQuery",
     "operationKind": "query",
-    "text": "query FileNameTemplateFieldHelpQuery {\n  fileNameTemplateHelp {\n    items {\n      snippet\n      description\n      example\n    }\n    presets {\n      name\n      template\n      example\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

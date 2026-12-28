@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<de9f5436a863f107a568ef4682e875c8>>
+ * @generated SignedSource<<2ff16a53518e52d1f1e7729a6ad39119>>
+ * @relayHash 77361c234e36bd309408bf98beee27ff
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 5a14be105a5684965a1f5faf39bee21ddc0c128baf14538bd0da77aa3ea37318
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -17,6 +20,7 @@ export type SystemSettingsInput = {
   auditClientInfoRetentionDays?: number | null | undefined;
   auditRetentionDays?: number | null | undefined;
   captionThreads?: number | null | undefined;
+  captureMinFreeBytes?: number | null | undefined;
   cmDetector?: CMDetector | null | undefined;
   commentSources?: ReadonlyArray<CommentSource> | null | undefined;
   dataBroadcastIpEnabled?: boolean | null | undefined;
@@ -172,12 +176,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "77361c234e36bd309408bf98beee27ff",
-    "id": null,
+    "id": "5a14be105a5684965a1f5faf39bee21ddc0c128baf14538bd0da77aa3ea37318",
     "metadata": {},
     "name": "servicesJikkyoChannelMutation",
     "operationKind": "mutation",
-    "text": "mutation servicesJikkyoChannelMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    jikkyoChannels {\n      networkId\n      serviceId\n      channelId\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

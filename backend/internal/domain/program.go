@@ -22,7 +22,7 @@ type Audio struct {
 
 // RelatedItem は、番組に関連づけられた別のサービスの番組。
 type RelatedItem struct {
-	// Type は shared (同じイベントを複数のサービスで放送する)、relay (別のサービスに引き継ぐ)、movement のどれか。
+	// Type は shared (同じイベントを複数のサービスで放送する)、relay (イベントリレーで別のサービスに続く)、movement のどれか。
 	Type      string `json:"type"`
 	NetworkID int    `json:"networkId,omitempty"`
 	ServiceID int    `json:"serviceId"`

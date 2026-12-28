@@ -88,7 +88,7 @@ type GetReservationAudienceRow struct {
 	RuleCreators []uuid.UUID
 }
 
-// 予約の通知を受け取るユーザーを決める材料。手動の予約なら予約したユーザー、ルール予約なら一致したルールを作ったユーザー。
+// 予約の通知を受け取るユーザーを決める材料。手動予約なら予約したユーザー、ルール予約なら一致したルールを作ったユーザー。
 // rule_ids と rule_names は、ルールを作った順に並べる。rule_creators は順不同で、ルールを作ったユーザーが消えていれば入れない。
 func (q *Queries) GetReservationAudience(ctx context.Context, id uuid.UUID) (GetReservationAudienceRow, error) {
 	row := q.db.QueryRow(ctx, getReservationAudience, id)

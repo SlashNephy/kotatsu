@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<8d738d811eb09275d10adb579784f24f>>
+ * @generated SignedSource<<8e5c07e8bec2cd75b0e2d7a0aaff631b>>
+ * @relayHash d835178cc40ca99f31ba5fea8a2eef4b
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 4367987b8f7a3ec75efa23eadaca9d5a9c809f185d90609026d9c0bab9bf59f4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RuleGroupHeaderReorderMutation$variables = {
@@ -89,12 +92,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "d835178cc40ca99f31ba5fea8a2eef4b",
-    "id": null,
+    "id": "4367987b8f7a3ec75efa23eadaca9d5a9c809f185d90609026d9c0bab9bf59f4",
     "metadata": {},
     "name": "RuleGroupHeaderReorderMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleGroupHeaderReorderMutation(\n  $ids: [ID!]!\n) {\n  reorderRuleGroups(ids: $ids) {\n    id\n    name\n    position\n  }\n}\n"
+    "text": null
   }
 };
 })();

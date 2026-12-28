@@ -320,6 +320,18 @@ func TestGuide(t *testing.T) {
 	}
 }
 
+// TestGuideRangeMessage は、番組表の時間帯が長すぎるときのエラーの文面が、判定の上限 (domain.MaxGuideRange) と同じ長さを示すことを確認する。
+func TestGuideRangeMessage(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, 8*24*time.Hour+time.Hour, domain.MaxGuideRange)
+	from := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	_, err := new(graph.Resolver).Query().Guide(t.Context(), from, from.Add(domain.MaxGuideRange+time.Second), nil, nil)
+	var got *graph.Error
+	require.ErrorAs(t, err, &got)
+	assert.Contains(t, got.Message, "at most 8 days and 1 hour")
+}
+
 func TestNode(t *testing.T) {
 	t.Parallel()
 
@@ -530,13 +542,13 @@ func TestProgramRelayedTo(t *testing.T) {
 			want:  []relay{{Service: subServiceName, EventID: -1, Program: "{sub}"}},
 		},
 		{
-			// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがある。
+			// リレー先の番組は移った時点で初めて EPG に出ることがある。
 			name:  "relayed to a program not in the guide yet",
 			items: fmt.Sprintf(`[{"type":"relay","networkId":%d,"serviceId":1025,"eventId":%d}]`, 0x7FE0, missingEventID),
 			want:  []relay{{Service: subServiceName, EventID: missingEventID, Program: ""}},
 		},
 		{
-			// 放送が終わってから猶予を過ぎた引き継ぎ先は、過去の番組から探す。
+			// 放送が終わってから猶予を過ぎたリレー先は、過去の番組から探す。
 			name:     "relayed to an archived program",
 			items:    fmt.Sprintf(`[{"type":"relay","serviceId":1025,"eventId":%d}]`, missingEventID),
 			archived: "過去の続きの番組",
@@ -885,7 +897,7 @@ func TestGuideArchivedPrograms(t *testing.T) {
 	}
 	pastStart := testNow().Add(-5 * 24 * time.Hour).Truncate(time.Hour)
 	archive(9000, "過去の番組", pastStart)
-	// 放送が終わってから猶予の間は、同じ番組が programs にも残っている。
+	// 過去の番組へ移した後に、上流が同じ番組を返して programs に戻ることがある。
 	var current time.Time
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT start_at FROM programs WHERE event_id = 3
 		AND service_id = (SELECT id FROM services WHERE name = 'こたつテスト1')`).Scan(&current))
@@ -950,6 +962,72 @@ func TestGuideArchivedPrograms(t *testing.T) {
 	}
 	require.Empty(t, f.query(t, `{ oldestArchivedProgramAt }`, nil, &oldest))
 	assert.True(t, oldest.OldestArchivedProgramAt.Equal(pastStart), oldest.OldestArchivedProgramAt)
+}
+
+// TestGuideUndecidedPrograms は、終わりが未定の番組を、次の番組が始まるまで放送中として返すことを確認する (設計書 9.1)。
+// 終わりが未定の番組は、終わりを始まりと同じ時刻で保存するので、時間帯との重なりだけで選ぶと、放送中でも返らない。
+func TestGuideUndecidedPrograms(t *testing.T) {
+	t.Parallel()
+
+	const undecided, following = "終わりが未定の番組", "次の番組"
+	started, now := testNow().Add(-2*time.Hour), testNow()
+	next := now.Add(30 * time.Minute)
+	for _, tt := range []struct {
+		name string
+		// start は、終わりが未定の番組の始まり。next は、その次の番組の始まりで、ゼロ値なら次の番組が分からない。
+		start, next time.Time
+		from, to    time.Time
+		want        []string
+	}{
+		{name: "放送中", start: started, next: next, from: now, to: now.Add(time.Minute), want: []string{undecided}},
+		{name: "放送中で、次の番組が分からない", start: started, from: now, to: now.Add(time.Minute), want: []string{undecided}},
+		{name: "放送中で、画面の時計が 1 分進んでいる", start: started, from: now.Add(time.Minute), to: now.Add(2 * time.Minute), want: []string{undecided}},
+		{name: "始まりを含む時間帯", start: started, next: next, from: started.Add(-time.Hour), to: next.Add(time.Hour), want: []string{undecided, following}},
+		{name: "次の番組の始まりから", start: started, next: next, from: next, to: next.Add(time.Minute), want: []string{following}},
+		{name: "次の番組が始まった後", start: started, next: now.Add(-time.Minute), from: now, to: now.Add(time.Minute), want: []string{following}},
+		{name: "画面の時計のずれとみなす 5 分より先", start: started, from: now.Add(6 * time.Minute), to: now.Add(7 * time.Minute), want: []string{}},
+		{name: "翌日", start: started, from: now.Add(24 * time.Hour), to: now.Add(25 * time.Hour), want: []string{}},
+		{name: "始まる前の番組より後の時間帯", start: now.Add(2 * time.Hour), from: now.Add(3 * time.Hour), to: now.Add(4 * time.Hour), want: []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			f.syncEPG(t)
+			const service = "こたつテスト1"
+			_, err := f.pool.Exec(t.Context(), `DELETE FROM programs WHERE service_id = (SELECT id FROM services WHERE name = $1)`, service)
+			require.NoError(t, err)
+			insert := func(eventID int, name string, start, end time.Time, endUndecided bool) {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO programs (
+					service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
+					name_normalized, description_normalized, extended, genres, related_items, created_at, updated_at
+				) SELECT id, $1, 0, $2, $3, $4, true, $5, '', $5, '', '{}', '[]', '[]', $2, $2
+				FROM services WHERE name = $6`, eventID, start, end, endUndecided, name, service)
+				require.NoError(t, err)
+			}
+			insert(9001, undecided, tt.start, tt.start, true)
+			if !tt.next.IsZero() {
+				insert(9002, following, tt.next, tt.next.Add(time.Hour), false)
+			}
+
+			var got struct {
+				Guide []struct {
+					Programs []struct {
+						Name string `json:"name"`
+					} `json:"programs"`
+				} `json:"guide"`
+			}
+			require.Empty(t, f.query(t, `query($from: Time!, $to: Time!, $services: [ID!]) {
+				guide(from: $from, to: $to, services: $services) { programs { name } } }`,
+				guideVariables(tt.from.Format(time.RFC3339), tt.to.Format(time.RFC3339), []string{f.serviceIDs(t)[service]}), &got))
+			require.Len(t, got.Guide, 1)
+			names := make([]string, 0, len(got.Guide[0].Programs))
+			for _, program := range got.Guide[0].Programs {
+				names = append(names, program.Name)
+			}
+			assert.Equal(t, tt.want, names)
+		})
+	}
 }
 
 // inProgressState は、録画中の録画の状態。

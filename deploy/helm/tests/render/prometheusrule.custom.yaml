@@ -1,0 +1,32 @@
+# ラベル、セレクター、閾値、待つ時間を変えて描く。待つ時間が空なら for を書かず、秒数が 0 の severity は描かない。大きな数を指数の表記にしないことも見る。
+metrics:
+  prometheusRule:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+    selector: job="media/kotatsu"
+    recordingFailed:
+      windowSeconds: 1209600
+      for: 1m
+      severity: warning
+    epgSyncStalled:
+      warningSeconds: 10800
+      criticalSeconds: 0
+      for: 30m
+    databaseUnreachable:
+      warningSeconds: 120
+      criticalSeconds: 600
+      for: ""
+    storagePoolLow:
+      for: 1h
+      severity: critical
+    storageCheckStalled:
+      thresholdSeconds: 3600
+      for: 5m
+      severity: critical
+    reservationConflict:
+      for: 10m
+      severity: warning
+    tunerFault:
+      for: 10m
+      severity: warning

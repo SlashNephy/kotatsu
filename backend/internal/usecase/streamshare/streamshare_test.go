@@ -47,6 +47,10 @@ type fakeStream struct {
 	data   []byte
 	err    error
 	closed bool
+	// waiting は、読み込みのループが、データが届くのを待っているかどうか。
+	waiting bool
+	// stalled なら、切らずに、データだけを流さない。
+	stalled bool
 	// patBase は、このストリームの PAT の continuity_counter の初め。
 	patBase byte
 	// tag は、開いた順番に 1 から振る番号。unaligned のとき、パケットの内容に入れる。
@@ -57,8 +61,10 @@ func (f *fakeStream) Read(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for len(f.data) == 0 && f.err == nil && !f.closed {
+		f.waiting = true
 		f.cond.Wait()
 	}
+	f.waiting = false
 	if f.closed {
 		return 0, io.ErrClosedPipe
 	}
@@ -91,6 +97,28 @@ func (f *fakeStream) isClosed() bool {
 	return f.closed
 }
 
+// cut は、届いた分を読み終えた後の Read に、err を返させる。
+func (f *fakeStream) cut(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+	f.cond.Broadcast()
+}
+
+// stall は、切らずに、データだけを流さないようにする。
+func (f *fakeStream) stall() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stalled = true
+}
+
+func (f *fakeStream) isWaiting() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.waiting && len(f.data) == 0
+}
+
 // fakeTuner は、開いているすべてのストリームに、同じ放送のパケットを流すチューナーサーバー。
 type fakeTuner struct {
 	tunerserver.Client
@@ -118,7 +146,7 @@ func (f *fakeTuner) OpenServiceStream(ctx context.Context, _ int64, opts *tuners
 	}
 	stream := &fakeStream{
 		priority: opts.Priority, userID: fmt.Sprintf("user-%d", len(f.opened)), mu: sync.Mutex{}, cond: nil, data: []byte{},
-		err: nil, closed: false, patBase: f.count * 5, tag: f.count + 1,
+		err: nil, closed: false, waiting: false, stalled: false, patBase: f.count * 5, tag: f.count + 1,
 	}
 	stream.cond = sync.NewCond(&stream.mu)
 	f.count++
@@ -137,7 +165,7 @@ func (f *fakeTuner) emit(n uint32) {
 		f.next++
 		for _, stream := range f.opened {
 			stream.mu.Lock()
-			if !stream.closed && stream.err == nil {
+			if !stream.closed && !stream.stalled && stream.err == nil {
 				packet := broadcastPacket(i, stream.patBase+byte((i/10)&0xff))
 				if f.unaligned {
 					packet[100] = stream.tag
@@ -508,11 +536,7 @@ func TestStreamsEndsWithUpstream(t *testing.T) {
 	second := open(t, s, -1)
 	tuner.emit(30)
 	cut := errors.New("cut")
-	upstream := tuner.stream(0)
-	upstream.mu.Lock()
-	upstream.err = cut
-	upstream.cond.Broadcast()
-	upstream.mu.Unlock()
+	tuner.stream(0).cut(cut)
 
 	for _, sub := range []io.Reader{first, second} {
 		got, err := io.ReadAll(sub)
@@ -522,6 +546,77 @@ func TestStreamsEndsWithUpstream(t *testing.T) {
 
 	open(t, s, -1)
 	assert.Equal(t, []int{-1, -1}, tuner.openedPriorities())
+}
+
+// TestStreamsSurvivesPreviousEndingWhileSplicing は、前の上流が次のデータを届けるのを待っている間に新しい上流を開いたとき、前の上流が
+// どう終わっても、受け手を切らずに新しい上流から届けることを確認する (#3282)。録画が開き直す間の穴を作らないためである。
+func TestStreamsSurvivesPreviousEndingWhileSplicing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// spliceTimeout は、つなぎ目を探す長さ。
+		spliceTimeout time.Duration
+		// end は、新しい上流を開いた後の、前の上流の動き。
+		end func(tuner *fakeTuner, previous *fakeStream)
+	}{
+		{name: "データを届けずに切れる", spliceTimeout: time.Minute, end: func(_ *fakeTuner, previous *fakeStream) {
+			previous.cut(errors.New("cut"))
+		}},
+		{name: "データを届けないまま、つなぎ目を探す時間の上限を過ぎる", spliceTimeout: 20 * time.Millisecond, end: func(_ *fakeTuner, previous *fakeStream) {
+			previous.stall()
+		}},
+		{name: "データを届けてから切れる", spliceTimeout: time.Minute, end: func(tuner *fakeTuner, previous *fakeStream) {
+			tuner.emit(10)
+			previous.cut(errors.New("cut"))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tuner, s := newStreams(t, &streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: tt.spliceTimeout, Tick: 5 * time.Millisecond, RetryInterval: time.Hour})
+			timeshift := open(t, s, -1)
+			tuner.emit(50)
+			assertBroadcast(t, readPackets(t, timeshift, 50), 0)
+			require.Eventually(t, tuner.stream(0).isWaiting, time.Second, time.Millisecond)
+
+			recording := open(t, s, 2)
+			tt.end(tuner, tuner.stream(0))
+			require.Eventually(t, tuner.stream(0).isClosed, time.Second, time.Millisecond)
+
+			for _, sub := range []io.Reader{timeshift, recording} {
+				readWhile(t, sub, 100, func() { tuner.emit(10) })
+			}
+			assert.Equal(t, []int{-1, 2}, tuner.openedPriorities(), "the upstream was reopened")
+			assert.False(t, tuner.stream(1).isClosed())
+		})
+	}
+}
+
+// TestStreamsOpensWhilePreviousEnds は、前の上流が切れるのと、より高い優先度の受け手が加わるのが、どの順に重なっても、加わった受け手が
+// 途切れも重なりもなく読めることと、受け手が去れば上流をすべて閉じることを確認する (#3282)。
+func TestStreamsOpensWhilePreviousEnds(t *testing.T) {
+	t.Parallel()
+
+	for range 300 {
+		tuner, s := newStreams(t, nil)
+		timeshift := open(t, s, -1)
+		tuner.emit(10)
+		readPackets(t, timeshift, 10)
+
+		go tuner.stream(0).cut(errors.New("cut"))
+		recording := open(t, s, 2)
+		require.Eventually(t, tuner.stream(0).isClosed, time.Second, 10*time.Microsecond)
+		tuner.emit(50)
+		assertBroadcast(t, readPackets(t, recording, 50), 10)
+
+		require.NoError(t, recording.Close())
+		require.NoError(t, timeshift.Close())
+		for i := range tuner.openedPriorities() {
+			require.Eventually(t, tuner.stream(i).isClosed, time.Second, 10*time.Microsecond, "the stream %d was left open", i)
+		}
+	}
 }
 
 // TestStreamsClosesWhenLastLeaves は、最後の受け手が去ったら上流を閉じ、次に開くときは上流を開き直すことを確認する。
@@ -590,11 +685,7 @@ func TestStreamsKeepsPreviousWhenSpliceFails(t *testing.T) {
 	tuner.emit(50)
 	got := readPackets(t, timeshift, 50)
 	recording := open(t, s, 2)
-	upgraded := tuner.stream(1)
-	upgraded.mu.Lock()
-	upgraded.err = errors.New("cut")
-	upgraded.cond.Broadcast()
-	upgraded.mu.Unlock()
+	tuner.stream(1).cut(errors.New("cut"))
 	// 録画の受け手は、新しい上流が切れても、前の上流から受け取り続ける。
 	for range 20 {
 		tuner.emit(10)
@@ -635,19 +726,33 @@ type inPlaceTuner struct {
 	changeMu sync.Mutex
 	changes  []priorityChange
 	fail     error
+	// applied は、優先度を変えた後、応答を返す前に呼ぶ。要求の ctx が終わっていれば、変えたのにエラーを返す。
+	applied func()
+	// stalled があれば、優先度を変えずに stalled を閉じ、要求が取りやめられるまで応答を返さない。
+	stalled chan struct{}
 }
 
 var _ tunerserver.PriorityChanger = new(inPlaceTuner)
 
-func (f *inPlaceTuner) ChangeStreamPriority(_ context.Context, tunerUserID string, priority int) error {
+func (f *inPlaceTuner) ChangeStreamPriority(ctx context.Context, tunerUserID string, priority int) error {
+	if f.stalled != nil {
+		close(f.stalled)
+		<-ctx.Done()
+
+		return ctx.Err()
+	}
 	f.changeMu.Lock()
 	defer f.changeMu.Unlock()
 	if f.fail != nil {
 		return f.fail
 	}
 	f.changes = append(f.changes, priorityChange{userID: tunerUserID, priority: priority})
+	if applied := f.applied; applied != nil {
+		f.applied = nil
+		applied()
+	}
 
-	return nil
+	return ctx.Err()
 }
 
 func (f *inPlaceTuner) changed() []priorityChange {
@@ -662,7 +767,7 @@ func newInPlaceStreams(t *testing.T, fail error) (*inPlaceTuner, *streamshare.St
 
 	tuner := &inPlaceTuner{
 		fakeTuner: &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil, unaligned: false, count: 0},
-		changeMu:  sync.Mutex{}, changes: []priorityChange{}, fail: fail,
+		changeMu:  sync.Mutex{}, changes: []priorityChange{}, fail: fail, applied: nil, stalled: nil,
 	}
 	o := streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: time.Minute, Tick: 5 * time.Millisecond, RetryInterval: 5 * time.Millisecond}
 
@@ -694,6 +799,111 @@ func TestStreamsChangesPriorityInPlace(t *testing.T) {
 	assertBroadcast(t, got, 0)
 	assert.Equal(t, []int{-1}, tuner.openedPriorities(), "reopened the upstream")
 	assert.False(t, tuner.stream(0).isClosed())
+}
+
+// TestStreamsRestoresPriorityAfterReceiverLeaves は、上流の優先度を上げている途中で、上げさせた受け手が去っても、見張りが優先度を
+// 残った受け手の優先度に戻すことを確認する。戻さないと、タイムシフトなどが、録画の優先度でチューナーを使い続ける。
+func TestStreamsRestoresPriorityAfterReceiverLeaves(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// raise は、受け手を加えるか変えるかして、優先度を 2 に上げる。上げている途中で、受け手が去るか、要求が取りやめられる。
+		raise func(t *testing.T, tuner *inPlaceTuner, s *streamshare.Streams)
+	}{
+		{
+			name: "a receiver leaves while it joins",
+			raise: func(t *testing.T, tuner *inPlaceTuner, s *streamshare.Streams) {
+				t.Helper()
+				ctx, cancel := context.WithCancel(t.Context())
+				tuner.applied = cancel
+				_, err := s.OpenServiceStream(ctx, 1, &tunerserver.StreamOptions{Decode: true, Priority: 2})
+				require.ErrorIs(t, err, context.Canceled)
+			},
+		},
+		{
+			name: "a receiver leaves while it raises its priority",
+			raise: func(t *testing.T, tuner *inPlaceTuner, s *streamshare.Streams) {
+				t.Helper()
+				stream := open(t, s, -1)
+				prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+				require.True(t, ok)
+				tuner.applied = func() { _ = stream.Close() }
+				require.Error(t, prioritizer.SetPriority(t.Context(), 2))
+			},
+		},
+		{
+			name: "the request to raise the priority is cancelled",
+			raise: func(t *testing.T, tuner *inPlaceTuner, s *streamshare.Streams) {
+				t.Helper()
+				stream := open(t, s, -1)
+				prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+				require.True(t, ok)
+				ctx, cancel := context.WithCancel(t.Context())
+				tuner.applied = cancel
+				require.NoError(t, prioritizer.SetPriority(ctx, 2))
+				require.NoError(t, stream.Close())
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tuner, s := newInPlaceStreams(t, nil)
+			timeshift := open(t, s, -1)
+
+			tt.raise(t, tuner, s)
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.Equal(c, []priorityChange{{userID: firstUser, priority: 2}, {userID: firstUser, priority: -1}}, tuner.changed())
+			}, 2*time.Second, time.Millisecond)
+			tuner.emit(50)
+			assertBroadcast(t, readPackets(t, timeshift, 50), 0)
+			assert.Equal(t, []int{-1}, tuner.openedPriorities(), "reopened the upstream")
+		})
+	}
+}
+
+// TestStreamsSkipsPriorityChangeForCancelledReceiver は、既に去った受け手のためには、上流の優先度を上げないことを確認する。
+func TestStreamsSkipsPriorityChangeForCancelledReceiver(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newInPlaceStreams(t, nil)
+	stream := open(t, s, -1)
+	prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+	require.True(t, ok)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.Error(t, prioritizer.SetPriority(ctx, 2))
+	assert.Empty(t, tuner.changed())
+}
+
+// TestStreamsCancelsPriorityChangeOnShutdown は、優先度を変える要求の応答がないまま受け手が全員去ったら、要求を取りやめることを
+// 確認する。取りやめないと、要求が時間切れになるまで、同じサービスのストリームを開けない。
+func TestStreamsCancelsPriorityChangeOnShutdown(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newInPlaceStreams(t, nil)
+	stream := open(t, s, -1)
+	prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+	require.True(t, ok)
+	requested := make(chan struct{})
+	tuner.stalled = requested
+
+	raised := make(chan error, 1)
+	go func() { raised <- prioritizer.SetPriority(t.Context(), 2) }()
+	<-requested
+	require.NoError(t, stream.Close())
+
+	select {
+	case err := <-raised:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the request to change the priority was not cancelled")
+	}
+	open(t, s, 0)
+	assert.Equal(t, []int{-1, 0}, tuner.openedPriorities())
 }
 
 // TestStreamsFallsBackWhenPriorityChangeFails は、上流の優先度を開き直さずに変えられなければ、今までどおり、新しい優先度で上流を

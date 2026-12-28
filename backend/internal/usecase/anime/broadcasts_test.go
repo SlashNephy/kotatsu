@@ -14,7 +14,7 @@ import (
 
 const broadcastTID = 5000
 
-// linkRecording は、録画を作品 broadcastTID の話に結びつけ、終えた録画にする。
+// linkRecording は、録画を作品 broadcastTID のエピソードに結びつけ、終えた録画にする。
 func linkRecording(t *testing.T, db *pgxpool.Pool, recordingID uuid.UUID, until time.Time) {
 	t.Helper()
 

@@ -1,0 +1,4 @@
+# 既定の閾値で描く。
+metrics:
+  prometheusRule:
+    enabled: true

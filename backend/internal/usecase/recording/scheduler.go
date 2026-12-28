@@ -1,7 +1,7 @@
-// Package recording は、録画の割り振りと実行を扱う (設計書 1.5、5 章)。
+// Package recording は、録画の担当と実行を扱う (設計書 1.5、5 章)。
 //
-// neko の Scheduler が、録画開始の少し前に、予約ごとの割り振り (recording_assignments) を書く。
-// mikan は、割り振りの行をロックして取り、リースを延長しながら録画する。
+// neko の Scheduler が、録画開始の少し前に、予約ごとの担当の行 (recording_assignments) を書く。
+// mikan は、担当の行をロックして取り、リースを延長しながら録画する。
 package recording
 
 import (
@@ -24,13 +24,13 @@ import (
 )
 
 const (
-	// NotifyChannel は、割り振りが変わったことを mikan に通知する変更通知のチャンネル。
+	// NotifyChannel は、担当の行が変わったことを mikan に通知する変更通知のチャンネル。
 	NotifyChannel = "recording_assignments"
-	// DefaultLead は、録画の予定の開始の何分前に割り振りを書くか (付録 A)。
+	// DefaultLead は、録画の予定の開始の何分前に担当の行を書くか (付録 A)。
 	DefaultLead = 2 * time.Minute
-	// StuckGrace は、番組の終わりが過ぎてから、録画している割り振りのない「録画中」の録画を失敗にするまでの猶予 (#516)。
+	// StuckGrace は、番組の終わりが過ぎてから、録画している担当のない「録画中」の録画を失敗にするまでの猶予 (#516)。
 	StuckGrace = 10 * time.Minute
-	// DefaultInterval は、変化がなくても割り振りを見直す間隔。時間が経って割り振りを書く時刻になった予約に気づくのに使う。
+	// DefaultInterval は、変化がなくても担当の行を見直す間隔。時間が経って担当の行を書く時刻になった予約に気づくのに使う。
 	DefaultInterval = 10 * time.Second
 	// DefaultDebounce は、予約の変化を受けてから見直すまで待つ時間。
 	DefaultDebounce = time.Second
@@ -58,7 +58,7 @@ type SchedulerOptions struct {
 	SkipConflicts bool
 }
 
-// Scheduler は、録画の予定の開始が Lead 以内に来た予約の割り振りを書き、録画しなくなった予約の割り振りを消す (設計書 1.5)。
+// Scheduler は、録画の予定の開始が Lead 以内に来た予約の担当の行を書き、録画しなくなった予約の担当の行を消す (設計書 1.5)。
 type Scheduler struct {
 	pool   *pgxpool.Pool
 	clock  clock.Clock
@@ -93,7 +93,7 @@ func NewScheduler(pool *pgxpool.Pool, clk clock.Clock, guard Guard, logger *slog
 	return &Scheduler{pool: pool, clock: clk, guard: guard, logger: logger, opts: o}
 }
 
-// Run は、ctx が終わるまで、始めたとき、予約か割り当てが変わったとき、Interval ごとに割り振りを見直す。
+// Run は、ctx が終わるまで、始めたとき、予約か割り当てが変わったとき、Interval ごとに担当の行を見直す。
 func (s *Scheduler) Run(ctx context.Context) error {
 	return notify.Loop(ctx, s.pool, s.logger, &notify.LoopOptions{
 		Channels: []string{reserve.NotifyChannel, assign.NotifyChannel},
@@ -109,10 +109,10 @@ func (s *Scheduler) Run(ctx context.Context) error {
 
 // ScheduleResult は、1 回の見直しの結果。
 type ScheduleResult struct {
-	// Created と Deleted は、書いた割り振りと消した割り振りの数。
+	// Created と Deleted は、書いた担当の行と消した担当の行の数。
 	Created int
 	Deleted int
-	// Failed は、録画している割り振りがないまま「録画中」で残っていたので、失敗にした録画の数。
+	// Failed は、録画している担当がないまま「録画中」で残っていたので、失敗にした録画の数。
 	Failed int
 	// Missed は、mikan が取らないまま予定の終わりが過ぎたので、失敗として記録した録画の数。
 	Missed int
@@ -120,7 +120,7 @@ type ScheduleResult struct {
 	Skipped int
 }
 
-// RunOnce は、割り振りを 1 回見直す。割り振りが変わったら、mikan に通知する。
+// RunOnce は、担当の行を 1 回見直す。担当の行が変わったら、mikan に通知する。
 func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 	result := &ScheduleResult{Created: 0, Deleted: 0, Failed: 0, Missed: 0, Skipped: 0}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -132,7 +132,7 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 		dueBefore := now.Add(s.opts.Lead)
 		var err error
 
-		// 取られなかった割り振りは、消すと録り逃したことが分からなくなるので、先に失敗として記録する (#517)。
+		// 取られなかった担当の行は、消すと録り逃したことが分からなくなるので、先に失敗として記録する (#517)。
 		if result.Missed, err = s.recordMissed(ctx, tx, now); err != nil {
 			return err
 		}
@@ -146,6 +146,9 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 		result.Deleted = int(deleted)
 		if result.Failed, err = s.failStuck(ctx, tx, now); err != nil {
 			return err
+		}
+		if _, err := q.StopCancelledRecordings(ctx, now); err != nil {
+			return fmt.Errorf("failed to turn cancelled recordings into stopped ones: %w", err)
 		}
 		reprioritized, err := q.UpdateWaitingRecordingPriorities(ctx, sqlc.UpdateWaitingRecordingPrioritiesParams{
 			ConflictPriority: ConflictPriority, Priority: Priority, Now: now,
@@ -178,9 +181,9 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 	return result, nil
 }
 
-// failStuck は、番組の終わりから StuckGrace が過ぎても「録画中」のままで、録画している割り振りもない録画を失敗にし、
-// 録画の失敗を通知する (#516)。録画していた mikan がいなくなったか、予約を消して割り振りが消えたもので、ほかに録画を終える人がいない。
-// 失敗にした録画の数を返す。
+// failStuck は、番組の終わりから StuckGrace が過ぎても「録画中」のままで、録画している担当もない録画を失敗にし、
+// 録画の失敗を通知する (#516)。録画していた mikan がいなくなったか、予約を消して担当の行が消えたもので、ほかに録画を終える人がいない。
+// 予約を消したか無効にした録画は、失敗ではなく中止にする。終えた録画の数を返す。
 func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
 	rows, err := sqlc.New(tx).FailStuckRecordings(ctx, sqlc.FailStuckRecordingsParams{Now: now, Before: now.Add(-StuckGrace)})
 	if err != nil {
@@ -192,15 +195,23 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 		}
 	}
 	for _, row := range rows {
-		s.logger.WarnContext(ctx, "failed a recording left recording without a mikan", slog.String("recording_id", row.ID.String()))
+		s.logger.WarnContext(ctx, "finished a recording left recording without a mikan",
+			slog.String("recording_id", row.ID.String()), slog.String("state", row.State))
 		payload := recordingPayload(row.ID, row.Name, row.ServiceName, row.StartAt, row.EndAt)
-		payload["state"] = string(domain.RecordingStateFailed)
-		// 通知の理由は失敗にした理由と同じにする。手放した mikan が残した理由があれば、その理由になる (#524、#2312)。
-		reason := domain.RecordingFailureReasonStreamInterrupted
-		if row.FailureReason != nil {
-			reason = domain.RecordingFailureReason(*row.FailureReason)
+		payload["state"] = row.State
+		kind := domain.NotificationKindRecordingFailed
+		if row.State == string(domain.RecordingStateStopped) {
+			kind = domain.NotificationKindRecordingStopped
+			if payload["files"], err = recordingFiles(ctx, sqlc.New(tx), row.ID); err != nil {
+				return 0, err
+			}
 		}
-		payload["reason"] = string(reason)
+		// 通知の理由は失敗にした理由と同じにする。手放した mikan が残した理由があれば、その理由になる (#524、#2312)。
+		if row.FailureReason != nil {
+			payload["reason"] = *row.FailureReason
+		}
+		// 予約を消した録画には予約がないので、mikan が中止にしたときと同じく、予約の種類は載せず、もとになったルールは空にする。
+		payload["rules"] = []notification.ReservationRule{}
 		var audience *notification.Audience
 		if row.ReservationID != nil {
 			target, err := notification.LoadReservationContext(ctx, tx, *row.ReservationID)
@@ -210,7 +221,7 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 			target.AddTo(payload)
 			audience = target.Audience
 		}
-		if err := notification.EmitTo(ctx, tx, s.clock, domain.NotificationKindRecordingFailed, payload, audience); err != nil {
+		if err := notification.EmitTo(ctx, tx, s.clock, kind, payload, audience); err != nil {
 			return 0, err
 		}
 	}
@@ -218,7 +229,7 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 	return len(rows), nil
 }
 
-// writeAssignments は、録画の予定の開始が近づいた予約の割り振りを書き、書いた数を返す。
+// writeAssignments は、録画の予定の開始が近づいた予約の担当の行を書き、書いた数を返す。
 // 競合した予約は優先度 1 で書く。SkipConflicts なら、競合した予約は書かない (#1536)。
 func (s *Scheduler) writeAssignments(ctx context.Context, q *sqlc.Queries, due []sqlc.ListDueReservationsRow, now time.Time) (int, error) {
 	created := 0
@@ -240,7 +251,7 @@ func (s *Scheduler) writeAssignments(ctx context.Context, q *sqlc.Queries, due [
 	return created, nil
 }
 
-// recordMissed は、mikan が 1 台も取らないまま予定の終わりが過ぎた割り振りの予約について、
+// recordMissed は、mikan が 1 台も取らないまま予定の終わりが過ぎた担当の予約について、
 // 録画を失敗 (recorder_unavailable) として記録し、録画の失敗を通知する (#517)。記録した録画の数を返す。
 func (s *Scheduler) recordMissed(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
 	rows, err := sqlc.New(tx).ListMissedRecordingAssignments(ctx, now)

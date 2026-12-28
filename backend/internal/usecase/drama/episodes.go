@@ -11,24 +11,24 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/tmdb"
 )
 
-// LinkedEpisode は、番組や録画に結びついた TMDB の作品と話 (設計書 3.9)。作品と話の名前は、TMDB から引いたキャッシュから読み、
+// LinkedEpisode は、番組や録画に結びついた TMDB の作品とエピソード (設計書 3.9)。作品とエピソードの名前は、TMDB から引いたキャッシュから読み、
 // キャッシュがなければ (引く前や、6 か月で消した後) nil にする。
 type LinkedEpisode struct {
 	SeriesID int32
 	// SeriesName と SeriesOriginalName は、作品の名前 (日本語) と、元の言語の名前。
 	SeriesName         *string
 	SeriesOriginalName *string
-	// SeasonNumber と EpisodeNumber は、話を決められたときだけ持つ。
+	// SeasonNumber と EpisodeNumber は、エピソードを決められたときだけ持つ。
 	SeasonNumber  *int32
 	EpisodeNumber *int32
-	// EpisodeName は、話の名前。
+	// EpisodeName は、エピソードの名前。
 	EpisodeName *string
-	// SeriesSource と EpisodeSource は、作品と話を決めた根拠。EpisodeSource は、話を決められなければ空。
+	// SeriesSource と EpisodeSource は、作品とエピソードを決めた根拠。EpisodeSource は、エピソードを決められなければ空。
 	SeriesSource  string
 	EpisodeSource string
 }
 
-// ProgramStart は、番組を指す、サービスと開始時刻の組。番組に結びついた作品と話は、この組で探す (設計書 3.9)。
+// ProgramStart は、番組を指す、サービスと開始時刻の組。番組に結びついた作品とエピソードは、この組で探す (設計書 3.9)。
 type ProgramStart struct {
 	ServiceID int64
 	StartAt   time.Time
@@ -43,7 +43,7 @@ type match struct {
 	episodeSource *string
 }
 
-// ListProgramEpisodes は、programs の番組ごとに、結びついた作品と話を返す。
+// ListProgramEpisodes は、programs の番組ごとに、結びついた作品とエピソードを返す。
 // 番組ごとに問い合わせず、結びつき、作品、シーズンを 1 回ずつまとめて問い合わせる (#2828)。
 // 結果は programs と同じ順に、同じ数だけ返す。照合していないか、作品に結びつかない番組では nil にする。
 func ListProgramEpisodes(ctx context.Context, db sqlc.DBTX, programs []ProgramStart) ([]*LinkedEpisode, error) {
@@ -82,7 +82,7 @@ func ListProgramEpisodes(ctx context.Context, db sqlc.DBTX, programs []ProgramSt
 	return linked(ctx, db, matches)
 }
 
-// ListRecordingEpisodes は、録画 recordingIDs ごとに、結びついた作品と話を返す。
+// ListRecordingEpisodes は、録画 recordingIDs ごとに、結びついた作品とエピソードを返す。
 // 録画ごとに問い合わせず、結びつき、作品、シーズンを 1 回ずつまとめて問い合わせる (#2828)。
 // 結果は recordingIDs と同じ順に、同じ数だけ返す。コピーしていないか、作品に結びつかない録画では nil にする。
 func ListRecordingEpisodes(ctx context.Context, db sqlc.DBTX, recordingIDs []uuid.UUID) ([]*LinkedEpisode, error) {
@@ -171,7 +171,7 @@ func seriesByID(ctx context.Context, db sqlc.DBTX, ids []int32) (map[int32]*sqlc
 	return byID, nil
 }
 
-// episodeNamesBySeason は、シーズン keys のキャッシュから、話の番号ごとの名前を、シーズンごとに返す。keys が空なら問い合わせない。
+// episodeNamesBySeason は、シーズン keys のキャッシュから、エピソードの番号ごとの名前を、シーズンごとに返す。keys が空なら問い合わせない。
 func episodeNamesBySeason(ctx context.Context, db sqlc.DBTX, keys []seasonKey) (map[seasonKey]map[int32]string, error) {
 	if len(keys) == 0 {
 		return map[seasonKey]map[int32]string{}, nil

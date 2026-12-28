@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c77bd5901d95a5da15a6ce46efc969e0>>
+ * @generated SignedSource<<a9361517ab3ae00936484385735a89d7>>
+ * @relayHash a7ec0be462231227b55a669f28410492
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7f8ec5e1747501ef04c1e6ba0ee869fda2f5dfb99be47749064742738ca495a8
 
 import { ConcreteRequest } from 'relay-runtime';
 export type ChannelTypeInput = {
@@ -117,12 +120,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "a7ec0be462231227b55a669f28410492",
-    "id": null,
+    "id": "7f8ec5e1747501ef04c1e6ba0ee869fda2f5dfb99be47749064742738ca495a8",
     "metadata": {},
     "name": "servicesChannelTypeMutation",
     "operationKind": "mutation",
-    "text": "mutation servicesChannelTypeMutation(\n  $type: String!\n  $input: ChannelTypeInput!\n) {\n  updateChannelType(type: $type, input: $input) {\n    type\n    displayName\n    sortOrder\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

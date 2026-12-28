@@ -110,10 +110,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	clk := clocktest.NewFake(testNow())
 	tuner := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
 	t.Cleanup(tuner.Close)
@@ -143,10 +142,17 @@ func newFixture(t *testing.T) *fixture {
 // newService は、同じ DB とモックの Simkl を使う Service を作る。別々に作った Service は、別のプロセスに見立てられる。
 func (f *fixture) newService(t *testing.T) *dramarecord.Service {
 	t.Helper()
+
+	return f.newServiceWithInterval(t, 0)
+}
+
+// newServiceWithInterval は、Simkl への問い合わせの間を interval だけ空ける Service を作る。
+func (f *fixture) newServiceWithInterval(t *testing.T, interval time.Duration) *dramarecord.Service {
+	t.Helper()
 	service, err := dramarecord.NewService(&dramarecord.Options{
 		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32),
-		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.simkl.URL())},
-		Logger:       slog.New(slog.DiscardHandler), Inserter: f.inserter, RequestInterval: 0,
+		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.clock, f.simkl.URL())},
+		Logger:       slog.New(slog.DiscardHandler), Inserter: f.inserter, RequestInterval: interval,
 	})
 	require.NoError(t, err)
 
@@ -191,7 +197,7 @@ func (f *fixture) login(t *testing.T, name string, role domain.Role) *auth.Princ
 	return &auth.Principal{UserID: user.ID, Role: role, SessionID: session.ID, AuthenticatedAt: session.CreatedAt, OAuthClientID: ""}
 }
 
-// link は、hour 時 minute 分からの番組を、作品 seriesID のシーズン 1 の話 episode に結びつける。
+// link は、hour 時 minute 分からの番組を、作品 seriesID のシーズン 1 のエピソード episode に結びつける。
 func (f *fixture) link(t *testing.T, hour, minute int, seriesID, episode int32) {
 	t.Helper()
 	f.exec(t, `INSERT INTO program_drama_matches (service_id, start_at, event_id, title_key, tmdb_series_id, season_number, episode_number,
@@ -229,8 +235,14 @@ func callbackOf(query url.Values) *dramarecord.Callback {
 // connect は、principal と Simkl を連携する。
 func (f *fixture) connect(t *testing.T, principal *auth.Principal) {
 	t.Helper()
+	f.connectWith(t, f.service, principal)
+}
+
+// connectWith は、service で principal と Simkl を連携する。
+func (f *fixture) connectWith(t *testing.T, service *dramarecord.Service, principal *auth.Principal) {
+	t.Helper()
 	query := f.authorize(t, principal)
-	require.NoError(t, f.service.Complete(t.Context(), f.pool, principal, dramarecord.DestinationSimkl, callbackOf(query), f.client))
+	require.NoError(t, service.Complete(t.Context(), f.pool, principal, dramarecord.DestinationSimkl, callbackOf(query), f.client))
 }
 
 // watch は、principal が 12 時 minute 分から to まで、12 時台の番組をライブ視聴したことを報告する。
@@ -243,7 +255,7 @@ func (f *fixture) watch(t *testing.T, principal *auth.Principal, minute int, to 
 	assert.True(t, ok)
 }
 
-// records は、ユーザー userID の記録を「シーズン:話:状態」の形で返す。
+// records は、ユーザー userID の記録を「シーズン:エピソード:状態」の形で返す。
 func (f *fixture) records(t *testing.T, userID uuid.UUID) []string {
 	t.Helper()
 	rows, err := f.pool.Query(t.Context(), `SELECT season_number || ':' || episode_number || ':' || state FROM drama_records
@@ -280,9 +292,9 @@ func (f *fixture) entries(t *testing.T, userID uuid.UUID) []string {
 }
 
 // runRecords は、入れた記録のジョブを、すべて 1 回ずつ実行する。
-func (f *fixture) runRecords(t *testing.T, last bool) {
+func (f *fixture) runRecords(t *testing.T) {
 	t.Helper()
 	for _, args := range f.inserter.takeRecords() {
-		require.NoError(t, f.service.Record(t.Context(), f.pool, &args, last))
+		require.NoError(t, f.service.Record(t.Context(), f.pool, &args, false))
 	}
 }

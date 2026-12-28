@@ -1,14 +1,18 @@
 package capture_test
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,8 +24,10 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
 const (
@@ -47,10 +53,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	users := map[string]uuid.UUID{}
 	for _, name := range []string{"alice", "bob"} {
@@ -73,7 +78,7 @@ func newFixture(t *testing.T) *fixture {
 
 	return &fixture{
 		pool: pool, clock: clk, dataRoot: dataRoot, users: users, recordingID: recordingID,
-		captures: capture.New(kago.New(nil, nil).WithDataDir(dataRoot), clk, slog.New(slog.DiscardHandler), maxImageBytes),
+		captures: capture.New(kago.New(nil, func(string) (uint64, error) { return 1 << 40, nil }).WithDataDir(dataRoot), clk, slog.New(slog.DiscardHandler), maxImageBytes),
 	}
 }
 
@@ -103,6 +108,12 @@ func (f *fixture) files(t *testing.T) []string {
 	return files
 }
 
+// testLibrary と testFileID は、テストでキャプチャを撮ったことにするライブラリの名前と、ファイルの ID。
+const (
+	testLibrary = "anime"
+	testFileID  = "abc"
+)
+
 // TestSave は、画像をデータディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に書き、撮った場面の情報を残すことを確認する。
 func TestSave(t *testing.T) {
 	t.Parallel()
@@ -110,12 +121,18 @@ func TestSave(t *testing.T) {
 	tests := []struct {
 		name        string
 		recordingID func(f *fixture) *uuid.UUID
+		// libraryFile は、ライブラリのファイルで撮ったときのファイル (#2931)。
+		libraryFile *domain.CaptureLibraryFile
 		// wantRecording は、残したキャプチャが、録画と再生位置を持つかどうか。
 		wantRecording bool
 	}{
 		{name: "ライブで撮ったもの", recordingID: func(*fixture) *uuid.UUID { return nil }, wantRecording: false},
 		{name: "録画で撮ったもの", recordingID: func(f *fixture) *uuid.UUID { return &f.recordingID }, wantRecording: true},
 		{name: "撮った後に消された録画", recordingID: func(*fixture) *uuid.UUID { return new(id.New()) }, wantRecording: false},
+		{
+			name: "ライブラリのファイルで撮ったもの", recordingID: func(*fixture) *uuid.UUID { return nil },
+			libraryFile: &domain.CaptureLibraryFile{Library: testLibrary, Path: "show/ep1.ts", FileID: testFileID},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,7 +141,8 @@ func TestSave(t *testing.T) {
 			f := newFixture(t)
 			upload := f.upload()
 			upload.RecordingID = tt.recordingID(f)
-			if upload.RecordingID != nil {
+			upload.LibraryFile = tt.libraryFile
+			if upload.RecordingID != nil || upload.LibraryFile != nil {
 				upload.Position = new(90 * time.Second)
 			}
 			saved, err := f.captures.Save(t.Context(), f.pool, f.users["alice"], upload)
@@ -143,13 +161,133 @@ func TestSave(t *testing.T) {
 			assert.Equal(t, new("こんにちは"), got.Caption)
 			assert.Equal(t, int64(len(pngImage)), got.Size)
 			assert.True(t, upload.BroadcastAt.Equal(got.BroadcastAt))
-			if tt.wantRecording {
+			assert.Equal(t, tt.libraryFile, got.LibraryFile)
+			switch {
+			case tt.wantRecording:
 				assert.Equal(t, &f.recordingID, got.RecordingID)
 				assert.Equal(t, new(90*time.Second), got.Position)
-			} else {
+			case tt.libraryFile != nil:
+				// ライブラリのファイルの位置は、録画がなくても残す。
+				assert.Nil(t, got.RecordingID)
+				assert.Equal(t, new(90*time.Second), got.Position)
+			default:
 				assert.Nil(t, got.RecordingID)
 				assert.Nil(t, got.Position)
 			}
+		})
+	}
+}
+
+// lossyDB は、キャプチャの INSERT を実行した後に、接続が切れたことにする DB。
+type lossyDB struct {
+	*pgxpool.Pool
+
+	// before は、INSERT を実行する前に呼ぶ。nil なら呼ばない。
+	before func()
+	// skipInsert は、INSERT を実行せずに、接続が切れたことにするかどうか。
+	skipInsert bool
+	// commitAfter は、INSERT のトランザクションを、接続が切れた後に確定するまでの時間。0 なら、切れる前に確定する。
+	commitAfter time.Duration
+	// insertErr は、INSERT が返すエラー。nil なら、接続が切れたエラーを返す。
+	insertErr error
+	// retryErr は、INSERT の後の問い合わせが返すエラー。nil なら、実際に問い合わせる。
+	retryErr error
+	inserted bool
+}
+
+func (db *lossyDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	switch {
+	case !db.inserted && strings.Contains(sql, "INSERT INTO captures"):
+		db.inserted = true
+		if db.before != nil {
+			db.before()
+
+			return db.Pool.QueryRow(ctx, sql, args...)
+		}
+		if db.commitAfter > 0 {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				return failedRow{err: err}
+			}
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				return failedRow{err: errors.Join(err, tx.Rollback(ctx))}
+			}
+			time.AfterFunc(db.commitAfter, func() { _ = tx.Commit(context.WithoutCancel(ctx)) })
+		} else if !db.skipInsert {
+			if _, err := db.Exec(ctx, sql, args...); err != nil {
+				return failedRow{err: err}
+			}
+		}
+
+		if db.insertErr != nil {
+			return failedRow{err: db.insertErr}
+		}
+
+		return failedRow{err: errors.New("connection reset by peer")}
+	case db.inserted && db.retryErr != nil:
+		return failedRow{err: db.retryErr}
+	default:
+		return db.Pool.QueryRow(ctx, sql, args...)
+	}
+}
+
+// failedRow は、読むと err を返す行。
+type failedRow struct {
+	err error
+}
+
+var _ pgx.Row = new(failedRow)
+
+func (r failedRow) Scan(...any) error { return r.err }
+
+// TestSaveWhenInsertOutcomeIsUnknown は、行を記録した結果が分からなくても、開けないキャプチャを一覧に残さないことを確認する。
+func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		skipInsert  bool
+		commitAfter time.Duration
+		insertErr   error
+		retryErr    error
+		cancel      bool
+		wantErr     bool
+		wantFiles   int
+		wantRows    int
+	}{
+		{name: "記録した後に接続が切れた", wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "サーバーで記録している途中に接続が切れた", commitAfter: 300 * time.Millisecond, wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "記録する前に接続が切れた", skipInsert: true, wantErr: false, wantFiles: 1, wantRows: 1},
+		// 画像だけが残っても、管理者が保存先の画面から消せる。
+		{name: "記録したかどうかも確認できない", retryErr: errors.New("connection refused"), wantErr: true, wantFiles: 1, wantRows: 1},
+		// やり直しが拒否されても、1 回目が記録したかは分からない。
+		{name: "やり直しを DB が打ち切った", retryErr: &pgconn.PgError{Code: "57014"}, wantErr: true, wantFiles: 1, wantRows: 1},
+		{name: "接続プーラーが接続の切断を返した", insertErr: &pgconn.PgError{Code: "08P01"}, wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "DB が記録を拒否した", skipInsert: true, insertErr: &pgconn.PgError{Code: "23503"}, wantErr: true, wantFiles: 0, wantRows: 0},
+		{name: "記録する前に要求が取り消された", cancel: true, wantErr: false, wantFiles: 1, wantRows: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			db := &lossyDB{Pool: f.pool, skipInsert: tt.skipInsert, commitAfter: tt.commitAfter, insertErr: tt.insertErr, retryErr: tt.retryErr}
+			if tt.cancel {
+				db.before = cancel
+			}
+			saved, err := f.captures.Save(ctx, db, f.users["alice"], f.upload())
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, []string{kago.CaptureLocation(f.users["alice"], saved.ID).Path}, f.files(t))
+			}
+			assert.Len(t, f.files(t), tt.wantFiles)
+			var rows int
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM captures").Scan(&rows))
+			assert.Equal(t, tt.wantRows, rows)
 		})
 	}
 }
@@ -165,6 +303,28 @@ func TestSaveRejects(t *testing.T) {
 	}{
 		{name: "PNG でない画像", modify: func(_ *fixture, u *capture.Upload) { u.Image = []byte("GIF89a....") }, want: capture.ErrInvalidImage},
 		{name: "空の画像", modify: func(_ *fixture, u *capture.Upload) { u.Image = []byte{} }, want: capture.ErrInvalidImage},
+		{
+			name: "録画とライブラリのファイルの両方",
+			modify: func(f *fixture, u *capture.Upload) {
+				u.RecordingID = &f.recordingID
+				u.LibraryFile = &domain.CaptureLibraryFile{Library: testLibrary, Path: "show/ep1.ts", FileID: testFileID}
+			},
+			want: capture.ErrInvalidMetadata,
+		},
+		{
+			name: "パスのないライブラリのファイル",
+			modify: func(_ *fixture, u *capture.Upload) {
+				u.LibraryFile = &domain.CaptureLibraryFile{Library: testLibrary, Path: "", FileID: testFileID}
+			},
+			want: capture.ErrInvalidMetadata,
+		},
+		{
+			name: "長すぎるライブラリのパス",
+			modify: func(_ *fixture, u *capture.Upload) {
+				u.LibraryFile = &domain.CaptureLibraryFile{Library: testLibrary, Path: strings.Repeat("a", 4097), FileID: testFileID}
+			},
+			want: capture.ErrInvalidMetadata,
+		},
 		{
 			name: "大きすぎる画像",
 			modify: func(_ *fixture, u *capture.Upload) {
@@ -194,6 +354,54 @@ func TestSaveRejects(t *testing.T) {
 			_, err := f.captures.Save(t.Context(), f.pool, f.users["alice"], upload)
 			require.ErrorIs(t, err, tt.want)
 			assert.Empty(t, f.files(t))
+		})
+	}
+}
+
+// TestSaveKeepsFreeSpace は、画像を書くとデータディレクトリの空き容量が、全体の設定の閾値を下回るなら、残さず、画像も書かないことを確認する (#2826)。
+// 閾値が 0 のときと、空き容量を取得できない OS では、確認せずに残す。
+func TestSaveKeepsFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	const (
+		defaultNeeded = settings.DefaultCaptureMinFreeBytes + uint64(len(pngImage))
+		threshold     = int64(5_000_000_000)
+		needed        = uint64(threshold) + uint64(len(pngImage))
+	)
+	tests := []struct {
+		name string
+		// minFree は、閾値の設定。nil なら既定のままにする。
+		minFree   *int64
+		free      uint64
+		freeErr   error
+		wantErr   error
+		wantFiles int
+	}{
+		{name: "既定の閾値で、空きが足りる", free: defaultNeeded, wantFiles: 1},
+		{name: "既定の閾値で、書くと空きが足りなくなる", free: defaultNeeded - 1, wantErr: capture.ErrInsufficientStorage},
+		{name: "変えた閾値で、空きが足りる", minFree: new(threshold), free: needed, wantFiles: 1},
+		{name: "変えた閾値で、書くと空きが足りなくなる", minFree: new(threshold), free: needed - 1, wantErr: capture.ErrInsufficientStorage},
+		{name: "閾値が 0 なら確認しない", minFree: new(int64(0)), free: 0, wantFiles: 1},
+		{name: "空き容量を取得できない", freeErr: errors.New("not supported"), wantFiles: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			if tt.minFree != nil {
+				_, err := settings.NewStore(f.clock, audit.NewRecorder(f.clock)).
+					Update(t.Context(), f.pool, audit.System("test"), &settings.Changes{CaptureMinFreeBytes: tt.minFree})
+				require.NoError(t, err)
+			}
+			store := kago.New(nil, func(string) (uint64, error) { return tt.free, tt.freeErr }).WithDataDir(f.dataRoot)
+			captures := capture.New(store, f.clock, slog.New(slog.DiscardHandler), maxImageBytes)
+			_, err := captures.Save(t.Context(), f.pool, f.users["alice"], f.upload())
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Len(t, f.files(t), tt.wantFiles)
+			listed, err := query.New(f.pool).ListCaptures(t.Context(), f.users["alice"], &query.CaptureListQuery{Keyword: "", Before: nil, Limit: 10})
+			require.NoError(t, err)
+			assert.Len(t, listed, tt.wantFiles)
 		})
 	}
 }

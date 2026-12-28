@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Anchor,
   Badge,
   Button,
@@ -24,6 +23,8 @@ import {
   Plus,
   Search,
   Trash2,
+  Video,
+  Bell,
 } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
@@ -34,7 +35,15 @@ import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import type { DataChannel } from '../../changes/dataChanges';
-import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  notifyActionDone,
+  clearActionNotice,
+  notifyActionFailed,
+} from '../../futon';
 import { useCollapsedGroups } from '../../rules/collapsedGroups';
 import {
   isFiltered,
@@ -50,7 +59,7 @@ import {
   type RuleSortKey,
   type RuleStateFilter,
 } from '../../rules/listFilter';
-import { CreateRuleGroupButton, RuleGroupHeader } from '../../rules/RuleGroupHeader';
+import { RuleListMenu, RuleGroupHeader } from '../../rules/RuleGroupHeader';
 import { RuleGroupSelect } from '../../rules/RuleGroupSelect';
 import { outOfValidity } from '../../rules/validity';
 import { WatchRuleList } from '../../watch/WatchRuleList';
@@ -61,7 +70,7 @@ import type { rulesSetManyEnabledMutation } from './__generated__/rulesSetManyEn
 import type { rulesSetManyGroupMutation } from './__generated__/rulesSetManyGroupMutation.graphql';
 
 type RulesSearch = RuleListSearch & {
-  // watch は、録画のルールの代わりに、自分の視聴ルールの一覧を出すかどうか (設計書 4.8)。
+  // watch は、録画ルールの代わりに、自分の視聴ルールの一覧を出すかどうか (設計書 4.8)。
   watch?: boolean;
 };
 
@@ -85,14 +94,18 @@ function RulesPage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('rules.title')}</Title>
-      {/* 録画のルールは家族で共有し、視聴ルールはユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
+      {/* 録画ルールは家族で共有し、視聴ルールはユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
       <Tabs
         value={tab}
         onChange={(value) => void navigate({ search: value === 'watch' ? { watch: true } : {} })}
       >
         <Tabs.List>
-          <Tabs.Tab value="recording">{t('watchRules.recordingTab')}</Tabs.Tab>
-          <Tabs.Tab value="watch">{t('watchRules.tab')}</Tabs.Tab>
+          <Tabs.Tab value="recording" leftSection={<Video size={16} aria-hidden />}>
+            {t('watchRules.recordingTab')}
+          </Tabs.Tab>
+          <Tabs.Tab value="watch" leftSection={<Bell size={16} aria-hidden />}>
+            {t('watchRules.tab')}
+          </Tabs.Tab>
         </Tabs.List>
       </Tabs>
       <ErrorBoundary
@@ -210,7 +223,6 @@ function Rules() {
   const shown = sections
     .filter((section) => !isCollapsed(sectionKey(section.group)))
     .flatMap((section) => section.rules);
-  const [toggleError, setToggleError] = useState(false);
   // selecting は、まとめて操作するルールを選んでいるかどうか。selected は、選んだルールの ID (#471)。
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -224,12 +236,6 @@ function Rules() {
   const [moveTo, setMoveTo] = useState<string | null>(null);
   // namingGroup は、移すダイアログで新しいグループの名前を入れているかどうか。作る前に移すと「その他」へ移るので、その間は移させない。
   const [namingGroup, setNamingGroup] = useState(false);
-  // bulkResult は、まとめて行った操作の結果。
-  const [bulkResult, setBulkResult] = useState<{
-    action: 'enabled' | 'disabled' | 'deleted' | 'moved';
-    processed: number;
-    skipped: number;
-  } | null>(null);
   const [setManyEnabled, settingMany] = useMutation<rulesSetManyEnabledMutation>(graphql`
     mutation rulesSetManyEnabledMutation($ids: [ID!]!, $enabled: Boolean!) {
       setRulesEnabled(ids: $ids, enabled: $enabled) {
@@ -254,6 +260,10 @@ function Rules() {
       }
     }
   `);
+  // start は、操作を送る前に、前の操作の結果を消す。残すと、次の操作の結果と並び、どちらの結果か見分けられない。
+  const start = () => {
+    clearActionNotice();
+  };
   const toggle = (id: string) =>
     setSelected((current) => {
       const next = new Set(current);
@@ -268,7 +278,10 @@ function Rules() {
     action: 'enabled' | 'disabled' | 'deleted' | 'moved',
     result: { processed: number; skipped: number },
   ) => {
-    setBulkResult({ action, ...result });
+    notifyActionDone(
+      t(`rules.bulk.${action}`, { count: result.processed }) +
+        (result.skipped > 0 ? t('rules.bulk.skipped', { count: result.skipped }) : ''),
+    );
     setSelecting(false);
     setSelected(new Set());
     setConfirmingDelete(false);
@@ -277,9 +290,10 @@ function Rules() {
   const failed = () => {
     setConfirmingDelete(false);
     setMoving(false);
-    setToggleError(true);
+    notifyActionFailed(t('reservations.toggleError'));
   };
-  const moveMany = () =>
+  const moveMany = () => {
+    start();
     setManyGroup({
       variables: { ids: targets, groupId: moveTo },
       // 一覧の見出しは、ルールごとに読み直さずに、その場で移す。
@@ -298,7 +312,9 @@ function Rules() {
         errors != null && errors.length > 0 ? failed() : finish('moved', response.setRulesGroup),
       onError: failed,
     });
-  const setEnabledMany = (enabled: boolean) =>
+  };
+  const setEnabledMany = (enabled: boolean) => {
+    start();
     setManyEnabled({
       variables: { ids: targets, enabled },
       // 一覧の有効と無効の表示は、ルールごとに読み直さずに、その場で変える。
@@ -313,7 +329,9 @@ function Rules() {
           : finish(enabled ? 'enabled' : 'disabled', response.setRulesEnabled),
       onError: failed,
     });
-  const removeMany = () =>
+  };
+  const removeMany = () => {
+    start();
     deleteMany({
       variables: { ids: targets },
       // 消したルールを、一覧から外す。
@@ -329,38 +347,54 @@ function Rules() {
         errors != null && errors.length > 0 ? failed() : finish('deleted', response.deleteRules),
       onError: failed,
     });
+  };
 
   // renderRule は、一覧のルール 1 件を描く。
   const renderRule = (rule: (typeof visible)[number]) => (
-    <Card key={rule.id} withBorder padding="sm" style={{ opacity: rule.enabled ? 1 : 0.6 }}>
+    <Card
+      key={rule.id}
+      withBorder
+      padding="sm"
+      style={{ opacity: rule.enabled ? 1 : 0.6, cursor: selecting ? 'pointer' : undefined }}
+      // 選んでいる間は、予約の一覧と同じく、カードのどこを押しても選べるようにする。中のリンクとスイッチは出さない。
+      {...(selecting && { component: 'label', htmlFor: `select-${rule.id}` })}
+    >
       <Group justify="space-between" wrap="nowrap">
         {selecting && (
           <Checkbox
+            id={`select-${rule.id}`}
             aria-label={rule.name}
             checked={selected.has(rule.id)}
             onChange={() => toggle(rule.id)}
           />
         )}
         <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-          <Anchor
-            fw={700}
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/rules/$ruleId"
-                params={{ ruleId: rule.id }}
-                state={{ rulesSearch: search }}
-              />
-            )}
-          >
-            {rule.name}
-          </Anchor>
+          {selecting ? (
+            <Text fw={700}>{rule.name}</Text>
+          ) : (
+            <Anchor
+              fw={700}
+              renderRoot={(props) => (
+                <Link
+                  {...props}
+                  to="/rules/$ruleId"
+                  params={{ ruleId: rule.id }}
+                  state={{ rulesSearch: search }}
+                />
+              )}
+            >
+              {rule.name}
+            </Anchor>
+          )}
           <Group gap={4}>
-            {rule.conditions.keywords.map((keyword, index) => (
-              <Badge key={index} variant="light" color="gray" size="sm">
-                {keyword.text}
-              </Badge>
-            ))}
+            {/* ルールの名前と同じキーワードは、すぐ上の名前で分かるので出さない。 */}
+            {rule.conditions.keywords
+              .filter((keyword) => keyword.text !== rule.name)
+              .map((keyword, index) => (
+                <Badge key={index} variant="light" color="gray" size="sm">
+                  {keyword.text}
+                </Badge>
+              ))}
             {rule.conditions.channelTypes.map((type) => (
               <Badge key={type} variant="outline" color="gray" size="sm">
                 {/* GR などの内部の種別ではなく、番組表と同じ表示名で示す。 */}
@@ -368,7 +402,8 @@ function Rules() {
                   type}
               </Badge>
             ))}
-            {!rule.enabled && (
+            {/* 変えられるユーザーには右のスイッチで分かるので、スイッチのないユーザーにだけ出す。 */}
+            {!rule.enabled && (!canEdit || selecting) && (
               <Badge color="gray" size="sm">
                 {t('rules.disabled')}
               </Badge>
@@ -386,39 +421,49 @@ function Rules() {
             </Text>
           )}
           {/* このルールの予約と、このルールで録った録画へ移れるようにする (#468)。 */}
-          <Group gap="sm">
-            <Anchor
-              size="xs"
-              c="dimmed"
-              renderRoot={(props) => (
-                <Link {...props} to="/reservations" search={{ rule: rule.id }} />
-              )}
-            >
+          {selecting ? (
+            <Text size="xs" c="dimmed">
               {t('rules.upcomingReservations', { count: rule.upcomingReservationCount })}
-            </Anchor>
-            <Anchor
-              size="xs"
-              c="dimmed"
-              renderRoot={(props) => (
-                <Link {...props} to="/recordings" search={{ rule: rule.id }} />
-              )}
-            >
-              {t('rules.recordings')}
-            </Anchor>
-          </Group>
+            </Text>
+          ) : (
+            <Group gap="sm">
+              <Anchor
+                size="xs"
+                c="dimmed"
+                renderRoot={(props) => (
+                  <Link {...props} to="/reservations" search={{ rule: rule.id }} />
+                )}
+              >
+                {t('rules.upcomingReservations', { count: rule.upcomingReservationCount })}
+              </Anchor>
+              <Anchor
+                size="xs"
+                c="dimmed"
+                renderRoot={(props) => (
+                  <Link {...props} to="/recordings" search={{ rule: rule.id }} />
+                )}
+              >
+                {t('rules.recordings')}
+              </Anchor>
+            </Group>
+          )}
         </Stack>
-        {canEdit && (
+        {canEdit && !selecting && (
           <Switch
             aria-label={t('rules.enabled')}
             checked={rule.enabled}
-            onChange={(e) =>
+            onChange={(e) => {
+              start();
               commit({
                 variables: { id: rule.id, enabled: e.currentTarget.checked },
-                onCompleted: (_response, errors) =>
-                  setToggleError(errors != null && errors.length > 0),
-                onError: () => setToggleError(true),
-              })
-            }
+                onCompleted: (_response, errors) => {
+                  if (errors != null && errors.length > 0) {
+                    notifyActionFailed(t('reservations.toggleError'));
+                  }
+                },
+                onError: () => notifyActionFailed(t('reservations.toggleError')),
+              });
+            }}
           />
         )}
       </Group>
@@ -456,7 +501,7 @@ function Rules() {
             </Button>
           )}
           {/* グループは、ルールの一覧を分けて並べるためのもの (#1493)。ルールの編集の画面でも作れる。 */}
-          <CreateRuleGroupButton />
+          <RuleListMenu />
         </Group>
       )}
       {data.rules.length > 0 && (
@@ -475,38 +520,27 @@ function Rules() {
           />
           <Select
             aria-label={t('rules.filter.state')}
-            data={[
-              { value: 'all', label: t('rules.filter.stateAll') },
-              ...ruleStateFilters.map((value) => ({
-                value,
-                label: t(`rules.filter.states.${value}`),
-              })),
-            ]}
-            value={search.state ?? 'all'}
-            allowDeselect={false}
-            onChange={(value) =>
-              update({
-                state: value === null || value === 'all' ? undefined : (value as RuleStateFilter),
-              })
-            }
-            w={140}
+            placeholder={t('rules.filter.state')}
+            clearable
+            data={ruleStateFilters.map((value) => ({
+              value,
+              label: t(`rules.filter.states.${value}`),
+            }))}
+            value={search.state ?? null}
+            onChange={(value) => update({ state: (value as RuleStateFilter | null) ?? undefined })}
+            w={170}
           />
           <Select
             aria-label={t('rules.filter.reservations')}
-            data={[
-              { value: 'all', label: t('rules.filter.reservationsAll') },
-              ...ruleReservationFilters.map((value) => ({
-                value,
-                label: t(`rules.filter.reservationStates.${value}`),
-              })),
-            ]}
-            value={search.reservations ?? 'all'}
-            allowDeselect={false}
+            placeholder={t('rules.filter.reservations')}
+            clearable
+            data={ruleReservationFilters.map((value) => ({
+              value,
+              label: t(`rules.filter.reservationStates.${value}`),
+            }))}
+            value={search.reservations ?? null}
             onChange={(value) =>
-              update({
-                reservations:
-                  value === null || value === 'all' ? undefined : (value as RuleReservationFilter),
-              })
+              update({ reservations: (value as RuleReservationFilter | null) ?? undefined })
             }
             w={200}
           />
@@ -619,12 +653,6 @@ function Rules() {
           </Button>
         </Group>
       )}
-      {bulkResult !== null && (
-        <Alert color="teal" role="status" withCloseButton onClose={() => setBulkResult(null)}>
-          {t(`rules.bulk.${bulkResult.action}`, { count: bulkResult.processed })}
-          {bulkResult.skipped > 0 && t('rules.bulk.skipped', { count: bulkResult.skipped })}
-        </Alert>
-      )}
       <Modal
         opened={confirmingDelete}
         onClose={() => setConfirmingDelete(false)}
@@ -637,7 +665,7 @@ function Rules() {
               {t('rules.cancel')}
             </Button>
             <Button color="red" loading={deletingMany} onClick={removeMany}>
-              {t('rules.deleteSelected', { count: targets.length })}
+              {t('rules.delete')}
             </Button>
           </Group>
         </Stack>
@@ -661,15 +689,10 @@ function Rules() {
           </Group>
         </Stack>
       </Modal>
-      {toggleError && (
-        <Alert color="red" role="alert">
-          {t('reservations.toggleError')}
-        </Alert>
-      )}
       {data.rules.length === 0 && (
         <EmptyState
           icon={ListChecks}
-          title={t('rules.empty')} // 視聴者はルールを作れないので、作成を勧めず、作るのは管理者かメンバーであることを伝える (#2546)。
+          title={t('rules.empty')} // 視聴者ロールのユーザーはルールを作れないので、作成を勧めず、作るのは管理者かメンバーであることを伝える (#2546)。
           hint={t(canEdit ? 'rules.emptyHint' : 'rules.emptyHintViewer')}
         />
       )}
@@ -700,7 +723,8 @@ function Rules() {
                 onToggle={() => toggleSection(key)}
                 groups={data.ruleGroups}
                 canEdit={canEdit}
-                onError={() => setToggleError(true)}
+                onStart={start}
+                onError={() => notifyActionFailed(t('reservations.toggleError'))}
               />
             )}
             {!isCollapsed(key) && section.rules.map(renderRule)}

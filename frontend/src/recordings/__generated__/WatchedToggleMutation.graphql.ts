@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ebc23851bfebee02220ee8a45af57502>>
+ * @generated SignedSource<<e8d2e55c58c07b52db2306920e27f659>>
+ * @relayHash 199f6acb94711ce944a557da321e87a8
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 27002b6470e8ebb9e8c47d143bf5f0f0d64208858044835a89167f4692207010
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchedToggleMutation$variables = {
@@ -92,12 +95,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "199f6acb94711ce944a557da321e87a8",
-    "id": null,
+    "id": "27002b6470e8ebb9e8c47d143bf5f0f0d64208858044835a89167f4692207010",
     "metadata": {},
     "name": "WatchedToggleMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchedToggleMutation(\n  $id: ID!\n  $watched: Boolean!\n) {\n  setRecordingWatched(id: $id, watched: $watched) {\n    id\n    watched\n  }\n}\n"
+    "text": null
   }
 };
 })();

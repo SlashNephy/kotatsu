@@ -1,10 +1,15 @@
 package library_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -16,6 +21,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
@@ -50,11 +56,11 @@ func TestRename(t *testing.T) {
 	for _, file := range plans[0].Files {
 		got = append(got, [2]string{file.From, file.To})
 	}
-	// 取り込んだ録画の .ts のような拡張子は残す。
+	// インポートした録画の .ts のような拡張子は残す。
 	assert.Equal(t, [][2]string{{oldName, want1}, {"古い名前 (2).ts", "2026-10-10 1100 こたつテスト1 録画 (2).ts"}}, got)
 
 	require.NoError(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]))
-	// 生成物は、セグメントのファイルの ID で置くので、名前を変えても動かない。
+	// 生成ファイルは、セグメントのファイルの ID で置くので、名前を変えても動かない。
 	after, err := os.ReadDir(f.dataRoot)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
@@ -75,7 +81,7 @@ func TestRename(t *testing.T) {
 	assert.Empty(t, plans)
 }
 
-// TestRenameSkipsExternalFiles は、プールにあった TS を取り込んだファイル (external) は、Kotatsu が名前を付けたものではないので、
+// TestRenameSkipsExternalFiles は、プールにあった TS をインポートしたファイル (external) は、Kotatsu が名前を付けたものではないので、
 // 付け直さないことを確認する (#1734)。
 func TestRenameSkipsExternalFiles(t *testing.T) {
 	t.Parallel()
@@ -91,7 +97,7 @@ func TestRenameSkipsExternalFiles(t *testing.T) {
 }
 
 // TestRenameMovesTranscodedFiles は、最初のセグメントを付け直すとき、その名前から作った名前の変換した MP4 も、
-// 付け直した名前に合わせて移すことを確認する (#1720)。取り込んだ MP4 のような、ほかの名前のファイルは移さない。
+// 付け直した名前に合わせて移すことを確認する (#1720)。インポートした MP4 のような、ほかの名前のファイルは移さない。
 // 移す先がふさがっていれば、変換した MP4 は移さず、セグメントだけを付け直す。
 func TestRenameMovesTranscodedFiles(t *testing.T) {
 	t.Parallel()
@@ -188,16 +194,25 @@ func TestRenameMovesTranscodedFileToTheSameFileWithAnotherName(t *testing.T) {
 func TestRenameSkipsJoining(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	f.segmented(t, time.Hour, false, segment{pool: poolID, path: oldName, exists: true})
-	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "古い名前.m2ts.joining"), []byte("x"), 0o600))
-	plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
-	require.NoError(t, err)
-	require.Len(t, plans, 1)
+	for name, path := range map[string]string{
+		"短い名前": oldName,
+		"上限を超えるので切り詰める名前": "GR/" + strings.Repeat("あ", 81) + "a.m2ts",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.ErrorIs(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]), library.ErrBusy)
-	_, err = os.Stat(filepath.Join(f.dir, oldName))
-	assert.NoError(t, err)
+			f := newFixture(t)
+			require.NoError(t, os.MkdirAll(filepath.Join(f.dir, "GR"), 0o755))
+			f.segmented(t, time.Hour, false, segment{pool: poolID, path: path, exists: true})
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, segjoin.JoiningPath(path)), []byte("x"), 0o600))
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+
+			require.ErrorIs(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]), library.ErrBusy)
+			assert.FileExists(t, filepath.Join(f.dir, path))
+		})
+	}
 }
 
 // TestRenameSkipsWhileJoining は、セグメントをつないでいる間 (録画ごとのロックを持っている間) と、つないだ後、
@@ -272,6 +287,107 @@ func TestRenameAdvancesSequenceOnCollision(t *testing.T) {
 	for _, name := range []string{"2026-10-10 1100 こたつテスト1 録画 (2).m2ts", "2026-10-10 1100 こたつテスト1 録画 (3).m2ts"} {
 		_, err := os.Stat(filepath.Join(f.dir, name))
 		require.NoError(t, err, name)
+	}
+}
+
+// TestPlanRenamesOfManyRecordings は、ファイルをまとめて読む件数より録画が多くても、録画ごとの計画が、自分のファイルだけから、
+// 録画の新しい順、セグメントの始まりの順に並ぶことを確認する。ファイルのない録画は計画に出さない。
+func TestPlanRenamesOfManyRecordings(t *testing.T) {
+	t.Parallel()
+
+	const recordings = 1205
+	f := newFixture(t)
+	batch := &pgx.Batch{}
+	ids := make([]uuid.UUID, 0, recordings)
+	// want は、録画ごとの、付け直すファイルの元のパスと移る先。録画の新しい順に作る。
+	want := map[uuid.UUID][][2]string{}
+	addFile := func(recordingID uuid.UUID, kind, path string, external bool, at time.Time) {
+		batch.Queue(`INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, external, started_at, ended_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, 2, $6, $7, $7, $7)`, id.New(), recordingID, kind, poolID, path, external, at)
+	}
+	for i := range recordings {
+		recordingID := id.New()
+		ids = append(ids, recordingID)
+		at := f.clock.Now().Add(-time.Duration(i+1) * time.Minute)
+		batch.Queue(`INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+			VALUES ($1, $2, '録画', '', $3, $3, 'completed', $3, $3, $3)`, recordingID, serviceID, at)
+		from := func(n int) string { return fmt.Sprintf("old/%d-%d.m2ts", i, n) }
+		to := func(suffix string) string {
+			return at.Format("2006-01-02 1504") + " こたつテスト1 録画" + suffix
+		}
+		switch i % 5 {
+		case 0: // ファイルのない録画。
+		case 1:
+			addFile(recordingID, "segment", from(1), false, at)
+			want[recordingID] = [][2]string{{from(1), to(".m2ts")}}
+		case 2: // 分かれた録画。始まりと逆の順に書く。
+			for n := 3; n >= 1; n-- {
+				addFile(recordingID, "segment", from(n), false, at.Add(time.Duration(n)*time.Second))
+			}
+			want[recordingID] = [][2]string{{from(1), to(".m2ts")}, {from(2), to(" (2).m2ts")}, {from(3), to(" (3).m2ts")}}
+		case 3: // プールにあった TS をインポートしたファイルは、付け直さない。
+			addFile(recordingID, "segment", from(1), true, at)
+			addFile(recordingID, "segment", from(2), false, at.Add(time.Second))
+			want[recordingID] = [][2]string{{from(2), to(".m2ts")}}
+		case 4: // 変換した MP4 のある録画。
+			addFile(recordingID, "segment", from(1), false, at)
+			addFile(recordingID, "other", fmt.Sprintf("old/%d-1.720p.mp4", i), false, at)
+			want[recordingID] = [][2]string{{from(1), to(".m2ts")}, {fmt.Sprintf("old/%d-1.720p.mp4", i), to(".720p.mp4")}}
+		}
+	}
+	require.NoError(t, f.pool.SendBatch(t.Context(), batch).Close())
+	// 最も古い分かれた録画の移る先を、ほかのファイルでふさぐ。連番を 1 つずつ進める。
+	const collided = recordings - 3
+	require.Equal(t, 2, collided%5)
+	base := strings.TrimSuffix(want[ids[collided]][0][1], ".m2ts")
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, base+".m2ts"), []byte("other"), 0o600))
+	for i := range want[ids[collided]] {
+		want[ids[collided]][i][1] = fmt.Sprintf("%s (%d).m2ts", base, i+2)
+	}
+	// 選ぶ録画は古い順に渡す。
+	some := []uuid.UUID{}
+	for i := recordings - 1; i >= 0; i -= 7 {
+		some = append(some, ids[i])
+	}
+	newestFirst := slices.Clone(some)
+	slices.Reverse(newestFirst)
+
+	tests := []struct {
+		name string
+		ids  []uuid.UUID
+		// targets は、計画を求める録画。新しい順に並ぶ。
+		targets []uuid.UUID
+	}{
+		{name: "すべての録画", ids: nil, targets: ids},
+		{name: "選んだ録画だけ", ids: some, targets: newestFirst},
+		{name: "選んだ録画がない", ids: []uuid.UUID{}, targets: []uuid.UUID{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, tt.ids, time.UTC)
+			require.NoError(t, err)
+			type plan struct {
+				recordingID uuid.UUID
+				files       [][2]string
+			}
+			got := make([]plan, 0, len(plans))
+			for _, p := range plans {
+				files := make([][2]string, 0, len(p.Files))
+				for _, file := range p.Files {
+					files = append(files, [2]string{file.From, file.To})
+				}
+				got = append(got, plan{recordingID: p.RecordingID, files: files})
+			}
+			wantPlans := []plan{}
+			for _, recordingID := range tt.targets {
+				if files, ok := want[recordingID]; ok {
+					wantPlans = append(wantPlans, plan{recordingID: recordingID, files: files})
+				}
+			}
+			assert.Equal(t, wantPlans, got)
+		})
 	}
 }
 
@@ -556,4 +672,112 @@ func (f *fixture) segmentPathsUnchecked(t *testing.T, recordingID uuid.UUID) []s
 	require.NoError(t, err)
 
 	return paths
+}
+
+// TestRenameWhenCommitResponseIsLost は、付け直しのコミットの直後に接続が切れても、ファイルと記録のパスが食い違わないことを確認する (#2968)。
+func TestRenameWhenCommitResponseIsLost(t *testing.T) {
+	t.Parallel()
+
+	const before = "古い名前.m2ts"
+	for name, delivered := range map[string]bool{"確定していれば、付け直したことにする": true, "確定していなければ、元の名前に戻す": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.segmented(t, time.Hour, false, segment{pool: poolID, path: before, exists: true})
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+			lossy := databasetest.NewLostCommit(t, f.pool, "name: SetRecordingFilePath ", delivered)
+
+			err = f.library.Rename(t.Context(), lossy.Pool, audit.User(f.userID), plans[0])
+			require.True(t, lossy.Lost())
+			// segmentPaths は、記録のパスにファイルがあることも確認する。
+			paths := f.segmentPaths(t, recordingID)
+			assert.Equal(t, paths, f.poolFiles(t))
+			if delivered {
+				require.NoError(t, err)
+				assert.NotEqual(t, []string{before}, paths)
+
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, []string{before}, paths)
+		})
+	}
+}
+
+// crashHook は、ファイルを移した後、記録を書いたトランザクションを確定する前に、プロセスが落ちたことにする。
+type crashHook struct{}
+
+var _ library.RenamedHook = new(crashHook)
+
+func (crashHook) OnRenamed(context.Context, pgx.Tx, uuid.UUID) error {
+	panic("crashed")
+}
+
+// TestRenameSurvivesCrash は、付け直しを確定する前にプロセスが落ちても、記録のパスにファイルが残り、
+// 見つからない録画として片付けの対象にならず、もう一度付け直せることを確認する。
+func TestRenameSurvivesCrash(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	before := []string{"古い名前/1.m2ts", "古い名前/2.m2ts"}
+	recordingID := f.segmented(t, time.Hour, false,
+		segment{pool: poolID, path: before[0], exists: true}, segment{pool: poolID, path: before[1], exists: true})
+	plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	require.PanicsWithValue(t, "crashed", func() {
+		_ = f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0], crashHook{})
+	})
+
+	// segmentPaths は、記録のパスにファイルがあることも確認する。
+	assert.Equal(t, before, f.segmentPaths(t, recordingID))
+	missing, err := f.library.FindMissing(t.Context(), f.pool)
+	require.NoError(t, err)
+	assert.Empty(t, missing)
+
+	require.NoError(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]))
+	after := f.segmentPaths(t, recordingID)
+	assert.NotEqual(t, before, after)
+	assert.ElementsMatch(t, after, f.poolFiles(t), "the old names are removed")
+	assert.NoDirExists(t, filepath.Join(f.dir, "古い名前"))
+}
+
+// occupyHook は、移した後の元の名前 path に、別のファイルを置いてから失敗する。
+type occupyHook struct {
+	path string
+}
+
+var _ library.RenamedHook = new(occupyHook)
+
+func (h occupyHook) OnRenamed(context.Context, pgx.Tx, uuid.UUID) error {
+	if err := os.WriteFile(h.path, []byte("other"), 0o600); err != nil {
+		return err
+	}
+
+	return errors.New("failed after the files were moved")
+}
+
+// TestRenameRecordsUnrestoredPath は、元の名前を別のファイルにふさがれて戻せなければ、記録を、録画のファイルがある移した先に
+// 合わせることを確認する (#917)。ハードリンクを作れず、すぐに名前を変えるものとして、ディレクトリを録画のファイルの代わりに置く。
+func TestRenameRecordsUnrestoredPath(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.segmented(t, time.Hour, false, segment{pool: poolID, path: oldName, exists: false})
+	occupied := filepath.Join(f.dir, oldName)
+	require.NoError(t, os.Mkdir(occupied, 0o755))
+	plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	require.Error(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0], occupyHook{path: occupied}))
+
+	paths := f.segmentPathsUnchecked(t, recordingID)
+	require.Len(t, paths, 1)
+	assert.NotEqual(t, oldName, paths[0])
+	assert.DirExists(t, filepath.Join(f.dir, paths[0]))
 }

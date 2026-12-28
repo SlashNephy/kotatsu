@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<7cf63da13bac9815931f42093bf08afe>>
+ * @generated SignedSource<<f6739fa79025792c2ada00d7b5d3c5e8>>
+ * @relayHash 58e480f086c8de37beb06a7ec7a83af0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 059b3252a901a3672dfbd2b5e0bf05a719b3c5a75a31393e91f549af48c57051
 
 import { ConcreteRequest } from 'relay-runtime';
 export type notificationsUnsubscribeMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "58e480f086c8de37beb06a7ec7a83af0",
-    "id": null,
+    "id": "059b3252a901a3672dfbd2b5e0bf05a719b3c5a75a31393e91f549af48c57051",
     "metadata": {},
     "name": "notificationsUnsubscribeMutation",
     "operationKind": "mutation",
-    "text": "mutation notificationsUnsubscribeMutation(\n  $endpoint: String!\n) {\n  unsubscribeWebPush(endpoint: $endpoint)\n}\n"
+    "text": null
   }
 };
 })();

@@ -51,5 +51,6 @@ Kotatsuが自分で発行するトークンには、公開鍵の署名を使い�
 | パスワード | Argon2id（メモリ19 MiB、2回、並列1） | Kotatsu | あり |
 | セッション、APIトークン、OAuthのトークン、予約のカレンダーの購読用のURL | 256ビットの乱数を作り、DBにはSHA-256のハッシュを保存します | Kotatsu | あり |
 | PKCE（Kotatsuが認可サーバーのときと、OIDCやGoogle、Annict、AniList、Simklへつなぐとき） | S256 | 規格 | あり |
+| 画面のGraphQLのクエリのID（[9.1](spec.v1.md#91-graphql-の範囲)） | クエリの本文のSHA-256 | Relay Compiler | あり |
 | 字幕の自動生成のモデルのダウンロード | 一覧に固定したSHA-256と照合します | Kotatsu | あり |
 | 漏洩済みのパスワードの照会（Have I Been Pwned） | パスワードのSHA-1の先頭5文字を送ります | Have I Been PwnedのAPI | 対象外（秘密を守るための使い方ではない） |

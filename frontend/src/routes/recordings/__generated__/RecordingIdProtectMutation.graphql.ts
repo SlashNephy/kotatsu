@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<9ae1b996e19b5962f800fc1871e38d44>>
+ * @generated SignedSource<<b2af0559f88cfc493a4063ad82291e62>>
+ * @relayHash e7d6c27718bea97b2b756387c3fbc8a4
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID bf23536669b9e5d30344cdc0071b13771d96eebecb6c2b42a0d6b47c707c0447
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingIdProtectMutation$variables = {
@@ -92,12 +95,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "e7d6c27718bea97b2b756387c3fbc8a4",
-    "id": null,
+    "id": "bf23536669b9e5d30344cdc0071b13771d96eebecb6c2b42a0d6b47c707c0447",
     "metadata": {},
     "name": "RecordingIdProtectMutation",
     "operationKind": "mutation",
-    "text": "mutation RecordingIdProtectMutation(\n  $id: ID!\n  $protected: Boolean!\n) {\n  setRecordingProtected(id: $id, protected: $protected) {\n    id\n    protected\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,6 @@
 /**
- * @generated SignedSource<<205d9e7273d37eebff5d43ead9b982d0>>
+ * @generated SignedSource<<a8f3a0b4756fdae19e0b408b058b9407>>
+ * @relayHash 0c066e02533e1afeb6c1c7709cb48f63
  * @lightSyntaxTransform
  */
 
@@ -7,7 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
+// @relayRequestID 234c26e135650a4adf9db2791aaa935de5cf936218b3a6e3357bf689f81bc855
+
 import { ConcreteRequest } from 'relay-runtime';
+export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
 export type ProgramDetailCancelMutation$variables = {
   id: string;
 };
@@ -17,6 +21,7 @@ export type ProgramDetailCancelMutation$data = {
     readonly reservation: {
       readonly enabled: boolean;
       readonly id: string;
+      readonly kind: ReservationKind;
     } | null | undefined;
   };
 };
@@ -69,6 +74,13 @@ v2 = [
             "alias": null,
             "args": null,
             "kind": "ScalarField",
+            "name": "kind",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
             "name": "enabled",
             "storageKey": null
           }
@@ -97,16 +109,15 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "6265b95ca8aa4bcc4be92cdc2750a853",
-    "id": null,
+    "id": "234c26e135650a4adf9db2791aaa935de5cf936218b3a6e3357bf689f81bc855",
     "metadata": {},
     "name": "ProgramDetailCancelMutation",
     "operationKind": "mutation",
-    "text": "mutation ProgramDetailCancelMutation(\n  $id: ID!\n) {\n  deleteReservation(id: $id) {\n    id\n    reservation {\n      id\n      enabled\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "ce5feba6e91349663e3fedb7df7d055d";
+(node as any).hash = "2151d33f60c63593b4aa5af5927dd059";
 
 export default node;

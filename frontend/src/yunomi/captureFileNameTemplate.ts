@@ -4,7 +4,7 @@ import { browserStorage } from './volume';
 import { preferenceChanged } from '../settings/syncedPreferences';
 
 // キャプチャのファイル名のテンプレート (#500、設計書 7.5)。端末をまたいで同期する (#1862)。
-// 空なら、既定の形 (日時 - サービス名 - 番組名) にする。
+// 空なら、既定の形 (日時 - 放送局名 - 番組名) にする。
 
 const storageKey = 'kotatsu.capture.fileNameTemplate';
 // changeEvent は、同じタブの中で変えたことを通知するイベント。storage イベントは、ほかのタブにしか届かない。

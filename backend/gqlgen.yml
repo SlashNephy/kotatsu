@@ -166,6 +166,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStateCompletedWithErrors
       PARTIAL:
         value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStatePartial
+      STOPPED:
+        value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStateStopped
       FAILED:
         value: github.com/SlashNephy/kotatsu/internal/domain.RecordingStateFailed
   RecordingFailureReason:
@@ -276,6 +278,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingStarted
       RECORDING_COMPLETED:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingCompleted
+      RECORDING_STOPPED:
+        value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingStopped
       RECORDING_FAILED:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingFailed
       RESERVATION_CONFLICT:
@@ -327,6 +331,9 @@ models:
       # アイコンは、要るときにだけ引く (#778)。
       avatarUrl:
         resolver: true
+      # キャプチャの使用量は、管理者にだけ見せ、要るときにだけ数える (#2826)。
+      captureUsage:
+        resolver: true
   SystemSettings:
     fields:
       # 管理者の連絡先を含みうるので、リゾルバで管理者かを確認する (#1869)。
@@ -372,6 +379,12 @@ models:
     model: github.com/SlashNephy/kotatsu/internal/web/graph/model.TimeshiftProgram
     fields:
       service:
+        resolver: true
+  # 今も同じファイルかは、要るときにだけ、ファイルの情報を読んで決める (#2931)。
+  CaptureLibraryFile:
+    model: github.com/SlashNephy/kotatsu/internal/web/graph/model.CaptureLibraryFile
+    fields:
+      current:
         resolver: true
   TimeshiftBuffer:
     model: github.com/SlashNephy/kotatsu/internal/web/graph/model.TimeshiftBuffer

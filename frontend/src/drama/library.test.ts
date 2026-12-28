@@ -51,7 +51,7 @@ describe('dramaPeriodOf と matchesDramaFilters', () => {
       weekday: 2,
     },
     {
-      name: 'シーズンの最後の話が放送され、これからの放送がなければ「終了」',
+      name: 'シーズンの最後のエピソードが放送され、これからの放送がなければ「終了」',
       work: {
         status: 'WATCHING',
         nextBroadcast: null,

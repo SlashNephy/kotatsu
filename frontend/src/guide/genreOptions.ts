@@ -58,7 +58,7 @@ export function programGenreLabels(
 
 // genreOptions は、ジャンルのドロップダウンの選択肢を、大分類ごとのグループにして返す。
 // グループの先頭は大分類のすべてで、続けて中分類を並べる。
-// selected は、選んでいるジャンル。名前のない中分類 (取り込んだルールにあるものなど) も、消すまで選択肢に残す。
+// selected は、選んでいるジャンル。名前のない中分類 (インポートしたルールにあるものなど) も、消すまで選択肢に残す。
 export function genreOptions(
   t: TFunction,
   selected: readonly Genre[],

@@ -10,12 +10,22 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { createFileRoute } from '@tanstack/react-router';
+import { ChartColumn, Info, Activity } from 'lucide-react';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
-import { ErrorBoundary, formatBytes, PageLoader, useDocumentTitle, zonedFormat } from '../futon';
+import {
+  ErrorBoundary,
+  formatBytes,
+  PageBreadcrumbs,
+  PageLoader,
+  useDocumentTitle,
+  zonedFormat,
+  CardTitle,
+  EmptyState,
+} from '../futon';
 import { useDataChanges } from '../changes/DataChanges';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../settings/errors';
@@ -25,6 +35,7 @@ import type {
   networkActivityQuery$data,
 } from './__generated__/networkActivityQuery.graphql';
 import type { networkActivityMutation } from './__generated__/networkActivityMutation.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/network-activity')({
   staticData: { settingsNav: true },
@@ -79,11 +90,19 @@ function NetworkActivityPage() {
 
   return (
     <Stack gap="md">
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
+      <PageBreadcrumbs
+        hiddenFrom="md"
+        items={[
+          { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
+          { label: t('networkActivity.title') },
+        ]}
+      />
       <Title order={2}>{t('networkActivity.title')}</Title>
       <Text c="dimmed" size="sm">
         {t('networkActivity.description')}
       </Text>
-      <ErrorBoundary fallback={() => <Alert color="red">{t('viewer.error')}</Alert>}>
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <NetworkActivityContent />
         </Suspense>
@@ -175,9 +194,9 @@ function NetworkActivityContent() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
+          <CardTitle icon={ChartColumn}>
             {t('networkActivity.totalsTitle', { days: activity.retentionDays })}
-          </Title>
+          </CardTitle>
           <SimpleGrid cols={3}>
             <Total label={t('networkActivity.totalCount')} value={String(activity.totalCount)} />
             <Total
@@ -194,9 +213,7 @@ function NetworkActivityContent() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('networkActivity.notesTitle')}
-          </Title>
+          <CardTitle icon={Info}>{t('networkActivity.notesTitle')}</CardTitle>
           <List size="sm" spacing={4}>
             <List.Item>{t('networkActivity.noteLocal')}</List.Item>
             {activity.enabledAt != null && (
@@ -214,9 +231,11 @@ function NetworkActivityContent() {
       </Card>
 
       {activity.enabled && activity.entries.length === 0 && (
-        <Text c="dimmed" size="sm">
-          {t('networkActivity.empty')}
-        </Text>
+        <EmptyState
+          icon={Activity}
+          title={t('networkActivity.empty')}
+          hint={t('networkActivity.emptyHint')}
+        />
       )}
 
       {groupByDay(activity.entries).map(([day, entries]) => (
@@ -242,7 +261,7 @@ function Total({ label, value }: { label: string; value: string }) {
       <Text size="xs" c="dimmed">
         {label}
       </Text>
-      <Text fw={600}>{value}</Text>
+      <Text fw={700}>{value}</Text>
     </Stack>
   );
 }
@@ -274,7 +293,7 @@ function EntryRow({ entry }: { entry: Entry }) {
       <Stack gap={4}>
         <Group gap="xs" wrap="wrap">
           <Text size="xs" c="dimmed">
-            {hourFormat.format(hour)}〜{hourFormat.format(until)}
+            {t('range', { from: hourFormat.format(hour), to: hourFormat.format(until) })}
           </Text>
           <Badge size="xs" variant="light" tt="none">
             {t(`networkActivity.categories.${purposeCategories[purpose]}`)}
@@ -288,7 +307,7 @@ function EntryRow({ entry }: { entry: Entry }) {
             </Badge>
           )}
         </Group>
-        <Text fw={600} size="sm">
+        <Text fw={700} size="sm">
           {t(`networkActivity.purposes.${purpose}.title`)}
         </Text>
         <Text size="sm">{t(`networkActivity.purposes.${purpose}.body`)}</Text>

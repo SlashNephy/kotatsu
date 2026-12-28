@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<14ddb960becd3903f3908e51a76f391d>>
+ * @generated SignedSource<<79015f2d1bb06307d4a223ff0edf3109>>
+ * @relayHash fecd00b7aed88afc94d90a47f4da42f3
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 6bdfa947e699a0b847678741ddc75aeaea4fb19a7979f880371bfb8e023456d1
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordDestination = "SIMKL" | "%future added value";
@@ -105,12 +108,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "fecd00b7aed88afc94d90a47f4da42f3",
-    "id": null,
+    "id": "6bdfa947e699a0b847678741ddc75aeaea4fb19a7979f880371bfb8e023456d1",
     "metadata": {},
     "name": "integrationsDramaRecordAppMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsDramaRecordAppMutation(\n  $destination: DramaRecordDestination!\n  $input: DramaRecordAppInput!\n) {\n  updateDramaRecordApp(destination: $destination, input: $input) {\n    destination\n    clientId\n    configured\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -179,6 +179,13 @@ func TestSystemSettings(t *testing.T) {
 	require.NotNil(t, stamped.SystemSettings.UpdatedAt)
 	assert.True(t, stamped.SystemSettings.UpdatedAt.Equal(f.clock.Now()))
 
+	// 録画設定の既定値に、全体の見分け方を入れたら、黙って無視せずに、エラーにする (#1505)。
+	assert.Equal(t, []string{codeBadUserInput}, admin.query(t, updateSettings, map[string]any{varInput: map[string]any{
+		fieldDefaults: map[string]any{"priority": 9, "cmDetector": "LOGO"},
+	}}, nil))
+	require.Empty(t, f.query(t, settingsQuery, nil, &got))
+	assert.Equal(t, want.RecordingDefaults, got.SystemSettings.RecordingDefaults, "rejected changes are not saved")
+
 	// 録画の既定値や保持期間は、第三者に影響しないので、再認証を求めない。
 	// MCP のクライアントとの連携は、外部のサービスに読ませるかどうかを決めるので、直前の再認証を求め、変えない (設計書 9.5)。
 	// データ放送の通信の中継も、受信機の情報を外部のサーバーへ送らせるかどうかを決めるので、同じく求める (#501)。
@@ -204,10 +211,10 @@ func TestMovedSystemSettings(t *testing.T) {
 
 	const (
 		movedQuery = `{ systemSettings { auditRetentionDays auditClientInfoRetentionDays hibpEnabled thumbnailPreviewsEnabled
-			sleepControlEnabled captionThreads } }`
+			sleepControlEnabled captionThreads captureMinFreeBytes } }`
 		subjectQuery = `{ systemSettings { webPushSubject } }`
 		updateMoved  = `mutation($input: SystemSettingsInput!) { updateSystemSettings(input: $input) { auditRetentionDays
-			auditClientInfoRetentionDays hibpEnabled webPushSubject thumbnailPreviewsEnabled sleepControlEnabled captionThreads } }`
+			auditClientInfoRetentionDays hibpEnabled webPushSubject thumbnailPreviewsEnabled sleepControlEnabled captionThreads captureMinFreeBytes } }`
 		subject = "mailto:admin@kotatsu.example"
 		// fieldCaptionThreads は、字幕の自動生成のスレッドの数の項目。
 		fieldCaptionThreads = "captionThreads"
@@ -220,6 +227,7 @@ func TestMovedSystemSettings(t *testing.T) {
 		ThumbnailPreviewsEnabled     bool    `json:"thumbnailPreviewsEnabled"`
 		SleepControlEnabled          bool    `json:"sleepControlEnabled"`
 		CaptionThreads               int     `json:"captionThreads"`
+		CaptureMinFreeBytes          int64   `json:"captureMinFreeBytes"`
 	}
 
 	f := newFixture(t, nil)
@@ -231,7 +239,7 @@ func TestMovedSystemSettings(t *testing.T) {
 	require.Empty(t, viewerFixture.query(t, movedQuery, nil, &got))
 	assert.Equal(t, moved{
 		AuditRetentionDays: 365, AuditClientInfoRetentionDays: 90, HIBPEnabled: false, WebPushSubject: nil,
-		ThumbnailPreviewsEnabled: true, SleepControlEnabled: true, CaptionThreads: 0,
+		ThumbnailPreviewsEnabled: true, SleepControlEnabled: true, CaptionThreads: 0, CaptureMinFreeBytes: 1_000_000_000,
 	}, got.SystemSettings, "the defaults of the config file")
 
 	var updated struct {
@@ -239,11 +247,11 @@ func TestMovedSystemSettings(t *testing.T) {
 	}
 	require.Empty(t, admin.query(t, updateMoved, map[string]any{varInput: map[string]any{
 		"auditRetentionDays": 30, "auditClientInfoRetentionDays": 7, "hibpEnabled": true, "webPushSubject": subject,
-		"thumbnailPreviewsEnabled": false, "sleepControlEnabled": false, fieldCaptionThreads: 4,
+		"thumbnailPreviewsEnabled": false, "sleepControlEnabled": false, fieldCaptionThreads: 4, "captureMinFreeBytes": 5_000_000_000,
 	}}, &updated))
 	assert.Equal(t, moved{
 		AuditRetentionDays: 30, AuditClientInfoRetentionDays: 7, HIBPEnabled: true, WebPushSubject: new(subject),
-		ThumbnailPreviewsEnabled: false, SleepControlEnabled: false, CaptionThreads: 4,
+		ThumbnailPreviewsEnabled: false, SleepControlEnabled: false, CaptionThreads: 4, CaptureMinFreeBytes: 5_000_000_000,
 	}, updated.UpdateSystemSettings)
 
 	// 送り手の連絡先は、管理者の連絡先を含みうるので、管理者のほかには読ませない。
@@ -260,7 +268,7 @@ func TestMovedSystemSettings(t *testing.T) {
 
 	// 正しくない値は、BAD_USER_INPUT を返す。
 	for _, input := range []map[string]any{
-		{"auditRetentionDays": 0}, {"auditClientInfoRetentionDays": 3651}, {"webPushSubject": "admin@kotatsu.example"}, {fieldCaptionThreads: -1},
+		{"auditRetentionDays": 0}, {"auditClientInfoRetentionDays": 3651}, {"webPushSubject": "admin@kotatsu.example"}, {fieldCaptionThreads: -1}, {"captureMinFreeBytes": -1},
 	} {
 		assert.Equal(t, []string{codeBadUserInput}, admin.query(t, updateMoved, map[string]any{varInput: input}, nil), "%v", input)
 	}

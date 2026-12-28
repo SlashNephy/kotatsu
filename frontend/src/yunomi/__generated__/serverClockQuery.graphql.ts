@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<d4d90ace2f9409ab99fc3f8d928d764a>>
+ * @generated SignedSource<<136b98896f0693d8c4383de7a9bf58b9>>
+ * @relayHash 7c46b8b03eb849e90b463e8034b9157f
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 01cb3525829ba72ead9a48c541f71146b47a6b78e6d38fc405d377c497168a4f
 
 import { ConcreteRequest } from 'relay-runtime';
 export type serverClockQuery$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "7c46b8b03eb849e90b463e8034b9157f",
-    "id": null,
+    "id": "01cb3525829ba72ead9a48c541f71146b47a6b78e6d38fc405d377c497168a4f",
     "metadata": {},
     "name": "serverClockQuery",
     "operationKind": "query",
-    "text": "query serverClockQuery {\n  serverTime\n}\n"
+    "text": null
   }
 };
 })();

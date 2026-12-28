@@ -8,13 +8,22 @@
 package sharedfile
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
+
+// maxDeletingWait は、Windows で、消えかけのファイルを開き直すまでに待つ時間の上限。1 ミリ秒から倍にしながら待つので、合計はこの約 2 倍になる。
+const maxDeletingWait = 64 * time.Millisecond
 
 // Open は、path のファイルを、読むために開く。
 func Open(path string) (*os.File, error) {
-	return os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
+	return retryWhileDeleting(func() (*os.File, error) {
+		return os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
+	})
 }
 
 // ReadFile は、path のファイルを読む。
@@ -25,7 +34,9 @@ func ReadFile(path string) ([]byte, error) {
 	}
 	defer root.Close()
 
-	return root.ReadFile(filepath.Base(path))
+	return retryWhileDeleting(func() ([]byte, error) {
+		return root.ReadFile(filepath.Base(path))
+	})
 }
 
 // Rename は、oldpath を newpath に移す。newpath があれば置き換える。
@@ -43,4 +54,20 @@ func Rename(oldpath, newpath string) error {
 	defer root.Close()
 
 	return root.Rename(filepath.Base(oldpath), filepath.Base(newpath))
+}
+
+// retryWhileDeleting は、read がアクセスを拒否されたら、少し待ってやり直す。Windows でだけやり直す。
+// Windows では、ほかの処理が消したファイルを、開いている読み手がすべて閉じるまでに開くと、ファイルがないというエラーではなく、
+// アクセスを拒否されたエラーになる。権限がないときとは区別できないので、待っても開けなければ、そのエラーを返す。
+func retryWhileDeleting[T any](read func() (T, error)) (T, error) {
+	value, err := read()
+	if runtime.GOOS != "windows" {
+		return value, err
+	}
+	for wait := time.Millisecond; wait <= maxDeletingWait && errors.Is(err, fs.ErrPermission); wait *= 2 {
+		time.Sleep(wait)
+		value, err = read()
+	}
+
+	return value, err
 }

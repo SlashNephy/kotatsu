@@ -1,7 +1,6 @@
 package rule_test
 
 import (
-	"log/slog"
 	"testing"
 	"time"
 
@@ -27,10 +26,9 @@ func testNow() time.Time {
 func migratedPool(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 
-	pool, err := database.Open(tb.Context(), databasetest.New(tb))
+	pool, err := database.Open(tb.Context(), databasetest.NewMigrated(tb))
 	require.NoError(tb, err)
 	tb.Cleanup(pool.Close)
-	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), pool))
 
 	return pool
 }

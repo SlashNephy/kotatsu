@@ -2,6 +2,7 @@ import { type RefObject, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { PlayerCommands } from './commands';
+import { usePlayerInputsSuspended } from './playerTile';
 import { useDataBroadcastKeys } from './dataBroadcastKeys';
 import { useDataBroadcastPreload } from './dataBroadcastPreload';
 import type { PlayerMedia } from './playerMedia';
@@ -76,8 +77,10 @@ export function useDataBroadcastFeature({
     dataBroadcast.press(key);
   };
   // データ放送を出している間は、⌥+矢印、Enter、Backspace、数字、⌥+b/r/g/y でリモコンを押せる (#441)。
+  // 並べた画面では、アクティブな枚だけが受ける (#2925)。
+  const inputsSuspended = usePlayerInputsSuspended();
   useDataBroadcastKeys(
-    enabled && dataBroadcast.state === 'shown' && !dataBroadcast.receiving,
+    enabled && dataBroadcast.state === 'shown' && !dataBroadcast.receiving && !inputsSuspended,
     dataBroadcast.keyGroups,
     press,
     pipWindow,

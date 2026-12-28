@@ -65,6 +65,7 @@ func includedTables() []string {
 		"recording_cm_materials",
 		"recording_auto_captions",
 		"recording_arib_captions",
+		"unknown_drcs",
 		"caption_models",
 		"tags",
 		"recording_tags",
@@ -83,6 +84,7 @@ func includedTables() []string {
 		"timeshift_viewers",
 		"timeshift_assignments",
 		"timeshift_chunks",
+		"timeshift_pruned_chunks",
 		"timeshift_programs",
 		"timeshift_promotions",
 		"syobocal_titles",
@@ -100,6 +102,8 @@ func includedTables() []string {
 		"program_anime_episodes",
 		"recording_anime_matches",
 		"recording_anime_episodes",
+		"library_anime_matches",
+		"library_anime_episodes",
 		"anime_record_apps",
 		"anime_import_tokens",
 		"annict_works",
@@ -164,8 +168,10 @@ func excludedTables() map[string]string {
 		"job_progress": "holds IDs of River jobs, which are not backed up",
 		// つないだ時点で流していた配信が、元のセグメントの続きを探すのにだけ使う (#2398)。戻した後に、その配信は残っていない。
 		"recording_join_shifts": "only the streams open when the segments were joined use it",
-		"goose_db_version":      "the schema version is applied by kotatsu migrate",
-		"goose_lock":            "the lock of kotatsu migrate",
+		// ほかのバージョンの画面が、ローリング更新の間に使うだけである (#2830)。
+		"persisted_queries": "tenban registers its queries again on every start",
+		"goose_db_version":  "the schema version is applied by kotatsu migrate",
+		"goose_lock":        "the lock of kotatsu migrate",
 	}
 }
 

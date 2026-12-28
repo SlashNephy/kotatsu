@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<38c99870586c356cd55e453809aeed9a>>
+ * @generated SignedSource<<be54ac0feb03b319c6ecfad28b6a88d2>>
+ * @relayHash 30373b5b439ade48d0ca080c1cf1d1d0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 34f994db68f524a39e5cf5af029533421e3404d6a99869604d18a5f1b7d09755
 
 import { ConcreteRequest } from 'relay-runtime';
 export type transcodePresetsQuery$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "30373b5b439ade48d0ca080c1cf1d1d0",
-    "id": null,
+    "id": "34f994db68f524a39e5cf5af029533421e3404d6a99869604d18a5f1b7d09755",
     "metadata": {},
     "name": "transcodePresetsQuery",
     "operationKind": "query",
-    "text": "query transcodePresetsQuery {\n  transcodePresets\n}\n"
+    "text": null
   }
 };
 })();

@@ -304,6 +304,9 @@ type Capture struct {
 	UserID                uuid.UUID
 	RecordingID           *uuid.UUID
 	PositionMs            *int64
+	LibraryName           *string
+	LibraryPath           *string
+	LibraryFileID         *string
 	ServiceName           string
 	ProgramName           *string
 	ServiceNameNormalized string
@@ -532,6 +535,27 @@ type Lease struct {
 	ExpiresAt  time.Time
 }
 
+type LibraryAnimeEpisode struct {
+	ServiceID   int64
+	StartAt     time.Time
+	Position    int16
+	Source      string
+	SyobocalTid *int32
+	SyobocalPid *int32
+	CountStart  *float64
+	CountEnd    *float64
+	Subtitle    *string
+	IsFirst     bool
+	IsLast      bool
+	IsRerun     bool
+}
+
+type LibraryAnimeMatch struct {
+	ServiceID int64
+	StartAt   time.Time
+	MatchedAt time.Time
+}
+
 type LibraryWatchProgress struct {
 	UserID     uuid.UUID
 	FileID     string
@@ -652,6 +676,12 @@ type OidcLogin struct {
 	ExpiresAt    time.Time
 }
 
+type PersistedQuery struct {
+	ID           string
+	Body         string
+	RegisteredAt time.Time
+}
+
 type PinnedService struct {
 	UserID    uuid.UUID
 	ServiceID int64
@@ -704,6 +734,7 @@ type Program struct {
 	Series                *string
 	EpisodeNumber         *int32
 	SearchGrams           []string
+	VanishedAt            *time.Time
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }
@@ -778,6 +809,7 @@ type Recording struct {
 	ServiceID             int64
 	EventID               *int64
 	Name                  string
+	ReservedName          *string
 	Description           string
 	Extended              []byte
 	NameNormalized        *string
@@ -804,6 +836,7 @@ type Recording struct {
 	ProgramLost           bool
 	BroadcastStartedAt    *time.Time
 	BroadcastEndedAt      *time.Time
+	OvertimeUntil         *time.Time
 	WaitedForBroadcast    bool
 	NotBroadcast          bool
 	AiredEventID          *int64
@@ -985,6 +1018,7 @@ type Reservation struct {
 	StartAt              time.Time
 	EndAt                time.Time
 	Name                 string
+	ReservedName         *string
 	Description          string
 	Extended             []byte
 	Genres               []byte
@@ -1183,6 +1217,7 @@ type SystemSetting struct {
 	CaptionThreads                         int32
 	JikkyoChannels                         []byte
 	PostProcessingWindows                  []byte
+	CaptureMinFreeBytes                    int64
 	UpdatedAt                              time.Time
 }
 
@@ -1247,6 +1282,13 @@ type TimeshiftPromotion struct {
 	ToAt        time.Time
 	CreatedBy   *uuid.UUID
 	CreatedAt   time.Time
+}
+
+type TimeshiftPrunedChunk struct {
+	ID        uuid.UUID
+	ServiceID int64
+	StartedAt time.Time
+	EndedAt   time.Time
 }
 
 type TimeshiftViewer struct {
@@ -1321,6 +1363,18 @@ type TunerServerStatus struct {
 	BroadcastClockCheckedAt *time.Time
 	ServerKind              *string
 	ServerVersion           *string
+}
+
+type UnknownDrc struct {
+	Md5              string
+	Width            int16
+	Height           int16
+	Depth            int16
+	Pattern          []byte
+	Occurrences      int64
+	FirstSeenAt      time.Time
+	LastSeenAt       time.Time
+	FirstRecordingID *uuid.UUID
 }
 
 type User struct {

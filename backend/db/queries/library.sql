@@ -19,11 +19,19 @@ INSERT INTO recording_tags (recording_id, tag_id) VALUES (@recording_id, @tag_id
 
 -- name: ListRecordingTags :many
 -- 録画 recording_ids のタグを、録画ごとに名前の順で、タグが付いている録画の数と一緒に返す。
-SELECT rt.recording_id, t.id, t.name, (SELECT count(*) FROM recording_tags c WHERE c.tag_id = t.id)::bigint AS recordings
-FROM recording_tags rt
-JOIN tags t ON t.id = rt.tag_id
-WHERE rt.recording_id = ANY(@recording_ids::uuid[])
-ORDER BY rt.recording_id, t.name;
+-- 件数は、タグごとに 1 回だけ数える。MATERIALIZED を外すと、録画とタグの組ごとに数え直し、多くの録画に付いたタグで遅くなる。
+WITH target AS MATERIALIZED (
+  SELECT rt.recording_id, rt.tag_id FROM recording_tags rt WHERE rt.recording_id = ANY(@recording_ids::uuid[])
+), counts AS MATERIALIZED (
+  SELECT c.tag_id, count(*) AS recordings FROM recording_tags c
+  WHERE c.tag_id IN (SELECT tag_id FROM target)
+  GROUP BY c.tag_id
+)
+SELECT target.recording_id, t.id, t.name, counts.recordings::bigint AS recordings
+FROM target
+JOIN tags t ON t.id = target.tag_id
+JOIN counts ON counts.tag_id = t.id
+ORDER BY target.recording_id, t.name;
 
 -- name: ListTags :many
 -- タグを、付いている録画の数と一緒に、名前の順で返す。
@@ -145,6 +153,8 @@ SELECT recording_id FROM recording_watched WHERE user_id = @user_id AND recordin
 -- ジャンルは、大分類 (lv1) のどれかに当たる録画を返す (#468)。
 -- caption_grams を渡すと、自動生成の字幕か ARIB 字幕のどちらかがあり、その字幕の gram がそれをすべて含む録画に絞る (#2214、#2217)。
 -- 自動生成の字幕の gram が今の字幕のものでない録画は、候補に残す。
+-- 当たった字幕を先に集めるのは、gram のインデックスを使うためである。録画ごとに EXISTS で確認すると、すべての字幕の gram を展開して比較する。
+-- caption_grams が空なら (必ず含む文字が決まらないとき)、gram では絞れないので、字幕があることだけを確認する。
 -- before_at と before_id より前 (古い) の録画だけを返し、ページを送る。2 つは、両方を渡すか、両方を NULL にする。
 -- 並び順をパラメーターで切り替えると、インデックスの順に読めなくなるので、古い順は SearchRecordingsOldest に分ける。
 SELECT r.* FROM recordings r
@@ -156,12 +166,18 @@ WHERE (cardinality(@states::text[]) = 0 OR r.state = ANY(@states::text[]))
   AND (sqlc.narg(keyword)::text IS NULL
     OR COALESCE(r.name_normalized, r.name) ILIKE '%' || sqlc.narg(keyword)::text || '%'
     OR COALESCE(r.description_normalized, r.description) ILIKE '%' || sqlc.narg(keyword)::text || '%')
-  AND (sqlc.narg(caption_grams)::text[] IS NULL OR EXISTS (
-    SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id
-      AND (c.search_grams @> sqlc.narg(caption_grams)::text[] OR c.search_grams_generated_at IS DISTINCT FROM c.generated_at)
-  ) OR EXISTS (
-    SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id AND a.search_grams @> sqlc.narg(caption_grams)::text[]
-  ))
+  AND (sqlc.narg(caption_grams)::text[] IS NULL
+    OR (cardinality(sqlc.narg(caption_grams)::text[]) = 0 AND (
+      EXISTS (SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id)
+      OR EXISTS (SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id)
+    ))
+    OR (cardinality(sqlc.narg(caption_grams)::text[]) > 0 AND r.id IN (
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams @> sqlc.narg(caption_grams)::text[]
+      UNION ALL
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams_generated_at IS DISTINCT FROM c.generated_at
+      UNION ALL
+      SELECT a.recording_id FROM recording_arib_captions a WHERE a.search_grams @> sqlc.narg(caption_grams)::text[]
+    )))
   AND (sqlc.narg(rule_id)::uuid IS NULL OR r.rule_id = sqlc.narg(rule_id)::uuid)
   AND (cardinality(@genres::int[]) = 0 OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::int = ANY(@genres::int[])
@@ -184,12 +200,18 @@ WHERE (cardinality(@states::text[]) = 0 OR r.state = ANY(@states::text[]))
   AND (sqlc.narg(keyword)::text IS NULL
     OR COALESCE(r.name_normalized, r.name) ILIKE '%' || sqlc.narg(keyword)::text || '%'
     OR COALESCE(r.description_normalized, r.description) ILIKE '%' || sqlc.narg(keyword)::text || '%')
-  AND (sqlc.narg(caption_grams)::text[] IS NULL OR EXISTS (
-    SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id
-      AND (c.search_grams @> sqlc.narg(caption_grams)::text[] OR c.search_grams_generated_at IS DISTINCT FROM c.generated_at)
-  ) OR EXISTS (
-    SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id AND a.search_grams @> sqlc.narg(caption_grams)::text[]
-  ))
+  AND (sqlc.narg(caption_grams)::text[] IS NULL
+    OR (cardinality(sqlc.narg(caption_grams)::text[]) = 0 AND (
+      EXISTS (SELECT 1 FROM recording_auto_captions c WHERE c.recording_id = r.id)
+      OR EXISTS (SELECT 1 FROM recording_arib_captions a WHERE a.recording_id = r.id)
+    ))
+    OR (cardinality(sqlc.narg(caption_grams)::text[]) > 0 AND r.id IN (
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams @> sqlc.narg(caption_grams)::text[]
+      UNION ALL
+      SELECT c.recording_id FROM recording_auto_captions c WHERE c.search_grams_generated_at IS DISTINCT FROM c.generated_at
+      UNION ALL
+      SELECT a.recording_id FROM recording_arib_captions a WHERE a.search_grams @> sqlc.narg(caption_grams)::text[]
+    )))
   AND (sqlc.narg(rule_id)::uuid IS NULL OR r.rule_id = sqlc.narg(rule_id)::uuid)
   AND (cardinality(@genres::int[]) = 0 OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::int = ANY(@genres::int[])

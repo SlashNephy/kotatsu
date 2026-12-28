@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<0670b8030dad248f764b858ab26b16b6>>
+ * @generated SignedSource<<6ef8da140120b054f43795cd1ce0b5ad>>
+ * @relayHash 65ccd57dac7146b71e3586ef1b8de486
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID efdaa2e3fe983d9fcfcbaf3190ee5a0562af744144f1016ab7fff14fff71d5b6
 
 import { ConcreteRequest } from 'relay-runtime';
 export type LineupChangesMarkReadMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "65ccd57dac7146b71e3586ef1b8de486",
-    "id": null,
+    "id": "efdaa2e3fe983d9fcfcbaf3190ee5a0562af744144f1016ab7fff14fff71d5b6",
     "metadata": {},
     "name": "LineupChangesMarkReadMutation",
     "operationKind": "mutation",
-    "text": "mutation LineupChangesMarkReadMutation(\n  $ids: [ID!]!\n) {\n  markNotificationsRead(ids: $ids)\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,6 @@
 /**
- * @generated SignedSource<<6ba19cddfcaa3e61ea034e570bbab45c>>
+ * @generated SignedSource<<d1a6604b5953627e06d161a79cfecd35>>
+ * @relayHash c53230f1167414b3e784f3d2eaee683c
  * @lightSyntaxTransform
  */
 
@@ -7,7 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
+// @relayRequestID 2a81ddb9f924656ae77bd556ef67cf58b7fb3d6361a4db5db68771cb3b636fba
+
 import { ConcreteRequest } from 'relay-runtime';
+import { FragmentRefs } from "relay-runtime";
 export type LiveServiceGuideQuery$variables = {
   from: string;
   services?: ReadonlyArray<string> | null | undefined;
@@ -16,16 +20,10 @@ export type LiveServiceGuideQuery$variables = {
 export type LiveServiceGuideQuery$data = {
   readonly guide: ReadonlyArray<{
     readonly programs: ReadonlyArray<{
-      readonly description: string;
       readonly endAt: string;
       readonly endUndecided: boolean;
-      readonly genres: ReadonlyArray<{
-        readonly lv1: number;
-        readonly lv2: number;
-      }>;
-      readonly id: string;
-      readonly name: string;
       readonly startAt: string;
+      readonly " $fragmentSpreads": FragmentRefs<"ServiceGuideRows_programs">;
     }>;
   }>;
 };
@@ -52,111 +50,42 @@ v2 = {
 },
 v3 = [
   {
-    "alias": null,
-    "args": [
-      {
-        "kind": "Variable",
-        "name": "from",
-        "variableName": "from"
-      },
-      {
-        "kind": "Variable",
-        "name": "services",
-        "variableName": "services"
-      },
-      {
-        "kind": "Variable",
-        "name": "to",
-        "variableName": "to"
-      }
-    ],
-    "concreteType": "GuideRow",
-    "kind": "LinkedField",
-    "name": "guide",
-    "plural": true,
-    "selections": [
-      {
-        "alias": null,
-        "args": null,
-        "concreteType": "Program",
-        "kind": "LinkedField",
-        "name": "programs",
-        "plural": true,
-        "selections": [
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "id",
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "name",
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "description",
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "startAt",
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "endAt",
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "endUndecided",
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "Genre",
-            "kind": "LinkedField",
-            "name": "genres",
-            "plural": true,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "kind": "ScalarField",
-                "name": "lv1",
-                "storageKey": null
-              },
-              {
-                "alias": null,
-                "args": null,
-                "kind": "ScalarField",
-                "name": "lv2",
-                "storageKey": null
-              }
-            ],
-            "storageKey": null
-          }
-        ],
-        "storageKey": null
-      }
-    ],
-    "storageKey": null
+    "kind": "Variable",
+    "name": "from",
+    "variableName": "from"
+  },
+  {
+    "kind": "Variable",
+    "name": "services",
+    "variableName": "services"
+  },
+  {
+    "kind": "Variable",
+    "name": "to",
+    "variableName": "to"
   }
-];
+],
+v4 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "startAt",
+  "storageKey": null
+},
+v5 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "endAt",
+  "storageKey": null
+},
+v6 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
+  "storageKey": null
+};
 return {
   "fragment": {
     "argumentDefinitions": [
@@ -167,7 +96,38 @@ return {
     "kind": "Fragment",
     "metadata": null,
     "name": "LiveServiceGuideQuery",
-    "selections": (v3/*:: as any*/),
+    "selections": [
+      {
+        "alias": null,
+        "args": (v3/*:: as any*/),
+        "concreteType": "GuideRow",
+        "kind": "LinkedField",
+        "name": "guide",
+        "plural": true,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "Program",
+            "kind": "LinkedField",
+            "name": "programs",
+            "plural": true,
+            "selections": [
+              (v4/*:: as any*/),
+              (v5/*:: as any*/),
+              (v6/*:: as any*/),
+              {
+                "args": null,
+                "kind": "FragmentSpread",
+                "name": "ServiceGuideRows_programs"
+              }
+            ],
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
+      }
+    ],
     "type": "Query",
     "abstractKey": null
   },
@@ -180,19 +140,97 @@ return {
     ],
     "kind": "Operation",
     "name": "LiveServiceGuideQuery",
-    "selections": (v3/*:: as any*/)
+    "selections": [
+      {
+        "alias": null,
+        "args": (v3/*:: as any*/),
+        "concreteType": "GuideRow",
+        "kind": "LinkedField",
+        "name": "guide",
+        "plural": true,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "Program",
+            "kind": "LinkedField",
+            "name": "programs",
+            "plural": true,
+            "selections": [
+              (v4/*:: as any*/),
+              (v5/*:: as any*/),
+              (v6/*:: as any*/),
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "id",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "name",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "description",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "recorded",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Genre",
+                "kind": "LinkedField",
+                "name": "genres",
+                "plural": true,
+                "selections": [
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "lv1",
+                    "storageKey": null
+                  },
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "lv2",
+                    "storageKey": null
+                  }
+                ],
+                "storageKey": null
+              }
+            ],
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
+      }
+    ]
   },
   "params": {
-    "cacheID": "1136fd07e90b2913cee7d2ebf5c73eb5",
-    "id": null,
+    "id": "2a81ddb9f924656ae77bd556ef67cf58b7fb3d6361a4db5db68771cb3b636fba",
     "metadata": {},
     "name": "LiveServiceGuideQuery",
     "operationKind": "query",
-    "text": "query LiveServiceGuideQuery(\n  $from: Time!\n  $to: Time!\n  $services: [ID!]\n) {\n  guide(from: $from, to: $to, services: $services) {\n    programs {\n      id\n      name\n      description\n      startAt\n      endAt\n      endUndecided\n      genres {\n        lv1\n        lv2\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
 
-(node as any).hash = "6b99d7af0dc4e932b3d035849699c2a8";
+(node as any).hash = "5c527c33a3c7caed7c7a475754948192";
 
 export default node;

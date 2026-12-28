@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<1d7a7ce4c282bf1942a0a82146e4467e>>
+ * @generated SignedSource<<23ee10d298015b4f5b4786b96178bf63>>
+ * @relayHash b309b13d2a1ef0e2174b64b2e53796a0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 649e98fdde4414d09e9b3bbd82d6c24abb091562949f423acf37012359685cd5
 
 import { ConcreteRequest } from 'relay-runtime';
 export type securityRegenerateMutation$variables = Record<PropertyKey, never>;
@@ -58,12 +61,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "b309b13d2a1ef0e2174b64b2e53796a0",
-    "id": null,
+    "id": "649e98fdde4414d09e9b3bbd82d6c24abb091562949f423acf37012359685cd5",
     "metadata": {},
     "name": "securityRegenerateMutation",
     "operationKind": "mutation",
-    "text": "mutation securityRegenerateMutation {\n  regenerateRecoveryCodes {\n    codes\n  }\n}\n"
+    "text": null
   }
 };
 })();

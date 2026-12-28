@@ -10,7 +10,7 @@ import type { DramaWatchControlsStatusMutation } from './__generated__/DramaWatc
 import type { DramaWatchControlsWatchedMutation } from './__generated__/DramaWatchControlsWatchedMutation.graphql';
 
 // DramaWatchStatus は、見ている作品の状態 (#1652)。見た作品 (COMPLETED) は視聴管理の画面に並べない。
-// 見ている作品は、最後のシーズンの最後の話まで見たら、サーバーが見た作品にする。
+// 見ている作品は、最後のシーズンの最後のエピソードまで見たら、サーバーが見た作品にする。
 export type DramaWatchStatus = 'WATCHING' | 'WANNA_WATCH' | 'COMPLETED';
 
 const statuses: readonly DramaWatchStatus[] = ['WATCHING', 'WANNA_WATCH', 'COMPLETED'];
@@ -39,7 +39,7 @@ export function useSetDramaWatchStatus() {
     );
 }
 
-// useSetDramaEpisodeWatched は、ログイン中のユーザーが話を見たことを、手で付けるか外す関数を返す (#1652)。
+// useSetDramaEpisodeWatched は、ログイン中のユーザーがエピソードを見たことを、手で付けるか外す関数を返す (#1652)。
 export function useSetDramaEpisodeWatched() {
   const environment = useRelayEnvironment();
 
@@ -139,7 +139,7 @@ export function DramaWatchStatusMenu({
   );
 }
 
-// DramaWatchedButton は、話を見たことを、手で付けるか外すボタン (#1652)。見た話なら「見た」と示し、押すと取り消す。
+// DramaWatchedButton は、エピソードを見たことを、手で付けるか外すボタン (#1652)。見たエピソードなら「このエピソードは見た」と示し、押すと取り消す。
 export function DramaWatchedButton({
   episode,
   watched,

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/tmdb"
+	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 )
 
 // testToken は、テストで使うトークン。エラーの文や URL に出ないことを確認する。
@@ -119,6 +120,40 @@ func TestClientRequests(t *testing.T) {
 		assert.Equal(t, "Bearer "+testToken, r.authorization)
 		assert.NotContains(t, r.rawQuery, testToken, "the token is never put in the URL")
 		assert.True(t, strings.HasPrefix(r.userAgent, "Kotatsu/"), r.userAgent)
+	}
+}
+
+// TestClientRetryAfterDate は、Retry-After が HTTP の日時なら、Clock の時刻からその日時までの長さを待たせることを確認する。
+func TestClientRetryAfterDate(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		at   time.Time
+		want time.Duration
+	}{
+		{name: "in the future", at: now.Add(5 * time.Minute), want: 5 * time.Minute},
+		{name: "in the past", at: now.Add(-time.Minute), want: 0},
+		{name: "too far in the future", at: now.Add(2 * time.Hour), want: time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, _ := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", tt.at.Format(http.TimeFormat))
+				w.WriteHeader(http.StatusTooManyRequests)
+			})
+			httpClient := tmdb.NewHTTPClient(nil)
+			httpClient.Transport = server.Client().Transport
+			client := tmdb.NewClient(&tmdb.Options{HTTPClient: httpClient, URL: server.URL, Interval: 0, Clock: clocktest.NewFake(now)})
+
+			_, err := client.SearchTV(t.Context(), testToken, "a")
+
+			var limited *tmdb.RateLimitedError
+			require.ErrorAs(t, err, &limited)
+			assert.Equal(t, tt.want, limited.RetryAfter)
+		})
 	}
 }
 

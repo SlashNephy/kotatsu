@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<878e1ade73344e7ca78d4e4b37898009>>
+ * @generated SignedSource<<d1922a9deedead414e6e9b34279c7b01>>
+ * @relayHash bfcd5cc21d17abc8ff2b65b0032b1a37
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID b0c902430e7d1c922e529dba2f6e074ae12da8b23d0d4132ba04828d929dddf3
 
 import { ConcreteRequest } from 'relay-runtime';
 export type captionsBackfillQuery$variables = Record<PropertyKey, never>;
@@ -66,12 +69,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "bfcd5cc21d17abc8ff2b65b0032b1a37",
-    "id": null,
+    "id": "b0c902430e7d1c922e529dba2f6e074ae12da8b23d0d4132ba04828d929dddf3",
     "metadata": {},
     "name": "captionsBackfillQuery",
     "operationKind": "query",
-    "text": "query captionsBackfillQuery {\n  aribCaptionBackfill {\n    pending\n    queued\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -7,6 +7,7 @@ import { mediaOf } from './playerMedia';
 // fakeVideo は、play() の結果を差し替えられる video の要素。
 function fakeVideo(play: () => Promise<void>, { paused = true, readyState = 0 } = {}) {
   const video = document.createElement('video');
+  video.autoplay = true;
   Object.defineProperty(video, 'paused', { configurable: true, get: () => paused });
   Object.defineProperty(video, 'readyState', { configurable: true, get: () => readyState });
   const playMock = vi.fn(play);
@@ -74,6 +75,31 @@ describe('useAutoplayBlocked', () => {
       video.dispatchEvent(new Event('canplay'));
     });
     expect(play).not.toHaveBeenCalled();
+  });
+
+  test('受け取る前に再生したことのある映像は、止まっていても再生を試さない', async () => {
+    // 裏で読み込んでいる間に利用者が一時停止すると、切り替えた先の映像を、再生した後に止めて渡す。
+    const { video, play } = fakeVideo(() => Promise.resolve(), { readyState: 4 });
+    Object.defineProperty(video, 'played', { value: { length: 1, start: () => 0, end: () => 1 } });
+    renderHook(() => useAutoplayBlocked(mediaOf(video)));
+    await act(async () => {
+      video.dispatchEvent(new Event('canplay'));
+    });
+
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  test('自動再生を切って渡された映像は、まだ再生したことがなくても、再生を試さない', async () => {
+    // 切り替え先が再生を始める前に一時停止を引き継ぐと、一度も再生していない映像を、止めて渡す。
+    const { video, play } = fakeVideo(notAllowed, { readyState: 4 });
+    video.autoplay = false;
+    const { result } = renderHook(() => useAutoplayBlocked(mediaOf(video)));
+    await act(async () => {
+      video.dispatchEvent(new Event('canplay'));
+    });
+
+    expect(play).not.toHaveBeenCalled();
+    expect(result.current.blocked).toBe(false);
   });
 
   test('play で、ボタンから再生を始める', async () => {

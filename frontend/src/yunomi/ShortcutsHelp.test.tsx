@@ -12,7 +12,7 @@ afterEach(() => {
 describe('ShortcutsHelp', () => {
   test('今使える操作のうち、キーを割り当てたものを、登録簿の順に並べる', () => {
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <ShortcutsHelp
           opened
           onClose={() => {}}
@@ -36,7 +36,7 @@ describe('ShortcutsHelp', () => {
 
   test('ライブ視聴では、データ放送を出している間に使えるキーも並べる', () => {
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <ShortcutsHelp
           opened
           onClose={() => {}}

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<fb38c8b01fe2c54426562824af134b22>>
+ * @generated SignedSource<<367790777780e43857db3b619b37e75c>>
+ * @relayHash 326836017b5c7ffb7b3d6b815c293d24
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 1ef4b742a53192399d6709b93e58f3674f72fd6a196ff7fe9684398a3573938c
 
 import { ConcreteRequest } from 'relay-runtime';
 export type useTimeshiftRatesQuery$variables = {
@@ -120,12 +123,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "326836017b5c7ffb7b3d6b815c293d24",
-    "id": null,
+    "id": "1ef4b742a53192399d6709b93e58f3674f72fd6a196ff7fe9684398a3573938c",
     "metadata": {},
     "name": "useTimeshiftRatesQuery",
     "operationKind": "query",
-    "text": "query useTimeshiftRatesQuery(\n  $service: ID!\n  $at: Time!\n) {\n  timeshiftStreamRates(service: $service, at: $at) {\n    videoBps\n    audioBps\n    otherBps\n    psiBps\n    unknownBps\n  }\n}\n"
+    "text": null
   }
 };
 })();

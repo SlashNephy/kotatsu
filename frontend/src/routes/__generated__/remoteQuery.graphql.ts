@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a6324c0bfad5c69d77151ab124f19644>>
+ * @generated SignedSource<<df51d082e38b902eec22e5f57f6caaf0>>
+ * @relayHash 25d81db5c828f2a9d671bae5a0c70cbf
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 995dff18cd4cba04dc1ece2d68bbab58a65973b1f5675d4a478e992b717c48fc
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PlayerKind = "LIVE" | "RECORDING" | "%future added value";
@@ -200,12 +203,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "25d81db5c828f2a9d671bae5a0c70cbf",
-    "id": null,
+    "id": "995dff18cd4cba04dc1ece2d68bbab58a65973b1f5675d4a478e992b717c48fc",
     "metadata": {},
     "name": "remoteQuery",
     "operationKind": "query",
-    "text": "query remoteQuery {\n  players {\n    id\n    current\n    userAgent\n    lastSeenAt\n    state {\n      kind\n      title\n      paused\n      position\n      duration\n      volume\n      muted\n      audios {\n        id\n        label\n      }\n      audio\n      dataBroadcast\n      keyGroups\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

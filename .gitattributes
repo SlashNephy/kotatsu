@@ -6,3 +6,6 @@ frontend/demo/*.m2ts binary linguist-generated
 
 # EDCB から取った CtrlCmd の応答 (backend/internal/infra/edcb のテストの材料)。改行を含むものも、そのまま比較する。
 backend/internal/infra/edcb/testdata/*.bin binary
+
+# MPEG-2 のデコーダのテストで使う、合成の映像。
+frontend/vendor/mpeg2-decoder/testdata/*.m2v binary

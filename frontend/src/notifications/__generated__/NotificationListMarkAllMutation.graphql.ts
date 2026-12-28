@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<519bb6c4ec5883f87ae2d66df024f052>>
+ * @generated SignedSource<<00955a42252bcff880cfec3718230ed9>>
+ * @relayHash 889978789ae4a30378230382583d1089
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 65592c21646d6f5bcdcafeefe63dfe4370a7310a477d3ceac8a721d3495614b3
 
 import { ConcreteRequest } from 'relay-runtime';
 export type NotificationListMarkAllMutation$variables = Record<PropertyKey, never>;
@@ -45,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "889978789ae4a30378230382583d1089",
-    "id": null,
+    "id": "65592c21646d6f5bcdcafeefe63dfe4370a7310a477d3ceac8a721d3495614b3",
     "metadata": {},
     "name": "NotificationListMarkAllMutation",
     "operationKind": "mutation",
-    "text": "mutation NotificationListMarkAllMutation {\n  markAllNotificationsRead\n}\n"
+    "text": null
   }
 };
 })();

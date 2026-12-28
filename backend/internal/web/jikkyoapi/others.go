@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -33,7 +32,7 @@ type otherBroadcastJSON struct {
 	Comments []*commentJSON `json:"comments"`
 }
 
-// OtherCommentsHandler は、録画と同じ話の、別の放送の実況の過去ログをプロキシする (GET /internal/media/recordings/{id}/jikkyo-others.json、#1361)。
+// OtherCommentsHandler は、録画と同じエピソードの、別の放送の実況の過去ログをプロキシする (GET /internal/media/recordings/{id}/jikkyo-others.json、#1361)。
 // 全体の設定かユーザーの設定で実況を切っているか、別の放送を混ぜる設定を切っていれば、過去ログ API へ問い合わせずに 404 を返す。
 type OtherCommentsHandler struct {
 	*CommentsHandler
@@ -115,7 +114,7 @@ func (h *OtherCommentsHandler) mixAllowed(ctx context.Context) (bool, error) {
 	return settings.MixOtherBroadcasts, nil
 }
 
-// otherBroadcasts は、録画と同じ話の、別の放送を返す。1 話だけに結びついた録画だけを対象にする。
+// otherBroadcasts は、録画と同じエピソードの、別の放送を返す。1 話だけに結びついた録画だけを対象にする。
 // 録画と同じチャンネルで時間帯が重なる放送は、録画自身の過去ログと同じなので除く。
 func (h *OtherCommentsHandler) otherBroadcasts(ctx context.Context, recordingID uuid.UUID, source *domain.RecordingJikkyoSource) ([]*domain.OtherAnimeBroadcast, error) {
 	rows, err := h.queries.ListOtherAnimeBroadcasts(ctx, recordingID, h.clock.Now())
@@ -127,8 +126,7 @@ func (h *OtherCommentsHandler) otherBroadcasts(ctx context.Context, recordingID 
 	seen := map[int32]bool{}
 	broadcasts := make([]*domain.OtherAnimeBroadcast, 0, maxOtherBroadcasts)
 	for _, row := range rows {
-		start, end := broadcastSpan(row)
-		if seen[row.PID] || (hasOwn && own == channelName(row.JikkyoChannelID) && start.Before(until) && source.RecordedFrom.Before(end)) {
+		if seen[row.PID] || (hasOwn && own == channelName(row.JikkyoChannelID) && row.StartAt.Before(until) && source.RecordedFrom.Before(row.EndAt)) {
 			continue
 		}
 		seen[row.PID] = true
@@ -148,7 +146,7 @@ func (h *OtherCommentsHandler) fetchOthers(
 	result := make([]*otherBroadcastJSON, 0, len(broadcasts))
 	complete := true
 	for _, broadcast := range broadcasts {
-		start, end := broadcastSpan(broadcast)
+		start, end := broadcast.StartAt, broadcast.EndAt
 		channel := channelName(broadcast.JikkyoChannelID)
 		comments, err := h.client.Comments(ctx, channel, start, end)
 		if err != nil {
@@ -171,13 +169,6 @@ func (h *OtherCommentsHandler) fetchOthers(
 	}
 
 	return result, complete
-}
-
-// broadcastSpan は、放送の実際の始まりと終わりを返す。
-func broadcastSpan(broadcast *domain.OtherAnimeBroadcast) (time.Time, time.Time) {
-	offset := time.Duration(broadcast.OffsetSeconds) * time.Second
-
-	return broadcast.StartAt.Add(offset), broadcast.EndAt.Add(offset)
 }
 
 // channelName は、実況のチャンネルの番号を、過去ログ API のチャンネルの ID にする。

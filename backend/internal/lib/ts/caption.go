@@ -3,6 +3,7 @@ package ts
 import (
 	"bytes"
 	"io"
+	"slices"
 )
 
 // 字幕の文を、録画の TS から取り出す (#2216、設計書 7.4)。
@@ -41,6 +42,8 @@ const (
 type Caption struct {
 	// PTS は、字幕文の PES の PTS (90 kHz、33 ビット)。
 	PTS int64
+	// Packet は、字幕文の PES が始まるパケットの番号。TS の先頭から 1 つずつ数える。Timeline.Elapsed に渡す。
+	Packet int64
 	// Text は、字幕文が書いた文。画面を消してから書いた文だけを含む。書かなければ空。
 	Text string
 	// Cleared は、字幕文が画面を消した (CS) かどうか。消すだけの字幕文は、Text が空になる。
@@ -59,6 +62,9 @@ type CaptionScanner struct {
 	pes        []byte
 	assembling bool
 	continuity uint8
+	// packets は、読んだパケットの数。pesPacket は、pes が始まったパケットの番号。
+	packets   int64
+	pesPacket int64
 	// lastCC は、字幕の PID で最後に読んだパケットの continuity_counter。まだなければ -1。lastPayload は、そのペイロードのコピー。
 	// duplicated は、直前のパケットが重複 (同じ continuity_counter の再送) だったかどうか。重複は 1 回だけ許される。
 	lastCC      int
@@ -70,8 +76,11 @@ type CaptionScanner struct {
 	// managementGroup は、最後に読んだ字幕管理のグループ (0 か captionGroupB)。まだ読んでいなければ -1。
 	managementGroup int
 	captions        []Caption
-	carry           [PacketSize]byte
-	carryLen        int
+	// unknownDRCS は、置き換える文字を引けなかった外字 (#2926)。MD5 ごとに、初めて出た順に 1 つずつ持つ。
+	unknownDRCS []DRCSGlyph
+	seenDRCS    map[string]bool
+	carry       [PacketSize]byte
+	carryLen    int
 }
 
 // NewCaptionScanner は、サービス serviceID (program_number) の字幕文を集める CaptionScanner を返す。
@@ -80,9 +89,9 @@ type CaptionScanner struct {
 func NewCaptionScanner(serviceID uint16, replaceDRCS func(md5 string) (string, bool)) *CaptionScanner {
 	return &CaptionScanner{
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
-		generation: -1, pid: NullPID, pes: []byte{}, assembling: false, continuity: 0,
+		generation: -1, pid: NullPID, pes: []byte{}, assembling: false, continuity: 0, packets: 0, pesPacket: 0,
 		lastCC: -1, lastPUSI: false, lastPayload: []byte{}, duplicated: false,
-		replaceDRCS: replaceDRCS, managementGroup: -1, captions: []Caption{},
+		replaceDRCS: replaceDRCS, managementGroup: -1, captions: []Caption{}, unknownDRCS: []DRCSGlyph{}, seenDRCS: map[string]bool{},
 		carry: [PacketSize]byte{}, carryLen: 0,
 	}
 }
@@ -127,7 +136,14 @@ func (s *CaptionScanner) Captions() []Caption {
 	return s.captions
 }
 
+// UnknownDRCS は、字幕に出た外字のうち、置き換える文字を引けなかったものを、初めて出た順に返す (#2926)。
+// 管理者が登録できるよう、置き換えられなかった外字の一覧に集める。1 つの TS から maxUnknownDRCS 個までにする。
+func (s *CaptionScanner) UnknownDRCS() []DRCSGlyph {
+	return slices.Clone(s.unknownDRCS)
+}
+
 func (s *CaptionScanner) handle(b []byte) {
+	s.packets++
 	pkt := parsePacket(b)
 	if pkt.malformed || pkt.transportError || pkt.scrambling != 0 || pkt.payload == nil {
 		return
@@ -153,7 +169,7 @@ func (s *CaptionScanner) handle(b []byte) {
 	if pkt.payloadUnitStart {
 		s.flush()
 		s.pes = append(s.pes[:0], pkt.payload...)
-		s.assembling, s.continuity = true, pkt.continuityCounter
+		s.assembling, s.continuity, s.pesPacket = true, pkt.continuityCounter, s.packets
 		s.flushIfComplete()
 
 		return
@@ -221,7 +237,7 @@ func (s *CaptionScanner) readDataGroup(data []byte, pts int64) {
 		// 字幕管理は、同じグループで繰り返し送られる。グループが変わったら、aribb24.js と同じく画面を消す。
 		if group := int(groupID & captionGroupB); group != s.managementGroup {
 			s.managementGroup = group
-			s.captions = append(s.captions, Caption{PTS: pts, Text: "", Cleared: true})
+			s.captions = append(s.captions, Caption{PTS: pts, Packet: s.pesPacket, Text: "", Cleared: true})
 		}
 
 		return
@@ -249,11 +265,23 @@ func (s *CaptionScanner) readDataGroup(data []byte, pts int64) {
 	s.readDataUnits(group[offset:offset+loopLength], pts)
 }
 
+// addUnknownDRCS は、置き換える文字を引けなかった外字 glyph を、まだ持っていなければ足す。
+func (s *CaptionScanner) addUnknownDRCS(glyph DRCSGlyph) {
+	if s.seenDRCS[glyph.MD5] || len(s.unknownDRCS) >= maxUnknownDRCS {
+		return
+	}
+	s.seenDRCS[glyph.MD5] = true
+	s.unknownDRCS = append(s.unknownDRCS, glyph)
+}
+
+// maxUnknownDRCS は、1 つの TS から集める、置き換えられなかった外字の数の上限。
+const maxUnknownDRCS = 100
+
 // readDataUnits は、データユニットの並びを送られた順に読む (aribb24.js と同じ)。本文より後で定義した外字は、その本文では使わない。
 // aribb24.js と同じく、文字の指示と外字は字幕文ごとに初めの状態から読み、外字は同じ字幕文で送られたものだけを使う。
 func (s *CaptionScanner) readDataUnits(units []byte, pts int64) {
-	decoder := newCaptionDecoder(s.replaceDRCS)
-	caption := Caption{PTS: pts, Text: "", Cleared: false}
+	decoder := newCaptionDecoder(s.replaceDRCS, s.addUnknownDRCS)
+	caption := Caption{PTS: pts, Packet: s.pesPacket, Text: "", Cleared: false}
 	found := false
 	for offset := 0; offset+5 <= len(units); {
 		if units[offset] != captionUnitSeparator {

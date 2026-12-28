@@ -61,8 +61,8 @@ type dramaLibraryResult struct {
 	} `json:"dramaLibrary"`
 }
 
-// TestDramaLibrary は、ドラマの視聴管理の画面の作品を、ユーザーごとに自分の分だけ返し、見ている作品と見た話を変えられることを
-// 確認する (#1652)。見た話は、アニメの連携がなくても、プレイヤーで見た区間から付く。
+// TestDramaLibrary は、ドラマの視聴管理の画面の作品を、ユーザーごとに自分の分だけ返し、見ている作品と見たエピソードを変えられることを
+// 確認する (#1652)。見たエピソードは、アニメの連携がなくても、プレイヤーで見た区間から付く。
 func TestDramaLibrary(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
@@ -93,7 +93,7 @@ func TestDramaLibrary(t *testing.T) {
 	assert.Equal(t, []string{codeConflict}, viewer.query(t, setDramaWatchStatus, map[string]any{varDramaSeries: dramaTestSeries, varDramaWatchedStatus: dramaWatching}, nil))
 	require.Empty(t, admin.query(t, enableDramaLinking, nil, nil))
 
-	// 視聴者も、自分の見ている作品を変えられる。番組にも録画にも結びつかない作品は足せない。
+	// 視聴者ロールのユーザーも、自分の見ている作品を変えられる。番組にも録画にも結びつかない作品は足せない。
 	var status struct {
 		SetDramaWatchStatus struct {
 			TmdbID      int     `json:"tmdbId"`
@@ -108,7 +108,7 @@ func TestDramaLibrary(t *testing.T) {
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, setDramaWatched,
 		map[string]any{varDramaSeries: dramaTestSeries, varDramaSeason: 1, varDramaEpisode: 0, varDramaWatched: true}, nil))
 
-	// アニメの連携がなくても、12:00 の番組 (第 1 話) を 10 分見たら、見た話になり、次の放送は第 2 話になる。
+	// アニメの連携がなくても、12:00 の番組 (第 1 話) を 10 分見たら、見たエピソードになり、次の放送は第 2 話になる。
 	var reported struct {
 		ReportAnimePlayback bool `json:"reportAnimePlayback"`
 	}
@@ -132,7 +132,7 @@ func TestDramaLibrary(t *testing.T) {
 	require.NotNil(t, work.NextBroadcast)
 	assert.Equal(t, new(2), work.NextBroadcast.EpisodeNumber)
 
-	// 手で第 2 話を見たことにすると、次の話は第 3 話に進む。外すと戻る。
+	// 手で第 2 話を見たことにすると、次のエピソードは第 3 話に進む。外すと戻る。
 	require.Empty(t, viewer.query(t, setDramaWatched, map[string]any{varDramaSeries: dramaTestSeries, varDramaSeason: 1, varDramaEpisode: 2, varDramaWatched: true}, nil))
 	require.Empty(t, viewer.query(t, dramaLibraryQuery, nil, &got))
 	require.NotNil(t, got.DramaLibrary.Works[0].NextEpisode)

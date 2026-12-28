@@ -10,10 +10,11 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { authApi } from '../../auth/api';
+import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
-import { renderRoute } from '../../test/route';
+import { createDemoEnvironment, renderRoute } from '../../test/route';
 import { Route } from './integrations';
 
 beforeEach(() => {
@@ -35,15 +36,16 @@ type HeldSave = {
 };
 
 // createHoldingEnvironment は、デモのデータを返し、全体の設定の保存だけは、成功か失敗かを決めるまで応答を待たせる Relay の環境を作る。
-// 保存に成功させたら、デモのデータにも書き込む。
+// 保存に成功させたら、デモのデータにも書き込む。reloads.hold を true にすると、それからの読み直しには応答せず、数だけを数える。
 function createHoldingEnvironment() {
   const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
   const saves: HeldSave[] = [];
+  const reloads = { hold: false, count: 0 };
   const environment = new Environment({
     network: Network.create((request, variables) =>
       Observable.create<GraphQLResponse>((sink) => {
         const run = () =>
-          executor.execute(request.text ?? '', variables).then(
+          executor.execute(documentText(request), variables).then(
             (result) => {
               sink.next(result as GraphQLResponse);
               sink.complete();
@@ -61,13 +63,18 @@ function createHoldingEnvironment() {
 
           return;
         }
+        if (reloads.hold) {
+          reloads.count += 1;
+
+          return;
+        }
         void run();
       }),
     ),
     store: new Store(new RecordSource()),
   });
 
-  return { environment, saves };
+  return { environment, saves, reloads };
 }
 
 // sourceSwitch は、実況のソースの切り替えを返す。デモでは、ニコニコ実況が有効で、NICOLOG が無効。
@@ -120,6 +127,21 @@ describe('実況のソースの切り替え (#2340)', () => {
     expect(third.sources).toEqual(['NX_JIKKYO', 'NICOLOG']);
   });
 
+  test('保存した後、読み直しが届く前に切り替えても、前の切り替えを元に戻さない', async () => {
+    const { environment, saves, reloads } = createHoldingEnvironment();
+    await renderRoute(Route, '/admin/integrations', '/admin/integrations', environment);
+
+    fireEvent.click(await sourceSwitch('NICOLOG のコメントを使う'));
+    const first = await held(saves, 0);
+    reloads.hold = true;
+    act(() => first.succeed());
+    await waitFor(() => expect(reloads.count).toBeGreaterThan(0));
+    fireEvent.click(await sourceSwitch('ニコニコ実況を使う'));
+    const second = await held(saves, 1);
+
+    expect(second.sources).toEqual(['NICOLOG']);
+  });
+
   test('保存には、それより後の切り替えを含めない', async () => {
     const { environment, saves } = createHoldingEnvironment();
     await renderRoute(Route, '/admin/integrations', '/admin/integrations', environment);
@@ -134,5 +156,61 @@ describe('実況のソースの切り替え (#2340)', () => {
 
     // 3 件目の保存に失敗したら NICOLOG は有効に戻るので、2 件目で NICOLOG を外さない。
     expect(second.sources).toEqual(['NICOLOG']);
+  });
+});
+
+describe('Webhook で送る種類の切り替え', () => {
+  test('前の保存が終わった後に続けて切り替えても、前の切り替えを元に戻さない', async () => {
+    const webhook = {
+      id: 'V2ViaG9vazox',
+      name: '通知',
+      url: 'https://example.com/hook',
+      format: 'JSON',
+      kinds: ['RECORDING_FAILED'],
+      enabled: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const saves: { kinds: string[]; succeed: () => void }[] = [];
+    const environment = createDemoEnvironment({
+      webhooks: () => [{ ...webhook }],
+      updateWebhook: ({ input }: { input: { kinds: string[] } }) =>
+        new Promise((resolve) => {
+          saves.push({
+            kinds: input.kinds,
+            succeed: () => {
+              Object.assign(webhook, input);
+              resolve({ ...webhook });
+            },
+          });
+        }),
+    });
+    await renderRoute(Route, '/admin/integrations', '/admin/integrations', environment);
+    fireEvent.click(await screen.findByRole('button', { name: '編集' }));
+    // kindBox は、Webhook を変える欄にある、種類 value のチェックを返す。画面の下の、作る欄のチェックより先に並ぶ。
+    const kindBox = (value: string) =>
+      screen
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .find((box) => box.value === value) as HTMLInputElement;
+
+    fireEvent.click(kindBox('RECORDING_STARTED'));
+    fireEvent.click(kindBox('RECORDING_COMPLETED'));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    act(() => saves[0]!.succeed());
+    // 2 件目を送ったときには、1 件目の応答が画面に届いている。
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(kindBox('RECORDING_COMPLETED').checked).toBe(true);
+    fireEvent.click(kindBox('RESERVATION_CONFLICT'));
+    act(() => saves[1]!.succeed());
+    await waitFor(() => expect(saves).toHaveLength(3));
+
+    expect(new Set(saves[2]!.kinds)).toEqual(
+      new Set([
+        'RECORDING_FAILED',
+        'RECORDING_STARTED',
+        'RECORDING_COMPLETED',
+        'RESERVATION_CONFLICT',
+      ]),
+    );
   });
 });

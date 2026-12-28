@@ -51,7 +51,7 @@ type Beginner interface {
 }
 
 // EnqueueMany は、録画 recordingIDs の ARIB 字幕の文を取り出すジョブをまとめて投入し、入れた数を返す (#2218)。
-// 待っている録画には重ねて入れない。録画を終えたときのジョブ (新しく録った録画) を待たせないよう、取り込んだ録画のジョブと同じく
+// 待っている録画には重ねて入れない。録画を終えたときのジョブ (新しく録った録画) を待たせないよう、インポートした録画のジョブと同じく
 // 優先度を下げて入れる。途中で失敗したら、それまでに入れた数と一緒にエラーを返す。
 func EnqueueMany(ctx context.Context, db Beginner, inserter Inserter, recordingIDs []uuid.UUID) (int, error) {
 	inserted := 0

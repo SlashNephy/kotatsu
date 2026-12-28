@@ -86,7 +86,7 @@ func (d *FFmpegDetector) Detect(ctx context.Context, input *Input) ([]Section, e
 	return sections, nil
 }
 
-// signals は、録画のファイルを FFmpeg で読み、無音の区間、シーンの切り替わり、音声の構成の変化を返す。
+// signals は、録画ファイルを FFmpeg で読み、無音の区間、シーンの切り替わり、音声の構成の変化を返す。
 // 局ロゴの見分け方も、境目の候補を作るのに使う (#1506)。
 func (d *FFmpegDetector) signals(ctx context.Context, input *Input) (*signals, error) {
 	file, err := input.open()
@@ -129,6 +129,11 @@ func (d *FFmpegDetector) signals(ctx context.Context, input *Input) (*signals, e
 	wg.Go(func() { log = parseStderr(stderr, onBlock) })
 	wg.Wait()
 	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			// ctx のエラーを包まないと、nekonote が止まっただけでも River が失敗とみなし、試した回数に数える。
+			return nil, fmt.Errorf("FFmpeg was stopped: %w", ctx.Err())
+		}
+
 		return nil, fmt.Errorf("failed to detect CM sections with FFmpeg: %w: %s", err, strings.Join(log.tail, "; "))
 	}
 

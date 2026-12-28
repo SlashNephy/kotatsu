@@ -63,9 +63,9 @@ type Rule struct {
 	// DuplicateWindowDays は、重複を避ける期間 (日)。nil なら期間を区切らない。
 	DuplicateWindowDays *int
 	FollowEventRelay    bool
-	// BundleSameEpisodes は、局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。
+	// BundleSameEpisodes は、局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。
 	BundleSameEpisodes bool
-	// SkipEarlierEpisodes は、追っているシリーズの前の回 (録った回や予約した回より話数の小さい回) を予約しないかどうか
+	// SkipEarlierEpisodes は、追っているシリーズの前のエピソード (録画済みのエピソードや予約したエピソードより話数の小さいエピソード) を予約しないかどうか
 	// (設計書 4.4、#1499)。
 	SkipEarlierEpisodes bool
 	// GroupID は、ルールが入るグループ (#1493)。nil ならどのグループにも入らない (一覧の「その他」)。
@@ -315,6 +315,31 @@ func (r *Rules) List(ctx context.Context, db sqlc.DBTX) ([]*Rule, error) {
 		return nil, fmt.Errorf("failed to list rules: %w", err)
 	}
 
+	return fromRows(rows)
+}
+
+// Position は、作った順に並べたルールの位置。
+type Position struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
+// ListPage は、ルールを作った順に limit 件まで返す。after が nil でなければ、その位置より後ろのルールを返す。
+func (r *Rules) ListPage(ctx context.Context, db sqlc.DBTX, after *Position, limit int32) ([]*Rule, error) {
+	params := sqlc.ListRulesPageParams{AfterCreatedAt: nil, AfterID: nil, MaxRows: limit}
+	if after != nil {
+		params.AfterCreatedAt, params.AfterID = &after.CreatedAt, &after.ID
+	}
+	rows, err := sqlc.New(db).ListRulesPage(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list rules: %w", err)
+	}
+
+	return fromRows(rows)
+}
+
+// fromRows は、DB の行を、並びを変えずにルールにする。
+func fromRows(rows []sqlc.Rule) ([]*Rule, error) {
 	rules := make([]*Rule, 0, len(rows))
 	for _, row := range rows {
 		rule, err := fromRow(row)

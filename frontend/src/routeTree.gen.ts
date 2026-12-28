@@ -38,8 +38,10 @@ import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as GuideIndexRouteImport } from './routes/guide/index'
 import { Route as LibraryIndexRouteImport } from './routes/library/index'
 import { Route as LiveIndexRouteImport } from './routes/live/index'
+import { Route as LiveMultiRouteImport } from './routes/live/multi'
 import { Route as LoginIndexRouteImport } from './routes/login/index'
 import { Route as LoginEnrollRouteImport } from './routes/login/enroll'
+import { Route as LoginReturnRouteImport } from './routes/login/return'
 import { Route as LoginSecondFactorRouteImport } from './routes/login/second-factor'
 import { Route as OfflineIndexRouteImport } from './routes/offline/index'
 import { Route as PlayLibraryRouteImport } from './routes/play/library'
@@ -49,8 +51,8 @@ import { Route as RulesIndexRouteImport } from './routes/rules/index'
 import { Route as RulesRuleIdRouteImport } from './routes/rules/$ruleId'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as SettingsAccountRouteImport } from './routes/settings/account'
+import { Route as SettingsAppearanceRouteImport } from './routes/settings/appearance'
 import { Route as SettingsGuideRouteImport } from './routes/settings/guide'
-import { Route as SettingsIconRouteImport } from './routes/settings/icon'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
 import { Route as SettingsPasswordRouteImport } from './routes/settings/password'
 import { Route as SettingsPlayerRouteImport } from './routes/settings/player'
@@ -62,6 +64,7 @@ import { Route as PlayLiveServiceIdRouteImport } from './routes/play/live/$servi
 import { Route as PlayOfflineRecordingIdRouteImport } from './routes/play/offline/$recordingId'
 import { Route as PlayRecordingRecordingIdRouteImport } from './routes/play/recording/$recordingId'
 import { Route as PlayTimeshiftServiceIdRouteImport } from './routes/play/timeshift/$serviceId'
+import { Route as ReservationsConflictsReservationIdRouteImport } from './routes/reservations_.conflicts.$reservationId'
 import { Route as RulesWatchWatchRuleIdRouteImport } from './routes/rules/watch/$watchRuleId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -209,6 +212,11 @@ const LiveIndexRoute = LiveIndexRouteImport.update({
   path: '/live/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LiveMultiRoute = LiveMultiRouteImport.update({
+  id: '/live/multi',
+  path: '/live/multi',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginIndexRoute = LoginIndexRouteImport.update({
   id: '/login/',
   path: '/login/',
@@ -217,6 +225,11 @@ const LoginIndexRoute = LoginIndexRouteImport.update({
 const LoginEnrollRoute = LoginEnrollRouteImport.update({
   id: '/login/enroll',
   path: '/login/enroll',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginReturnRoute = LoginReturnRouteImport.update({
+  id: '/login/return',
+  path: '/login/return',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginSecondFactorRoute = LoginSecondFactorRouteImport.update({
@@ -264,14 +277,14 @@ const SettingsAccountRoute = SettingsAccountRouteImport.update({
   path: '/settings/account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
+  id: '/settings/appearance',
+  path: '/settings/appearance',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsGuideRoute = SettingsGuideRouteImport.update({
   id: '/settings/guide',
   path: '/settings/guide',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsIconRoute = SettingsIconRouteImport.update({
-  id: '/settings/icon',
-  path: '/settings/icon',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsNotificationsRoute = SettingsNotificationsRouteImport.update({
@@ -330,6 +343,12 @@ const PlayTimeshiftServiceIdRoute = PlayTimeshiftServiceIdRouteImport.update({
   path: '/play/timeshift/$serviceId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReservationsConflictsReservationIdRoute =
+  ReservationsConflictsReservationIdRouteImport.update({
+    id: '/reservations_/conflicts/$reservationId',
+    path: '/reservations/conflicts/$reservationId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RulesWatchWatchRuleIdRoute = RulesWatchWatchRuleIdRouteImport.update({
   id: '/rules/watch/$watchRuleId',
   path: '/rules/watch/$watchRuleId',
@@ -363,14 +382,16 @@ export interface FileRoutesByFullPath {
   '/admin/system': typeof AdminSystemRoute
   '/admin/timeshift': typeof AdminTimeshiftRoute
   '/admin/users': typeof AdminUsersRoute
+  '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
+  '/login/return': typeof LoginReturnRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
   '/recordings/$recordingId': typeof RecordingsRecordingIdRoute
   '/rules/$ruleId': typeof RulesRuleIdRoute
   '/settings/account': typeof SettingsAccountRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/guide': typeof SettingsGuideRoute
-  '/settings/icon': typeof SettingsIconRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/player': typeof SettingsPlayerRoute
@@ -390,6 +411,7 @@ export interface FileRoutesByFullPath {
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
   '/play/recording/$recordingId': typeof PlayRecordingRecordingIdRoute
   '/play/timeshift/$serviceId': typeof PlayTimeshiftServiceIdRoute
+  '/reservations/conflicts/$reservationId': typeof ReservationsConflictsReservationIdRoute
   '/rules/watch/$watchRuleId': typeof RulesWatchWatchRuleIdRoute
 }
 export interface FileRoutesByTo {
@@ -419,14 +441,16 @@ export interface FileRoutesByTo {
   '/admin/system': typeof AdminSystemRoute
   '/admin/timeshift': typeof AdminTimeshiftRoute
   '/admin/users': typeof AdminUsersRoute
+  '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
+  '/login/return': typeof LoginReturnRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
   '/recordings/$recordingId': typeof RecordingsRecordingIdRoute
   '/rules/$ruleId': typeof RulesRuleIdRoute
   '/settings/account': typeof SettingsAccountRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/guide': typeof SettingsGuideRoute
-  '/settings/icon': typeof SettingsIconRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/player': typeof SettingsPlayerRoute
@@ -446,6 +470,7 @@ export interface FileRoutesByTo {
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
   '/play/recording/$recordingId': typeof PlayRecordingRecordingIdRoute
   '/play/timeshift/$serviceId': typeof PlayTimeshiftServiceIdRoute
+  '/reservations/conflicts/$reservationId': typeof ReservationsConflictsReservationIdRoute
   '/rules/watch/$watchRuleId': typeof RulesWatchWatchRuleIdRoute
 }
 export interface FileRoutesById {
@@ -476,14 +501,16 @@ export interface FileRoutesById {
   '/admin/system': typeof AdminSystemRoute
   '/admin/timeshift': typeof AdminTimeshiftRoute
   '/admin/users': typeof AdminUsersRoute
+  '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
+  '/login/return': typeof LoginReturnRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
   '/recordings/$recordingId': typeof RecordingsRecordingIdRoute
   '/rules/$ruleId': typeof RulesRuleIdRoute
   '/settings/account': typeof SettingsAccountRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/guide': typeof SettingsGuideRoute
-  '/settings/icon': typeof SettingsIconRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/player': typeof SettingsPlayerRoute
@@ -503,6 +530,7 @@ export interface FileRoutesById {
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
   '/play/recording/$recordingId': typeof PlayRecordingRecordingIdRoute
   '/play/timeshift/$serviceId': typeof PlayTimeshiftServiceIdRoute
+  '/reservations_/conflicts/$reservationId': typeof ReservationsConflictsReservationIdRoute
   '/rules/watch/$watchRuleId': typeof RulesWatchWatchRuleIdRoute
 }
 export interface FileRouteTypes {
@@ -534,14 +562,16 @@ export interface FileRouteTypes {
     | '/admin/system'
     | '/admin/timeshift'
     | '/admin/users'
+    | '/live/multi'
     | '/login/enroll'
+    | '/login/return'
     | '/login/second-factor'
     | '/play/library'
     | '/recordings/$recordingId'
     | '/rules/$ruleId'
     | '/settings/account'
+    | '/settings/appearance'
     | '/settings/guide'
-    | '/settings/icon'
     | '/settings/notifications'
     | '/settings/password'
     | '/settings/player'
@@ -561,6 +591,7 @@ export interface FileRouteTypes {
     | '/play/offline/$recordingId'
     | '/play/recording/$recordingId'
     | '/play/timeshift/$serviceId'
+    | '/reservations/conflicts/$reservationId'
     | '/rules/watch/$watchRuleId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -590,14 +621,16 @@ export interface FileRouteTypes {
     | '/admin/system'
     | '/admin/timeshift'
     | '/admin/users'
+    | '/live/multi'
     | '/login/enroll'
+    | '/login/return'
     | '/login/second-factor'
     | '/play/library'
     | '/recordings/$recordingId'
     | '/rules/$ruleId'
     | '/settings/account'
+    | '/settings/appearance'
     | '/settings/guide'
-    | '/settings/icon'
     | '/settings/notifications'
     | '/settings/password'
     | '/settings/player'
@@ -617,6 +650,7 @@ export interface FileRouteTypes {
     | '/play/offline/$recordingId'
     | '/play/recording/$recordingId'
     | '/play/timeshift/$serviceId'
+    | '/reservations/conflicts/$reservationId'
     | '/rules/watch/$watchRuleId'
   id:
     | '__root__'
@@ -646,14 +680,16 @@ export interface FileRouteTypes {
     | '/admin/system'
     | '/admin/timeshift'
     | '/admin/users'
+    | '/live/multi'
     | '/login/enroll'
+    | '/login/return'
     | '/login/second-factor'
     | '/play/library'
     | '/recordings/$recordingId'
     | '/rules/$ruleId'
     | '/settings/account'
+    | '/settings/appearance'
     | '/settings/guide'
-    | '/settings/icon'
     | '/settings/notifications'
     | '/settings/password'
     | '/settings/player'
@@ -673,6 +709,7 @@ export interface FileRouteTypes {
     | '/play/offline/$recordingId'
     | '/play/recording/$recordingId'
     | '/play/timeshift/$serviceId'
+    | '/reservations_/conflicts/$reservationId'
     | '/rules/watch/$watchRuleId'
   fileRoutesById: FileRoutesById
 }
@@ -703,14 +740,16 @@ export interface RootRouteChildren {
   AdminSystemRoute: typeof AdminSystemRoute
   AdminTimeshiftRoute: typeof AdminTimeshiftRoute
   AdminUsersRoute: typeof AdminUsersRoute
+  LiveMultiRoute: typeof LiveMultiRoute
   LoginEnrollRoute: typeof LoginEnrollRoute
+  LoginReturnRoute: typeof LoginReturnRoute
   LoginSecondFactorRoute: typeof LoginSecondFactorRoute
   PlayLibraryRoute: typeof PlayLibraryRoute
   RecordingsRecordingIdRoute: typeof RecordingsRecordingIdRoute
   RulesRuleIdRoute: typeof RulesRuleIdRoute
   SettingsAccountRoute: typeof SettingsAccountRoute
+  SettingsAppearanceRoute: typeof SettingsAppearanceRoute
   SettingsGuideRoute: typeof SettingsGuideRoute
-  SettingsIconRoute: typeof SettingsIconRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
   SettingsPasswordRoute: typeof SettingsPasswordRoute
   SettingsPlayerRoute: typeof SettingsPlayerRoute
@@ -730,6 +769,7 @@ export interface RootRouteChildren {
   PlayOfflineRecordingIdRoute: typeof PlayOfflineRecordingIdRoute
   PlayRecordingRecordingIdRoute: typeof PlayRecordingRecordingIdRoute
   PlayTimeshiftServiceIdRoute: typeof PlayTimeshiftServiceIdRoute
+  ReservationsConflictsReservationIdRoute: typeof ReservationsConflictsReservationIdRoute
   RulesWatchWatchRuleIdRoute: typeof RulesWatchWatchRuleIdRoute
 }
 
@@ -938,6 +978,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LiveIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/live/multi': {
+      id: '/live/multi'
+      path: '/live/multi'
+      fullPath: '/live/multi'
+      preLoaderRoute: typeof LiveMultiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login/': {
       id: '/login/'
       path: '/login'
@@ -950,6 +997,13 @@ declare module '@tanstack/react-router' {
       path: '/login/enroll'
       fullPath: '/login/enroll'
       preLoaderRoute: typeof LoginEnrollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login/return': {
+      id: '/login/return'
+      path: '/login/return'
+      fullPath: '/login/return'
+      preLoaderRoute: typeof LoginReturnRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login/second-factor': {
@@ -1015,18 +1069,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/appearance': {
+      id: '/settings/appearance'
+      path: '/settings/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof SettingsAppearanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/guide': {
       id: '/settings/guide'
       path: '/settings/guide'
       fullPath: '/settings/guide'
       preLoaderRoute: typeof SettingsGuideRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/settings/icon': {
-      id: '/settings/icon'
-      path: '/settings/icon'
-      fullPath: '/settings/icon'
-      preLoaderRoute: typeof SettingsIconRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/notifications': {
@@ -1106,6 +1160,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlayTimeshiftServiceIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reservations_/conflicts/$reservationId': {
+      id: '/reservations_/conflicts/$reservationId'
+      path: '/reservations/conflicts/$reservationId'
+      fullPath: '/reservations/conflicts/$reservationId'
+      preLoaderRoute: typeof ReservationsConflictsReservationIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rules/watch/$watchRuleId': {
       id: '/rules/watch/$watchRuleId'
       path: '/rules/watch/$watchRuleId'
@@ -1143,14 +1204,16 @@ const rootRouteChildren: RootRouteChildren = {
   AdminSystemRoute: AdminSystemRoute,
   AdminTimeshiftRoute: AdminTimeshiftRoute,
   AdminUsersRoute: AdminUsersRoute,
+  LiveMultiRoute: LiveMultiRoute,
   LoginEnrollRoute: LoginEnrollRoute,
+  LoginReturnRoute: LoginReturnRoute,
   LoginSecondFactorRoute: LoginSecondFactorRoute,
   PlayLibraryRoute: PlayLibraryRoute,
   RecordingsRecordingIdRoute: RecordingsRecordingIdRoute,
   RulesRuleIdRoute: RulesRuleIdRoute,
   SettingsAccountRoute: SettingsAccountRoute,
+  SettingsAppearanceRoute: SettingsAppearanceRoute,
   SettingsGuideRoute: SettingsGuideRoute,
-  SettingsIconRoute: SettingsIconRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
   SettingsPasswordRoute: SettingsPasswordRoute,
   SettingsPlayerRoute: SettingsPlayerRoute,
@@ -1170,6 +1233,8 @@ const rootRouteChildren: RootRouteChildren = {
   PlayOfflineRecordingIdRoute: PlayOfflineRecordingIdRoute,
   PlayRecordingRecordingIdRoute: PlayRecordingRecordingIdRoute,
   PlayTimeshiftServiceIdRoute: PlayTimeshiftServiceIdRoute,
+  ReservationsConflictsReservationIdRoute:
+    ReservationsConflictsReservationIdRoute,
   RulesWatchWatchRuleIdRoute: RulesWatchWatchRuleIdRoute,
 }
 export const routeTree = rootRouteImport

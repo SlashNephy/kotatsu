@@ -126,9 +126,9 @@ func (l titleLink) shift(start, end *float64) (*float64, *float64, bool) {
 	return shiftedStart, shiftedEnd, true
 }
 
-// rebuildTitleAliases は、作品名の対応 (anime_title_aliases) を、しょぼいカレンダーで 1 つの話だけに結びついた、
+// rebuildTitleAliases は、作品名の対応 (anime_title_aliases) を、しょぼいカレンダーで 1 つのエピソードだけに結びついた、
 // 番組表と過去の番組の番組から作り直し、作った対応の数を返す (設計書 3.8)。番組名から作品名と話数を読めない番組と、
-// 複数の話を書いた番組名 (#1-#2 など) の番組は使わない。
+// 複数のエピソードを書いた番組名 (#1-#2 など) の番組は使わない。
 func (m *Matcher) rebuildTitleAliases(ctx context.Context) (int, error) {
 	rows, err := sqlc.New(m.db).ListAnimeTitleAliasSources(ctx)
 	if err != nil {
@@ -174,8 +174,8 @@ func (m *Matcher) rebuildTitleAliases(ctx context.Context) (int, error) {
 	return len(aliases), nil
 }
 
-// relinkTitles は、番組名の解析で結びつけ、TID の付かなかった番組と録画の話を、今の作品名の対応とタイトルの一覧で引き直し、
-// 作品に結びつけた話の数を返す (設計書 3.8)。確定させた番組と、アーカイブへ移した番組と、その録画も引き直す。
+// relinkTitles は、番組名の解析で結びつけ、TID の付かなかった番組と録画のエピソードを、今の作品名の対応とタイトルの一覧で引き直し、
+// 作品に結びつけたエピソードの数を返す (設計書 3.8)。確定させた番組と、アーカイブへ移した番組と、その録画も引き直す。
 // リピート放送は、しょぼいカレンダーで結びつく本放送より前に放送されることもあり、照合したときにはまだ対応がないことがあるためである。
 func (m *Matcher) relinkTitles(ctx context.Context) (int, error) {
 	q := sqlc.New(m.db)
@@ -215,7 +215,7 @@ func (m *Matcher) relinkTitles(ctx context.Context) (int, error) {
 		if !ok {
 			continue
 		}
-		// 照合し直しで入れ替わった話は、更新されないので数えない。
+		// 照合し直しで入れ替わったエピソードは、更新されないので数えない。
 		updated, err := q.LinkProgramTitleEpisode(ctx, sqlc.LinkProgramTitleEpisodeParams{
 			SyobocalTid: new(link.tid), CountStart: start, CountEnd: end, ServiceID: row.ServiceID, StartAt: row.StartAt, Position: row.Position,
 		})

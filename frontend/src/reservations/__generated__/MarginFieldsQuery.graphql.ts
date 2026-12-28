@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<3d940682023bd67c9f7317d80e54f92d>>
+ * @generated SignedSource<<63f670fe3f1ab410b29ca1a3bce29a0d>>
+ * @relayHash ea84bede96115b8961dbb1e2acf116fe
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 3f98f3b877d42a51b7d02df817ea49e21ce7695f042303cb888e47bb95345a04
 
 import { ConcreteRequest } from 'relay-runtime';
 export type MarginFieldsQuery$variables = Record<PropertyKey, never>;
@@ -79,12 +82,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "ea84bede96115b8961dbb1e2acf116fe",
-    "id": null,
+    "id": "3f98f3b877d42a51b7d02df817ea49e21ce7695f042303cb888e47bb95345a04",
     "metadata": {},
     "name": "MarginFieldsQuery",
     "operationKind": "query",
-    "text": "query MarginFieldsQuery {\n  systemSettings {\n    recordingDefaults {\n      startMarginSeconds\n      endMarginSeconds\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

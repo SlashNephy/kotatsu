@@ -49,14 +49,14 @@ type AnimeFollowingViewings {
 }
 
 extend type Query {
-  "ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況を返す (#1372)。視聴者も使える。"
+  "ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況を返す (#1372)。視聴者ロールのユーザーも使える。"
   animeFollowingViewings(tid: Int!): AnimeFollowingViewings!
 }
 
 extend type Mutation {
   """
   ログイン中のユーザーがフォローしている人の、作品 tid の視聴状況の取得を頼む (#1372)。取得はジョブで行うので、終わるのを待たない。
-  終わったら DataChannel の ANIME_FOLLOWING で通知する。問い合わせる時期が来ていなければ、何もせずに false を返す。視聴者も使える。
+  終わったら DataChannel の ANIME_FOLLOWING で通知する。問い合わせる時期が来ていなければ、何もせずに false を返す。視聴者ロールのユーザーも使える。
   """
   refreshAnimeFollowingViewings(tid: Int!): Boolean!
 }

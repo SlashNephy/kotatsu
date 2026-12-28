@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a210c9828b52cf362071084b054571eb>>
+ * @generated SignedSource<<81bd643ca5fe4f84efd591feb0dad6e5>>
+ * @relayHash 46358eb6c7b27d3a8a7ecde46c880758
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f327579c2d830beae683fb44ca5329f09342e7d192cf11f82a290b05be6b99a4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type rulesDeleteManyMutation$variables = {
@@ -81,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "46358eb6c7b27d3a8a7ecde46c880758",
-    "id": null,
+    "id": "f327579c2d830beae683fb44ca5329f09342e7d192cf11f82a290b05be6b99a4",
     "metadata": {},
     "name": "rulesDeleteManyMutation",
     "operationKind": "mutation",
-    "text": "mutation rulesDeleteManyMutation(\n  $ids: [ID!]!\n) {\n  deleteRules(ids: $ids) {\n    processed\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

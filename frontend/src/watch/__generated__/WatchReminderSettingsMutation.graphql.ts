@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<453373abff19b06920e5b3f65581b12b>>
+ * @generated SignedSource<<910711afd026b377c4e394e6abbc6d15>>
+ * @relayHash 9e2aa0b5f10082488c82f7d289533827
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 43b27059985536e057e6ed0a1b264594129c2b5879e3964164ddb2a946871c17
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchReminderSettingsMutation$variables = {
@@ -73,12 +76,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9e2aa0b5f10082488c82f7d289533827",
-    "id": null,
+    "id": "43b27059985536e057e6ed0a1b264594129c2b5879e3964164ddb2a946871c17",
     "metadata": {},
     "name": "WatchReminderSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchReminderSettingsMutation(\n  $minutesBefore: Int!\n) {\n  updateWatchReminderSettings(minutesBefore: $minutesBefore) {\n    minutesBefore\n  }\n}\n"
+    "text": null
   }
 };
 })();

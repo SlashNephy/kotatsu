@@ -1,10 +1,10 @@
 import { demoAnimeEpisodes } from './anime';
 import { matchesKeyword, type DemoProgram, type KeywordInput } from './epg';
-import { demoStreamURL } from './streamURL';
+import { demoStreamURL, demoUhdStreamURL } from './streamURL';
 import { demoCommentsPath } from './jikkyo';
 
 // デモの録画 (#857)。放送が終わった番組から、ルールに当てはまるものなどを録画済みとして置く。
-// 録画のファイルはなく、映像は、どの録画もデモの映像 (demoStreamURL) を流す。
+// 録画ファイルはなく、映像は、どの録画もデモの映像 (2K は demoStreamURL、4K は demoUhdStreamURL) を流す。
 
 // RecordingRule は、録画を作ったルール。録画の最初の状態を作るときに、番組がどのルールに当てはまるかを見る。
 export type RecordingRule = {
@@ -54,6 +54,9 @@ export type RecordingFilter = {
   genres?: number[] | null;
 };
 
+// recordingId は、番組の録画の ID を返す。
+const recordingId = (program: DemoProgram) => `Recording:${program.id.slice('Program:'.length)}`;
+
 const tagId = (name: string) => `Tag:${encodeURIComponent(name)}`;
 
 // matchesKeywordConditions は、録画の番組が、キーワードの条件 (#966) に一致するかを返す。条件がなければ一致とみなす。
@@ -91,7 +94,7 @@ export function createRecordings(options: {
   programs: DemoProgram[];
   now: number;
   rules: RecordingRule[];
-  // ruleView は、録画のルールを返す。ルールを消していれば null。
+  // ruleView は、録画を作ったルールを返す。ルールを消していれば null。
   ruleView: (id: string) => object | null;
   // changed は、録画が変わったことを画面に通知する。CM の区間を見分け終えたときに使う。
   changed?: (channels: string[]) => void;
@@ -101,7 +104,7 @@ export function createRecordings(options: {
 
   const ruleOf = (program: DemoProgram) => rules.find((rule) => rule.matches(program));
   const add = (program: DemoProgram, fields: Partial<Recording> = {}) => {
-    const id = `Recording:${program.id.slice('Program:'.length)}`;
+    const id = recordingId(program);
     const rule = ruleOf(program);
     recordings.set(id, {
       id,
@@ -150,6 +153,14 @@ export function createRecordings(options: {
   }
   if (finished[3] !== undefined) {
     finished[3].watched = true;
+  }
+  // 4K の録画の再生も試せるよう、4K の局の、放送が終わったばかりの番組を録画済みにする。
+  // もう録画済みにした番組は、上で付けた状態を消さないよう、選ばない。
+  const uhd = past
+    .filter((item) => item.service.videoFormat === 'UHD' && !recordings.has(recordingId(item)))
+    .toSorted((a, b) => b.start - a.start)[0];
+  if (uhd !== undefined) {
+    add(uhd, { tags: ['4K'] });
   }
   // 放送中の番組を 1 つ、録画中にする。ドキュメントがなければ、ほかの番組にする。
   const airing = programs.filter((item) => item.start <= now && item.end > now);
@@ -227,6 +238,7 @@ export function createRecordings(options: {
       startAt: program.startAt,
       endAt: program.endAt,
       state: recording.state,
+      reservationId: null,
       failureReason: null,
       failureDetail: null,
       protected: recording.protected,
@@ -304,11 +316,14 @@ export function createRecordings(options: {
       // デモでは録画のダウンロードを有効にしないので、チャプターのボタンは出ない。
       tvtplayChapterUrl: `/internal/media/recordings/${recording.id}/tvtplay.chapter`,
       // 録画の長さを、映像を繰り返して流す Service Worker (demo/stream-sw.js) に伝え、録画の終わりで流し終えさせる。
-      // 録画中の録画は、終わりが決まっていないので、終わらずに流す。
+      // 録画中の録画は、終わりが決まっていないので、終わらずに流す。4K の録画は、長さの分のセグメントを HLS のプレイリストに
+      // 並べるので、録画中でも番組の長さを付ける。
       streamUrl:
-        recordedUntil === null
-          ? demoStreamURL
-          : `${demoStreamURL}?length=${(program.end - program.start) / 1000}`,
+        program.service.videoFormat === 'UHD'
+          ? `${demoUhdStreamURL}?length=${(program.end - program.start) / 1000}`
+          : recordedUntil === null
+            ? demoStreamURL
+            : `${demoStreamURL}?length=${(program.end - program.start) / 1000}`,
     };
   };
 

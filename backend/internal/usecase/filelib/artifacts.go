@@ -15,20 +15,20 @@ import (
 )
 
 var (
-	// ErrNoDataDir は、データディレクトリを設定していないので、生成物の保存先がないことを表す。
+	// ErrNoDataDir は、データディレクトリを設定していないので、生成ファイルの保存先がないことを表す。
 	ErrNoDataDir = errors.New("the data directory is not configured")
 	// ErrClearing は、ほかの片付けが終わっていないことを表す。
 	ErrClearing = errors.New("the library artifacts are being cleared")
 )
 
 const (
-	// detachedPrefix と detachedSuffix は、片付けるときに、生成物の保存先 (kago.LibraryIndexDir) を移す先の名前の前後。
+	// detachedPrefix と detachedSuffix は、片付けるときに、生成ファイルの保存先 (kago.LibraryIndexDir) を移す先の名前の前後。
 	// 「.」で始まる名前は、DB にないファイルの走査 (設計書 5.6) が対象にしないので、消しきれずに残っても一覧に出ない。次に片付けるときに一緒に消す。
 	detachedPrefix = "." + kago.LibraryIndexDir + "-"
 	detachedSuffix = ".removing"
 )
 
-// Usage は、ライブラリのファイルの生成物の量。
+// Usage は、ライブラリのファイルの生成ファイルの量。
 type Usage struct {
 	// Size は、ファイルの大きさの合計 (バイト)。
 	Size int64
@@ -36,7 +36,7 @@ type Usage struct {
 	Files int
 }
 
-// Artifacts は、データディレクトリの、ライブラリのファイルの生成物 (インデックス、画像、CM の区間、字幕) の量を返す。
+// Artifacts は、データディレクトリの、ライブラリのファイルの生成ファイル (インデックス、画像、CM の区間、字幕) の量を返す。
 // 前に片付けたときに消しきれずに残ったものも含める。
 func (x *Indexer) Artifacts() (*Usage, error) {
 	if x.dataDir == "" {
@@ -56,7 +56,7 @@ func (x *Indexer) Artifacts() (*Usage, error) {
 	return usage, nil
 }
 
-// ClearArtifacts は、データディレクトリの、ライブラリのファイルの生成物の保存先を、別の名前に移して使わないようにする (設計書 5.8、#1896)。
+// ClearArtifacts は、データディレクトリの、ライブラリのファイルの生成ファイルの保存先を、別の名前に移して使わないようにする (設計書 5.8、#1896)。
 // 移した保存先は、PurgeDetached で消す。消した後にファイルを開けば、インデックスと画像を作り直す。
 //
 // この tenban で作っている途中のインデックスは、取りやめて止まるのを待ってから移し、移し終えるまで作り始めない。record には、消す量を渡す。
@@ -199,7 +199,7 @@ func measure(dir string, usage *Usage) error {
 }
 
 // DeleteWaitingJobs は、ライブラリのファイルの画像、CM の区間、字幕の自動生成のジョブのうち、まだ動いていないものの行を消し、消した数を返す。
-// 生成物を片付けるとインデックスがなくなり、画像と CM のジョブは、インデックスを作り直すまで待ち続け、字幕のジョブは失敗するためである。
+// 生成ファイルを片付けるとインデックスがなくなり、画像と CM のジョブは、インデックスを作り直すまで待ち続け、字幕のジョブは失敗するためである。
 // 取りやめる (cancelled にする) と、画像と CM のジョブは、River が行を消すまで同じファイルのジョブを入れ直せないので、行を消す。
 // 消した後にファイルを開けば、画像と CM のジョブを入れ直す。動いているジョブは、そのまま終えさせる。
 func DeleteWaitingJobs(ctx context.Context, db sqlc.DBTX) (int64, error) {

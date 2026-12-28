@@ -7,6 +7,7 @@ import {
   demoAnimeRecordSettings,
 } from './anime';
 import { containsAllWords, normalizeForSearch, searchWords } from '../futon/searchText';
+import { detectCapabilities } from '../yunomi/capabilities';
 import { createDemoCaptures, type DemoCaptures } from './captures';
 import {
   channelTypes,
@@ -84,6 +85,7 @@ const demoUser = {
   disabled: false,
   createdAt: '2026-10-01T00:00:00Z',
   avatarUrl: null,
+  captureUsage: null,
 };
 
 // paginate は、items を、after (前のページの最後の cursor) の次から first 件だけの connection にする。
@@ -241,6 +243,7 @@ export function createRootValue(
     captionThreads: 0,
     jikkyoChannels: [],
     postProcessingWindows: [],
+    captureMinFreeBytes: 1_000_000_000,
   };
   const scheduler = createScheduler({ programs, now, user: demoUser, changed: dataChanged });
   const recordings = createRecordings({
@@ -597,6 +600,14 @@ export function createRootValue(
           remote: false,
           fault: false,
         },
+        {
+          index: 4,
+          name: 'BS4K0',
+          types: ['BS4K'],
+          available: true,
+          remote: false,
+          fault: false,
+        },
       ],
       pools: [
         {
@@ -728,8 +739,14 @@ export function createRootValue(
     },
     tags: () => recordings.tags(),
     playerSettings: () => playerSettings,
-    // デモには、映像を変換する kyusu がない。
-    transcoding: () => ({ available: false, presets: [] }),
+    // デモには kyusu がない。4K の局の映像は、変換せずに送る画質だけを、Service Worker が kyusu の代わりに返す (demo/stream-hls.js)。
+    // その映像を再生できない端末では、使える画質がないので、kyusu がないものとして答え、変換が要るという理由を画面に出させる。
+    transcoding: () => ({
+      available: detectCapabilities().hevcUhd,
+      presets: [
+        { name: 'source', height: 2160, codec: 'HEVC', passthrough: true, videoBitrate: 400 },
+      ],
+    }),
     reservations: (
       args: Parameters<typeof scheduler.reservations>[0] & { first: number; after?: string | null },
     ) => paginate(scheduler.reservations(args), args.first, args.after),
@@ -741,8 +758,15 @@ export function createRootValue(
     ruleWarnings: () => [],
     previewRule: (args: { input: RuleInput; first: number; after?: string | null }) =>
       paginate(scheduler.previewRule(args).map(program), args.first, args.after),
-    // 重複の回避で見送った番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
+    // 重複の回避でスキップした番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
     skippedDuplicates: () => [],
+    reservationConflict: ({
+      reservation,
+      changes,
+    }: {
+      reservation: string;
+      changes: Parameters<typeof scheduler.conflict>[1];
+    }) => scheduler.conflict(reservation, changes),
     watchReservations: () =>
       programs
         .filter((item) => watchReserved.has(item.id) && item.start > now)
@@ -922,6 +946,8 @@ export function createRootValue(
     storagePoolNames: () => ['default'],
     // デモは外部へ問い合わせないので、字幕の自動生成のモデル (#1682) は置かず、選べるモデルだけを見せる。ダウンロードはしない。
     captionModels: () => demoCaptionModels(),
+    // デモの録画は放送の TS を持たないので、置き換えられなかった外字も集まらない (#2926)。
+    unknownDrcs: () => [],
     // デモの録画は放送の TS を持たないので、放送の字幕の文を取り出す録画はない (#2218)。
     aribCaptionBackfill: () => ({ pending: 0, queued: 0, extractorVersion: 1 }),
     // デモは DB を書き出さないので、公開鍵のない既定の設定だけを見せる (#1926)。
@@ -963,6 +989,12 @@ export function createRootValue(
     extractARIBCaptions: () => 0,
     // デモは DB を書き出さないので、バックアップの設定を変えさせない (#1926)。
     updateBackupSettings: () => {
+      throw new Error('backups are not available in the demo');
+    },
+    addBackupRecipient: () => {
+      throw new Error('backups are not available in the demo');
+    },
+    removeBackupRecipient: () => {
       throw new Error('backups are not available in the demo');
     },
     runBackup: () => {

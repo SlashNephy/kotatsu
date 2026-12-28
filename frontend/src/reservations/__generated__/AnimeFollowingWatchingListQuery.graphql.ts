@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c0188a64f7c9c775078b85b8e46a8eb6>>
+ * @generated SignedSource<<09001ff81f3d15124ea813054ce791a6>>
+ * @relayHash dd1b717f7f26b356d3925ee6de2e1b58
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID ed30e78ba08dede085c87b5909a7f6b0f1c7a700eea55b849f6b362edc1fdcca
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -429,12 +432,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "dd1b717f7f26b356d3925ee6de2e1b58",
-    "id": null,
+    "id": "ed30e78ba08dede085c87b5909a7f6b0f1c7a700eea55b849f6b362edc1fdcca",
     "metadata": {},
     "name": "AnimeFollowingWatchingListQuery",
     "operationKind": "query",
-    "text": "query AnimeFollowingWatchingListQuery {\n  viewer {\n    role\n    id\n  }\n  animeRecordSettings {\n    destinations {\n      connection {\n        connectedAt\n      }\n    }\n  }\n  animeFollowingWatching {\n    enabled\n    works {\n      tid\n      title\n      reservedBroadcasts\n      covered\n      watchers {\n        destination\n        username\n        name\n        avatarUrl\n        profileUrl\n      }\n      broadcasts {\n        preferred\n        program {\n          id\n          name\n          startAt\n          endAt\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

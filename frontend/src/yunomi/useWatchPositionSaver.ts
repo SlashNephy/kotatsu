@@ -3,6 +3,7 @@ import { graphql, useMutation } from 'react-relay';
 
 import type { useWatchPositionSaverMutation } from './__generated__/useWatchPositionSaverMutation.graphql';
 import type { useWatchPositionSaverLibraryMutation } from './__generated__/useWatchPositionSaverLibraryMutation.graphql';
+import { requestBody } from '../relay/requestBody';
 
 // saveInterval は、再生中に再生位置を保存する間隔 (ミリ秒)。
 const saveInterval = 15_000;
@@ -27,13 +28,8 @@ const libraryMutation = graphql`
   }
 `;
 
-// keepaliveQueries は、タブを閉じるときに keepalive の要求で送る、保存の mutation の文。Relay を通さずに送るので、文で持つ。
-const keepaliveQueries = {
-  recording:
-    'mutation ($id: ID!, $positionMs: Int64!) { saveWatchPosition(id: $id, positionMs: $positionMs) { id } }',
-  library:
-    'mutation ($id: ID!, $positionMs: Int64!) { saveLibraryWatchPosition(id: $id, positionMs: $positionMs) { id } }',
-} as const;
+// keepaliveMutations は、タブを閉じるときに keepalive の要求で送る、保存の mutation。
+const keepaliveMutations = { recording: mutation, library: libraryMutation } as const;
 
 // useWatchPositionSaver は、録画の再生位置を、再生中はしばらくごとに、止めたときと閉じたときに保存する (設計書 7.5)。
 // position は、録画の始まりからの再生位置 (秒) を返す。
@@ -64,7 +60,7 @@ export function useLibraryPositionSaver(
 // usePositionSaver は、再生位置を、再生中はしばらくごとに、止めたときと閉じたときに save で保存する。
 // タブを閉じるときは、ページが消えても届くよう、kind の mutation を keepalive の要求で送る。
 function usePositionSaver(
-  kind: keyof typeof keepaliveQueries,
+  kind: keyof typeof keepaliveMutations,
   id: string,
   position: () => number,
   playing: boolean,
@@ -128,7 +124,7 @@ function usePositionSaver(
         keepalive: true,
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: keepaliveQueries[kind], variables: { id, positionMs } }),
+        body: requestBody(keepaliveMutations[kind], { id, positionMs }),
       }).catch(() => {});
     };
     window.addEventListener('pagehide', onPageHide);

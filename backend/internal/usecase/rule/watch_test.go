@@ -309,7 +309,7 @@ func TestEngineWatchRules(t *testing.T) {
 			assert.Equal(t, tt.want, f.watchReserved(t, f.alice))
 			assert.Equal(t, tt.wantCreated, result.WatchCreated)
 			assert.Equal(t, tt.wantDeleted, result.WatchDeleted)
-			// 視聴ルールは録画の予約を作らない。
+			// 視聴ルールは録画予約を作らない。
 			assert.Empty(t, f.reserved(t))
 		})
 	}

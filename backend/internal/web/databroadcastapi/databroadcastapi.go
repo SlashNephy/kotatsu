@@ -122,8 +122,8 @@ type Relay struct {
 	recorder    *netactivity.Recorder
 }
 
-// New は、全体の設定で有効にしたときだけ答え、グローバルなアドレスにだけ接続する Relay を返す。
-func New(db *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, recorder *netactivity.Recorder) *Relay {
+// New は、全体の設定で有効にしたときだけ答え、guard の許すアドレスにだけ接続する Relay を返す。
+func New(db *pgxpool.Pool, guard *publicnet.Guard, clk clock.Clock, logger *slog.Logger, recorder *netactivity.Recorder) *Relay {
 	enabled := func(ctx context.Context) (bool, error) {
 		system, err := settings.Load(ctx, db)
 		if err != nil {
@@ -133,7 +133,7 @@ func New(db *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, recorder *netac
 		return system.DataBroadcastIPEnabled, nil
 	}
 
-	return newRelay(enabled, publicnet.Control, clk, logger, recorder)
+	return newRelay(enabled, guard.Control, clk, logger, recorder)
 }
 
 func newRelay(enabled func(ctx context.Context) (bool, error), control Control, clk clock.Clock, logger *slog.Logger, recorder *netactivity.Recorder) *Relay {

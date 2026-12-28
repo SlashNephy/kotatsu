@@ -4,8 +4,10 @@
 import i18next from 'i18next';
 import { createContext, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
+import { graphql } from 'react-relay';
 
 import { dateLocale } from '../i18n/language';
+import { requestBody } from '../relay/requestBody';
 
 export const defaultTimeZone = 'Asia/Tokyo';
 
@@ -147,6 +149,12 @@ export function useTimeZoneLabel(): string {
 // loadTimeZoneTimeoutMs は、タイムゾーンを読み込むのを待つ上限。待たせすぎずに、既定のタイムゾーンで画面を出す。
 const loadTimeZoneTimeoutMs = 3000;
 
+const query = graphql`
+  query timeZoneQuery {
+    timeZone
+  }
+`;
+
 // loadTimeZone は、サーバーの表示のタイムゾーンを読み込む。ログインしていないときや、読めなかったときは、既定のまま。
 // ログインすると画面を読み直すので、ログインした後の画面は、サーバーのタイムゾーンで出る。
 export async function loadTimeZone(endpoint = '/internal/graphql'): Promise<void> {
@@ -155,7 +163,7 @@ export async function loadTimeZone(endpoint = '/internal/graphql'): Promise<void
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: '{ timeZone }' }),
+      body: requestBody(query),
       signal: AbortSignal.timeout(loadTimeZoneTimeoutMs),
     });
     if (!response.ok) {

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<3b41fd8e13303d267c7425f25eacd414>>
+ * @generated SignedSource<<eb71ba7491edf397aeffcadf5986b157>>
+ * @relayHash 9bdc4886681a71106b717939a683a34a
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID c3571f636a94e31aac4f8aa77baaa2cb5b4ca7304598cabbeaece95d186b476a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchRuleEditorDeleteMutation$variables = {
@@ -60,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9bdc4886681a71106b717939a683a34a",
-    "id": null,
+    "id": "c3571f636a94e31aac4f8aa77baaa2cb5b4ca7304598cabbeaece95d186b476a",
     "metadata": {},
     "name": "WatchRuleEditorDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchRuleEditorDeleteMutation(\n  $id: ID!\n) {\n  deleteWatchRule(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

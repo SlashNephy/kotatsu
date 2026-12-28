@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ce4257227825f6a90f79052b0026e191>>
+ * @generated SignedSource<<4c52ab9f1ff5305a39a56c87563cbf2d>>
+ * @relayHash 6514ac546cb014bd583cc4de3222e733
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 23c438042642263ef9de2c61578ceaf940e334588a1f4442b0dc585c7a700ad0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingAutoCaptionsState = "FAILED" | "GENERATED" | "NOT_CONFIGURED" | "NOT_GENERATED" | "QUEUED" | "RUNNING" | "%future added value";
@@ -148,12 +151,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "6514ac546cb014bd583cc4de3222e733",
-    "id": null,
+    "id": "23c438042642263ef9de2c61578ceaf940e334588a1f4442b0dc585c7a700ad0",
     "metadata": {},
     "name": "libraryPlayGenerateCaptionsMutation",
     "operationKind": "mutation",
-    "text": "mutation libraryPlayGenerateCaptionsMutation(\n  $id: ID!\n) {\n  generateLibraryCaptions(id: $id) {\n    id\n    autoCaptionsStatus {\n      state\n      generatedAt\n      model\n      count\n      progress {\n        ratio\n        remainingSeconds\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

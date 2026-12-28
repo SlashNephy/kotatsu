@@ -3,7 +3,7 @@ import {
   Bell,
   CalendarDays,
   Captions,
-  Cat,
+  Palette,
   CircleDot,
   DatabaseBackup,
   HardDrive,
@@ -25,6 +25,8 @@ import { useTranslation } from 'react-i18next';
 
 // 設定のメニュー (/settings) と、広い画面で設定の各画面の左に出す一覧は、同じリンクを並べる (設計書 10.3)。
 
+// body は、メニューに出す画面の説明 (settings.pages.*.summary)。その画面で何を変えるかを、一般的な言葉で書く。
+// 画面の中の項目 (アイコンの猫、季節の飾りなど) を並べると、項目を足すたびに説明を直すことになる。
 export type SettingsLink = { to: string; title: string; body: string; icon: LucideIcon };
 
 export type SettingsLinkGroup = { title: string; links: SettingsLink[] };
@@ -46,10 +48,10 @@ export function useSettingsLinks(): SettingsLink[] {
       body: t('settings.pages.guide.summary'),
     },
     {
-      to: '/settings/icon',
-      icon: Cat,
-      title: t('settings.pages.icon.title'),
-      body: t('settings.pages.icon.summary'),
+      to: '/settings/appearance',
+      icon: Palette,
+      title: t('settings.pages.appearance.title'),
+      body: t('settings.pages.appearance.summary'),
     },
     {
       to: '/settings/notifications',

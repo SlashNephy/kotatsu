@@ -11,6 +11,7 @@ import {
   type StepReason,
 } from './networkQuality';
 import { ReceiveMeter } from './receiveRate';
+import { remuxed } from './route';
 import type { HlsSegment, TsPlayerReading } from './streamMeter';
 import type { VideoLag } from './useVideoLag';
 import type { PlayerMedia } from './playerMedia';
@@ -281,14 +282,11 @@ export function useNetworkQuality(
           started: started.current,
           loadedToEnd: state.ends && loadedToEnd(media),
           caughtUp: caughtUp.current,
+          bursty: state.mode === 'probe' && state.current === remuxed,
           waiting: waiting && !excused(),
           lowReadyState: media.readyState < haveFutureData,
           // 音声だけの段階と、フレームごとのコールバックが無い端末では、フレームの途絶を計測しない。
-          // フレームを canvas に描いている読み込み (#2287) も、<video> のコールバックが呼ばれないので計測しない。
-          frameAgeMs:
-            frames && state.current !== audioStep && !media.canvasPictures
-              ? now - lastFrameAt
-              : null,
+          frameAgeMs: frames && state.current !== audioStep ? now - lastFrameAt : null,
           ahead,
           broadcastLag:
             state.mode === 'probe' && buffered.length > 0

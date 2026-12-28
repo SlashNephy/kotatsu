@@ -28,12 +28,21 @@ type Props = {
   commands: PlayerCommands;
   // target は、一覧を描く要素。全画面や別のウィンドウでも見えるよう、プレイヤーの中に描く。
   target: RefObject<HTMLElement | null>;
-  // dataBroadcast は、データ放送を出している間に使えるキーも並べるかどうか。ライブ視聴だけで使う (#441)。
+  // dataBroadcast は、データ放送を出している間に使えるキーも並べるかどうか (#441、#2270)。
   dataBroadcast?: boolean;
+  // channelNumbers は、数字キーで局を選ぶこと (#2923) も並べるかどうか。ライブ視聴だけで使う。割り当ては変えられない。
+  channelNumbers?: boolean;
 };
 
 // ShortcutsHelp は、キーボードショートカットの一覧 (設計書 7.5)。割り当ては shortcuts.ts から作る。
-export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast = false }: Props) {
+export function ShortcutsHelp({
+  opened,
+  onClose,
+  commands,
+  target,
+  dataBroadcast = false,
+  channelNumbers = false,
+}: Props) {
   const { t } = useTranslation();
   const [keymap] = useKeymap();
   const rows = playerCommandIds
@@ -75,11 +84,19 @@ export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast
                 </Table.Td>
               </Table.Tr>
             ))}
+            {channelNumbers && (
+              <Table.Tr>
+                <Table.Td>{t('player.shortcuts.channelNumber')}</Table.Td>
+                <Table.Td>
+                  <Kbd>{t('range', { from: '0', to: '9' })}</Kbd>
+                </Table.Td>
+              </Table.Tr>
+            )}
           </Table.Tbody>
         </DataTable>
         {dataBroadcast && (
           <>
-            <Text fw={600} size="sm" mt="md">
+            <Text fw={700} size="sm" mt="md">
               {t('player.shortcuts.dataBroadcastTitle')}
             </Text>
             <DataTable>

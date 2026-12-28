@@ -92,6 +92,7 @@ func systemSettingsOf(system *settings.System) *model.SystemSettings {
 		CaptionThreads:           system.CaptionThreads,
 		JikkyoChannels:           jikkyoChannelsOf(system.JikkyoChannels),
 		PostProcessingWindows:    postProcessingWindowsOf(system.PostProcessingWindows),
+		CaptureMinFreeBytes:      system.CaptureMinFreeBytes,
 		UpdatedAt:                system.UpdatedAt,
 	}
 }

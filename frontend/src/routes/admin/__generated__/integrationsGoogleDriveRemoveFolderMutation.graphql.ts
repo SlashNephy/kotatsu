@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<f85ae667a991e563981c5f679e822fbb>>
+ * @generated SignedSource<<64b45bf5aee358caa3474ddcb06d6a7e>>
+ * @relayHash 5b237be27ee8a6675af9d636d6a5705a
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID bb4e8d658656074204265e367efb1479d8a183339de0f8390d245d182540c841
 
 import { ConcreteRequest } from 'relay-runtime';
 export type integrationsGoogleDriveRemoveFolderMutation$variables = {
@@ -86,12 +89,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "5b237be27ee8a6675af9d636d6a5705a",
-    "id": null,
+    "id": "bb4e8d658656074204265e367efb1479d8a183339de0f8390d245d182540c841",
     "metadata": {},
     "name": "integrationsGoogleDriveRemoveFolderMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsGoogleDriveRemoveFolderMutation(\n  $id: String!\n) {\n  removeGoogleDriveFolder(id: $id) {\n    folders {\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

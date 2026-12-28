@@ -3,6 +3,7 @@ import { createRef, type RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { HlsPlayer } from './HlsPlayer';
+import type { PlayerCover } from './playerCover';
 import type { PlayerMedia } from './playerMedia';
 
 // FakeHls は、hls.js の代わり。作られたものを instances に残し、読み込みを止めたか、読み直したかを数える。
@@ -18,6 +19,9 @@ const fake = vi.hoisted(() => {
     };
     static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
     static instances: FakeHls[] = [];
+    // unavailable は、hls.js のコードを読み込めないときと同じく、作れなくする。
+    static unavailable: Error | null = null;
+    config = {};
     levels: unknown[] = [];
     bandwidthEstimate = Number.NaN;
     stopLoad = vi.fn();
@@ -34,6 +38,9 @@ const fake = vi.hoisted(() => {
     loadSource = vi.fn();
     attachMedia = vi.fn();
     constructor() {
+      if (FakeHls.unavailable !== null) {
+        throw FakeHls.unavailable;
+      }
       FakeHls.instances.push(this);
     }
   }
@@ -56,6 +63,7 @@ vi.mock('./captions', () => ({
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   fake.FakeHls.instances = [];
+  fake.FakeHls.unavailable = null;
 });
 afterEach(() => {
   cleanup();
@@ -104,6 +112,26 @@ function setPaused(video: HTMLVideoElement, paused: boolean, ended = false) {
 const renderLive = () => renderPlayer(true);
 
 describe('HlsPlayer', () => {
+  test('hls.js を読み込めなければ onError で通知し、URL を変えたら読み込み直す', async () => {
+    const error = new TypeError('Failed to fetch dynamically imported module');
+    fake.FakeHls.unavailable = error;
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const onError = vi.fn();
+    const element = (url: string) => (
+      <HlsPlayer url={url} mediaRef={mediaRef} live captions={false} onError={onError} />
+    );
+    const { rerender } = render(element('/1.m3u8'));
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+
+    fake.FakeHls.unavailable = null;
+    rerender(element('/2.m3u8'));
+
+    await vi.waitFor(() =>
+      expect(fake.FakeHls.instances[0]?.loadSource).toHaveBeenCalledWith('/2.m3u8'),
+    );
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
   test('ライブを一時停止したら、読み込みを止め、すぐに再開したら続きから読む', async () => {
     // 読み続けると、kyusu はセグメントを要求されないのでセッションを止め、プレイリストの要求でまた起動する (#534)。
     const { video } = await renderLive();
@@ -436,5 +464,116 @@ describe('HlsPlayer', () => {
       act(() => hls?.emit(event, data));
     }
     expect(onCaughtUp.mock.calls.map(([value]) => value)).toEqual(want);
+  });
+
+  test.each([
+    {
+      name: 'ライブで番号が戻ったら、1 回だけ切れたと通知する',
+      live: true,
+      endSNs: [17, 18, 2, 3, 0],
+      want: 1,
+    },
+    { name: 'ライブで番号が進む間は、通知しない', live: true, endSNs: [17, 17, 18], want: 0 },
+    {
+      name: '読めなかった間に番号が戻っても、通知する',
+      live: true,
+      endSNs: [17, null, 2],
+      want: 1,
+    },
+    { name: 'ライブでなければ、通知しない', live: false, endSNs: [17, 2], want: 0 },
+  ])('$name (#2814)', async ({ live, endSNs, want }) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const onError = vi.fn();
+    render(
+      <HlsPlayer
+        url="/playlist.m3u8"
+        mediaRef={mediaRef}
+        live={live}
+        captions={false}
+        onError={onError}
+      />,
+    );
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const hls = fake.FakeHls.instances[0];
+    for (const endSN of endSNs) {
+      // null は、プレイリストを読めなかったこと。
+      act(() =>
+        endSN === null
+          ? hls?.emit('error', { type: 'networkError', details: 'levelLoadError', fatal: false })
+          : hls?.emit('levelLoaded', level(endSN)),
+      );
+    }
+    expect(onError).toHaveBeenCalledTimes(want);
+  });
+
+  // 追いつかない設定に変えても、hls.js は速めていた再生を等速に戻さない。
+  test.each([
+    ['低遅延モードを切る', { live: true, lowLatency: false }],
+    ['バッファの再生へ移る', { live: false, lowLatency: false }],
+  ])('速めて追いつく途中で%sと、等速に戻す', async (_name, next) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const element = (props: { live: boolean; lowLatency: boolean }) => (
+      <HlsPlayer url="/playlist.m3u8" mediaRef={mediaRef} captions={false} {...props} />
+    );
+    const { rerender } = render(element({ live: true, lowLatency: true }));
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const video = mediaRef.current?.video;
+    if (video == null) {
+      throw new Error('no video');
+    }
+    // hls.js が遅れを詰めるために速めたことにする。
+    video.playbackRate = 1.1;
+
+    rerender(element(next));
+    expect(video.playbackRate).toBe(1);
+  });
+
+  test('録画とバッファの再生では、低遅延モードを切り替えても読み直しても、選んだ速さを変えない', async () => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const element = (url: string, lowLatency: boolean) => (
+      <HlsPlayer
+        url={url}
+        mediaRef={mediaRef}
+        live={false}
+        lowLatency={lowLatency}
+        captions={false}
+      />
+    );
+    const { rerender } = render(element('/playlist.m3u8', false));
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const video = mediaRef.current?.video;
+    if (video == null) {
+      throw new Error('no video');
+    }
+    video.playbackRate = 1.5;
+
+    rerender(element('/playlist.m3u8', true));
+    rerender(element('/playlist.m3u8', false));
+    expect(video.playbackRate).toBe(1.5);
+
+    rerender(element('/playlist.m3u8#1', false));
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(2));
+    expect(video.playbackRate).toBe(1.5);
+  });
+
+  // データ放送を出すと、映像はデータ放送の層の中へ移る。蓋がその層より下にあると、CM のフレームを隠せない。
+  test('CM を飛ぶ間の蓋は、データ放送の層より上、実況のコメントより下に重ねる', () => {
+    const coverRef = createRef<PlayerCover | null>();
+    render(
+      <HlsPlayer
+        url={null}
+        mediaRef={createRef<PlayerMedia | null>()}
+        live={false}
+        captions={false}
+        underlay={<p>データ放送</p>}
+        overlay={<p>コメント</p>}
+        coverRef={coverRef}
+      />,
+    );
+    act(() => coverRef.current?.show('black'));
+
+    expect(
+      Array.from(document.querySelectorAll('p, [data-cm-cover]'), (element) => element.textContent),
+    ).toEqual(['データ放送', '', 'コメント']);
   });
 });

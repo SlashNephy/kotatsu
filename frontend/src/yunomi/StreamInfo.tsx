@@ -20,7 +20,7 @@ import type {
 
 import { readVideoStats, type VideoStats } from './videoStats';
 import { useTimeshiftRates } from './useTimeshiftRates';
-import { languageName } from './QualitySelect';
+import { languageName, useQualityName } from './QualitySelect';
 import {
   StreamMeter,
   audioFormatKey,
@@ -47,9 +47,10 @@ import type { LiveBufferStatus } from './liveBuffer';
 import type { VideoLag } from './useVideoLag';
 import type { VideoLagStatus } from './videoLag';
 import { audioStep, type NetworkStatus } from './networkQuality';
-import { original, type KyusuAudio } from './route';
+import { original, type KyusuAudio, remuxed } from './route';
 import type { NetworkQuality } from './useNetworkQuality';
 import classes from './StreamInfo.module.css';
+import type { DecoderInUse } from './decodeProtocol';
 import type { PlayerMedia } from './playerMedia';
 
 // useStreamMeter は、再生している経路から届く様子を蓄積する StreamMeter を作る (#828)。
@@ -81,6 +82,7 @@ type Snapshot = {
   history: (number | null)[];
   transport: TransportCounts | null;
   source: SourcePicture | null;
+  decoder: DecoderInUse | null;
   encoded: EncodedStream | null;
   video: VideoStats | null;
   fps: number | null;
@@ -130,16 +132,17 @@ type Props = {
   media: PlayerMedia | null;
   // quality は、今の経路を表す画質の名前。
   quality: string | null;
-  // kind は、再生している経路。ブラウザ内での変換 (convert) か、kyusu の HLS (kyusu) か。
-  kind: 'convert' | 'kyusu' | null;
+  // kind は、再生している経路。ブラウザ内での変換 (convert) か、ブラウザの中でのデコード (decode) か、kyusu の HLS (kyusu) か。
+  // decode は、変換の経路と同じく、届いた TS から数えた様子を出す。
+  kind: 'convert' | 'decode' | 'remux' | 'kyusu' | null;
   // audios は、EPG から読んだ番組の音声。分からなければ null。
   audios: ReadonlyArray<StreamAudio> | null;
-  // average は、ブラウザ内での変換で、届いた TS から計測せずに出す平均のビットレート (bps)。録画とタイムシフトのバッファの
+  // average は、ブラウザ内での変換とデコードで、届いた TS から計測せずに出す平均のビットレート (bps)。録画とタイムシフトのバッファの
   // 再生では、プレイヤーが変換よりずっと先まで読むので、読んだバイト数からは測れない。分からなければ null。
   // 渡さなければ (ライブ)、届いた TS から計測する。
   average?: number | null;
   // transport は、プレイヤーが数えた数の代わりに出す、TS のパケットの異常の数。録画では、録画しながらサーバーが数えた数を渡す。
-  // プレイヤーは、録画のファイルを読み始めたところでも、ドロップとして数えることがある。
+  // プレイヤーは、録画ファイルを読み始めたところでも、ドロップとして数えることがある。
   transport?: TransportCounts | null;
   // serviceId は、ライブ視聴のサービスの ID。渡せば、放送の内訳を tenban から購読する (#812、#1156)。
   serviceId?: string;
@@ -159,7 +162,7 @@ type Props = {
   // liveCatchUp は、ライブの低遅延モードの制御 (#1514)。渡せば、目標量と保存した下限などを出し、下限を破棄するボタンを出す。
   liveCatchUp?: LiveCatchUp;
   // videoLag は、映像だけの遅れの制御 (#1513)。渡せば、計測した遅れと飛び直した回数を出す。
-  videoLag?: VideoLag;
+  videoLag?: Pick<VideoLag, 'status'>;
   // network は、回線の側の判定 (#1513)。渡せば、受け取りの速さと足りない兆候、プローブのデータの速さを出す。
   network?: Pick<NetworkQuality, 'status'>;
   // height は、枠の高さ。CSS の長さで渡す。
@@ -189,6 +192,7 @@ export function StreamInfo({
   height = 240,
 }: Props) {
   const { t } = useTranslation();
+  const qualityName = useQualityName();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   // clock は、tenban から届いた最新の放送の時計 (#1515)。届いた端末の時刻も添える。
   const clock = useRef<BroadcastClockSample | null>(null);
@@ -254,6 +258,7 @@ export function StreamInfo({
         history: meter.bitrate.history(now),
         transport: meter.transport,
         source: meter.source,
+        decoder: meter.decoder,
         encoded: meter.encoded,
         video: media === null ? null : readVideoStats(media),
         fps: first === undefined || last === undefined ? null : frameRate(first, last),
@@ -296,6 +301,7 @@ export function StreamInfo({
   const net = snapshot?.network ?? null;
   const encoded = snapshot?.encoded ?? null;
   const source = snapshot?.source ?? null;
+  const decoder = snapshot?.decoder ?? null;
   // TS の異常の数は、録画では録画しながら数えた数を、ブラウザ内での変換ではプレイヤーが数えた数を、
   // kyusu の経路のライブの端では、放送の内訳と一緒に届いた、kyusu が数えた数を出す。kyusu の経路でバッファを再生している間は、
   // 数え始めてからの合計がないので出さない (#2665)。
@@ -309,11 +315,13 @@ export function StreamInfo({
             scrambled: Number(counted.scrambled),
           }
         : (snapshot?.transport ?? null);
-  const transportShown = kind === 'convert' || recordedTransport !== undefined || counted !== null;
+  // browserTs は、ブラウザが TS を受け取って、読んだ量と異常の数を数える経路か。
+  const browserTs = kind === 'convert' || kind === 'decode' || kind === 'remux';
+  const transportShown = browserTs || recordedTransport !== undefined || counted !== null;
   // averaged は、計測した値でなく平均を出すかどうか。
-  const averaged = kind === 'convert' && average !== undefined;
+  const averaged = browserTs && average !== undefined;
   const rate = averaged ? average : (snapshot?.rate ?? null);
-  const fps = shownFrameRate(kind === 'convert' ? source : null, snapshot?.fps ?? null);
+  const fps = shownFrameRate(browserTs ? source : null, snapshot?.fps ?? null);
   // sourceLabel は、再生の情報の「放送の映像」に出す文。フレームを補間しているときは、そう添える (#1655)。
   const sourceLabel = (source: SourcePicture) => {
     const label = source.film
@@ -387,7 +395,7 @@ export function StreamInfo({
                 ? t('player.streamInfo.bitrateAverage')
                 : t('player.streamInfo.bitrateTs')}
           </Text>
-          <Text size="xl" fw={600} className={classes.value}>
+          <Text size="xl" fw={700} className={classes.value}>
             {rate === null ? '-' : formatBitrate(rate)}
           </Text>
           {!averaged && <Sparkline values={snapshot?.history ?? []} />}
@@ -439,14 +447,24 @@ export function StreamInfo({
         )}
         <dl className={classes.list}>
           <dt>{t('player.stats.quality')}</dt>
-          <dd>{quality ?? '-'}</dd>
-          {kind === 'convert' && (
+          <dd>{quality === null ? '-' : qualityName(quality)}</dd>
+          {browserTs && (
             <>
               <dt>{t('player.streamInfo.source')}</dt>
               <dd>{source === null ? '-' : sourceLabel(source)}</dd>
             </>
           )}
-          {/* 放送からの遅れは、ブラウザの中で変換する経路で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}
+          {kind === 'decode' && (
+            <>
+              <dt>{t('player.streamInfo.decoder')}</dt>
+              <dd>
+                {decoder === null
+                  ? '-'
+                  : t(`player.streamInfo.decoders.${decoder.name}`, { count: decoder.threads })}
+              </dd>
+            </>
+          )}
+          {/* 放送からの遅れは、ブラウザが TS を受け取る経路 (変換、デコード、詰め替え) で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}
           {snapshot?.delay != null && (
             <>
               <dt>{t('player.streamInfo.broadcastDelay')}</dt>
@@ -545,7 +563,7 @@ export function StreamInfo({
                     <br />
                     {t('player.streamInfo.networkLastStep', {
                       name:
-                        net.lastStep.to === original
+                        net.lastStep.to === original || net.lastStep.to === remuxed
                           ? t('player.originalShort')
                           : net.lastStep.to === audioStep
                             ? t('player.audioOnly')

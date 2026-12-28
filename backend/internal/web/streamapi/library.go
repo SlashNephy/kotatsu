@@ -5,9 +5,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
 // LibraryHandler は、ライブラリのファイル (録画として登録していない TS) を配信する (GET /internal/streams/library/{id}?start=秒、設計書 5.8、7.2)。
@@ -33,7 +35,7 @@ func (h *LibraryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	start, ok := parseStart(r.URL.Query().Get("start"))
+	start, ok := parseStart(r.URL.Query().Get("start"), maxRecordingStart)
 	if !ok {
 		http.Error(w, "start must be a non-negative number of seconds", http.StatusBadRequest)
 
@@ -49,9 +51,19 @@ func (h *LibraryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid file ID", http.StatusBadRequest)
 
 		return
+	case disconnected(r, err):
+		// 準備している間にクライアントが切断した。
+		return
 	case err != nil:
 		h.logger.ErrorContext(r.Context(), "failed to prepare the library stream", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+	// 位置を指定しなければ、録画を終えた録画と同じく、長さの決まった 1 本のファイルとして返す。Range に答えるので、
+	// 端末への保存 (設計書 7.8) が、止まったところから読み直せる (#2837)。インデックスを作っている途中のファイルは、長さが決まらないので流す。
+	if r.URL.Query().Get("start") == "" && !file.Recording.InProgress {
+		h.serveContent(w, r, file.Recording)
 
 		return
 	}
@@ -65,4 +77,23 @@ func (h *LibraryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.logger.WarnContext(r.Context(), "failed to stream the library file",
 			slog.String("library", ref.Library), slog.String("path", ref.Path), slog.Any("error", err))
 	}
+}
+
+// serveContent は、インデックスを作り終えたファイルを、長さの決まった 1 本のファイルとして返す。Range に答える。
+func (h *LibraryHandler) serveContent(w http.ResponseWriter, r *http.Request, recording *stream.Recording) {
+	content, err := recording.Content(r.Context())
+	if err != nil {
+		if disconnected(r, err) {
+			// 開いている間にクライアントが切断した。
+			return
+		}
+		h.logger.ErrorContext(r.Context(), "failed to open the library file", slog.Any("error", err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+	defer content.Close()
+	w.Header().Set("Content-Type", contentTypeTS)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, content)
 }

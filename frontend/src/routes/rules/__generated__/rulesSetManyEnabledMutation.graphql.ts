@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<6c84f179445d7cf6c3615f18d931832d>>
+ * @generated SignedSource<<128e0fb84064c4d37d5e0fd68276f422>>
+ * @relayHash 1a6ff5870672f6af76c4f743498f18f0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 889b6fa8485b4fdef32ecba0c4ae6b26347eccd7ffe6a1240d72761d8656ddf4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type rulesSetManyEnabledMutation$variables = {
@@ -96,12 +99,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "1a6ff5870672f6af76c4f743498f18f0",
-    "id": null,
+    "id": "889b6fa8485b4fdef32ecba0c4ae6b26347eccd7ffe6a1240d72761d8656ddf4",
     "metadata": {},
     "name": "rulesSetManyEnabledMutation",
     "operationKind": "mutation",
-    "text": "mutation rulesSetManyEnabledMutation(\n  $ids: [ID!]!\n  $enabled: Boolean!\n) {\n  setRulesEnabled(ids: $ids, enabled: $enabled) {\n    processed\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

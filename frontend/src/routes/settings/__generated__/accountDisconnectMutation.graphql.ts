@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<e1f2bcdeec456f36a58586eb4118b752>>
+ * @generated SignedSource<<3b88c225ca96dc8c0360478d608cfc28>>
+ * @relayHash ca680432398abc401b411ccacd4bf778
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID cdd5859b35a6ae92630336affaec3d615a91cc4e17315657c550dfca8e0efe1b
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -74,12 +77,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "ca680432398abc401b411ccacd4bf778",
-    "id": null,
+    "id": "cdd5859b35a6ae92630336affaec3d615a91cc4e17315657c550dfca8e0efe1b",
     "metadata": {},
     "name": "accountDisconnectMutation",
     "operationKind": "mutation",
-    "text": "mutation accountDisconnectMutation(\n  $destination: AnimeRecordDestination!\n) {\n  disconnectAnimeRecord(destination: $destination) {\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

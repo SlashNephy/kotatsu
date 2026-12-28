@@ -52,7 +52,7 @@ function isAppIconId(value: string): value is AppIconId {
   return (appIconIds as readonly string[]).includes(value);
 }
 
-// loadAppIcon は、この端末で選んだアイコンを読む。保存していないか、知らない値か、読めなければ既定の組を返す。
+// loadAppIcon は、選んで端末に保存したアイコンを読む。保存していないか、知らない値か、読めなければ既定の組を返す。
 export function loadAppIcon(storage: Pick<Storage, 'getItem'> | null): AppIconId {
   try {
     const stored = storage?.getItem(storageKey);
@@ -102,7 +102,7 @@ export function currentAppIcon(): AppIconId {
   return unsaved ?? loadAppIcon(browserStorage());
 }
 
-// useAppIcon は、この端末で選んだアイコンと、それを変える関数を返す。ほかのタブで変えても追う。
+// useAppIcon は、選んだアイコンと、それを変える関数を返す。ほかのタブで変えても追う。
 export function useAppIcon(): [AppIconId, (next: AppIconId) => void] {
   const id = useSyncExternalStore(subscribe, currentAppIcon);
 

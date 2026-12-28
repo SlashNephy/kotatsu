@@ -1,7 +1,7 @@
 // 映像だけの遅れを計測して飛び直し、デコードが追いつかない端末を見分ける (#1513、設計書 7.2)。
 // video の要素にも React にも触れず、時刻と計測した値を渡されて決めるだけにする。要素を読んで渡すのは useVideoLag。
 
-// VideoLagParams は、制御の値。秒の値は秒、時間の値はミリ秒で持つ。既定値は設計書の付録 A。
+// VideoLagParams は、制御の値。秒の値は秒、時間の値はミリ秒で持つ。既定値は設計書 付録 A。
 export type VideoLagParams = {
   // lagThreshold は、飛び直す遅れ。映像だけの遅れ (currentTime − 映ったフレームの mediaTime) がこれを超えたら飛び直す。
   lagThreshold: number;
@@ -25,7 +25,7 @@ export type VideoLagParams = {
   selfStallGraceMs: number;
 };
 
-// defaultVideoLagParams は、既定値。どれも初期値で、実機で計測して決め直す (設計書の付録 A)。
+// defaultVideoLagParams は、既定値。どれも初期値で、実機で計測して決め直す (設計書 付録 A)。
 export const defaultVideoLagParams: VideoLagParams = {
   // 開発用の環境 (ヘッドレスの Chromium、変換の経路) では、無事なときの遅れの最大は約 0.03 秒、GPU のプロセスを絞っても約 0.1 秒だった。
   lagThreshold: 0.15,

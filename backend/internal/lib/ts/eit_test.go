@@ -228,17 +228,17 @@ func TestAnalyzerPresentFollowing(t *testing.T) {
 		{
 			name:     "放送中と次の番組",
 			sections: [][]byte{eitSection(0, 100), eitSection(1, 101)},
-			want:     &ts.PresentFollowing{Present: new(uint16(100)), Following: new(uint16(101)), PresentSeen: true, FollowingSeen: true},
+			want:     &ts.PresentFollowing{Present: new(uint16(100)), Following: new(uint16(101)), PresentSeen: true, FollowingSeen: true, Sections: 2},
 		},
 		{
 			name:     "番組が切り替わったら、新しいものにする",
 			sections: [][]byte{eitSection(0, 100), eitSection(1, 101), eitSection(0, 101), eitSection(1, 102)},
-			want:     &ts.PresentFollowing{Present: new(uint16(101)), Following: new(uint16(102)), PresentSeen: true, FollowingSeen: true},
+			want:     &ts.PresentFollowing{Present: new(uint16(101)), Following: new(uint16(102)), PresentSeen: true, FollowingSeen: true, Sections: 4},
 		},
 		{
 			name:     "次の番組がなければ nil",
 			sections: [][]byte{eitSection(0, 100), eitEmptySection(1)},
-			want:     &ts.PresentFollowing{Present: new(uint16(100)), Following: nil, PresentSeen: true, FollowingSeen: true},
+			want:     &ts.PresentFollowing{Present: new(uint16(100)), Following: nil, PresentSeen: true, FollowingSeen: true, Sections: 2},
 		},
 	}
 	for _, tt := range tests {

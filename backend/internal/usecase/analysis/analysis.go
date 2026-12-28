@@ -1,7 +1,7 @@
 // Package analysis は、録画を終えた後に録画ファイルを解析するジョブを扱う (設計書 6.1、6.3)。
 //
-// EPGStation から取り込んだ録画には、Kotatsu が録画中に作るインデックスやドロップの集計がない。
-// このジョブは、取り込んだ TS を読み直して、セグメントのインデックスを作り、ドロップ、エラー、スクランブルを数え直す。
+// EPGStation からインポートした録画には、Kotatsu が録画中に作るインデックスやドロップの集計がない。
+// このジョブは、インポートした TS を読み直して、セグメントのインデックスを作り、ドロップ、エラー、スクランブルを数え直す。
 // 代表画像かプレビュー画像がないか、インデックスより古ければ (インデックスが変わった)、代表画像とプレビュー画像を作るジョブを投入する (#2012)。
 package analysis
 
@@ -23,6 +23,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -77,7 +78,7 @@ func (AnalyzeArgs) InsertOpts() river.InsertOpts {
 		// 録画ファイルを読み通すので、FFmpeg を動かすジョブと同じく、同時に 1 つだけ動かす。
 		Queue:       jobs.QueueMedia,
 		MaxAttempts: analyzeMaxAttempts,
-		// 解析するのは、取り込んだ録画と、頼まれてやり直す録画 (#476)、セグメントをつないだ録画。取り込んだ分は、新しく録った録画のジョブより後に回す。
+		// 解析するのは、インポートした録画と、頼まれてやり直す録画 (#476)、セグメントをつないだ録画。インポートした分は、新しく録った録画のジョブより後に回す。
 		// 頼まれてやり直すときと、セグメントをつないだ録画では、投入するときに優先度を上げる。
 		Priority: jobs.PriorityImported,
 		// 同じ録画を解析するジョブは、待っている間に重ねて投入しない。River の既定は、終えたジョブ (completed) にも重ねないので、
@@ -156,13 +157,13 @@ type gap struct {
 	To   time.Time `json:"to"`
 }
 
-// importedGapTolerance は、取り込んだ録画で、ファイルの中の時刻が録った範囲の端からずれていても、録れていないとはみなさない時間 (付録 A)。
+// importedGapTolerance は、インポートした録画で、ファイルの中の時刻が録った範囲の端からずれていても、録れていないとはみなさない時間 (付録 A)。
 // TOT は 5 秒ごとに届くので、端まで録れたファイルでも、最初と最後の TOT は端から 5 秒までずれる。
 // プレイヤーは、映像が録画の終わりより 10 秒を超えて手前で終わると、配信が途中で切れたとみなす。片方の端で欠けたのがこの時間までなら、そうならない。
 const importedGapTolerance = 10 * time.Second
 
-// importedGaps は、EPGStation から取り込んだ録画の、途切れた区間を返す (#2680)。
-// 取り込んだ録画は、録った範囲に番組の開始と終了を入れているので、録画が途中で止まったファイルでも、番組のすべてを録ったことになっている。
+// importedGaps は、EPGStation からインポートした録画の、途切れた区間を返す (#2680)。
+// インポートした録画は、録った範囲に番組の開始と終了を入れているので、録画が途中で止まったファイルでも、番組のすべてを録ったことになっている。
 // セグメントの最初の TOT が範囲の始まりより importedGapTolerance を超えて遅ければ冒頭を、最後の TOT が終わりより
 // importedGapTolerance を超えて早ければ末尾を、途切れた区間にする。ファイルの途中の途切れは見ない。
 // 区間の端は TOT の時刻なので、ファイルの実際の端から、TOT の間隔 (5 秒) までずれる。
@@ -247,7 +248,7 @@ func (w *AnalyzeWorker) work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 	}
 	results := make([]*analyzed, len(segments))
 	total := new(ts.PIDStats)
-	// judgedDrops は、判定に数えるドロップ。映像と音声の PID のドロップだけを数える (設計書 5.3)。
+	// judgedDrops は、判定対象のドロップ。映像と音声の PID のドロップだけを数える (設計書 5.3)。
 	var judgedDrops int64
 	events := make([][]*ts.EventAudio, len(segments))
 	// 引き継ぎで重なった区間は、後のセグメントでも録っているので、前のセグメントの集計からは除く (#525)。
@@ -280,7 +281,7 @@ func (w *AnalyzeWorker) work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 		}
 	}
 
-	// EPG から音声の構成を写せなかった録画 (取り込んだ録画や時刻予約) は、TS の EIT[p/f] から読んだもので埋める (設計書 6.1)。
+	// EPG から音声の構成を写せなかった録画 (インポートした録画や時刻予約) は、TS の EIT[p/f] から読んだもので埋める (設計書 6.1)。
 	audios, ok, err := ts.RecordingAudios(ts.MergeEvents(events...), recording.ServiceID, recording.EventID)
 	if err != nil {
 		return fmt.Errorf("failed to encode the audio components: %w", err)
@@ -294,18 +295,16 @@ func (w *AnalyzeWorker) work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 		return err
 	}
 
-	// EPGStation から取り込んだ録画は、ファイルの中の時刻から、途切れた区間を求める (#2680)。
+	// EPGStation からインポートした録画は、ファイルの中の時刻から、途切れた区間を求める (#2680)。
 	// Kotatsu が録った録画は、録画を終えるときにセグメントの範囲から区間を記録しているので、書き換えない。
-	var gaps []byte
+	var gaps []gap
 	imported, err := q.IsEPGStationRecording(ctx, job.Args.RecordingID)
 	if err != nil {
 		return fmt.Errorf("failed to check the import source: %w", err)
 	}
 	if imported {
 		if found, ok := importedGaps(&recording, results); ok {
-			if gaps, err = json.Marshal(found); err != nil {
-				return fmt.Errorf("failed to encode the gaps: %w", err)
-			}
+			gaps = found
 		}
 	}
 
@@ -328,7 +327,7 @@ func streamStructure(results []*analyzed) []byte {
 // needsImages は、解析の後に、代表画像とプレビュー画像を作り直すかどうかを返す (#2012)。
 // 代表画像か、作る設定のときのプレビュー画像がデータディレクトリにないか、どれかのセグメントのインデックスより古ければ作る。
 // 画像はインデックスの I フレームの位置から作るので、インデックスが変わったら作り直す。インデックスは、内容が変わったときだけ置き換える (analyze) ので、
-// インデックスが画像より新しいことが、画像を作った後にインデックスが変わったしるしになる。取り込んだ録画の最初の解析と、
+// インデックスが画像より新しいことが、画像を作った後にインデックスが変わったしるしになる。インポートした録画の最初の解析と、
 // セグメントをつないだ後の解析 (つなぐときにインデックスを消す) では、インデックスを新しく書くので、作り直す。
 // しるしをファイルの日時に置くので、画像を作るジョブを入れる前に解析が失敗しても、やり直したときに作り直す。
 func (w *AnalyzeWorker) needsImages(ctx context.Context, files []sqlc.RecordingFile, results []*analyzed) (bool, error) {
@@ -387,7 +386,7 @@ func (w *AnalyzeWorker) stat(location *kago.Location) (os.FileInfo, bool, error)
 	return info, true, nil
 }
 
-// segments は、録画のファイルから TS のセグメントを選ぶ。
+// segments は、録画ファイルから TS のセグメントを選ぶ。
 // 一部のセグメントだけで集計を置き換えると、残りのセグメントのドロップが集計から消えるので、
 // このインスタンスにマウントされていないプールのセグメントがあれば、取りやめる。
 func (w *AnalyzeWorker) segments(files []sqlc.RecordingFile) ([]*sqlc.RecordingFile, error) {
@@ -416,7 +415,7 @@ func (w *AnalyzeWorker) segments(files []sqlc.RecordingFile) ([]*sqlc.RecordingF
 }
 
 // overlaps は、後のセグメント next が、segment を書き始めた後、書き終える前に始まったかどうか。引き継ぎで重ねて録ったときに起きる。
-// EPGStation から取り込んだ録画は、どのセグメントも番組の始まりを始まりとするので、重なりとはしない。
+// EPGStation からインポートした録画は、どのセグメントも番組の始まりを始まりとするので、重なりとはしない。
 func overlaps(segment, next *sqlc.RecordingFile) bool {
 	return segment.EndedAt != nil && next.StartedAt.After(segment.StartedAt) && next.StartedAt.Before(*segment.EndedAt)
 }
@@ -530,15 +529,19 @@ func indexChanged(indexPath, tmpPath string) (bool, error) {
 }
 
 // record は、集計を記録し、regenerate なら、同じトランザクションで、代表画像とプレビュー画像を作るジョブを投入する。
-// audios は、TS から読んだ音声の構成の JSON。読めなければ nil。gaps は、取り込んだ録画の、途切れた区間の JSON。決めなければ nil。
+// audios は、TS から読んだ音声の構成の JSON。読めなければ nil。gaps は、インポートした録画の、途切れた区間。求めなければ nil。
 // structure は、ストリームの構成の JSON。読めなければ nil で、前に記録した構成を残す。
 func (w *AnalyzeWorker) record(
-	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios, gaps, structure []byte,
-	regenerate bool,
+	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios []byte, gaps []gap,
+	structure []byte, regenerate bool,
 ) error {
 	now := w.clock.Now()
 	err := pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		state, err := rejudgeState(ctx, q, recordingID, gaps, judgedDrops, now)
+		if err != nil {
+			return err
+		}
 		for _, result := range results {
 			if err := q.SetRecordingFilePIDStats(ctx, sqlc.SetRecordingFilePIDStatsParams{PIDStats: result.pidStats, ID: result.segment.ID}); err != nil {
 				return fmt.Errorf("failed to record the PID stats: %w", err)
@@ -547,16 +550,11 @@ func (w *AnalyzeWorker) record(
 				return err
 			}
 		}
-		err := q.SetRecordingStats(ctx, sqlc.SetRecordingStatsParams{
-			Drops: total.Drops, JudgedDrops: judgedDrops, Errors: total.Errors, Scrambled: total.Scrambled, Now: now, ID: recordingID,
+		err = q.SetRecordingStats(ctx, sqlc.SetRecordingStatsParams{
+			Drops: total.Drops, JudgedDrops: judgedDrops, Errors: total.Errors, Scrambled: total.Scrambled, State: state, Now: now, ID: recordingID,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to record the stats: %w", err)
-		}
-		if gaps != nil {
-			if err := q.SetImportedRecordingGaps(ctx, sqlc.SetImportedRecordingGapsParams{Gaps: gaps, Now: now, ID: recordingID}); err != nil {
-				return fmt.Errorf("failed to record the gaps: %w", err)
-			}
 		}
 		// 解析し直した内訳で、スクランブルされたまま録れたかも決め直す (#1517)。録画を終えたときに通知したので、通知は送らず、
 		// 管理者に通知するための、続いた録画の数も進めない。警告が変わったら、録画履歴も合わせて直す (設計書 4.4)。
@@ -573,8 +571,8 @@ func (w *AnalyzeWorker) record(
 		if !regenerate {
 			return nil
 		}
-		// 画像は、解析と同じ優先度で作る。取り込んだ録画の画像は、新しく録った録画の画像より後に回し、
-		// 頼まれてやり直す録画と、セグメントをつないだ録画の画像は、取り込んだ分を待たせない。キューと一意性は、GenerateArgs に従う。
+		// 画像は、解析と同じ優先度で作る。インポートした録画の画像は、新しく録った録画の画像より後に回し、
+		// 頼まれてやり直す録画と、セグメントをつないだ録画の画像は、インポートした分を待たせない。キューと一意性は、GenerateArgs に従う。
 		params := []river.InsertManyParams{{
 			Args:       thumbnail.GenerateArgs{RecordingID: recordingID, Live: false, ThumbnailOnly: false, At: nil},
 			InsertOpts: &river.InsertOpts{Priority: priority},
@@ -585,11 +583,37 @@ func (w *AnalyzeWorker) record(
 
 		return nil
 	})
-	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
+	if pgErr := (*pgconn.PgError)(nil); errors.Is(err, errRecordingNotFound) || errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
 		return river.JobCancel(errRecordingNotFound)
 	}
 
 	return err
+}
+
+// rejudgeState は、録画の行をロックして、解析の結果で決め直した状態を返す (設計書 5.5)。gaps は、インポートした録画の、途切れた区間で、
+// 求めていれば記録する。録画がなければ errRecordingNotFound を返す。
+func rejudgeState(
+	ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, gaps []gap, judgedDrops int64, now time.Time,
+) (domain.RecordingState, error) {
+	current, err := q.LockRecordingState(ctx, recordingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errRecordingNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to lock the recording: %w", err)
+	}
+	if gaps == nil {
+		return domain.RejudgeRecordingState(current, nil, judgedDrops), nil
+	}
+	encoded, err := json.Marshal(gaps)
+	if err != nil {
+		return "", fmt.Errorf("failed to encode the gaps: %w", err)
+	}
+	if err := q.SetRecordingGaps(ctx, sqlc.SetRecordingGapsParams{Gaps: encoded, Now: now, ID: recordingID}); err != nil {
+		return "", fmt.Errorf("failed to record the gaps: %w", err)
+	}
+
+	return domain.RejudgeRecordingState(current, new(len(gaps) > 0), judgedDrops), nil
 }
 
 // recordStreamInfo は、TS から読んだ音声の構成 audios と、ストリームの構成 structure を記録する。nil のものは書かない。

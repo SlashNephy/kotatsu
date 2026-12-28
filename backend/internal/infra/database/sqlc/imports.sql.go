@@ -23,7 +23,7 @@ type GetImportedTargetParams struct {
 	SourceID int64
 }
 
-// 取り込み元のデータを、既に取り込んだかどうか。取り込んでいれば、作った行の ID を返す。
+// インポート元のデータを、既にインポートしたかどうか。インポートしていれば、作った行の ID を返す。
 func (q *Queries) GetImportedTarget(ctx context.Context, arg GetImportedTargetParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getImportedTarget, arg.Source, arg.Kind, arg.SourceID)
 	var target_id uuid.UUID
@@ -85,7 +85,7 @@ type InsertFileImportedRecordingParams struct {
 	Now                   time.Time
 }
 
-// プールにあった TS から取り込んだ録画を記録する (#1734)。予約とは結び付けない。録った範囲は、ファイルの中の TOT から求めたもの。
+// プールにあった TS からインポートした録画を記録する (#1734)。予約とは結び付けない。録った範囲は、ファイルの中の TOT から求めたもの。
 func (q *Queries) InsertFileImportedRecording(ctx context.Context, arg InsertFileImportedRecordingParams) error {
 	_, err := q.db.Exec(ctx, insertFileImportedRecording,
 		arg.ID,
@@ -157,8 +157,8 @@ type InsertImportedRecordingParams struct {
 	Now                   time.Time
 }
 
-// 取り込んだ、録画を終えた録画を記録する。予約とは結び付けない。
-// PID ごとの内訳がないので、ドロップはすべて判定に数える (設計書 5.3)。
+// インポートした、録画を終えた録画を記録する。予約とは結び付けない。
+// PID ごとの内訳がないので、ドロップはすべて判定対象にする (設計書 5.3)。
 func (q *Queries) InsertImportedRecording(ctx context.Context, arg InsertImportedRecordingParams) error {
 	_, err := q.db.Exec(ctx, insertImportedRecording,
 		arg.ID,
@@ -199,7 +199,7 @@ type InsertImportedRecordingFileParams struct {
 	Now         time.Time
 }
 
-// 取り込んだ録画のファイルを記録する。書き終えたファイルなので、大きさと終わりも記録する。
+// インポートした録画ファイルを記録する。書き終えたファイルなので、大きさと終わりも記録する。
 func (q *Queries) InsertImportedRecordingFile(ctx context.Context, arg InsertImportedRecordingFileParams) error {
 	_, err := q.db.Exec(ctx, insertImportedRecordingFile,
 		arg.ID,
@@ -219,7 +219,7 @@ const isEPGStationRecording = `-- name: IsEPGStationRecording :one
 SELECT EXISTS (SELECT 1 FROM import_sources WHERE source = 'epgstation' AND kind = 'recorded' AND target_id = $1)
 `
 
-// 録画が、EPGStation から取り込んだものか。取り込んだ録画は、録った範囲に番組の開始と終了を入れているので、
+// 録画が、EPGStation からインポートしたものか。インポートした録画は、録った範囲に番組の開始と終了を入れているので、
 // 解析でファイルの中の時刻と比較して、録れていない区間を求める (#2680)。
 func (q *Queries) IsEPGStationRecording(ctx context.Context, recordingID uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, isEPGStationRecording, recordingID)
@@ -232,7 +232,7 @@ const listServiceIDs = `-- name: ListServiceIDs :many
 SELECT id FROM services ORDER BY id
 `
 
-// 取り込むデータが参照するサービスが、Kotatsu にあるかを確認するのに使う。
+// インポートするデータが参照するサービスが、Kotatsu にあるかを確認するのに使う。
 func (q *Queries) ListServiceIDs(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listServiceIDs)
 	if err != nil {
@@ -262,7 +262,7 @@ type RecordingFileExistsAtParams struct {
 	Path   string
 }
 
-// プールのパスのファイルが、もう録画のファイルとして記録されているか (#1734)。Kotatsu が録った録画と、取り込んだ録画を、取り込み直さない。
+// プールのパスのファイルが、もう録画ファイルとして記録されているか (#1734)。Kotatsu が録った録画と、インポートした録画を、インポートし直さない。
 func (q *Queries) RecordingFileExistsAt(ctx context.Context, arg RecordingFileExistsAtParams) (bool, error) {
 	row := q.db.QueryRow(ctx, recordingFileExistsAt, arg.PoolID, arg.Path)
 	var exists bool

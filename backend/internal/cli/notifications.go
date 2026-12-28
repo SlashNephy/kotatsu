@@ -54,7 +54,7 @@ func newWebPushDeliverWorker(
 		return system.WebPushSubjectOrDefault(), nil
 	}
 
-	return webpush.NewDeliverWorker(pool, service, clk, subject, location, webpush.NewHTTPClient(deps.Network))
+	return webpush.NewDeliverWorker(pool, service, clk, subject, location, webpush.NewHTTPClient(deps.PublicNetwork, deps.Network))
 }
 
 // newWatchNotifyWorker は、視聴予約を、放送の少し前に、予約したユーザーに通知する Worker を作る (設計書 4.8)。
@@ -64,7 +64,7 @@ func newWatchNotifyWorker(pool *pgxpool.Pool, clk clock.Clock) *watch.NotifyWork
 }
 
 // newDispatcher は、通知するイベントを、ユーザーごとの画面内の通知に配信する部品を作る。
-// 配信するときに、Webhook と Web Push の配信、録画のファイルをつなぐジョブ、CM の区間を見分けるジョブ、字幕を自動生成するジョブ、
+// 配信するときに、Webhook と Web Push の配信、録画ファイルをつなぐジョブ、CM の区間を見分けるジョブ、字幕を自動生成するジョブ、
 // ARIB 字幕の文を取り出すジョブ、変換のジョブ、
 // 録画を始めたときの代表画像のジョブを inserter で入れる。
 func newDispatcher(pool *pgxpool.Pool, clk clock.Clock, inserter *jobs.Client) *notification.Dispatcher {

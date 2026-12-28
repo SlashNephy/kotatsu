@@ -31,17 +31,16 @@ import (
 func TestCallbackHandler(t *testing.T) {
 	t.Parallel()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	fake := simkltest.New("client", "secret", "http://kotatsu.test/internal/auth/simkl/callback")
 	t.Cleanup(fake.Close)
 	fake.SetNow(clk.Now)
 	service, err := dramarecord.NewService(&dramarecord.Options{
 		Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: strings.Repeat("k", 32),
-		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), fake.URL())},
+		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), clk, fake.URL())},
 		Logger:       slog.New(slog.DiscardHandler), Inserter: nil, RequestInterval: 0,
 	})
 	require.NoError(t, err)

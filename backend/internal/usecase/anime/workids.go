@@ -27,8 +27,8 @@ const (
 	maxSeasonalPages = 20
 	// aniListRecheckInterval は、AniList の ID を再取得する間隔 (付録 A)。
 	aniListRecheckInterval = 30 * 24 * time.Hour
-	// aniListBatches は、1 回の取り込みで、AniList に問い合わせる回数 (付録 A)。
-	aniListBatches = 20
+	// aniListRequests は、1 回の取り込みで、AniList に問い合わせる回数の上限 (付録 A)。続きのページの問い合わせも数える。
+	aniListRequests = 20
 	// DefaultAnnictRequestInterval と DefaultAniListRequestInterval は、問い合わせの間を空ける長さ (付録 A)。
 	// Annict は 1 分に 600 回まで受け付けるが、全件を一度に取得せず、間を空けて 1 つずつ送るよう求めている。
 	// AniList は 1 分に 90 回 (混んでいるときは 30 回) まで受け付ける。
@@ -39,7 +39,7 @@ const (
 // WorkIDFetcher は、Annict と AniList から作品 ID を取得する。*workids.Client が満たす。
 type WorkIDFetcher interface {
 	AnnictWorks(ctx context.Context, token string, seasons []string, cursor string) (*workids.AnnictPage, error)
-	AniListIDsByMAL(ctx context.Context, malIDs []int32) (map[int32]int32, error)
+	AniListIDsByMAL(ctx context.Context, malIDs []int32, page int) (*workids.AniListPage, error)
 }
 
 var _ WorkIDFetcher = new(workids.Client)
@@ -272,7 +272,7 @@ func (i *Importer) upsertAnnictWorks(ctx context.Context, works []*workids.Annic
 func (i *Importer) resolveAniListIDs(ctx context.Context) (bool, error) {
 	q := sqlc.New(i.db)
 	changed := false
-	for range aniListBatches {
+	for requests := 0; requests < aniListRequests; {
 		rows, err := q.ListAnnictWorksToResolve(ctx, sqlc.ListAnnictWorksToResolveParams{
 			CheckedBefore: i.clock.Now().Add(-aniListRecheckInterval), MaxCount: workids.AniListBatchSize,
 		})
@@ -286,12 +286,14 @@ func (i *Importer) resolveAniListIDs(ctx context.Context) (bool, error) {
 		for _, row := range rows {
 			malIDs = append(malIDs, row.MalAnimeID)
 		}
-		if err := i.waitWorkIDs(ctx, i.workIDs.AniListInterval); err != nil {
+		found, used, err := i.aniListIDs(ctx, malIDs, aniListRequests-requests)
+		requests += used
+		if err != nil {
 			return changed, err
 		}
-		found, err := i.workIDs.Fetcher.AniListIDsByMAL(ctx, malIDs)
-		if err != nil {
-			return changed, fmt.Errorf("failed to fetch the works from AniList: %w", err)
+		if found == nil {
+			// 続きのページの途中で、問い合わせる回数の上限に達した。次の取り込みで、最初のページから取得し直す。
+			return changed, nil
 		}
 		params := sqlc.UpdateAnnictWorksAniListParams{AnnictIds: make([]int32, 0, len(rows)), AnilistIds: make([]int32, 0, len(rows)), Now: i.clock.Now()}
 		for _, row := range rows {
@@ -305,6 +307,35 @@ func (i *Importer) resolveAniListIDs(ctx context.Context) (bool, error) {
 	}
 
 	return changed, nil
+}
+
+// aniListIDs は、MyAnimeList の ID malIDs に対応する AniList の ID を、続きのページも含めて取得し、問い合わせた回数と一緒に返す。
+// どのページも、間を空けてから問い合わせる。limit 回問い合わせても続きが残れば、ID の代わりに nil を返す。
+func (i *Importer) aniListIDs(ctx context.Context, malIDs []int32, limit int) (map[int32]int32, int, error) {
+	found := map[int32]int32{}
+	for page := 1; page <= min(limit, workids.MaxAniListPages); page++ {
+		if err := i.waitWorkIDs(ctx, i.workIDs.AniListInterval); err != nil {
+			return nil, page - 1, err
+		}
+		result, err := i.workIDs.Fetcher.AniListIDsByMAL(ctx, malIDs, page)
+		if err != nil {
+			return nil, page, fmt.Errorf("failed to fetch the works from AniList: %w", err)
+		}
+		// 1 つの MyAnimeList の作品に対応する作品が、ページをまたぐこともある。小さい ID を使う。
+		for malID, aniListID := range result.IDs {
+			if current, ok := found[malID]; !ok || aniListID < current {
+				found[malID] = aniListID
+			}
+		}
+		if !result.HasNext {
+			return found, page, nil
+		}
+	}
+	if limit < workids.MaxAniListPages {
+		return nil, limit, nil
+	}
+
+	return nil, workids.MaxAniListPages, errors.New("failed to fetch the works from AniList: too many works for the MyAnimeList IDs")
 }
 
 // rebuildAnnictWorks は、annict_works から作品 ID の対応 (anime_works の annict) を作り直し、その件数を返す。

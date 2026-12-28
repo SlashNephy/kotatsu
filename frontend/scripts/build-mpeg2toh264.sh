@@ -1,23 +1,21 @@
 #!/usr/bin/env bash
-# mpeg2toh264 のプレイヤーを、frontend/vendor/<名前>/SOURCE で固定した commit からビルドし、frontend に置く (設計書 7.2)。
-# 名前は引数で渡す。既定は mpeg2toh264 (tsukumijima/mpeg2toh264)。評価のために並べるフォークは mpeg2toh264-fork (#2287)。
-# パッケージは @<名前>/player と @<名前>/yadif の名前で置く。同じ名前の 2 つのパッケージは並べられないため。
+# mpeg2toh264 のプレイヤー (tsukumijima/mpeg2toh264) を、frontend/vendor/mpeg2toh264/SOURCE で固定した commit からビルドし、frontend に置く (設計書 7.2)。
 #
 # mpeg2toh264 のプレイヤーは npm に公開されていないので、ソースからビルドしたものをリポジトリに置く。
 # ビルドには、mise で固定した Rust と wasm-bindgen と Node.js を使う。
 # 同じ commit からは同じものができるよう、ビルドしたディレクトリの絶対パスを成果物に残さない。
 #
 # 置くもの:
-#   frontend/vendor/<名前>/player  @<名前>/player (MIT)。変換のワーカーを含む
-#   frontend/vendor/<名前>/yadif   @<名前>/yadif (LGPL-2.1-or-later)。差し替えられるよう、別のパッケージのままにする
-#   frontend/public/<名前>/        変換に使う WebAssembly と、yadif のソースの入手先 (yadif-SOURCE)。明示的な URL で配信する。
+#   frontend/vendor/mpeg2toh264/player  @mpeg2toh264/player (MIT)。変換のワーカーを含む
+#   frontend/vendor/mpeg2toh264/yadif   @mpeg2toh264/yadif (LGPL-2.1-or-later)。差し替えられるよう、別のパッケージのままにする
+#   frontend/public/mpeg2toh264/        変換に使う WebAssembly と、yadif のソースの入手先 (yadif-SOURCE)。明示的な URL で配信する。
 #                                  ライセンス文書と修正のパッチは、画面のビルドが vendor/ から隣に置く (#2652)
 set -euo pipefail
 # 修正がすべて上流に入り、patches/ が空になっても動くようにする。
 shopt -s nullglob
 
 frontend="$(cd "$(dirname "$0")/.." && pwd)"
-name="${1:-mpeg2toh264}"
+name=mpeg2toh264
 vendor="$frontend/vendor/$name"
 public="$frontend/public/$name"
 # shellcheck source=/dev/null
@@ -49,10 +47,14 @@ fi
 # RUSTFLAGS で渡すと、上流の .cargo/config.toml の rustflags (simd128 など) が使われなくなるので、
 # 親のディレクトリの設定に書き、上流の設定と合わせて使わせる。
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+# 標準ライブラリのソース (rust-src) があると、rustc は標準ライブラリのパスを、手元のソースのパスに書き換える。
+# 組む端末によらず同じものになるよう、ソースがないときのパスに戻す。
+sysroot="$(rustc --print sysroot)"
+rust_commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
 mkdir -p "$work/.cargo"
 cat >"$work/.cargo/config.toml" <<EOF
 [target.wasm32-unknown-unknown]
-rustflags = ["--remap-path-prefix=$src=/mpeg2toh264", "--remap-path-prefix=$cargo_home=/cargo"]
+rustflags = ["--remap-path-prefix=$src=/mpeg2toh264", "--remap-path-prefix=$cargo_home=/cargo", "--remap-path-prefix=$sysroot/lib/rustlib/src/rust=/rustc/$rust_commit"]
 EOF
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 (
@@ -68,7 +70,8 @@ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 copy_package() {
   local package="$1" license="$2"
   local from="$src/packages/$package" to="$vendor/$package"
-  rm -rf "$to"
+  # 手で置いた LICENSE-third-party (WebAssembly に入る Rust のライブラリのライセンス) は残す。
+  rm -rf "$to/dist"
   mkdir -p "$to"
   # GNU と BSD のどちらの install と sed でも動くよう、-D と -i を使わない。
   (cd "$from" && find dist -type f ! -name '*.map') | while IFS= read -r file; do
@@ -100,7 +103,7 @@ rm -rf "$public"
 mkdir -p "$public"
 cp "$src/packages/player/wasm/mpeg2toh264_wasm_bg.wasm" "$public/mpeg2toh264_wasm_bg.wasm"
 # yadif は LGPL なので、配信する SPA に、ライセンス文書とソースの入手先を含める (付録 B)。
-# ライセンス文書 (LICENSE、yadif-LICENSE) と、当てた修正 (*.patch) は、vendor/ にあるものを、画面のビルドが
+# ライセンス文書 (LICENSE、LICENSE-third-party、yadif-LICENSE) と、当てた修正 (*.patch) は、vendor/ にあるものを、画面のビルドが
 # この隣に置く (vite.config.ts の mpeg2toh264Sources、#2652)。同じファイルを public/ にコミットしないよう、ここでは作らない。
 cat >"$public/yadif-SOURCE" <<EOF
 @$name/yadif (LGPL-2.1-or-later) is built from the following source,

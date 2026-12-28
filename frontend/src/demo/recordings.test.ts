@@ -22,6 +22,7 @@ import useRemotePlayerUnregisterMutation from '../yunomi/__generated__/useRemote
 import useRemotePlayerUpdateMutation from '../yunomi/__generated__/useRemotePlayerUpdateMutation.graphql';
 import useWatchPositionSaverMutation from '../yunomi/__generated__/useWatchPositionSaverMutation.graphql';
 import { createRootValue } from './data';
+import { documentText } from './documents';
 import { createEventHub } from './events';
 import { createExecutor, type Variables } from './executor';
 
@@ -32,7 +33,7 @@ function newExecutor() {
   return createExecutor(createRootValue(createEventHub(), now));
 }
 
-const text = (request: ConcreteRequest) => request.params.text ?? '';
+const text = (request: ConcreteRequest) => documentText(request.params);
 
 type RecordingNode = { id: string; name: string; state: string; protected: boolean };
 

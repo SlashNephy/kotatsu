@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<0109b75f673390f7cf9944f0ecf8ed31>>
+ * @generated SignedSource<<99d2971cff73b7b15d704856f4af8163>>
+ * @relayHash bad348cdb6296a593458f13205de2238
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7f39155a2e09603cf53c33f752a4b9be0d30ab2e79bc47ef62a2b34c6c52c61d
 
 import { ConcreteRequest } from 'relay-runtime';
 export type backupQuery$variables = Record<PropertyKey, never>;
@@ -156,12 +159,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "bad348cdb6296a593458f13205de2238",
-    "id": null,
+    "id": "7f39155a2e09603cf53c33f752a4b9be0d30ab2e79bc47ef62a2b34c6c52c61d",
     "metadata": {},
     "name": "backupQuery",
     "operationKind": "query",
-    "text": "query backupQuery {\n  backup {\n    settings {\n      recipients\n      intervalHours\n      generations\n      updatedAt\n    }\n    latestRun {\n      manual\n      startedAt\n      finishedAt\n      fileName\n      size\n      error\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

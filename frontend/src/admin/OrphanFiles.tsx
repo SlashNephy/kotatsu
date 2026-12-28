@@ -1,20 +1,10 @@
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Group,
-  Modal,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Button, Card, Checkbox, Group, Modal, Stack, Table, Text } from '@mantine/core';
+import { FileX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { formatBytes, zonedFormat, DataTable } from '../futon';
+import { EmptyState, formatBytes, zonedFormat, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   OrphanFilesQuery,
@@ -57,11 +47,11 @@ const dateTimeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// keyOf は、選んだファイルを保持しておくためのキー。プール (データディレクトリなら null) とパスと、生成物のディレクトリかどうかで決まる。
+// keyOf は、選んだファイルを保持しておくためのキー。プール (データディレクトリなら null) とパスと、生成ファイルのディレクトリかどうかで決まる。
 const keyOf = (orphan: Orphan) => JSON.stringify([orphan.poolId, orphan.path, orphan.segmentDir]);
 
 // OrphanFiles は、プールとデータディレクトリにあるのに DB に記録のないファイルを探し、確認してから消す (設計書 5.6)。
-// 録画を消すのに失敗したときや、取り込みをやり直したときに残るので、管理者が片付ける。
+// 録画を消すのに失敗したときや、インポートをやり直したときに残るので、管理者が片付ける。
 export function OrphanFiles() {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
@@ -142,9 +132,7 @@ export function OrphanFiles() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.orphan.title')}
-          </Title>
+          <CardTitle icon={FileX}>{t('admin.orphan.title')}</CardTitle>
           <Button size="xs" variant="default" loading={searching} onClick={() => void search()}>
             {t('admin.orphan.search')}
           </Button>
@@ -158,9 +146,7 @@ export function OrphanFiles() {
           </Alert>
         )}
         {found !== null && found.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('admin.orphan.none')}
-          </Text>
+          <EmptyState icon={FileX} title={t('admin.orphan.none')} />
         )}
         {found !== null && found.length > 0 && (
           <>

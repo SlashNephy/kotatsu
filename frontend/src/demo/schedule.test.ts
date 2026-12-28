@@ -112,6 +112,33 @@ describe('demo rules', () => {
     expect(result.data).toEqual({
       createProgramReservation: { id: target.id, kind: 'PROGRAM', enabled: true },
     });
+
+    // ルールに一致したままなので、もう一度取り消すと、消さずに、無効にしたルール予約に戻す。
+    const cancelled = await executor.execute(
+      'mutation ($id: ID!) { deleteReservation(id: $id) { reservation { id kind enabled } } }',
+      { id: target.id },
+    );
+    expect(cancelled.data).toEqual({
+      deleteReservation: { reservation: { id: target.id, kind: 'RULE', enabled: false } },
+    });
+  });
+
+  it('enables a disabled program reservation when the program is reserved again', async () => {
+    const { executor } = newExecutor();
+    const program = generatePrograms(now).findLast((item) => item.start > now)!;
+    const reserve = () =>
+      executor.execute(
+        'mutation ($program: ID!) { createProgramReservation(input: { program: $program }) { id enabled } }',
+        { program: program.id },
+      );
+    const first = (await reserve()).data as { createProgramReservation: { id: string } };
+    const { id } = first.createProgramReservation;
+    await executor.execute(
+      'mutation ($id: ID!) { updateReservation(id: $id, input: { enabled: false }) { id } }',
+      { id },
+    );
+
+    expect((await reserve()).data).toEqual({ createProgramReservation: { id, enabled: true } });
   });
 
   it('previews only programs that have not started', async () => {
@@ -190,6 +217,40 @@ describe('demo reservations', () => {
       result.data as { reservations: { edges: { node: { assignment: { state: string } } }[] } }
     ).reservations.edges.map((edge) => edge.node.assignment.state);
     expect(states).toEqual(['OK', 'OK', 'CONFLICT']);
+  });
+
+  it('places a later reservation with a higher priority without taking the tuner of an earlier one', async () => {
+    const { executor } = newExecutor();
+    // 優先度の順に置いても、時間の重ならない前の予約は、後の予約とチューナーを分け合える (#2568)。
+    const start = now + 30 * 24 * hour;
+    const reserve = (service: string, offset: number, priority: number) =>
+      executor.execute(
+        'mutation ($input: TimeReservationInput!) { createTimeReservation(input: $input) { id } }',
+        {
+          input: {
+            service,
+            startAt: new Date(start + offset).toISOString(),
+            endAt: new Date(start + offset + hour).toISOString(),
+            settings: { priority },
+          },
+        },
+      );
+    await reserve('Service:1024', 0, 0);
+    await reserve('Service:1032', 0, 0);
+    await reserve('Service:1040', 4 * hour, 5);
+    await reserve('Service:1024', 4 * hour, 5);
+
+    const result = await executor.execute(
+      `query ($from: Time!, $to: Time!) {
+        reservations(from: $from, to: $to, first: 10) { edges { node { assignment { state } } } }
+      }`,
+      { from: new Date(start).toISOString(), to: new Date(start + 5 * hour).toISOString() },
+    );
+
+    const states = (
+      result.data as { reservations: { edges: { node: { assignment: { state: string } } }[] } }
+    ).reservations.edges.map((edge) => edge.node.assignment.state);
+    expect(states).toEqual(['OK', 'OK', 'OK', 'OK']);
   });
 
   it('returns the existing reservation when the same program is reserved twice', async () => {

@@ -143,19 +143,19 @@ func (c *ActivityCollector) Flush(ctx context.Context, q *sqlc.Queries) {
 	}
 }
 
-// LoadIdle は、DB に書いた、最後に読んだとき番組のなかった衛星のサービスを返す。読めない行は飛ばす。
-func LoadIdle(ctx context.Context, q *sqlc.Queries) (map[Known]bool, error) {
-	rows, err := q.ListIdleBroadcastServices(ctx)
+// LoadActivities は、DB に書いた、衛星のサービスの最後に読んだ番組の有無を返す。一度も読んでいないサービスは載らない。読めない行は飛ばす。
+func LoadActivities(ctx context.Context, q *sqlc.Queries) (map[Known]bool, error) {
+	rows, err := q.ListBroadcastServiceActivities(ctx)
 	if err != nil {
 		return nil, err
 	}
-	idle := make(map[Known]bool, len(rows))
+	activities := make(map[Known]bool, len(rows))
 	for _, row := range rows {
 		if row.NetworkID < 0 || row.NetworkID > math.MaxUint16 || row.ServiceID < 0 || row.ServiceID > math.MaxUint16 {
 			continue
 		}
-		idle[Known{NetworkID: uint16(row.NetworkID), ServiceID: uint16(row.ServiceID)}] = true
+		activities[Known{NetworkID: uint16(row.NetworkID), ServiceID: uint16(row.ServiceID)}] = row.HasEvents
 	}
 
-	return idle, nil
+	return activities, nil
 }

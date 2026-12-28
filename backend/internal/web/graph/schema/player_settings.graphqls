@@ -58,7 +58,7 @@ type CommentSettings {
   mutedUsers: [String!]!
   "ミュートするコマンド (big、ue、色など。#1359)。"
   mutedCommands: [String!]!
-  "録画の再生で、同じ話の別の放送の過去ログも混ぜるかどうか (#1361)。"
+  "録画の再生で、同じエピソードの別の放送の過去ログも混ぜるかどうか (#1361)。"
   mixOtherBroadcasts: Boolean!
 }
 

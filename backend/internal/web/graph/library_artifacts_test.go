@@ -27,7 +27,7 @@ type libraryArtifactsResult struct {
 	Files int   `json:"files"`
 }
 
-// TestClearLibraryArtifacts は、管理者が、データディレクトリの libraries/ の下を丸ごと消せ、ほかの生成物、ユーザーごとの再生位置、
+// TestClearLibraryArtifacts は、管理者が、データディレクトリの libraries/ の下を丸ごと消せ、ほかの生成ファイル、ユーザーごとの再生位置、
 // 動いているジョブは残し、まだ動いていないライブラリのジョブを消し、監査ログに残し、消した後に開けばインデックスを作り直すことを確認する (#1896)。
 func TestClearLibraryArtifacts(t *testing.T) {
 	t.Parallel()
@@ -47,7 +47,7 @@ func TestClearLibraryArtifacts(t *testing.T) {
 		FileID: file.LibraryFile.FileID, Model: "ggml-model.bin", GeneratedAt: time.Now(), Cues: []*filelib.CaptionCue{},
 	}))
 	require.Empty(t, member.query(t, saveLibraryPosition, map[string]any{"id": file.LibraryFile.ID, varPositionMs: 4500}, nil))
-	// libraries/ の外の生成物 (録画のセグメントの生成物と、字幕のモデル) は消さない。
+	// libraries/ の外の生成ファイル (録画のセグメントの生成ファイルと、字幕のモデル) は消さない。
 	outside := []string{filepath.Join(artifactsSegmentDirName, "index"), filepath.Join("whisper", "ggml-model.bin")}
 	for _, name := range outside {
 		require.NoError(t, os.MkdirAll(filepath.Join(parts.dataDir, filepath.Dir(name)), 0o755))

@@ -19,9 +19,9 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 )
 
-// TestAdminReanalyze は、kotatsu admin reanalyze が、生成物のない録画の解析のジョブを投入し、
+// TestAdminReanalyze は、kotatsu admin reanalyze が、生成ファイルのない録画の解析のジョブを投入し、
 // 待っているジョブの録画には重ねて投入しないことと、--dry-run では数えるだけのことを確認する (#897)。
-// --imported では、生成物のある、EPGStation から取り込んだ録画のジョブも投入する (#2680)。
+// --imported では、生成ファイルのある、EPGStation からインポートした録画のジョブも投入する (#2680)。
 func TestAdminReanalyze(t *testing.T) {
 	t.Parallel()
 
@@ -45,7 +45,7 @@ func TestAdminReanalyze(t *testing.T) {
 	t.Cleanup(pool.Close)
 	now := time.Now()
 	recordingID := id.New()
-	// 生成物のある、EPGStation から取り込んだ録画。--imported のときだけ解析し直す。
+	// 生成ファイルのある、EPGStation からインポートした録画。--imported のときだけ解析し直す。
 	importedID, importedSegmentID := id.New(), id.New()
 	for _, location := range []*kago.Location{
 		kago.IndexLocation(importedSegmentID), kago.DataLocation(importedSegmentID, thumbnail.ThumbnailFileName),

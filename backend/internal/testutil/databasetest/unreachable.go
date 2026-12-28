@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +15,9 @@ import (
 
 // errUnreachable は、Switch で DB に届かないことにしている間の、接続のエラー。DB が止まって接続を拒否されたときと同じエラーにする。
 var errUnreachable = &net.OpError{Op: "dial", Net: "tcp", Source: nil, Addr: nil, Err: syscall.ECONNREFUSED}
+
+// connectPoll は詰まらせた接続が、DB が戻ったかを確認する間隔。
+const connectPoll = 10 * time.Millisecond
 
 // Switch は、DB に届くかどうかを切り替えられる接続プール。DB が止まった状態を作るのに使う。
 type Switch struct {
@@ -25,7 +29,7 @@ type Switch struct {
 	// reached は、DB に届いた問い合わせの数。refused は、届かなかった問い合わせの数。
 	reached atomic.Int64
 	refused atomic.Int64
-	// hung は、詰まらせた問い合わせの数。
+	// hung は、詰まらせた問い合わせと新しい接続の数。
 	hung atomic.Int64
 }
 
@@ -35,7 +39,20 @@ func NewSwitch(tb testing.TB, pool *pgxpool.Pool) *Switch {
 
 	s := &Switch{Pool: nil, down: atomic.Bool{}, hang: atomic.Bool{}, reached: atomic.Int64{}, refused: atomic.Int64{}, hung: atomic.Int64{}}
 	cfg := pool.Config().Copy()
+	// 新しい接続は詰まらせている間だけ待たせる。プールは問い合わせが諦めた後も裏で接続を続けるので、
+	// 戻した後も待たせ続けると、プールの枠を埋めたままになる。製品では、接続の時間の上限 (database.ConnectTimeout) で終わる。
 	cfg.BeforeConnect = func(ctx context.Context, _ *pgx.ConnConfig) error {
+		if s.hang.Load() {
+			s.hung.Add(1)
+		}
+		for s.hang.Load() {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(connectPoll):
+			}
+		}
+
 		return s.check(ctx)
 	}
 	// 届かない間は、プールに残った接続も破棄し、問い合わせを接続のエラーで失敗させる。
@@ -75,7 +92,7 @@ func (s *Switch) Refused() int64 {
 	return s.refused.Load()
 }
 
-// Hung は、これまでに詰まらせた問い合わせの数を返す。DB を詰まらせた後、問い合わせる側が待ち始めたのを待つのに使う。
+// Hung は、これまでに詰まらせた問い合わせと新しい接続の数を返す。DB を詰まらせた後、問い合わせる側が待ち始めたのを待つのに使う。
 func (s *Switch) Hung() int64 {
 	return s.hung.Load()
 }

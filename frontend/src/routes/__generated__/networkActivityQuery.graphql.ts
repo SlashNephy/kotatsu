@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a99bf699203889598cf68d106212f70a>>
+ * @generated SignedSource<<098c6cd29d642c63517c7afa5747ede1>>
+ * @relayHash 2126dd667a98857f5d2d54482b558ce7
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID cc9961060b414c5c262991c18b59128727b760e47e69df5b4a91850b90807d99
 
 import { ConcreteRequest } from 'relay-runtime';
 export type NetworkActivityInitiator = "SCHEDULED" | "USER" | "%future added value";
@@ -221,12 +224,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "2126dd667a98857f5d2d54482b558ce7",
-    "id": null,
+    "id": "cc9961060b414c5c262991c18b59128727b760e47e69df5b4a91850b90807d99",
     "metadata": {},
     "name": "networkActivityQuery",
     "operationKind": "query",
-    "text": "query networkActivityQuery {\n  viewer {\n    role\n    id\n  }\n  networkActivity {\n    enabled\n    enabledAt\n    retentionDays\n    totalCount\n    totalSentBytes\n    totalReceivedBytes\n    entries {\n      hour\n      purpose\n      host\n      initiator\n      success\n      count\n      sentBytes\n      receivedBytes\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

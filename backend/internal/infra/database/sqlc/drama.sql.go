@@ -484,8 +484,8 @@ type ListStaleLinkedTMDBSeasonsRow struct {
 	SeasonNumber int32
 }
 
-// 番組か録画に結びついた話のシーズンのうち、キャッシュが before より前に引いたものか、ないものを、古い順に limit 件まで返す。
-// ユーザーが手で見たことにした話 (#1652) のシーズンは、番号を利用者が決めるので (TMDB にないシーズンもありうる)、引き直さない。
+// 番組か録画に結びついたエピソードのシーズンのうち、キャッシュが before より前に引いたものか、ないものを、古い順に limit 件まで返す。
+// ユーザーが手で見たことにしたエピソード (#1652) のシーズンは、番号を利用者が決めるので (TMDB にないシーズンもありうる)、引き直さない。
 func (q *Queries) ListStaleLinkedTMDBSeasons(ctx context.Context, arg ListStaleLinkedTMDBSeasonsParams) ([]ListStaleLinkedTMDBSeasonsRow, error) {
 	rows, err := q.db.Query(ctx, listStaleLinkedTMDBSeasons, arg.Before, arg.MaxCount)
 	if err != nil {
@@ -527,9 +527,9 @@ type ListStaleLinkedTMDBSeriesParams struct {
 	MaxCount int32
 }
 
-// 番組か録画に結びついた作品と、ユーザーが見ている作品と見た話の作品 (#1652) のうち、キャッシュが before より前に引いたものか、
+// 番組か録画に結びついた作品と、ユーザーが見ている作品と見たエピソードの作品 (#1652) のうち、キャッシュが before より前に引いたものか、
 // ないものを、古い順に limit 件まで返す。6 か月で消す前に引き直し、結びついた作品の名前を出し続ける。
-// 見ている作品と見た話には、番組か録画に結びついた作品だけを足せる (dramalibrary) ので、TMDB にない ID は入らない。
+// 見ている作品と見たエピソードには、番組か録画に結びついた作品だけを足せる (dramalibrary) ので、TMDB にない ID は入らない。
 func (q *Queries) ListStaleLinkedTMDBSeries(ctx context.Context, arg ListStaleLinkedTMDBSeriesParams) ([]int32, error) {
 	rows, err := q.db.Query(ctx, listStaleLinkedTMDBSeries, arg.Before, arg.MaxCount)
 	if err != nil {
@@ -615,6 +615,17 @@ func (q *Queries) ListTMDBSeries(ctx context.Context, ids []int32) ([]TmdbSeries
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockDramaTitleOverride = `-- name: LockDramaTitleOverride :exec
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.drama_title_override'), hashtext($1::text))
+`
+
+// 作品名 title_key の上書きを変えるのと、照合した結果を書くのを、1 つずつにする。トランザクションの終わりまで持つ。
+// 上書きのない作品名には行がなく、行のロックでは待ち合わせられない。待つ間にコミットされた上書きを読めるよう、読むのとは別の文でロックを取る。
+func (q *Queries) LockDramaTitleOverride(ctx context.Context, titleKey string) error {
+	_, err := q.db.Exec(ctx, lockDramaTitleOverride, titleKey)
+	return err
 }
 
 const pruneProgramDramaMatches = `-- name: PruneProgramDramaMatches :execrows

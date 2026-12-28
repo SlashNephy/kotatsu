@@ -6,18 +6,11 @@ import { Dashboard, type DashboardRange } from '../home/Dashboard';
 import { useTranslation } from 'react-i18next';
 
 import { authApi } from '../auth/api';
-import { consumeReturnTo } from '../auth/returnTo';
 import { ErrorBoundary, PageLoader } from '../futon';
 import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/')({
-  // OIDC でログインすると、サーバーが最初の画面へ戻すので、ログインの前に保存した画面があれば、そこへ移る (#965)。
-  beforeLoad: () => {
-    const returnTo = consumeReturnTo();
-    if (returnTo !== null) {
-      window.location.replace(returnTo);
-    }
-  },
   component: Home,
 });
 
@@ -46,7 +39,7 @@ function Home() {
   return (
     <Stack>
       <ErrorBoundary
-        fallback={(error) =>
+        fallback={(error, retry) =>
           // オフラインでも、Service Worker が外枠を返すので、ここまでは表示される。
           !navigator.onLine ? (
             <Alert color="amber">
@@ -61,7 +54,7 @@ function Home() {
           ) : isUnauthenticated(error) ? (
             <SignedOut />
           ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
+            <LoadErrorAlert error={error} retry={retry} />
           )
         }
       >

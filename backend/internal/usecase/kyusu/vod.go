@@ -546,6 +546,10 @@ func ParseTimeshiftID(id string) (int64, time.Time, bool) {
 // vodTimeline は、I フレームの時間の並びから、録画の長さと、プレイリストに載せるセグメントの数を返す。
 // 録画の長さは、最後の I フレームの時間に、I フレームの平均の間隔を足したものとみなす。
 // 録画中は、書き終えた区間のセグメントだけを数える。最後のセグメントは、まだ伸びる。keyframes は空でない。
+//
+// 録画を終えていれば、最後の I フレームを含むセグメントまでを数える。その後に始まる半端なセグメントは、録画が見積もりより早く
+// 終わっていると空になる。空のセグメントを返すと、hls.js は再生を終えずに、最後で止まったまま読み込みを待つ。
+// ただし、I フレームの平均の間隔が 2 秒より長ければ、終わりの数秒を失わないよう、見積もった長さに収まるセグメントも数える。
 func vodTimeline(keyframes []time.Duration, inProgress bool) (time.Duration, int) {
 	interval := VODSegmentDuration
 	if n := len(keyframes); n > 1 {
@@ -556,7 +560,9 @@ func vodTimeline(keyframes []time.Duration, inProgress bool) (time.Duration, int
 		return duration, int(duration / VODSegmentDuration)
 	}
 
-	return duration, int(math.Ceil(float64(duration) / float64(VODSegmentDuration)))
+	last := int(keyframes[len(keyframes)-1]/VODSegmentDuration) + 1
+
+	return duration, max(last, int(duration/VODSegmentDuration))
 }
 
 // vodSegment は、プレイリストに載せるセグメントの番号と、録画の始まりからの時間と長さ。
@@ -941,18 +947,18 @@ func (l *lookaheadWriter) Write(p []byte) (int, error) {
 }
 
 // fileClock は、dir のファイルシステムが今書いたファイルに付ける更新時刻を返す。
-// 更新時刻はカーネルの粗い時計で付くので、time.Now() と比較すると、直後に書いたファイルが前に書いたように見えることがある。
-// 測れなければ time.Now() を返す。
-func fileClock(dir string) time.Time {
+// 更新時刻はカーネルの粗い時計で付くので、clk の時刻と比較すると、直後に書いたファイルが前に書いたように見えることがある。
+// 測れなければ clk の時刻を返す。
+func fileClock(dir string, clk clock.Clock) time.Time {
 	file, err := os.CreateTemp(dir, ".clock-")
 	if err != nil {
-		return time.Now()
+		return clk.Now()
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return time.Now()
+		return clk.Now()
 	}
 
 	return info.ModTime()
@@ -976,7 +982,7 @@ func (v *VOD) start(ctx context.Context, s *vodSession, preset *Preset, number i
 	pos := recording.Seek(max(at-seekMargin, 0))
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &vodRun{
-		start: number, startedAt: fileClock(s.dir), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},
+		start: number, startedAt: fileClock(s.dir, v.clock), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},
 		nextMu: sync.Mutex{}, next: number, writing: atomic.Int64{}, cancel: cancel, done: make(chan struct{}), err: nil,
 	}
 	run.wanted.Store(int64(number))

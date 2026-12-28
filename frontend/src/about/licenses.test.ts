@@ -1,6 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { fetchBundledPackages, filterEntries, type SoftwareEntry } from './licenses';
+import {
+  bundledData,
+  fetchBundledPackages,
+  filterEntries,
+  sourceURL,
+  type SoftwareEntry,
+} from './licenses';
 
 const entry = (name: string, license: string): SoftwareEntry => ({
   name,
@@ -64,5 +73,25 @@ describe('fetchBundledPackages', () => {
       new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
 
     expect(await fetchBundledPackages('作った', fetcher)).toBeNull();
+  });
+});
+
+describe('bundledData', () => {
+  const notes = { inRepository: 'リンク先のファイル', inImage: 'イメージの中' };
+  const entries = bundledData(null, null, notes);
+
+  it.each(['saya-definitions', 'EDCB'])('本体に埋め込んだ %s のデータを並べる', (name) => {
+    expect(entries.map((e) => e.name)).toContainEqual(expect.stringContaining(name));
+  });
+
+  it.each(
+    entries
+      .filter((e) => e.note === notes.inRepository)
+      .map((e) => ({ name: e.name, path: (e.url ?? '').replace(sourceURL('', null), '') })),
+  )('$name のリンク先のファイルに、ライセンスと著作権表示がある', ({ path }) => {
+    const text = readFileSync(join(process.cwd(), '..', path), 'utf8');
+
+    expect(text).toMatch(/MIT License/);
+    expect(text).toMatch(/Copyright \(c\)/);
   });
 });

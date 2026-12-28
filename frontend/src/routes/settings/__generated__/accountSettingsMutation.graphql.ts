@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<74377c7dbf4fc78fe15985b0c92e14ff>>
+ * @generated SignedSource<<7ac4af29866ac5172147bd2fa92e47ea>>
+ * @relayHash c6024ca8eeb64e99bb7182d860cb69bc
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 3e407fff04ba5f0995ca7774bf497f6833a877f2dde3f0b36a4ae47f738fa392
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordSettingsInput = {
@@ -80,12 +83,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "c6024ca8eeb64e99bb7182d860cb69bc",
-    "id": null,
+    "id": "3e407fff04ba5f0995ca7774bf497f6833a877f2dde3f0b36a4ae47f738fa392",
     "metadata": {},
     "name": "accountSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation accountSettingsMutation(\n  $input: AnimeRecordSettingsInput!\n) {\n  updateAnimeRecordSettings(input: $input) {\n    thresholdPercent\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,0 +1,28 @@
+[package]
+name = "kotatsu-mpeg2-decoder"
+description = "MPEG-2 video decoder for the in-browser decode path of Kotatsu"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.86"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints.rust]
+# スレッドで仕事を分ける src/mpeg2/decode/pool.rs だけが使う。
+unsafe_code = "deny"
+
+[dependencies]
+# CLI (mise.mpeg2toh264.toml) と同じバージョンにする。違うと、生成した glue が読めない。
+wasm-bindgen = "=0.2.126"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# デバッグのままでは、映像を何本もデコードするテストに 1 分かかる。桁あふれの検査は残る。
+[profile.test]
+opt-level = 1

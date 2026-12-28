@@ -68,7 +68,7 @@ func (f *fixture) watchRules(t *testing.T) []watchRuleResult {
 	return got.WatchRules
 }
 
-// TestWatchRules は、閲覧だけのユーザーも、自分の視聴ルールを作り、変え、消せることと、
+// TestWatchRules は、視聴者ロールのユーザーも、自分の視聴ルールを作り、変え、消せることと、
 // 変えるたびに同じユーザーのほかの端末に通知することを確認する (設計書 4.8、9.7)。
 func TestWatchRules(t *testing.T) {
 	t.Parallel()

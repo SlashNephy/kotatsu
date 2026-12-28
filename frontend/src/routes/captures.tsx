@@ -1,7 +1,6 @@
 import {
   Alert,
   Anchor,
-  Box,
   Button,
   Card,
   Group,
@@ -11,9 +10,10 @@ import {
   Text,
   TextInput,
   Title,
+  Menu,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Camera, Search } from 'lucide-react';
+import { Camera, Copy, Download, Search, SearchX, Trash2 } from 'lucide-react';
 import { Suspense, useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
@@ -29,9 +29,12 @@ import {
   useEntryState,
   useUrlText,
   zonedFormat,
+  LoadMore,
+  MoreMenu,
+  useConfirm,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
-import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { useCaptureFileNameTemplate } from '../yunomi/captureFileNameTemplate';
 import { captureFileName, copyBlob, saveBlob } from '../yunomi/capture';
@@ -81,6 +84,11 @@ const query = graphql`
           programName
           recordingId
           position
+          libraryFile {
+            library
+            path
+            current
+          }
           broadcastAt
         }
       }
@@ -111,29 +119,18 @@ function CapturesPage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('captures.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('captures.description')}
-      </Text>
       <TextInput
         leftSection={<Search size={16} aria-hidden />}
         aria-label={t('captures.search')}
         placeholder={t('captures.search')}
         value={keyword}
         onChange={(event) => changeKeyword(event.currentTarget.value)}
-        maw={400}
       />
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('captures.loadError')}</Alert>
-          )
-        }
+        resetKey={deferred}
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('captures.loadError')} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <CaptureList keyword={deferred} />
@@ -165,7 +162,12 @@ function CaptureList({ keyword }: { keyword: string }) {
   } | null>('more', null);
   const more = loaded?.key === key ? loaded : null;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // failedKey は、続きの読み込みに失敗したときの key。探す言葉を変えるなどして key が変わったら、
+  // 前の失敗を出し続けないよう破棄する。
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  if (failedKey !== null && failedKey !== key) {
+    setFailedKey(null);
+  }
   // removed は、消したキャプチャ。読み直すまでの間も、一覧から外す。
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const captures = [
@@ -181,7 +183,7 @@ function CaptureList({ keyword }: { keyword: string }) {
 
   const loadMore = async () => {
     setLoading(true);
-    setError(false);
+    setFailedKey(null);
     try {
       const page = await fetchQuery<capturesListQuery>(environment, query, {
         ...variables,
@@ -197,7 +199,7 @@ function CaptureList({ keyword }: { keyword: string }) {
         });
       }
     } catch {
-      setError(true);
+      setFailedKey(key);
     } finally {
       setLoading(false);
     }
@@ -210,7 +212,11 @@ function CaptureList({ keyword }: { keyword: string }) {
         (keyword === '' ? (
           <EmptyState icon={Camera} title={t('captures.empty')} hint={t('captures.emptyHint')} />
         ) : (
-          <Text c="dimmed">{t('captures.noMatch')}</Text>
+          <EmptyState
+            icon={SearchX}
+            title={t('captures.noMatch')}
+            hint={t('captures.noMatchHint')}
+          />
         ))}
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
         {captures.map((capture) => (
@@ -224,18 +230,12 @@ function CaptureList({ keyword }: { keyword: string }) {
           />
         ))}
       </SimpleGrid>
-      {error && (
+      {failedKey === key && (
         <Alert color="red" role="alert">
           {t('captures.loadError')}
         </Alert>
       )}
-      {next !== null && (
-        <Box>
-          <Button variant="default" loading={loading} onClick={() => void loadMore()}>
-            {t('captures.more')}
-          </Button>
-        </Box>
-      )}
+      <LoadMore hasMore={next !== null} loading={loading} onLoad={() => void loadMore()} />
     </Stack>
   );
 }
@@ -262,6 +262,7 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
   const time = Date.parse(capture.broadcastAt);
 
   const save = async () => {
+    setMessage(null);
     try {
       saveBlob(
         await fetchImage(capture.imageUrl),
@@ -292,35 +293,88 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
       },
       onError: () => setMessage(t('captures.deleteError')),
     });
+  const { confirm, modal } = useConfirm();
+  const requestDelete = () =>
+    confirm({
+      title: t('captures.deleteTitle'),
+      message: t('captures.deleteConfirm', {
+        name: toHalfWidth(capture.programName ?? capture.serviceName),
+      }),
+      confirmLabel: t('captures.delete'),
+      onConfirm: del,
+    });
 
   return (
     <Card withBorder padding="sm">
+      {modal}
       <Card.Section>
         <Image
           src={capture.imageUrl}
           alt={toHalfWidth(capture.programName ?? capture.serviceName)}
           fit="contain"
           loading="lazy"
+          // 読み込む前から高さを取り、下の内容が動かないようにする。
+          style={{ aspectRatio: '16 / 9' }}
         />
       </Card.Section>
-      <Stack gap={4} mt="xs">
-        {capture.programName != null && <ProgramTitle name={capture.programName} />}
-        <Text size="xs" c="dimmed">
-          {toHalfWidth(capture.serviceName)} · {timeFormat.format(time)}
-        </Text>
-        <Group gap="xs" mt={4}>
-          <Button size="compact-sm" variant="default" onClick={() => void save()}>
+      <Stack gap={4} mt="xs" flex={1}>
+        <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+          <Stack gap={4} miw={0}>
+            {capture.programName != null && <ProgramTitle name={capture.programName} />}
+            <Text size="xs" c="dimmed">
+              {toHalfWidth(capture.serviceName)} · {timeFormat.format(time)}
+            </Text>
+          </Stack>
+          <MoreMenu name={capture.programName ?? capture.serviceName} loading={deleting}>
+            <Menu.Item
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={requestDelete}
+            >
+              {t('captures.delete')}
+            </Menu.Item>
+          </MoreMenu>
+        </Group>
+        {/* 番組名の行数で位置が変わらないよう、ボタンはカードの下端にそろえる。 */}
+        <Group gap="xs" mt="auto" pt={4}>
+          <Button
+            leftSection={<Download size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={() => void save()}
+          >
             {t('captures.save')}
           </Button>
-          <Button size="compact-sm" variant="default" onClick={() => void copy()}>
+          <Button
+            leftSection={<Copy size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={() => void copy()}
+          >
             {t('captures.copy')}
           </Button>
           {capture.recordingId != null && (
             <RecordingLink recordingId={capture.recordingId} position={capture.position ?? null} />
           )}
-          <Button size="compact-sm" variant="subtle" color="red" loading={deleting} onClick={del}>
-            {t('captures.delete')}
-          </Button>
+          {/* ライブラリのファイルで撮ったものは、ファイルが今も同じときだけ、撮った場面から再生する (#2931)。 */}
+          {capture.libraryFile?.current === true && capture.position != null && (
+            <Anchor
+              size="sm"
+              renderRoot={(props) => (
+                <Link
+                  {...props}
+                  to="/play/library"
+                  search={{
+                    library: capture.libraryFile!.library,
+                    path: capture.libraryFile!.path,
+                    t: playFromStart(capture.position!),
+                  }}
+                />
+              )}
+            >
+              {t('captures.playFrom')}
+            </Anchor>
+          )}
         </Group>
         {message !== null && (
           <Text size="xs" c="dimmed" role="status">

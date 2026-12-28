@@ -22,5 +22,5 @@ export const Loading: Story = { args: { hold: holdAll } };
 // メンバーから見たとき。管理の項目を出さない。
 export const AsMember: Story = { args: { overrides: asViewer('MEMBER') } };
 
-// 視聴者から見たとき。
+// 視聴者ロールのユーザーから見たとき。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };

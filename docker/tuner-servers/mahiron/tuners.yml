@@ -1,0 +1,4 @@
+- name: antenna
+  types:
+    - GR
+  command: curl -fsSN http://antenna:8000/mahiron/stream

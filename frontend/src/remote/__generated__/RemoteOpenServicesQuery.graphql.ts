@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<eb76ff15c4c65643c4eadd0cce99c99d>>
+ * @generated SignedSource<<22feff1e9695d9c6125d3fb7da47f67e>>
+ * @relayHash 8786aded2d487c492c4e276806137f44
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID bab44076a68fc0d3dc1156f7b631b45c3e3c1a37a8b42c5b9dd3fd56d57d30a6
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RemoteOpenServicesQuery$variables = Record<PropertyKey, never>;
@@ -87,12 +90,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "8786aded2d487c492c4e276806137f44",
-    "id": null,
+    "id": "bab44076a68fc0d3dc1156f7b631b45c3e3c1a37a8b42c5b9dd3fd56d57d30a6",
     "metadata": {},
     "name": "RemoteOpenServicesQuery",
     "operationKind": "query",
-    "text": "query RemoteOpenServicesQuery {\n  services {\n    id\n    name\n    channelType {\n      displayName\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

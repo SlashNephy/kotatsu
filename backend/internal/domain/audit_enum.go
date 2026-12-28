@@ -14,7 +14,7 @@ import (
 const (
 	// ユーザーの操作。
 	AuditActorTypeUser AuditActorType = "user"
-	// システムのロールの操作 (neko による自動予約など)。
+	// システムのロールの操作 (neko によるルール予約など)。
 	AuditActorTypeSystem AuditActorType = "system"
 )
 

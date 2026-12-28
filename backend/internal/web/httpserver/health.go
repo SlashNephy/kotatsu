@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // readinessTimeout は、/readyz で DB の応答を待つ上限。
@@ -22,10 +24,10 @@ type Pinger interface {
 // /readyz は DB に接続できるかだけで判定し、チューナーサーバーの状態は含めない (設計書 11.3)。
 // ただし、最後に DB に接続できてから grace の間は、接続できなくても成功を返す。DB が短い間だけ止まっても、
 // tenban を Service から外さず、キャッシュした結果で視聴を続けられるようにする (#1084)。起動してから一度も接続できていなければ、失敗を返す。
-func HealthHandlers(logger *slog.Logger, db Pinger, grace time.Duration) map[string]http.Handler {
+func HealthHandlers(logger *slog.Logger, clk clock.Clock, db Pinger, grace time.Duration) map[string]http.Handler {
 	var mu sync.Mutex
-	// lastReady は、最後に DB に接続できた時刻。壁時計が飛んでも計測を誤らないよう、time.Now の単調時計の読みを使う。
-	var lastReady time.Time
+	// sinceReady は、最後に DB に接続できてからの経過時間。まだ接続できていなければ nil。
+	var sinceReady clock.Stopwatch
 
 	healthz := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeStatus(w, http.StatusOK)
@@ -38,9 +40,9 @@ func HealthHandlers(logger *slog.Logger, db Pinger, grace time.Duration) map[str
 		err := db.Ping(ctx)
 		mu.Lock()
 		if err == nil {
-			lastReady = time.Now()
+			sinceReady = clk.StartStopwatch()
 		}
-		withinGrace := !lastReady.IsZero() && time.Since(lastReady) < grace
+		withinGrace := sinceReady != nil && sinceReady.Elapsed() < grace
 		mu.Unlock()
 		if err != nil && !withinGrace {
 			logger.WarnContext(ctx, "readiness check failed", slog.Any("error", err))

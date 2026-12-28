@@ -14,11 +14,14 @@ import {
 } from './capture';
 import { noCrop, type Crop } from './crop';
 import { useCaptureFileNameTemplate } from './captureFileNameTemplate';
-import { uploadCapture } from '../captures/upload';
-import { ControlButton, playerControlsClasses } from './PlayerControls';
+import { CaptureStorageFullError, uploadCapture } from '../captures/upload';
+import { ControlButton, playerControlsClasses, type ShowFlash } from './PlayerControls';
 import classes from './TsPlayer.module.css';
 import type { useDocumentPictureInPicture } from './useDocumentPictureInPicture';
 import type { PlayerMedia } from './playerMedia';
+
+// noticeMs は、キャプチャやピクチャーインピクチャーの結果の通知を出しておく時間。
+const noticeMs = 3_000;
 
 // useNotice は、少しの間だけ出す通知。
 function useNotice(): [string | null, (message: string) => void] {
@@ -27,7 +30,7 @@ function useNotice(): [string | null, (message: string) => void] {
     if (message === null) {
       return;
     }
-    const timer = setTimeout(() => setMessage(null), 3000);
+    const timer = setTimeout(() => setMessage(null), noticeMs);
 
     return () => clearTimeout(timer);
   }, [message]);
@@ -46,6 +49,8 @@ type CaptureOptions = {
   captureTime: () => number;
   // recordingId は、録画で撮るときの録画の ID。キャプチャの一覧から、その録画を開けるようにする (#457、#908)。
   recordingId?: string | null;
+  // libraryFile は、ライブラリのファイルで撮るときのファイルの ID (#2931)。一覧から、撮った場面を開けるようにする。
+  libraryFile?: string | null;
   // position は、録画で撮るときの再生位置 (録画の始まりからの秒) を返す。一覧から、撮った場面を開けるようにする。
   position?: (() => number) | null;
   // caption は、今出ている字幕の文を返す (#458)。出ていなければ null。保存する画像に書き込む。
@@ -54,6 +59,9 @@ type CaptureOptions = {
   crop?: Crop;
   // upload は、撮った画像をサーバーのキャプチャの一覧にも送るか (#457)。端末に保存した録画の再生では送らない。
   upload?: boolean;
+  // showFlash は、撮れなかったことと、サーバーに残せなかったことを、映像の上に出す。キーで撮ったときは操作バーを隠していることが
+  // あり、ボタンのツールチップでは見えない。
+  showFlash: ShowFlash;
 };
 
 // CaptureResult は、キャプチャの結果。映像がなければ null。
@@ -63,6 +71,7 @@ export type CaptureResult = 'saved' | 'copied' | 'failed' | null;
 export type Capture = {
   overlays: boolean;
   setOverlays: (overlays: boolean) => void;
+  // message は、コピーできたことの通知。コピーは操作バーのメニューからだけできるので、ボタンのツールチップに出す。
   message: string | null;
   capture: (action: 'save' | 'copy') => Promise<CaptureResult>;
 };
@@ -75,10 +84,12 @@ export function useCapture({
   programName,
   captureTime,
   recordingId = null,
+  libraryFile = null,
   position = null,
   caption = null,
   crop = noCrop,
   upload = true,
+  showFlash,
 }: CaptureOptions): Capture {
   const { t } = useTranslation();
   // overlays は、キャプチャに、字幕とコメントを含めるかどうか。
@@ -104,8 +115,6 @@ export function useCapture({
         blob,
         captureTexts(time, serviceName, programName, text),
       );
-      // uploadFailed は、サーバーに残せなかったか。先に失敗を通知していたら、コピーできた通知で上書きしない。
-      let uploadFailed = false;
       if (upload) {
         uploadCapture(named, {
           time,
@@ -113,12 +122,19 @@ export function useCapture({
           serviceName,
           programName,
           recordingId,
+          libraryFile,
           position: at,
           caption: text,
-        }).catch(() => {
-          uploadFailed = true;
-          notify(t('player.captureUploadError'));
-        });
+        }).catch((caught: unknown) =>
+          showFlash(
+            t(
+              caught instanceof CaptureStorageFullError
+                ? 'player.captureStorageFull'
+                : 'player.captureUploadError',
+            ),
+            noticeMs,
+          ),
+        );
       }
       if (action === 'save') {
         saveBlob(named, captureFileName(time, serviceName, programName, template));
@@ -127,13 +143,11 @@ export function useCapture({
       }
       // クリップボードでは、ブラウザが文字の情報を落とすことがあるので、書き込む前の画像をコピーする。
       await copyBlob(blob);
-      if (!uploadFailed) {
-        notify(t('player.copied'));
-      }
+      notify(t('player.copied'));
 
       return 'copied';
     } catch {
-      notify(t('player.captureError'));
+      showFlash(t('player.captureError'), noticeMs);
 
       return 'failed';
     }

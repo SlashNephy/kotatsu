@@ -1,5 +1,6 @@
 /**
- * @generated SignedSource<<3fde03b60f32948c5c8289537c2307da>>
+ * @generated SignedSource<<560756ddc15219751cdd736267806060>>
+ * @relayHash 6e33481344e063290744e2da2b2442d4
  * @lightSyntaxTransform
  */
 
@@ -7,8 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
+// @relayRequestID dac30e0158eb5a1d7a57978b7ff93fef1903cbb46974abdb390dd62ecefc24fa
+
 import { ConcreteRequest } from 'relay-runtime';
-export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
+export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RECORDING_STOPPED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
 export type WebhookFormat = "DISCORD" | "JSON" | "SLACK" | "%future added value";
 export type UpdateWebhookInput = {
   enabled?: boolean | null | undefined;
@@ -133,12 +136,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "6e33481344e063290744e2da2b2442d4",
-    "id": null,
+    "id": "dac30e0158eb5a1d7a57978b7ff93fef1903cbb46974abdb390dd62ecefc24fa",
     "metadata": {},
     "name": "integrationsWebhookUpdateMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsWebhookUpdateMutation(\n  $id: ID!\n  $input: UpdateWebhookInput!\n) {\n  updateWebhook(id: $id, input: $input) {\n    id\n    name\n    url\n    format\n    kinds\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

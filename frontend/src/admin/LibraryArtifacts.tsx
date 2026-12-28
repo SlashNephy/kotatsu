@@ -1,9 +1,10 @@
-import { Alert, Button, Card, Group, Modal, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Card, Group, Modal, Stack, Text } from '@mantine/core';
+import { FileCog } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { formatBytes } from '../futon';
+import { formatBytes, CardTitle } from '../futon';
 import { graphQLErrorDetails } from '../relay/environment';
 import { mutate } from '../settings/mutate';
 import type { LibraryArtifactsClearMutation } from './__generated__/LibraryArtifactsClearMutation.graphql';
@@ -29,12 +30,12 @@ const clearMutation = graphql`
 
 type Usage = { size: number; files: number };
 
-// formatSize は、生成物の大きさを表す。インデックスや字幕は小さく、MB では 0.0 MB と出てしまうので、1 MB より小さければ KB で表す。
+// formatSize は、生成ファイルの大きさを表す。インデックスや字幕は小さく、MB では 0.0 MB と出てしまうので、1 MB より小さければ KB で表す。
 const formatSize = (bytes: number) =>
   bytes < 1e6 ? `${(bytes / 1e3).toFixed(1)} KB` : formatBytes(bytes);
 
-// LibraryArtifacts は、ライブラリのファイルの生成物 (インデックス、画像、CM の区間、自動生成した字幕) を、データディレクトリから丸ごと片付ける
-// (設計書 5.8、#1896)。生成物を選んで消すのではない。消す前に、消える量を数えて見せ、確認してから消す。
+// LibraryArtifacts は、ライブラリの生成ファイル (インデックス、画像、CM の区間、自動生成した字幕) を、データディレクトリから丸ごと片付ける
+// (設計書 5.8、#1896)。生成ファイルを選んで消すのではない。消す前に、消える量を数えて見せ、確認してから消す。
 // ファイルが多いと数えるのに時間がかかるので、画面を開いただけでは数えず、ボタンを押したときに数える。
 export function LibraryArtifacts() {
   const { t } = useTranslation();
@@ -105,9 +106,7 @@ export function LibraryArtifacts() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.libraryArtifacts.title')}
-          </Title>
+          <CardTitle icon={FileCog}>{t('admin.libraryArtifacts.title')}</CardTitle>
           <Button
             size="xs"
             variant="default"

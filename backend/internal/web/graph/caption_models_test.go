@@ -61,7 +61,6 @@ func TestCaptionModels(t *testing.T) {
 		DataDir: dataDir, Jobs: inserter, JobAdmin: admin,
 		Captions: &config.Captions{WhisperCommand: "", WhisperModel: "", VADCommand: "", VADModel: "/models/vad.bin"},
 	})
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client

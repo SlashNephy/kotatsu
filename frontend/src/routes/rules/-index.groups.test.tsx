@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
@@ -27,8 +28,8 @@ async function run<T>(executor: Executor, query: string, variables = {}): Promis
 
 // setup は、デモのルール (こたつ探偵、縁側の午後) に、ルールを 1 つ足し、グループ「アニメ」と「空のグループ」を作った環境を作る。
 // こたつ探偵と終わったアニメはアニメに入れ、縁側の午後はどのグループにも入れない。
-// role を VIEWER にすると、視聴者として開く。
-async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN') {
+// role を VIEWER にすると、視聴者ロールのユーザーとして開く。failing に名前を入れた操作は失敗させる。
+async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN', failing: ReadonlySet<string> = new Set()) {
   const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
   const { createRuleGroup: anime } = await run<{ createRuleGroup: { id: string } }>(
     executor,
@@ -56,7 +57,13 @@ async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN') {
   );
   const environment = new Environment({
     network: Network.create(async (request, variables) => {
-      const result = (await executor.execute(request.text ?? '', variables)) as GraphQLResponse & {
+      if (failing.has(request.name)) {
+        throw new Error('network error');
+      }
+      const result = (await executor.execute(
+        documentText(request),
+        variables,
+      )) as GraphQLResponse & {
         data?: { viewer?: { role: string } };
       };
       if (result.data?.viewer !== undefined) {
@@ -131,8 +138,9 @@ describe('ルールの一覧のグループ (#1493)', () => {
     );
     expect(layout()[0]).toEqual(['アニメ', []]);
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
-    expect(screen.getByRole('button', { name: '表示中の1件を選ぶ' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
+    expect(screen.getByRole('button', { name: '表示中の1件を選択' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '選択を終了' }));
 
     // 探す語で絞ると、折りたたんだ見出しも開いて、当たったルールを出す。
     await act(() => router.navigate({ to: '/rules', search: { q: 'こたつ' } }));
@@ -144,14 +152,14 @@ describe('ルールの一覧のグループ (#1493)', () => {
     await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(layout()).toHaveLength(3));
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'こたつ探偵' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '縁側の午後' }));
-    fireEvent.click(screen.getByRole('button', { name: '選んだ2件をグループへ移す' }));
-    await choose('移す先', '空のグループ');
-    const dialog = await screen.findByRole('dialog', { name: 'ルールをグループへ移す' });
+    fireEvent.click(screen.getByRole('button', { name: '選択した2件をグループへ移動' }));
+    await choose('移動先', '空のグループ');
+    const dialog = await screen.findByRole('dialog', { name: 'ルールをグループへ移動' });
     await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: '選んだ2件をグループへ移す' })),
+      fireEvent.click(within(dialog).getByRole('button', { name: '選択した2件をグループへ移動' })),
     );
 
     expect(await screen.findByText('2件のルールを移しました')).toBeDefined();
@@ -174,19 +182,19 @@ describe('ルールの一覧のグループ (#1493)', () => {
     await waitFor(() => expect(layout()).toHaveLength(3));
 
     fireEvent.click(screen.getByRole('button', { name: 'アニメの操作' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: '名前を変える' }));
-    const renameDialog = await screen.findByRole('dialog', { name: 'グループの名前を変える' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: '名前を変更' }));
+    const renameDialog = await screen.findByRole('dialog', { name: 'グループの名前を変更' });
     fireEvent.change(within(renameDialog).getByRole('textbox', { name: 'グループの名前' }), {
       target: { value: '深夜アニメ' },
     });
     await act(async () =>
-      fireEvent.click(within(renameDialog).getByRole('button', { name: '名前を変える' })),
+      fireEvent.click(within(renameDialog).getByRole('button', { name: '名前を変更' })),
     );
     await waitFor(() => expect(layout()[0]?.[0]).toBe('深夜アニメ'));
 
     fireEvent.click(screen.getByRole('button', { name: '深夜アニメの操作' }));
     await act(async () =>
-      fireEvent.click(await screen.findByRole('menuitem', { name: '下へ移す' })),
+      fireEvent.click(await screen.findByRole('menuitem', { name: '下へ移動' })),
     );
     await waitFor(() =>
       expect(layout().map(([name]) => name)).toEqual(['空のグループ', '深夜アニメ', 'その他']),
@@ -194,9 +202,9 @@ describe('ルールの一覧のグループ (#1493)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '深夜アニメの操作' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'グループを削除' }));
-    const deleteDialog = await screen.findByRole('dialog', { name: 'グループを削除' });
+    const deleteDialog = await screen.findByRole('dialog', { name: 'グループの削除' });
     await act(async () =>
-      fireEvent.click(within(deleteDialog).getByRole('button', { name: 'グループを削除' })),
+      fireEvent.click(within(deleteDialog).getByRole('button', { name: '削除' })),
     );
 
     await waitFor(() =>
@@ -208,18 +216,72 @@ describe('ルールの一覧のグループ (#1493)', () => {
     expect(await groupsOf()).toEqual({ こたつ探偵: null, 縁側の午後: null, 終わったアニメ: null });
   });
 
+  // groupOperations は、「アニメ」のグループの操作のメニューの項目と、項目を選んだ後の手順と、成功した後の並び。
+  const groupOperations = [
+    {
+      item: '下へ移動',
+      confirm: null,
+      expected: ['空のグループ', 'アニメ', 'その他'],
+    },
+    {
+      item: '名前を変更',
+      confirm: async () => {
+        const dialog = await screen.findByRole('dialog', { name: 'グループの名前を変更' });
+        fireEvent.change(within(dialog).getByRole('textbox', { name: 'グループの名前' }), {
+          target: { value: '深夜アニメ' },
+        });
+        fireEvent.click(within(dialog).getByRole('button', { name: '名前を変更' }));
+      },
+      expected: ['深夜アニメ', '空のグループ', 'その他'],
+    },
+    {
+      item: 'グループを削除',
+      confirm: async () => {
+        const dialog = await screen.findByRole('dialog', { name: 'グループの削除' });
+        fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
+      },
+      expected: ['空のグループ', 'その他'],
+    },
+  ];
+
+  test.each(groupOperations)(
+    'グループの並べ替えが失敗した後、「$item」が成功したら、失敗の表示を消す',
+    async ({ item, confirm, expected }) => {
+      const failing = new Set(['RuleGroupHeaderReorderMutation']);
+      const { environment } = await setup('ADMIN', failing);
+      await renderRoute(Route, '/rules/', '/rules', environment);
+      await waitFor(() => expect(layout()).toHaveLength(3));
+      const choose = async (name: string) => {
+        fireEvent.click(screen.getByRole('button', { name: 'アニメの操作' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name }));
+      };
+      await act(async () => choose('下へ移動'));
+      expect(await screen.findByRole('alert')).toBeDefined();
+
+      failing.clear();
+      await act(async () => {
+        await choose(item);
+        await confirm?.();
+      });
+      await waitFor(() => expect(layout().map(([name]) => name)).toEqual(expected));
+      // 通知は、消える動きを終えてから外れる。
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    },
+  );
+
   test('作ったグループは、「その他」の前の、グループの最後に空の見出しで出る', async () => {
     const { environment } = await setup();
     await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(layout()).toHaveLength(3));
 
-    fireEvent.click(screen.getByRole('button', { name: 'グループを作る' }));
-    const dialog = await screen.findByRole('dialog', { name: 'グループを作る' });
+    fireEvent.click(screen.getByRole('button', { name: 'ルールの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'グループを作成' }));
+    const dialog = await screen.findByRole('dialog', { name: 'グループを作成' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'グループの名前' }), {
       target: { value: 'ドラマ' },
     });
     await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'グループを作る' })),
+      fireEvent.click(within(dialog).getByRole('button', { name: 'グループを作成' })),
     );
 
     await waitFor(() =>
@@ -252,19 +314,19 @@ describe('ルールの一覧のグループ (#1493)', () => {
     await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(layout()).toHaveLength(3));
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '縁側の午後' }));
-    fireEvent.click(screen.getByRole('button', { name: '選んだ1件をグループへ移す' }));
-    await choose('移す先', '新しいグループ…');
-    const dialog = await screen.findByRole('dialog', { name: 'ルールをグループへ移す' });
-    const move = within(dialog).getByRole('button', { name: '選んだ1件をグループへ移す' });
+    fireEvent.click(screen.getByRole('button', { name: '選択した1件をグループへ移動' }));
+    await choose('移動先', '新しいグループ…');
+    const dialog = await screen.findByRole('dialog', { name: 'ルールをグループへ移動' });
+    const move = within(dialog).getByRole('button', { name: '選択した1件をグループへ移動' });
     expect(move).toHaveProperty('disabled', true);
 
     fireEvent.change(within(dialog).getByRole('textbox', { name: '新しいグループの名前' }), {
       target: { value: '旅番組' },
     });
     await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'グループを作る' })),
+      fireEvent.click(within(dialog).getByRole('button', { name: 'グループを作成' })),
     );
     await waitFor(() => expect(move).toHaveProperty('disabled', false));
     await act(async () => fireEvent.click(move));
@@ -277,27 +339,30 @@ describe('ルールの一覧のグループ (#1493)', () => {
     await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(layout()).toHaveLength(3));
 
-    fireEvent.click(screen.getByRole('button', { name: 'グループを作る' }));
-    const dialog = await screen.findByRole('dialog', { name: 'グループを作る' });
+    fireEvent.click(screen.getByRole('button', { name: 'ルールの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'グループを作成' }));
+    const dialog = await screen.findByRole('dialog', { name: 'グループを作成' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'グループの名前' }), {
       target: { value: 'アニメ' },
     });
     await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'グループを作る' })),
+      fireEvent.click(within(dialog).getByRole('button', { name: 'グループを作成' })),
     );
 
     expect(
-      await within(dialog).findByText('空の名前と、ほかのグループと同じ名前にはできません'),
+      await within(dialog).findByText(
+        '名前が空か、ほかのグループと同じです。別の名前を入力してください',
+      ),
     ).toBeDefined();
   });
 
-  test('視聴者には、グループを作る、変える、移す操作を出さない', async () => {
+  test('視聴者ロールのユーザーには、グループを作る、変える、移す操作を出さない', async () => {
     const { environment } = await setup('VIEWER');
     await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(layout()).toHaveLength(3));
 
-    expect(screen.queryByRole('button', { name: 'グループを作る' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ルールの操作' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'アニメの操作' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '選ぶ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '選択' })).toBeNull();
   });
 });

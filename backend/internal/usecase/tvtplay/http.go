@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/usecase/transcode"
@@ -22,7 +23,7 @@ import (
 // ChapterFileName は、.chapter ファイルを返す URL の末尾のファイル名。
 const ChapterFileName = "tvtplay.chapter"
 
-// segmentKind は、録画のファイルのうち、TS のセグメントの種類。
+// segmentKind は、録画ファイルのうち、TS のセグメントの種類。
 const segmentKind = "segment"
 
 // DownloadGate は、管理者が録画のダウンロードを有効にしているかを返す (#1762)。*settings.URLGate が満たす。
@@ -35,7 +36,8 @@ var _ DownloadGate = new(settings.URLGate)
 // ChapterHandler は、録画をダウンロードした TS と組で使う、TvtPlay の .chapter ファイルを返す
 // (GET /internal/media/recordings/{id}/tvtplay.chapter、#1737)。
 // 位置は、ダウンロードした 1 本の TS (セグメントをつなぎ、引き継ぎで重なった分を除いたもの、設計書 7.5) の始まりからの時間にする。
-// 名前は、ダウンロードした TS (最初のセグメントの名前) の拡張子を .chapter に替えたもので、TvtPlay は TS と同じフォルダーに置けば読む。
+// 名前は、ダウンロードした TS (最初のセグメントの名前。確定する前でも、確定した後の名前にする) の拡張子を .chapter に替えたもので、
+// TvtPlay は TS と同じフォルダーに置けば読む。
 // 録画のダウンロードと組で使うものなので、管理者がダウンロードを有効にしていなければ拒否する。
 type ChapterHandler struct {
 	db     sqlc.DBTX
@@ -107,7 +109,7 @@ func (h *ChapterHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{
-		"filename": FileName(path.Base(files[first].Path)),
+		"filename": FileName(kago.TrimPart(path.Base(files[first].Path))),
 	}))
 	_, _ = w.Write(Build(sections, tl))
 }

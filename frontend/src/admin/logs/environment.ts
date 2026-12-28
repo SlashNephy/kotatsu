@@ -1,13 +1,5 @@
 // 不具合の報告の「環境」の欄 (#1521、設計書 11.3)。
 
-// allRoles は、Kotatsu のロール。all の構成では、1 つのプロセスがすべてを動かす。
-export const allRoles = ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu'] as const;
-
-// otherRoles は、このプロセスが動かしていないロールを返す。空でなければ、ロールを分けた構成で、ほかのロールのログは画面に出せない。
-export function otherRoles(roles: readonly string[]): string[] {
-  return allRoles.filter((role) => !roles.includes(role));
-}
-
 export type EnvironmentSource = {
   // kind は、ソースの種類 (KOTATSU か TUNER_SERVER)。
   kind: string;
@@ -24,6 +16,25 @@ export type EnvironmentInput = {
   userAgent: string;
 };
 
+// allRoles は、Kotatsu のロール。all の構成では、1 つのプロセスがすべてを動かす。
+export const allRoles = ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu', 'nabe'] as const;
+
+// usesEDCB は、チューナーサーバーが EDCB かを返す。EDCB はログの API もバージョンも持たないので、tenban は報告のソースに入れない。
+// チューナーがあるのに、報告に Kotatsu のソースしかなければ、EDCB とみなす。デモの報告にはソースがないので、EDCB とみなさない。
+function usesEDCB({ sources, tuners }: Pick<EnvironmentInput, 'sources' | 'tuners'>): boolean {
+  return tuners.length > 0 && sources.length > 0 && sources.every((s) => s.kind === 'KOTATSU');
+}
+
+// otherRoles は、このプロセスが動かしていないロールを返す。空でなければ、ロールを分けた構成で、ほかのロールのログは画面に出せない。
+// nabe は、チューナーサーバーが EDCB のときだけ動かすので、そのときだけ入れる (設計書 3.1)。
+export function otherRoles(
+  input: Pick<EnvironmentInput, 'sources' | 'roles' | 'tuners'>,
+): string[] {
+  return allRoles.filter(
+    (role) => !input.roles.includes(role) && (role !== 'nabe' || usesEDCB(input)),
+  );
+}
+
 const joinParts = (parts: string[]) => parts.filter((part) => part !== '').join(', ');
 
 // platform は、OS とアーキテクチャを「linux/amd64」の形にする。
@@ -35,7 +46,7 @@ export function environmentText({ sources, roles, tuners, userAgent }: Environme
   const lines: string[] = [];
   for (const source of sources) {
     if (source.kind === 'KOTATSU') {
-      const others = otherRoles(roles);
+      const others = otherRoles({ sources, roles, tuners });
       lines.push(
         `- Kotatsu: ${joinParts([source.version || 'unknown', platform(source), source.runtime])}`,
       );

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<82b7b8ef950af6a9e036d43812262604>>
+ * @generated SignedSource<<5bee156f6ad8e1043f7e56045f231b96>>
+ * @relayHash a63ecaac22088db5680549c97ae12cb7
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID ba6babaa8e3eaa9f0c675c4f7b390203eee9938c1579b33dfb4d94da0f87402e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordsDisconnectMutation$variables = Record<PropertyKey, never>;
@@ -64,12 +67,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "a63ecaac22088db5680549c97ae12cb7",
-    "id": null,
+    "id": "ba6babaa8e3eaa9f0c675c4f7b390203eee9938c1579b33dfb4d94da0f87402e",
     "metadata": {},
     "name": "DramaRecordsDisconnectMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaRecordsDisconnectMutation {\n  disconnectDramaRecord(destination: SIMKL) {\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

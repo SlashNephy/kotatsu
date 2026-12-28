@@ -15,6 +15,7 @@ import DashboardQuery from '../home/__generated__/DashboardQuery.graphql';
 import RootViewerQuery from '../routes/__generated__/RootViewerQuery.graphql';
 import searchProgramsQuery from '../routes/__generated__/searchProgramsQuery.graphql';
 import searchViewerQuery from '../routes/__generated__/searchViewerQuery.graphql';
+import captionsCollectedQuery from '../routes/admin/__generated__/captionsCollectedQuery.graphql';
 import channelServiceIdGuideQuery from '../routes/guide/__generated__/channelServiceIdGuideQuery.graphql';
 import guideQuery from '../routes/guide/__generated__/guideQuery.graphql';
 import liveServicesQuery from '../routes/live/__generated__/liveServicesQuery.graphql';
@@ -56,6 +57,7 @@ import WatchRuleListEnableMutation from '../watch/__generated__/WatchRuleListEna
 import WatchRuleListQuery from '../watch/__generated__/WatchRuleListQuery.graphql';
 import { createRootValue } from './data';
 import { generatePrograms } from './epg';
+import { documentText } from './documents';
 import { createEventHub } from './events';
 import { createExecutor, type Variables } from './executor';
 
@@ -81,7 +83,7 @@ async function subscribeChanges(executor: ReturnType<typeof newExecutor>['execut
 }
 
 function text(request: ConcreteRequest): string {
-  return request.params.text ?? '';
+  return documentText(request.params);
 }
 
 const hour = 60 * 60 * 1000;
@@ -130,6 +132,7 @@ describe('demo executor answers the queries of the screens', () => {
     },
     { name: 'program detail', request: ProgramDetailQuery, variables: { id: past } },
     { name: 'anime library', request: AnimeLibraryQuery, variables: {} },
+    { name: 'collected caption glyphs', request: captionsCollectedQuery, variables: {} },
     // デモでは Simkl と連携しない (#1649)。アカウントの連携の画面は、無効の状態で開ける。
     { name: 'drama records', request: DramaRecordsQuery, variables: {} },
     { name: 'drama watchlist import', request: DramaLibraryImportMutation, variables: {} },
@@ -438,7 +441,7 @@ describe('demo guide and search', () => {
     );
     expect(ids[0]).toBe('Service:1032');
     expect(ids.slice(1, 3)).toEqual(['Service:1024', 'Service:1040']);
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(10);
   });
 
   it('returns search results in the order of broadcast across services', async () => {

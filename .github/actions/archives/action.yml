@@ -1,0 +1,25 @@
+name: Archives
+description: 配布するアーカイブを、リリースと同じ組み方 (GoReleaser のスナップショット) で作り、smoke.yml が開くものを artifact に置く (#1523)。
+
+# 呼び出す前に、リポジトリを取り出し、mise でツールを入れておく。
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: mise run release:snapshot
+    # 埋め込んだ画面の中で、返せることを確認するファイル (字幕のフォントと、ブラウザ内での変換の WebAssembly) のパス。
+    - name: List the embedded files to check
+      shell: bash
+      run: |
+        (cd backend/internal/web/webui/dist/app && find . -type f \( -name '*.wasm' -o -name 'rounded-mplus-1m-wadalab-mix*' \) | sed 's|^\.||' | sort) > dist/smoke-assets.txt
+        test -s dist/smoke-assets.txt
+        cat dist/smoke-assets.txt
+    - uses: actions/upload-artifact@v7.0.2
+      with:
+        name: archives
+        path: |
+          dist/kotatsu_*_windows_amd64.zip
+          dist/kotatsu_*_darwin_arm64.tar.gz
+          dist/smoke-assets.txt
+        retention-days: 3
+        if-no-files-found: error

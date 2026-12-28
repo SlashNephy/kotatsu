@@ -15,6 +15,7 @@ import (
 // ENUM(
 // recording_started
 // recording_completed
+// recording_stopped // 録画中にユーザーが中止したこと。やめた本人が知っているので、ユーザーには届けず、Webhook でだけ送る。
 // recording_failed
 // reservation_conflict
 // storage_low
@@ -35,6 +36,13 @@ func WebhookNotificationKinds() []NotificationKind {
 	return slices.DeleteFunc(NotificationKindValues(), func(kind NotificationKind) bool {
 		return kind == NotificationKindWatchReminder || kind == NotificationKindAnimeRecorded || kind == NotificationKindAnimeRecordFailed ||
 			kind == NotificationKindDramaRecorded || kind == NotificationKindDramaRecordFailed
+	})
+}
+
+// UserNotificationKinds は、ユーザーに届けるイベントの種類を、画面に並べる順に返す。
+func UserNotificationKinds() []NotificationKind {
+	return slices.DeleteFunc(NotificationKindValues(), func(kind NotificationKind) bool {
+		return kind == NotificationKindRecordingStopped
 	})
 }
 

@@ -58,6 +58,16 @@ func (s *Source) Identify(ctx context.Context, ref Ref) (string, error) {
 	return file.ID(), nil
 }
 
+// Broadcast は、ファイル ref の放送の情報を、インデックスの記録から返す。ファイルの情報を取得せず、インデックスを作り始めもしない。
+// まだ読んでいないか、読めなければ ErrNoBroadcast を、ライブラリがなければ medialib.ErrNotFound を返す。
+func (s *Source) Broadcast(_ context.Context, ref Ref) (*Broadcast, error) {
+	if _, ok := s.libraries.Get(ref.Library); !ok {
+		return nil, fmt.Errorf("%w: library %s", medialib.ErrNotFound, ref.Library)
+	}
+
+	return s.indexer.ReadBroadcast(ref)
+}
+
 // Open は、ファイル ref を開く。ライブラリかファイルがなければ medialib.ErrNotFound を、再生できるファイルでなければ ErrNotAFile を返す。
 // インデックスがまだできていなければ、作り始める (tenban のとき)。
 func (s *Source) Open(ctx context.Context, ref Ref) (*File, error) {

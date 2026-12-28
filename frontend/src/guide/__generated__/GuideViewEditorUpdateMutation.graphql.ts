@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<16a4b49ea29e2c4b2091c05c318920af>>
+ * @generated SignedSource<<0b7f4b10fc7e5a77bcb749a423ce855d>>
+ * @relayHash 198c5a497340abba366778f8ec630845
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 1b829d430a9c12c7c6b02c8f8ad4b02867e237a2a697136a88682c2bd30ad40b
 
 import { ConcreteRequest } from 'relay-runtime';
 export type GuideViewInput = {
@@ -189,12 +192,11 @@ return {
     "selections": (v3/*:: as any*/)
   },
   "params": {
-    "cacheID": "198c5a497340abba366778f8ec630845",
-    "id": null,
+    "id": "1b829d430a9c12c7c6b02c8f8ad4b02867e237a2a697136a88682c2bd30ad40b",
     "metadata": {},
     "name": "GuideViewEditorUpdateMutation",
     "operationKind": "mutation",
-    "text": "mutation GuideViewEditorUpdateMutation(\n  $id: ID!\n  $input: GuideViewInput!\n) {\n  updateGuideView(id: $id, input: $input) {\n    id\n    name\n    genres {\n      lv1\n      lv2\n    }\n    excludeGenres {\n      lv1\n      lv2\n    }\n    minDurationSeconds\n    services {\n      id\n    }\n    hideEmptyServices\n    freeOnly\n  }\n}\n"
+    "text": null
   }
 };
 })();

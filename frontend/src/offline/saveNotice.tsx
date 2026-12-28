@@ -7,6 +7,8 @@ import { formatBytes, toHalfWidth } from '../futon';
 import { progressRatio } from './offline';
 import {
   cancelSave,
+  isSaving,
+  resumeUnfinishedSaves,
   saveRecording,
   useOfflineRecordings,
   type SaveResult,
@@ -59,7 +61,7 @@ function SavingProgress({ id }: { id: string }) {
           aria-label={t('offline.progress')}
         />
         <Text size="xs" c="dimmed">
-          {t('offline.keepOpen')}
+          {t(state.mode === 'background' ? 'offline.keepGoing' : 'offline.resumeLater')}
         </Text>
       </Stack>
       <CloseButton
@@ -96,6 +98,11 @@ export function notifySaveResult(
   const title = toHalfWidth(source.name);
   switch (result.kind) {
     case 'running':
+      // ほかのタブが保存していて、このタブで進み具合を追っていなければ、出した通知を閉じる。
+      if (!isSaving(source.id)) {
+        notifications.hide(id);
+      }
+
       return;
     case 'canceled':
       notifications.hide(id);
@@ -123,7 +130,9 @@ export function notifySaveResult(
             ? 'offline.errorQuota'
             : result.reason === 'busy'
               ? 'offline.errorBusy'
-              : 'offline.errorFailed',
+              : result.reason === 'interrupted'
+                ? 'offline.errorInterrupted'
+                : 'offline.errorFailed',
         ),
         color: 'red',
         autoClose: false,
@@ -139,4 +148,12 @@ export async function saveWithNotice(t: TFunction, source: SaveSource): Promise<
   const saving = saveRecording(source);
   notifySaving(source);
   notifySaveResult(t, source, await saving);
+}
+
+// resumeWithNotice は、ページを閉じる前に始めた保存を拾い、進み具合と結果を通知で出す (#2837)。
+// 止まったところから続きを保存するもの (ほかのブラウザ) と、ブラウザが受け取っている途中のもの (Background Fetch) がある。
+export async function resumeWithNotice(t: TFunction): Promise<void> {
+  // 進み具合は、拾って保存し始めたときに出す。ほかのタブが保存し終えるのを待った末に、拾わなかったものは出さない。
+  const unfinished = await resumeUnfinishedSaves(notifySaving).catch(() => []);
+  await Promise.all(unfinished.map(async (save) => notifySaveResult(t, save, await save.saving)));
 }

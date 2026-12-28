@@ -6,6 +6,7 @@ export const recordingStates = [
   'COMPLETED',
   'COMPLETED_WITH_ERRORS',
   'PARTIAL',
+  'STOPPED',
   'FAILED',
 ] as const;
 
@@ -14,6 +15,7 @@ const stateKeys = {
   COMPLETED: 'recordings.state.COMPLETED',
   COMPLETED_WITH_ERRORS: 'recordings.state.COMPLETED_WITH_ERRORS',
   PARTIAL: 'recordings.state.PARTIAL',
+  STOPPED: 'recordings.state.STOPPED',
   FAILED: 'recordings.state.FAILED',
 } as const;
 
@@ -23,12 +25,13 @@ export function stateKey(state: string): (typeof stateKeys)[keyof typeof stateKe
 }
 
 // stateColor は、状態の色を返す。赤は、録画の失敗のように問題が起きたときだけ使う (設計書 10.2)。
-// 一部が欠けた録画は、警告の琥珀色にする。
+// 一部が欠けた録画は、警告の琥珀色にする。中止は、ユーザーが選んだことで、問題ではないので、灰色にする。
 export function stateColor(state: string): string {
   switch (state) {
     case 'RECORDING':
       return 'mikan';
     case 'COMPLETED':
+    case 'STOPPED':
       return 'gray';
     case 'COMPLETED_WITH_ERRORS':
     case 'PARTIAL':

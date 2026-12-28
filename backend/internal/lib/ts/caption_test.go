@@ -1,6 +1,7 @@
 package ts_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"slices"
@@ -443,7 +444,77 @@ func scanCaptionGroups(t *testing.T, groups []captionGroup, replace func(md5 str
 	_, err := scanner.Write(join(pkts))
 	require.NoError(t, err)
 
-	return scanner.Captions()
+	return captionsOf(scanner)
+}
+
+// captionsOf は、scanner が集めた字幕文を、パケットの番号を除いて返す。番号は TestCaptionPacket で確認する。
+func captionsOf(scanner *ts.CaptionScanner) []ts.Caption {
+	captions := slices.Clone(scanner.Captions())
+	for i := range captions {
+		captions[i].Packet = 0
+	}
+
+	return captions
+}
+
+// TestCaptionPacket は、字幕文のパケットの番号が、TS の先頭から 1 つずつ数えたものになることを確認する。
+// いくつかのパケットに分かれた字幕文では、始まりのパケットの番号にする。
+func TestCaptionPacket(t *testing.T) {
+	t.Parallel()
+
+	text := captionStatementGroup(captionUnit(0x20, bytes.Repeat([]byte(hiraganaA), 200)))
+	var cc, videoCC byte
+	pkts := captionStream()
+	pkts = append(pkts, captionPESPackets(&cc, 100*ts.PTSClock, captionMgmtA, captionManagementGroup())...)
+	want := make([]int64, 0, 3)
+	want = append(want, int64(len(pkts)), int64(len(pkts))+1)
+	pkts = append(pkts, captionPESPackets(&cc, 101*ts.PTSClock, captionTextA, text)...)
+	pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, 102*ts.PTSClock, nil))
+	want = append(want, int64(len(pkts))+1)
+	pkts = append(pkts, captionPESPackets(&cc, 103*ts.PTSClock, captionTextA, text)...)
+
+	scanner := ts.NewCaptionScanner(programNum, nil)
+	_, err := scanner.Write(join(pkts))
+	require.NoError(t, err)
+
+	got := make([]int64, 0, len(want))
+	for _, caption := range scanner.Captions() {
+		got = append(got, caption.Packet)
+	}
+	assert.Equal(t, want, got)
+}
+
+// TestCaptionScannerUnknownDRCS は、置き換える文字を引けなかった外字を、MD5 ごとに 1 つずつ、画像と一緒に集めることを確認する (#2926)。
+// 置き換えた外字と、送られたが書かなかった外字は集めない。
+func TestCaptionScannerUnknownDRCS(t *testing.T) {
+	t.Parallel()
+
+	drcsCharacter := []byte{0x1B, 0x29, 0x20, 0x41, 0x0E, 0x21, 0x0F}
+	known, unknown, unused := []byte{0xF0, 0x0F}, []byte{0x00, 0x00}, []byte{0x12, 0x34}
+	var cc byte
+	pkts := captionStream()
+	for i, data := range [][]byte{
+		captionManagementGroup(),
+		captionStatementGroup(drcsUnit(0x21, 4, 4, known), captionUnit(0x20, drcsCharacter)),
+		captionStatementGroup(drcsUnit(0x21, 4, 4, unknown), captionUnit(0x20, drcsCharacter)),
+		// 同じ外字がもう一度出ても、1 つにまとめる。
+		captionStatementGroup(drcsUnit(0x21, 4, 4, unknown), captionUnit(0x20, drcsCharacter)),
+		// 送られたが書かなかった外字 (符号 0x22) は集めない。
+		captionStatementGroup(drcsUnit(0x22, 2, 8, unused), captionUnit(0x20, drcsCharacter)),
+	} {
+		var id byte = captionTextA
+		if i == 0 {
+			id = captionMgmtA
+		}
+		pkts = append(pkts, captionPESPackets(&cc, uint64(100*(i+1)), id, data)...)
+	}
+	scanner := ts.NewCaptionScanner(programNum, func(md5 string) (string, bool) { return "★", md5 == drcsPatternMD5 })
+	_, err := scanner.Write(join(pkts))
+	require.NoError(t, err)
+
+	assert.Equal(t, []ts.DRCSGlyph{
+		{MD5: ts.DRCSDigests(unknown, 4, 4, 2)[0], Width: 4, Height: 4, Depth: 2, Pattern: unknown},
+	}, scanner.UnknownDRCS())
 }
 
 // TestCaptionScannerAssemblesPES は、複数のパケットにまたがる字幕の PES を組み立て、パケットが欠けた PES は読まないことを確認する。
@@ -473,7 +544,7 @@ func TestCaptionScannerAssemblesPES(t *testing.T) {
 		require.NoError(t, err)
 		data = data[n:]
 	}
-	assert.Equal(t, []ts.Caption{{PTS: 100, Text: "", Cleared: true}, {PTS: 200, Text: want, Cleared: false}}, scanner.Captions())
+	assert.Equal(t, []ts.Caption{{PTS: 100, Text: "", Cleared: true}, {PTS: 200, Text: want, Cleared: false}}, captionsOf(scanner))
 }
 
 // TestCaptionScannerComponentTagFallback は、component_tag 0x30 の字幕がなければ、0x31〜0x37 の最初の字幕を読み、
@@ -500,7 +571,7 @@ func TestCaptionScannerComponentTagFallback(t *testing.T) {
 			scanner := ts.NewCaptionScanner(programNum, nil)
 			_, err := scanner.Write(join(pkts))
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, scanner.Captions())
+			assert.Equal(t, tt.want, captionsOf(scanner))
 		})
 	}
 }

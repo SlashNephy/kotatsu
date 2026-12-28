@@ -27,6 +27,8 @@ const (
 	recordMaxAttempts = 8
 	// recordTimeout は、記録を送るジョブの時間の上限。
 	recordTimeout = 5 * time.Minute
+	// saveTimeout は、送る記録を読むか、送った結果を書くのを待つ時間。DB が少し止まっても、送った結果を残せるようにする。
+	saveTimeout = time.Minute
 	// 記録の状態 (drama_records の state)。
 	stateRecorded = "recorded"
 	stateFailed   = "failed"
@@ -35,10 +37,10 @@ const (
 // errNoInserter は、記録のジョブを入れる River のクライアントがないことを表す。
 var errNoInserter = errors.New("no job inserter for drama records")
 
-// errEpisodeNotFound は、記録先が話を見つけられなかったことを表す。
+// errEpisodeNotFound は、記録先がエピソードを見つけられなかったことを表す。
 var errEpisodeNotFound = fmt.Errorf("%w: the episode was not found on the destination", ErrPermanent)
 
-// WatchedProgram は、見たと判定した、TMDB の話に結びついた番組。
+// WatchedProgram は、見たと判定した、TMDB のエピソードに結びついた番組。
 type WatchedProgram struct {
 	ServiceID int64
 	StartAt   time.Time
@@ -49,8 +51,8 @@ type WatchedProgram struct {
 	Number   int32
 }
 
-// InsertRecords は、ユーザー userID が見た番組 p の話を、連携した記録先ごとに記録する行を tx で作り、新しく作った記録先のジョブを入れる。
-// 同じユーザー、番組、話、記録先の組は 1 回だけ記録するので、見直しても、割合に届いた後の報告でも、行もジョブも増えない (設計書 3.8)。
+// InsertRecords は、ユーザー userID が見た番組 p のエピソードを、連携した記録先ごとに記録する行を tx で作り、新しく作った記録先のジョブを入れる。
+// 同じユーザー、番組、エピソード、記録先の組は 1 回だけ記録するので、見直しても、割合に届いた後の報告でも、行もジョブも増えない (設計書 3.8)。
 // どの記録先とも連携していなければ、何もしない。
 func InsertRecords(ctx context.Context, tx pgx.Tx, inserter anime.Inserter, userID uuid.UUID, p *WatchedProgram, now time.Time) error {
 	q := sqlc.New(tx)
@@ -88,7 +90,7 @@ func InsertRecords(ctx context.Context, tx pgx.Tx, inserter anime.Inserter, user
 	return nil
 }
 
-// RecordArgs は、ユーザーが見た番組の話を、1 つの記録先に記録するジョブの引数。トークンは載せず、ジョブが DB から引く。
+// RecordArgs は、ユーザーが見た番組のエピソードを、1 つの記録先に記録するジョブの引数。トークンは載せず、ジョブが DB から引く。
 type RecordArgs struct {
 	UserID      uuid.UUID `json:"userId"`
 	ServiceID   int64     `json:"serviceId"`
@@ -100,7 +102,7 @@ var _ river.JobArgsWithInsertOpts = new(RecordArgs)
 
 func (RecordArgs) Kind() string { return "drama_record" }
 
-// InsertOpts は、同じ番組と記録先のジョブを、終わるまでは 1 つにする。動いている間に増えた話は、ジョブが引き直して送る (Record)。
+// InsertOpts は、同じ番組と記録先のジョブを、終わるまでは 1 つにする。動いている間に増えたエピソードは、ジョブが引き直して送る (Record)。
 func (RecordArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: recordMaxAttempts, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
 		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled,
@@ -131,7 +133,7 @@ func (w *RecordWorker) Work(ctx context.Context, job *river.Job[RecordArgs]) err
 	return w.service.Record(ctx, w.db, &job.Args, job.Attempt >= job.MaxAttempts)
 }
 
-// recordOutcome は、1 回のジョブで送れた話と、諦めた話。
+// recordOutcome は、1 回のジョブで送れたエピソードと、諦めたエピソード。
 type recordOutcome struct {
 	recorded []*sqlc.DramaRecord
 	failed   []*sqlc.DramaRecord
@@ -141,10 +143,10 @@ type recordOutcome struct {
 	reason string
 }
 
-// Record は、args の番組の、まだ送っていない話を、記録先に送る。同じ作品の話は 1 回の問い合わせにまとめる (Simkl の書き込みは
-// 1 秒に 1 回まで)。送れた話は recorded にし、送り直しても送らない。記録先が見つけられなかった話と、送り直しても変わらない
+// Record は、args の番組の、まだ送っていないエピソードを、記録先に送る。同じ作品のエピソードは 1 回の問い合わせにまとめる (Simkl の書き込みは
+// 1 秒に 1 回まで)。送れたエピソードは recorded にし、送り直しても送らない。記録先が見つけられなかったエピソードと、送り直しても変わらない
 // 失敗 (トークンが使えないなど) は failed にする。ほかのエラーは River の再試行に任せ、last (最後の試行) なら failed にする。
-// 結果は、送れた話と送れなかった話に分けて、ユーザーに通知する。
+// 結果は、送れたエピソードと送れなかったエピソードに分けて、ユーザーに通知する。
 func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, last bool) error {
 	if _, err := s.destination(args.Destination); err != nil {
 		return river.JobCancel(err)
@@ -154,7 +156,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 	var retry error
 	var c *session
 	for {
-		rows, err := s.untried(ctx, db, args, attempted)
+		rows, err := s.untried(ctx, db, args, last, attempted)
 		if err != nil {
 			retry = err
 
@@ -177,7 +179,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 			retry = err
 		}
 	}
-	// 通知は、ジョブの期限が来ても、送れた話を通知できるよう、期限で取り消さない context で書く。
+	// 通知は、ジョブの期限が来ても、送れたエピソードを通知できるよう、期限で取り消さない context で書く。
 	if err := s.notify(context.WithoutCancel(ctx), db, args, outcome); err != nil {
 		return err
 	}
@@ -186,7 +188,13 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 }
 
 // untried は、args の番組と記録先の、まだ送っていない記録のうち、このジョブで送ろうとしていないものを返し、送ろうとしたものに足す。
-func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, attempted map[uuid.UUID]bool) ([]sqlc.DramaRecord, error) {
+// last なら、送れなかったことを残すのに使うので、ジョブの期限が来ていても読む。そうでなければ、次の試行に任せる。
+func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, last bool, attempted map[uuid.UUID]bool) ([]sqlc.DramaRecord, error) {
+	if last {
+		var cancel context.CancelFunc
+		ctx, cancel = saveContext(ctx)
+		defer cancel()
+	}
 	rows, err := sqlc.New(db).ListPendingDramaRecords(ctx, sqlc.ListPendingDramaRecordsParams{
 		UserID: args.UserID, ServiceID: args.ServiceID, StartAt: args.StartAt, Destination: args.Destination,
 	})
@@ -268,8 +276,8 @@ func (s *Service) send(ctx context.Context, db Database, c *session, args *Recor
 	return retry
 }
 
-// finishSent は、送った話 group を、記録先が見つけられなかった話は failed に、ほかは recorded にする。
-// 1 話でも記録できたら、記録先が作品をウォッチリストに入れた状態を、取り込んだことにする。見ただけの作品を、次の取り込みで、
+// finishSent は、送ったエピソード group を、記録先が見つけられなかったエピソードは failed に、ほかは recorded にする。
+// エピソードを 1 つでも記録できたら、記録先が作品をウォッチリストに入れた状態を、取り込んだことにする。見ただけの作品を、次の取り込みで、
 // 見ている作品に足さないため (Simkl は、見た記録を付けると、作品を「見ている」に入れる)。
 func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs, group []*sqlc.DramaRecord, recorded *Recorded, outcome *recordOutcome) error {
 	anyRecorded := false
@@ -298,14 +306,30 @@ func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs
 	if status == "" {
 		status = StatusWatching
 	}
-	if err := sqlc.New(db).InsertDramaWatchlistImportIfAbsent(ctx, sqlc.InsertDramaWatchlistImportIfAbsentParams{
-		UserID: args.UserID, Destination: args.Destination, TmdbSeriesID: group[0].TmdbSeriesID, Status: status, Now: s.clock.Now(),
-	}); err != nil {
+	q := sqlc.New(db)
+	now := s.clock.Now()
+	err := q.InsertDramaWatchlistImportIfAbsent(ctx, sqlc.InsertDramaWatchlistImportIfAbsentParams{
+		UserID: args.UserID, Destination: args.Destination, TmdbSeriesID: group[0].TmdbSeriesID, Status: status, Now: now,
+	})
+	// もう取り込んだ作品 (中断した作品など) は、記録先が状態を返したときだけ書き換える。推し量った状態にすると、次の取り込みで、
+	// 状態が変わったものとみなすため。
+	if err == nil && recorded.Status != "" {
+		err = q.UpdateDramaWatchlistImportAfterRecord(ctx, sqlc.UpdateDramaWatchlistImportAfterRecordParams{
+			Status: recorded.Status, Now: now, UserID: args.UserID, Destination: args.Destination, TmdbSeriesID: group[0].TmdbSeriesID,
+		})
+	}
+	if err != nil {
 		// できたらよい操作なので、失敗してもログに残すだけにし、記録は付け直さない。
 		s.logger.WarnContext(ctx, "failed to note the watchlist status after recording", slog.String("destination", args.Destination), slog.Any("error", err))
 	}
 
 	return nil
+}
+
+// saveContext は、記録の行を読み書きする context を返す。最後の試行でジョブの期限が来るか、プロセスが止まるときも、
+// 送れなかったことを残せるよう、ctx の取り消しは引き継がず、saveTimeout で打ち切る。残せないと、送る前のまま残る。
+func saveContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 }
 
 // finish は、記録 row を state にし、結果を outcome に足す。
@@ -314,6 +338,8 @@ func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.DramaRecor
 	if cause != nil {
 		reason = new(failureReason(cause))
 	}
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
 	if err := sqlc.New(db).FinishDramaRecord(ctx, sqlc.FinishDramaRecordParams{State: state, URL: url, Error: reason, Now: s.clock.Now(), ID: row.ID}); err != nil {
 		return fmt.Errorf("failed to finish the drama record: %w", err)
 	}
@@ -343,13 +369,13 @@ func failureReason(err error) string {
 	case errors.Is(err, ErrReauthorizationRequired):
 		return "連携し直してください"
 	case errors.Is(err, errEpisodeNotFound):
-		return "Simkl に話が見つかりません"
+		return "Simkl にエピソードが見つかりません"
 	default:
 		return shorten(strings.TrimPrefix(err.Error(), ErrPermanent.Error()+": "))
 	}
 }
 
-// notify は、送れた話と諦めた話を、それぞれ 1 件の通知にして、見たユーザーだけに届ける。
+// notify は、送れたエピソードと諦めたエピソードを、それぞれ 1 件の通知にして、見たユーザーだけに届ける。
 func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs, outcome *recordOutcome) error {
 	if len(outcome.recorded) == 0 && len(outcome.failed) == 0 {
 		return nil
@@ -378,7 +404,7 @@ func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs, out
 	})
 }
 
-// recordPayload は、通知の材料を作る。番組名 (EPG の名前のまま。作品名は文を作るときに読む)、記録先、話 (「シーズン1 第3話」の形) を載せる。
+// recordPayload は、通知の材料を作る。番組名 (EPG の名前のまま。作品名は文を作るときに読む)、記録先、エピソード (「シーズン1 第3話」の形) を載せる。
 // TMDB から引いた作品名は、TMDB の利用規約の保持期間を超えて通知に残さないよう、載せない。
 func recordPayload(args *RecordArgs, rows []*sqlc.DramaRecord) map[string]any {
 	episodes := make([]string, 0, len(rows))
@@ -398,7 +424,7 @@ func recordPayload(args *RecordArgs, rows []*sqlc.DramaRecord) map[string]any {
 	}
 }
 
-// EpisodeLabel は、TMDB のシーズンと話を、画面と同じ「シーズン7 第7話」の形にする。シーズン 0 は「特別編 第1話」にする。
+// EpisodeLabel は、TMDB のシーズンとエピソードを、画面と同じ「シーズン7 第7話」の形にする。シーズン 0 は「特別編 第1話」にする。
 func EpisodeLabel(season, number int32) string {
 	if season == 0 {
 		return "特別編 第" + strconv.Itoa(int(number)) + "話"

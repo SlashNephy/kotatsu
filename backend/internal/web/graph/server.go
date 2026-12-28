@@ -49,7 +49,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/webhook"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webpush"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
-	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
 const (
@@ -59,19 +58,15 @@ const (
 	DefaultMaxComplexity = 1000
 	// MaxQueryTokens は、クエリの字句 (名前や括弧など) の数の上限 (設計書 9.1)。画面が使うクエリは、最も大きいもので 300 ほど。
 	MaxQueryTokens = 2000
-	// DefaultHeartbeatInterval は、heartbeat の subscription で時刻を送る間隔。
+	// DefaultHeartbeatInterval は、送るものがない subscription (SSE) に、接続を保つためのコメントを送る間隔 (#3069)。
+	// 接続中のセッションも、この間隔で確認し直す。
 	// リバースプロキシの無通信のタイムアウト (60 秒が多い) より短くする。
 	DefaultHeartbeatInterval = 30 * time.Second
-	// heavyFieldComplexity は、番組の検索や番組表のような重いフィールドの複雑度。DefaultMaxComplexity の中に 3 つまでしか並べられない。
-	heavyFieldComplexity = 300
-	// siteSearchListComplexity は、ヘッダーの検索 (siteSearch) で、ルールと予約を探すフィールドの複雑度。DefaultMaxComplexity の中に 13 個までしか並べられない。
-	// 画面は番組、録画、ルール、予約を 1 回でまとめて探すので、heavyFieldComplexity で数えると、画面のクエリが上限を超える。
-	siteSearchListComplexity = 75
 	// maxBodyBytes は、リクエストの本文の大きさの上限。
 	maxBodyBytes = 1 << 20
 )
 
-// Options は Handler の設定。0 の項目は既定値にする。
+// Options は Handlers の設定。0 の項目は既定値にする。
 type Options struct {
 	DB *pgxpool.Pool
 	// Recorder は、ルールや予約の変更を残す監査ログ。nil なら DB に記録する。
@@ -127,7 +122,8 @@ type Options struct {
 	LibraryJobs filelib.JobInserter
 	// TimeshiftDir は、タイムシフトのバッファを置くディレクトリ。空なら、タイムシフトのチャンネルを設定できない。
 	TimeshiftDir string
-	// Captions は、字幕の自動生成の設定 (#1682)。モデルの場所を書いているかを、モデルの画面に出す。nil なら書いていないとみなす。
+	// Captions は、字幕の自動生成の設定 (#1682)。モデルの場所を書いているかを、モデルの画面に出す。DB にないファイルを探すときは、
+	// データディレクトリの下に置いたコマンドとモデルを除く。nil なら書いていないとみなす。
 	Captions *config.Captions
 	// FreeSpace は、保存先プールの空き容量を取得する。nil なら、ファイルシステムに問い合わせる。
 	FreeSpace kago.FreeSpaceFunc
@@ -160,6 +156,10 @@ type Options struct {
 	Drain Drain
 	// Logs は、直近のログを集める (#1521)。nil なら、logReport は失敗する。
 	Logs *logreport.Service
+	// PersistedQueries は、この tenban が DB に登録した、画面のクエリの対応表 (#2830)。nil なら、ID は DB だけから探す。
+	PersistedQueries *PersistedQueries
+	// ShareTunersByService は、競合の試算 (#2568) で、相乗りの単位をサービスにするかどうか。neko と同じく、EDCB で true にする (#1536)。
+	ShareTunersByService bool
 }
 
 // Drain は、tenban を止める前の通知を始めたら閉じるチャネルを返す。*streamapi.Drainer が満たす。
@@ -179,7 +179,17 @@ type Updates interface {
 	Latest() *update.Release
 }
 
-// NewHandler は、POST /internal/graphql のハンドラーを返す (設計書 9.1)。
+// Handlers は、同じリゾルバーを、受け付けるリクエストを変えて使うハンドラー。権限の確認と、クエリの上限は、どちらも同じである。
+type Handlers struct {
+	// Screen は、画面が使う POST /internal/graphql のハンドラー。画面のクエリの ID (documentId) だけを受け付け、
+	// クエリの本文 (query) は拒否する (#2830)。
+	Screen http.Handler
+	// Internal は、クエリの本文 (query) を受け付けるハンドラー。MCP サーバーが、ソースに書いた固定のクエリを実行するのに使う。
+	// 任意のクエリを実行できるので、HTTP のルートには登録しない。
+	Internal http.Handler
+}
+
+// NewHandlers は、GraphQL のハンドラーを返す (設計書 9.1)。
 //
 // ログイン中のユーザーは、手前のミドルウェア (auth.Sessions.Middleware) が context に入れておく。
 // 次のリクエストは、GraphQL の処理に入る前に拒否する。
@@ -189,7 +199,7 @@ type Updates interface {
 //   - Content-Type が application/json でないリクエスト (415)。フォームの送信による CSRF を防ぐ (設計書 9.5)。
 //
 // subscription は、同じエンドポイントで、Accept: text/event-stream のリクエストに SSE で配信する。
-func NewHandler(opts *Options) http.Handler {
+func NewHandlers(opts *Options) *Handlers {
 	var o Options
 	if opts != nil {
 		o = *opts
@@ -218,9 +228,9 @@ func NewHandler(opts *Options) http.Handler {
 
 	var config generated.Config
 	resolver := &Resolver{
-		searchSlots: newSearchSlots(), librarySearchSlots: newSearchSlots(),
+		searchSlots: newSearchSlots(), librarySearchSlots: newSearchSlots(), shareTunersByService: o.ShareTunersByService,
 		queries: query.New(o.DB),
-		db:      o.DB, clock: o.Clock, location: o.Location, heartbeatInterval: o.HeartbeatInterval,
+		db:      o.DB, clock: o.Clock, location: o.Location,
 		rules:            rule.NewRules(o.Clock, o.Recorder),
 		reservations:     reserve.NewReservations(o.Clock, o.Recorder),
 		factors:          o.SecondFactors,
@@ -262,7 +272,7 @@ func NewHandler(opts *Options) http.Handler {
 		jobAdmin:         o.JobAdmin,
 		totalSpace:       o.TotalSpace,
 		store:            kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir).WithTimeshiftDir(o.TimeshiftDir),
-		library:          library.New(o.Clock, o.Recorder, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Logger),
+		library:          library.New(o.Clock, o.Recorder, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir).WithTimeshiftDir(o.TimeshiftDir), o.Logger).WithCaptions(o.Captions),
 		captures:         capture.New(kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Clock, o.Logger, 0),
 		updates:          o.Updates,
 		drain:            o.Drain,
@@ -291,12 +301,11 @@ func NewHandler(opts *Options) http.Handler {
 	}
 	config.Resolvers = resolver
 	setComplexity(&config.Complexity)
-	server := handler.New(generated.NewExecutableSchema(config))
+	schema := generated.NewExecutableSchema(config)
+	server := handler.New(schema)
 	// SSE は Accept で POST と見分けるので、POST より先に置く。
-	server.AddTransport(transport.SSE{})
+	server.AddTransport(transport.SSE{KeepAlivePingInterval: o.HeartbeatInterval, MinEventInterval: 0})
 	server.AddTransport(transport.POST{})
-	server.Use(extension.Introspection{})
-	server.Use(introspectionForViewer{})
 	server.Use(queryLimits{maxDepth: o.MaxDepth, maxComplexity: o.MaxComplexity})
 	server.Use(extension.FixedComplexityLimit(o.MaxComplexity))
 	// gqlgen は、深さと複雑度を確認する前にクエリを検証する。検証には、並べたフィールドの数の 2 乗に比例する時間がかかるので、
@@ -305,60 +314,15 @@ func NewHandler(opts *Options) http.Handler {
 	server.SetErrorPresenter(errorPresenter(o.Logger))
 	server.SetRecoverFunc(recoverFunc(o.Logger))
 
-	handler := withLoaders(o.DB, resolver.queries, resolver.clock, resolver.rules, resolver.recordingModels)(server)
+	handler := withLoaders(o.DB, resolver.queries, resolver.clock, resolver.rules, resolver.recordingModels)(dropLateWrites(server))
 	if o.Sessions != nil {
 		handler = revalidateSubscriptions(handler, o.Sessions, o.DB, o.HeartbeatInterval, o.Logger)
 	}
 
-	return guard(handler)
-}
-
-// setComplexity は、重いフィールドの複雑度を決める (設計書 9.1)。
-// どのフィールドも 1 と数えると、エイリアスで並べて、1 回のリクエストで多数実行させられる (#541)。
-func setComplexity(c *generated.ComplexityRoot) {
-	// 番組の検索とルールのプレビューは、候補を照合し終えるまで最長 15 秒動くので、重く数える。
-	c.Query.SearchPrograms = func(childComplexity int, _ model.ProgramConditionsInput, _ *model.ArchiveRangeInput, _ int, _ *string) int {
-		return heavyFieldComplexity + childComplexity
+	return &Handlers{
+		Screen:   guard(newPersistedQueryResolver(o.PersistedQueries, resolver.queries, schema.Schema(), o.Logger).middleware(handler)),
+		Internal: guard(handler),
 	}
-	c.Query.PreviewRule = func(childComplexity int, _ model.RuleInput, _ int, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// 録画をキーワードや字幕の文で探すときは、番組の検索と同じ枠で、候補を照合し終えるまで動く (#2368)。
-	c.Query.Recordings = func(childComplexity int, _ int, _ *string, filter *model.RecordingFilter, _ model.RecordingOrder) int {
-		if searchesRecordingText(filter) {
-			return heavyFieldComplexity + childComplexity
-		}
-
-		return 1 + childComplexity
-	}
-	// 重複で見送った番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
-	c.Query.SkippedDuplicates = func(childComplexity int) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// ライブラリの名前の検索は、ライブラリを最大 5 万件たどるか、Google Drive の API を呼ぶ (#2368)。
-	c.Query.LibrarySearch = func(childComplexity int, _, _, _ string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// 番組表は、最長 8 日分の番組を読み、番組ごとに子のフィールドを解決する (#2368)。
-	c.Query.Guide = func(childComplexity int, _, _ time.Time, _ []string, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// ヘッダーの検索の番組と録画は、searchPrograms とキーワードで探す recordings と同じ検索を走らせる。
-	searchField := func(childComplexity int, _ int) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	c.SiteSearch.Programs = searchField
-	c.SiteSearch.Recordings = searchField
-	// ヘッダーの検索のライブラリは、保存先プールを除くライブラリのすべてで、librarySearch と同じ検索を走らせる (#2802)。
-	c.SiteSearch.LibraryFiles = searchField
-	// ヘッダーの検索のルールと予約は、first の件数によらず、一覧をまとめて読んでから語で絞り込む。
-	listField := func(childComplexity int, _ int) int {
-		return siteSearchListComplexity + childComplexity
-	}
-	c.SiteSearch.Rules = listField
-	c.SiteSearch.WatchRules = listField
-	c.SiteSearch.Reservations = listField
-	c.SiteSearch.WatchReservations = listField
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、

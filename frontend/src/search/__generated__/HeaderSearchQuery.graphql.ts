@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<b00fd34127264f89afe891b526fe6e39>>
+ * @generated SignedSource<<78389fedca09293e6098e78d44cae4d4>>
+ * @relayHash 6a80d645f6cb5d7dc2099240ba2a82de
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 0a699666fc54c7bcb9f4b6f51cd51a79636d19d1ce4abe57162b573b0762ed77
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -185,6 +188,13 @@ v15 = {
   "args": null,
   "kind": "ScalarField",
   "name": "endAt",
+  "storageKey": null
+},
+v16 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
   "storageKey": null
 };
 return {
@@ -449,6 +459,7 @@ return {
                       (v6/*:: as any*/),
                       (v7/*:: as any*/),
                       (v15/*:: as any*/),
+                      (v16/*:: as any*/),
                       (v10/*:: as any*/)
                     ],
                     "storageKey": null
@@ -488,6 +499,7 @@ return {
                       (v6/*:: as any*/),
                       (v7/*:: as any*/),
                       (v15/*:: as any*/),
+                      (v16/*:: as any*/),
                       {
                         "alias": null,
                         "args": null,
@@ -525,12 +537,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "631614ef6d8313c777c6a0916e99bfc5",
-    "id": null,
+    "id": "0a699666fc54c7bcb9f4b6f51cd51a79636d19d1ce4abe57162b573b0762ed77",
     "metadata": {},
     "name": "HeaderSearchQuery",
     "operationKind": "query",
-    "text": "query HeaderSearchQuery(\n  $query: String!\n  $first: Int!\n) {\n  siteSearch(query: $query) {\n    ...SiteSearchResults_search_3ASum4\n  }\n  libraries {\n    kind\n  }\n}\n\nfragment SiteSearchResults_search_3ASum4 on SiteSearch {\n  query\n  recordings(first: $first) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        state\n        thumbnailUrl\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n  rules(first: $first) {\n    nodes {\n      id\n      name\n      enabled\n      upcomingReservationCount\n      conditions {\n        keywords {\n          text\n        }\n      }\n    }\n    totalCount\n  }\n  watchRules(first: $first) {\n    nodes {\n      id\n      name\n      enabled\n      conditions {\n        keywords {\n          text\n        }\n      }\n    }\n    totalCount\n  }\n  reservations(first: $first) {\n    nodes {\n      id\n      name\n      startAt\n      endAt\n      enabled\n      assignment {\n        state\n      }\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    totalCount\n  }\n  watchReservations(first: $first) {\n    nodes {\n      program {\n        id\n        name\n        startAt\n        endAt\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    totalCount\n  }\n  programs(first: $first) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        watchReserved\n        reservation {\n          id\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();
