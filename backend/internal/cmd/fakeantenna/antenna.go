@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// elapsed は、起動したときに、最初の番組の開始からたっている時間。
+	// elapsed は、起動したときに、最初の番組の開始からたっている時間。日本時間の 0 時の直後はこれより短くなる (airingStart)。
 	elapsed = 10 * time.Minute
 	// programDuration は、番組の長さ。テストの途中で次の番組に替わらないよう、テストにかかる時間より十分に長くする。
 	programDuration = time.Hour
@@ -71,7 +71,7 @@ type channel struct {
 func newChannel(logger *slog.Logger, tsPath, dir, name string, now time.Time) (*channel, error) {
 	// サーバーによって英数字の全角と半角が替わるので、番組の名前には英数字を使わない。
 	titles := []string{"一番目の番組", "二番目の番組", "三番目の番組", "四番目の番組", "五番目の番組", "六番目の番組"}
-	start := now.Truncate(time.Minute).Add(-elapsed)
+	start := airingStart(now)
 	programs := make([]*program, 0, len(titles))
 	for i, title := range titles {
 		programs = append(programs, &program{
@@ -95,6 +95,19 @@ func newChannel(logger *slog.Logger, tsPath, dir, name string, now time.Time) (*
 		programs:   programs,
 		receivers:  map[chan []byte]struct{}{},
 	}, nil
+}
+
+// airingStart は now に放送中の番組の開始時刻を返す。
+// eitinject は開始が前日の番組を EIT のスケジュールに載せず、スケジュールから番組表を作る mirakc には放送中の番組が届かない。
+// そのため、10 分前が前日になるときは、開始をその日の 0 時にする (#3360)。
+func airingStart(now time.Time) time.Time {
+	now = inJST(now)
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if start := now.Truncate(time.Minute).Add(-elapsed); start.After(midnight) {
+		return start
+	}
+
+	return midnight
 }
 
 // inJST は、SI に書く日本時間にした時刻を返す。
