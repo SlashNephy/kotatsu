@@ -16,6 +16,8 @@ const (
 	InvariantSingleHolder Invariant = "single-holder"
 	// InvariantStaleGenerationRejected は「古い世代の拒否」。
 	InvariantStaleGenerationRejected Invariant = "stale-generation-rejected"
+	// InvariantNoFutileDeletion は「空きの増えない削除の停止」。
+	InvariantNoFutileDeletion Invariant = "no-futile-deletion"
 	// InvariantOwnFilesOnly は「自分のファイルだけの削除」。
 	InvariantOwnFilesOnly Invariant = "own-files-only"
 	// InvariantRelayAfterRecordedEnd は「録画の終わりからのリレー待ち」。

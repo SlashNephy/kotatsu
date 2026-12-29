@@ -60,6 +60,13 @@ type StoragePool struct {
 	TotalBytes *int64
 	FreeBytes  *int64
 	MeasuredAt *time.Time
+	// UnfreedBytes、UnfreedCountedBytes、UnfreedAt、UnfreedFreeBytes は、録画を消しても空きが増えなかった記録 (設計書 6.1)。
+	UnfreedBytes        int64
+	UnfreedCountedBytes int64
+	UnfreedAt           *time.Time
+	UnfreedFreeBytes    *int64
+	// DeletionPausedAt は、消しても空きが増えないので、古い録画の自動削除を止めた日時。止めていなければ nil。
+	DeletionPausedAt *time.Time
 }
 
 // RecordingFailureCount は、理由ごとの、録画の失敗の累計 (設計書 5.5)。

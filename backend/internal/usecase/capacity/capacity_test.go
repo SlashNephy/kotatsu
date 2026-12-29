@@ -1,6 +1,7 @@
 package capacity_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -44,7 +45,10 @@ type fixture struct {
 	dataRoot string
 	// subDir は、subPoolID のプールのディレクトリ。newFixtureWithSubPool で作ったときだけ設定する。
 	subDir  string
+	store   *kago.Store
 	manager *capacity.Manager
+	// wait は、容量の管理が、消した後に空きが増えるのを待つ処理。何もしなければ、待たずに計測し直す。
+	wait func(ctx context.Context, d time.Duration) error
 	// segmentIDs は、recording で作ったセグメントのファイルの ID を、録画の名前で検索する。
 	segmentIDs map[string]uuid.UUID
 }
@@ -116,11 +120,27 @@ func newFixtureWithPools(t *testing.T, freeSpace kago.FreeSpaceFunc, withSubPool
 		WithTotalSpace(func(string) (uint64, error) { return diskSize, nil }).
 		WithDataDir(dataRoot)
 
-	return &fixture{
-		pool: pool, clock: clk, dir: dir, dataRoot: dataRoot, subDir: subDir,
-		manager:    capacity.NewManager(pool, clk, store, audit.NewRecorder(clk), slog.New(slog.DiscardHandler)),
-		segmentIDs: map[string]uuid.UUID{},
-	}
+	f := &fixture{pool: pool, clock: clk, dir: dir, dataRoot: dataRoot, subDir: subDir, store: store, manager: nil, wait: nil, segmentIDs: map[string]uuid.UUID{}}
+	f.wait = func(context.Context, time.Duration) error { return nil }
+	f.restart()
+
+	return f
+}
+
+// restart は、nekonote を起動し直したときと同じく、Manager を作り直す。空きが増えるのを待つ間は、wait を呼ぶ。
+func (f *fixture) restart() {
+	f.manager = capacity.NewManager(f.pool, f.clock, f.store, audit.NewRecorder(f.clock), slog.New(slog.DiscardHandler))
+	f.manager.SetWait(func(ctx context.Context, d time.Duration) error { return f.wait(ctx, d) })
+}
+
+// countPools は、条件 where に合うプールの設定の行を数える。
+func (f *fixture) countPools(t *testing.T, where string) int {
+	t.Helper()
+
+	var n int
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM storage_pools WHERE "+where).Scan(&n))
+
+	return n
 }
 
 // recording は、録画と、その録画ファイルと、データディレクトリのインデックスを作る。古い順に作るよう、作るたびに時計を進める。
@@ -268,7 +288,7 @@ func TestRunOnceDeletesOldRecordings(t *testing.T) {
 	events := f.storageLowEvents(t)
 	require.Len(t, events, 1)
 	assert.Equal(t, map[string]any{
-		"poolId": poolID, "freeBytes": float64(7 << 20), "minFreeBytes": float64(6<<20 + 512<<10), "deletedRecordings": float64(2), "stillLow": false,
+		"poolId": poolID, "freeBytes": float64(7 << 20), "minFreeBytes": float64(6<<20 + 512<<10), "deletedRecordings": float64(2), "stillLow": false, "deletionPaused": false,
 	}, events[0])
 }
 

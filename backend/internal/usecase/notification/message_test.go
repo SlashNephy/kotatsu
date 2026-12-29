@@ -163,6 +163,10 @@ func TestMessage(t *testing.T) {
 			want: "チューナーが足りず、録画できない見込みの予約があります。10/10（土）15:00 NHK総合「こたつ特集」",
 		},
 		{name: "空き容量の不足", kind: domain.NotificationKindStorageLow, payload: map[string]any{}, location: tokyo, want: "保存先の空き容量が足りません"},
+		{
+			name: "空き容量の不足で、自動削除を止めている", kind: domain.NotificationKindStorageLow, payload: map[string]any{"deletionPaused": true}, location: tokyo,
+			want: "保存先の空き容量が足りません。録画を消しても空きが増えないので、古い録画の自動削除を止めています",
+		},
 		{name: "チューナーサーバーへの接続不可", kind: domain.NotificationKindTunerServerUnreachable, payload: map[string]any{}, location: tokyo, want: "チューナーサーバーに接続できません"},
 		{
 			name: "視聴予約は、表示のタイムゾーンの時刻で書く", kind: domain.NotificationKindWatchReminder,
