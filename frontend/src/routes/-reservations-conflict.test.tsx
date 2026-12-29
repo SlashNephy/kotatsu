@@ -211,8 +211,8 @@ describe('競合の比較 (#2568)', () => {
     expect(
       Object.fromEntries(updates.map(({ id, input }) => [id, input.settings['priority']])),
     ).toEqual({ [ids['一']!]: 9, [ids['二']!]: 8, [ids['三']!]: 10 });
-    // 保存した後は、下書きのない試算 (今の割り当て) を読み直す。
-    expect(conflictCalls.at(-1)).toEqual([]);
+    // 保存した後は、下書きのない試算 (今の割り当て) を読み直す。読み直しは「保存しました」を出した後に始まるので、待つ。
+    await waitFor(() => expect(conflictCalls.at(-1)).toEqual([]));
   });
 
   test('無効にした予約は、試算から外し、保存する前なら有効に戻せる', async () => {
