@@ -216,6 +216,19 @@ describe('FieldSampler', () => {
     expect(sampler.combing('current', 'current')).toBe(0.5);
   });
 
+  test('面の始まりと行の詰め物を飛ばして、くしを数える', () => {
+    const sampler = new FieldSampler();
+    const [offset, stride] = [100, 80];
+    const heap = new Uint8Array(offset + stride * 64).fill(255);
+    const source = edge(64, 64, 16, 32);
+    for (let y = 0; y < 64; y += 1) {
+      heap.set(source.subarray(y * 64, (y + 1) * 64), offset + y * stride);
+    }
+    sampler.sample(heap, offset, stride, 64, 64);
+
+    expect(sampler.combing('current', 'current')).toBe(0.25);
+  });
+
   test('なめらかに明るさが変わる絵では、くしは出ない', () => {
     const sampler = new FieldSampler();
     const heap = Uint8Array.from({ length: 64 * 64 }, (_, index) => Math.floor(index / 64) * 3);

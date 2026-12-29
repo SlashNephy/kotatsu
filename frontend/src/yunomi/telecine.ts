@@ -16,6 +16,7 @@ export type TelecineParams = {
   // margin は、決める位相の比が、次に小さい位相の比のこれ倍未満であること。位相どうしの見分けがつかないときに決めない。
   margin: number;
   // unlock は、決めた位相の比がこれを超えたら、プルダウンでなくなったとみなす。lock より大きくし、行き来しないようにする。
+  // 位相を決めるときに、繰り返すはずのフィールドが動いているかを見分けるのにも使う。
   unlock: number;
 };
 
@@ -121,14 +122,12 @@ export class TelecineDetector {
     const { motion, unlock } = this.params;
 
     return this.diffs.some((diff, index) => {
+      if (diff < motion || index === 0 || !repeats(positionOf(this.first + index, phase))) {
+        return false;
+      }
       const before = this.diffs.slice(Math.max(0, index - (cycle / 2 - 1)), index);
 
-      return (
-        diff >= motion &&
-        before.length > 0 &&
-        repeats(positionOf(this.first + index, phase)) &&
-        diff > unlock * median(before)
-      );
+      return diff > unlock * median(before);
     });
   }
 
@@ -294,7 +293,8 @@ export class FieldSampler {
   }
 
   // combing は、top のフレームの上のフィールドと、bottom のフレームの下のフィールドを組み合わせたときに、くしが出る点の割合 (0〜1) を返す。
-  // sample の後に呼ぶ。同じ絵から分けたフィールドなら、動いている場面でも、ほとんど 0 になる。
+  // sample の後に呼ぶ。previous を渡すのは、sample が null を返さなかったとき (1 つ前のフレームと比較できるとき) だけにする。
+  // 同じ絵から分けたフィールドなら、動いている場面でも、ほとんど 0 になる。
   combing(top: 'current' | 'previous', bottom: 'current' | 'previous'): number {
     const { above, below } = top === 'current' ? this.lines : this.previousLines;
     const { between } = bottom === 'current' ? this.lines : this.previousLines;
