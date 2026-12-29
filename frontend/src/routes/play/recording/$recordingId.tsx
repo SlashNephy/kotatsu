@@ -1,4 +1,4 @@
-import { Alert } from '@mantine/core';
+import { Alert, Anchor } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useListState } from '../../../recordings/listSearch';
 import { Suspense, useEffect, useEffectEvent, useState } from 'react';
@@ -327,6 +327,26 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
       <PlayerFallback>
         <Alert color="amber">{t('recordings.notFound')}</Alert>
       </PlayerFallback>
+    );
+  }
+  // 再生するのは TS のセグメントなので、MP4 などのその他のファイルしかない録画では、それを再生できる録画の画面へ案内する (#3301)。
+  if (
+    !stillRecording &&
+    recording.files.length > 0 &&
+    recording.files.every((file) => file.kind === 'OTHER')
+  ) {
+    return (
+      <Alert color="amber">
+        {t('recordings.otherFilesOnly')}{' '}
+        <Anchor
+          inherit
+          renderRoot={(props) => (
+            <Link {...props} to="/recordings/$recordingId" params={{ recordingId }} />
+          )}
+        >
+          {t('recordings.openDetail')}
+        </Anchor>
+      </Alert>
     );
   }
   const { recordedFrom, gaps } = recording;

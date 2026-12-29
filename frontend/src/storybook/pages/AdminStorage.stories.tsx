@@ -63,7 +63,8 @@ const pools = {
   }),
 };
 
-// missing は、ファイルの見つからない録画。すべてないもの、一部だけないもの、保護していて消さないものを並べる。
+// missing は、ファイルの見つからない録画。すべてないもの、一部だけないもの、保護していて消さないもの、
+// すべてないが、変換した MP4 があるので録画は残すものを並べる。
 const missing = {
   missingRecordings: () => [
     {
@@ -75,6 +76,7 @@ const missing = {
       },
       segments: 1,
       missingSegments: 1,
+      deletesRecording: true,
     },
     {
       recording: {
@@ -85,6 +87,7 @@ const missing = {
       },
       segments: 3,
       missingSegments: 1,
+      deletesRecording: false,
     },
     {
       recording: {
@@ -95,9 +98,21 @@ const missing = {
       },
       segments: 2,
       missingSegments: 2,
+      deletesRecording: true,
+    },
+    {
+      recording: {
+        id: 'Recording:missing-4',
+        name: '架空の映画',
+        recordedFrom: at(4),
+        protected: false,
+      },
+      segments: 1,
+      missingSegments: 1,
+      deletesRecording: false,
     },
   ],
-  cleanUpMissingRecordings: () => ({ deletedRecordings: 1, prunedSegments: 1, skipped: 0 }),
+  cleanUpMissingRecordings: () => ({ deletedRecordings: 1, prunedSegments: 2, skipped: 0 }),
 };
 
 // orphans は、DB にないファイル。プールのファイルと、データディレクトリの生成ファイルのディレクトリを並べる。
@@ -258,7 +273,7 @@ export const MissingConfirm: Story = {
   args: { overrides: { ...pools, ...missing } },
   play: async ({ canvas }) => {
     await searchMissing(canvas);
-    await clickButton(canvas, '選択した 2 件をDBから削除');
+    await clickButton(canvas, '選択した 3 件をDBから削除');
   },
 };
 

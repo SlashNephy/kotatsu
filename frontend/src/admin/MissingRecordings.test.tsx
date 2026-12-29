@@ -17,6 +17,7 @@ const recording = {
   },
   segments: 1,
   missingSegments: 1,
+  deletesRecording: true,
 };
 
 // search は、探すたびに results を順に返す環境で欄を出し、「録画を検索」を押す。

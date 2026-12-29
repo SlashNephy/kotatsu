@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net/http"
 	"path"
-	"strings"
 	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,25 +18,6 @@ import (
 
 // kindOther は、EPGStation からインポートした TS 以外のファイルと、録画を終えた後に変換した MP4 (#1253) の種類 (設計書 6.3)。
 const kindOther = "other"
-
-// videoContentTypeOf は、拡張子 ext の動画の種類を返す。動画でなければ false を返す。
-// 動画だけを、その種類で返してブラウザで再生させる。HTML や SVG などをそのまま返すと、
-// Kotatsu と同じオリジンで表示され、中のスクリプトが動きうるので、動画以外はダウンロードさせる。
-// 拡張子から種類を検索する mime.types はコンテナイメージにないので、種類は自分で持つ。
-func videoContentTypeOf(ext string) (string, bool) {
-	switch strings.ToLower(ext) {
-	case ".mp4", ".m4v":
-		return "video/mp4", true
-	case ".webm":
-		return "video/webm", true
-	case ".mkv":
-		return "video/x-matroska", true
-	case ".ts", ".m2ts":
-		return "video/mp2t", true
-	}
-
-	return "", false
-}
 
 // OtherFileURL は、録画のその他のファイルを流す URL のパスを返す。
 func OtherFileURL(recordingID, fileID uuid.UUID) string {
@@ -114,7 +94,9 @@ func (h *OtherFileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if contentType, ok := videoContentTypeOf(path.Ext(file.Path)); ok {
+	// 動画だけを、その種類で返してブラウザで再生させる。HTML や SVG などをそのまま返すと、
+	// Kotatsu と同じオリジンで表示され、中のスクリプトが動きうるので、動画以外はダウンロードさせる。
+	if contentType, ok := domain.VideoContentType(file.Path); ok {
 		w.Header().Set("Content-Type", contentType)
 	} else {
 		w.Header().Set("Content-Type", "application/octet-stream")

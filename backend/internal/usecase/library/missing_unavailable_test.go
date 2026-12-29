@@ -118,7 +118,7 @@ func TestMissingInUnavailablePool(t *testing.T) {
 			wantMissing := []*library.MissingRecording{}
 			if tt.wantMissing > 0 {
 				wantMissing = append(wantMissing, &library.MissingRecording{
-					RecordingID: recordingID, Segments: len(tt.segments), MissingSegments: tt.wantMissing,
+					RecordingID: recordingID, Segments: len(tt.segments), MissingSegments: tt.wantMissing, DeletesRecording: tt.want.Deleted,
 				})
 			}
 			missing, err := f.library.FindMissing(t.Context(), f.pool)
@@ -139,6 +139,44 @@ func TestMissingInUnavailablePool(t *testing.T) {
 			entries, err := os.ReadDir(f.dataRoot)
 			require.NoError(t, err)
 			assert.Len(t, entries, tt.wantFiles)
+		})
+	}
+}
+
+// TestCleanUpMissingKeepsVideoInUnavailablePool は、セグメントが 1 つも見つからず、変換した動画のプールの中を確認できないとき、
+// 動画が残っているとみなして録画を残すことを確認する (#3225、#3301)。プールの中を確認でき、動画がなければ、録画ごと消す。
+func TestCleanUpMissingKeepsVideoInUnavailablePool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		state poolState
+		want  *library.CleanUpResult
+	}{
+		{name: "空のプール", state: poolEmpty, want: &library.CleanUpResult{Deleted: false, PrunedSegments: 1}},
+		{name: "ディレクトリのないプール", state: poolAbsent, want: &library.CleanUpResult{Deleted: false, PrunedSegments: 1}},
+		{name: "設定にないプール", state: poolUnconfigured, want: &library.CleanUpResult{Deleted: false, PrunedSegments: 1}},
+		{name: "ほかのファイルがあるプール", state: poolInUse, want: &library.CleanUpResult{Deleted: true, PrunedSegments: 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.withExternalPool(t, tt.state)
+			recordingID := f.segmented(t, time.Hour, false, segment{pool: poolID, path: segmentA, exists: false})
+			f.addOther(t, recordingID, segment{pool: externalPool, path: "a.720p.mp4", exists: false})
+
+			missing, err := f.library.FindMissing(t.Context(), f.pool)
+			require.NoError(t, err)
+			require.Len(t, missing, 1)
+			assert.Equal(t, tt.want.Deleted, missing[0].DeletesRecording, domain.InvariantRemainingVideoKept)
+
+			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+			require.NoError(t, err)
+			got, err := f.library.CleanUpMissing(t.Context(), f.pool, inserter, audit.User(f.userID), recordingID)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got, domain.InvariantRemainingVideoKept)
 		})
 	}
 }

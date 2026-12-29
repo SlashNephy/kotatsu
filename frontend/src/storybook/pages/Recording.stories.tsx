@@ -345,6 +345,30 @@ export const NoThumbnail: Story = {
   },
 };
 
+// TS のファイルがなく、変換した MP4 だけが残っているとき。「再生」は出さず、「その他のファイル」から再生する。
+export const OtherFilesOnly: Story = {
+  args: {
+    overrides: recordingsWith({
+      ...ended(),
+      state: 'COMPLETED',
+      thumbnailUrl: null,
+      previewUrl: null,
+      watchFrame: null,
+      files: [
+        {
+          kind: 'OTHER',
+          poolId: 'default',
+          path: '架空の局/架空の番組.720p.mp4',
+          size: 1_200_000_000,
+          startedAt: minutesAgo(90),
+          endedAt: minutesAgo(30),
+          url: '/internal/streams/recordings/1/files/1',
+        },
+      ],
+    }),
+  },
+};
+
 // 視聴者ロールのユーザー (録画を消したり、タグを付けたりできない) から見たとき。
 export const AsViewer: Story = {
   args: {
