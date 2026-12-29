@@ -16,6 +16,7 @@ export type TelecineParams = {
   // margin は、決める位相の比が、次に小さい位相の比のこれ倍未満であること。位相どうしの見分けがつかないときに決めない。
   margin: number;
   // unlock は、決めた位相の比がこれを超えたら、プルダウンでなくなったとみなす。lock より大きくし、行き来しないようにする。
+  // 位相を決めるときに、繰り返すはずのフィールドが動いているかを見分けるのにも使う。
   unlock: number;
 };
 
@@ -114,6 +115,22 @@ export class TelecineDetector {
     };
   }
 
+  // contradicted は、位相 phase で繰り返すはずのフィールドに、直前のフィールド (繰り返さないもの) と同じように動いたものがあるか。
+  // 中央値だけで決めると、60i の動く場面から止まった絵に替わったときに、繰り返すはずのフィールドの半分が止まっているだけで
+  // 比が小さくなり、プルダウンと取り違える。
+  private contradicted(phase: number): boolean {
+    const { motion, unlock } = this.params;
+
+    return this.diffs.some((diff, index) => {
+      if (diff < motion || index === 0 || !repeats(positionOf(this.first + index, phase))) {
+        return false;
+      }
+      const before = this.diffs.slice(Math.max(0, index - (cycle / 2 - 1)), index);
+
+      return diff > unlock * median(before);
+    });
+  }
+
   private decide(): void {
     const { motion, lock, margin, unlock } = this.params;
     const scores = [0, 1, 2, 3, 4].map((phase) => this.score(phase));
@@ -133,7 +150,8 @@ export class TelecineDetector {
       second !== undefined &&
       best.others >= motion &&
       best.ratio < lock &&
-      best.ratio < second.ratio * margin
+      best.ratio < second.ratio * margin &&
+      !this.contradicted(best.phase)
     ) {
       this.phase = best.phase;
     }
@@ -199,11 +217,37 @@ export function assembleFilm<Source>(
 // 1440×1080 のフレームで、フィールドごとに 360×135 点の差を出す。デコードの時間より十分に短い。
 const sampleStep = 4;
 
-// FieldSampler は、デコードしたフレームの輝度から、フィールドごとに間引いた点を取り、1 つ前のフレームの同じ向きのフィールドとの差を出す。
+// combStep は、くしを数えるときに間引く行の間隔 (フレームの行)。1440×1080 のフレームで、360×67 点を数える。
+const combStep = 16;
+
+// combLevel は、下のフィールドの画素が、上のフィールドの上下の行の間からこれ (0〜255 の輝度) を超えてはみ出したら、くしとみなす値。
+// インタレ解除で、もう片方のフィールドを使わなくなる値 (pictureRenderer.ts の bob) と同じにする。
+const combLevel = 24;
+
+// maxCombing は、組み直したフレームとして映してよい、くしの割合の上限。録画から取り出したアニメ (2:3 プルダウン) と
+// バラエティ番組 (60i) で見て決めた。同じ絵のフィールドの組み合わせは、ほとんどが 0.2% 未満になる。
+export const maxCombing = 0.01;
+
+// CombLines は、くしを数える行。above と below は上のフィールドの隣り合う 2 行、between はその間にある下のフィールドの行。
+type CombLines = { above: Uint8Array; between: Uint8Array; below: Uint8Array };
+
+function newCombLines(length: number): CombLines {
+  return {
+    above: new Uint8Array(length),
+    between: new Uint8Array(length),
+    below: new Uint8Array(length),
+  };
+}
+
+// FieldSampler は、デコードしたフレームの輝度から、フィールドごとに間引いた点を取り、1 つ前のフレームの同じ向きのフィールドとの差と、
+// フィールドを組み合わせたときに出るくしの割合を出す。
 export class FieldSampler {
   // current と previous は、今と 1 つ前のフレームの、上 (0) と下 (1) のフィールドの点。取るたびに入れ替えて使い回す。
   private current: [Uint8Array, Uint8Array] = [new Uint8Array(0), new Uint8Array(0)];
   private previous: [Uint8Array, Uint8Array] = [new Uint8Array(0), new Uint8Array(0)];
+  // lines と previousLines は、今と 1 つ前のフレームの、くしを数える行。
+  private lines = newCombLines(0);
+  private previousLines = newCombLines(0);
   private hasPrevious = false;
   private width = 0;
   private height = 0;
@@ -234,6 +278,7 @@ export class FieldSampler {
         }
       }
     }
+    this.sampleLines(heap, pointer, stride, columns, height);
     this.hasPrevious = true;
     this.width = width;
     this.height = height;
@@ -245,6 +290,52 @@ export class FieldSampler {
       top: meanDifference(this.current[0], this.previous[0]),
       bottom: meanDifference(this.current[1], this.previous[1]),
     };
+  }
+
+  // combing は、top のフレームの上のフィールドと、bottom のフレームの下のフィールドを組み合わせたときに、くしが出る点の割合 (0〜1) を返す。
+  // sample の後に呼ぶ。previous を渡すのは、sample が null を返さなかったとき (1 つ前のフレームと比較できるとき) だけにする。
+  // 同じ絵から分けたフィールドなら、動いている場面でも、ほとんど 0 になる。
+  combing(top: 'current' | 'previous', bottom: 'current' | 'previous'): number {
+    const { above, below } = top === 'current' ? this.lines : this.previousLines;
+    const { between } = bottom === 'current' ? this.lines : this.previousLines;
+    let combed = 0;
+    for (let index = 0; index < between.length; index += 1) {
+      const a = above[index]!;
+      const b = below[index]!;
+      const o = between[index]!;
+      if (o - Math.max(a, b) > combLevel || Math.min(a, b) - o > combLevel) {
+        combed += 1;
+      }
+    }
+
+    return between.length === 0 ? 0 : combed / between.length;
+  }
+
+  // sampleLines は、くしを数える行を取る。1 つ前のフレームの行は残す。
+  private sampleLines(
+    heap: Uint8Array,
+    pointer: number,
+    stride: number,
+    columns: number,
+    height: number,
+  ): void {
+    // 上のフィールドの行は偶数。間隔の真ん中の偶数の行と、その下の 2 行を取る。
+    const rows = Math.floor(height / combStep);
+    [this.lines, this.previousLines] = [this.previousLines, this.lines];
+    if (this.lines.between.length !== columns * rows) {
+      this.lines = newCombLines(columns * rows);
+    }
+    const { above, between, below } = this.lines;
+    for (let row = 0; row < rows; row += 1) {
+      const line = pointer + (row * combStep + combStep / 2) * stride;
+      for (let column = 0; column < columns; column += 1) {
+        const from = line + column * sampleStep;
+        const to = row * columns + column;
+        above[to] = heap[from]!;
+        between[to] = heap[from + stride]!;
+        below[to] = heap[from + 2 * stride]!;
+      }
+    }
   }
 
   // reset は、1 つ前のフレームを忘れる。

@@ -42,7 +42,13 @@ import {
 } from './pictureUpscaler';
 import { PtsTimeline, ptsTicksPerSecond } from './ptsTimeline';
 import { decodeStreamEndpoint } from './route';
-import { assembleFilm, type FieldFrame, FieldSampler, TelecineDetector } from './telecine';
+import {
+  assembleFilm,
+  type FieldFrame,
+  FieldSampler,
+  maxCombing,
+  TelecineDetector,
+} from './telecine';
 import { type TsPes, TsDemuxer } from './tsDemux';
 import type { VideoDecoderName } from './videoDecoder';
 import { VsyncGate } from './vsyncGate';
@@ -982,9 +988,21 @@ function pulldown(
     }
   }
   const phase = telecine.detector.phase;
+  let films = contiguous && phase !== null ? assembleFilm(phase, frame, previous, duration) : null;
+  // 組み合わせるとくしが出るなら、同じ絵のフィールドではない (60i の場面に替わったのに、位相の判定がまだ追いついていない)。
+  // 位相を破棄し、このフレームからフィールドごとに映す。
+  const sideOf = (source: Holder) => (source === holder ? 'current' : 'previous');
+  if (
+    films?.some(
+      (film) => telecine.sampler.combing(sideOf(film.top), sideOf(film.bottom)) > maxCombing,
+    ) === true
+  ) {
+    telecine.detector.reset();
+    films = null;
+  }
   const items: (Shown & { pts: number; interlaced: boolean; topFieldFirst: boolean })[] =
-    contiguous && phase !== null
-      ? assembleFilm(phase, frame, previous, duration).map((film) => ({
+    films !== null
+      ? films.map((film) => ({
           pts: film.pts,
           interlaced: false,
           topFieldFirst: true,
