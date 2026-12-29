@@ -437,3 +437,55 @@ func TestRunOnceWaitsForPlannedStart(t *testing.T) {
 		})
 	}
 }
+
+// TestRunOnceWaitsForTrimmedStart は、番組の前半を優先度の高い予約に譲った予約を、番組が始まっても、予定の始まりが来るまでは
+// 録画が始まったとみなさず、一部のみのままにすることを確認する (設計書 4.5 の手順 3 と 5)。チューナーは 1 本。
+func TestRunOnceWaitsForTrimmedStart(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.leaveOneTuner(t)
+	at := func(minute int) time.Time { return delayedStart().Add(time.Duration(minute) * time.Minute) }
+	previous := f.reserveBetween(t, 1, at(-30), at(10))
+	next := f.reserve(t, 0, nil)
+	f.startRecording(t, previous)
+	want := allocation{State: domain.AssignmentStatePartial, Start: at(10), End: at(30).Add(margin)}
+	require.Equal(t, want, f.allocation(t, next))
+
+	f.advance(t, at(5))
+	assert.Equal(t, want, f.allocation(t, next))
+}
+
+// TestRunOnceWithoutExtensionLimit は、延長の上限を記録していない録画 (番組と対応しない時刻予約など) は、終わりがどれだけ後ろへ延びても
+// 最後まで録る予定にすることを確認する (設計書 4.5、5.1、#3317)。
+func TestRunOnceWithoutExtensionLimit(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recorded := f.reserve(t, 0, nil)
+	f.startRecording(t, recorded)
+	execute("UPDATE recordings SET extension_limit_at = NULL WHERE reservation_id = $1")(t, f, recorded)
+	execute("UPDATE reservations SET end_at = end_at + interval '5 hours' WHERE id = $1")(t, f, recorded)
+	f.advance(t, delayedStart().Add(time.Minute))
+	assert.Equal(t, allocated(delayedStart(), delayedStart().Add(5*time.Hour+30*time.Minute)), f.allocation(t, recorded))
+}
+
+// TestRunOnceKeepsConflictOfMovedRecording は、競合したまま空いたチューナーで録っている予約の番組が、延長の上限より後ろへ動いても、
+// 録画が始まった予約として扱わないので、上限までの時間帯に縮めず、動いた先の時刻で割り当て直すことを確認する (設計書 4.5、#3317)。
+func TestRunOnceKeepsConflictOfMovedRecording(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.leaveOneTuner(t)
+	other := f.reserveBetween(t, 1, delayedStart(), delayedStart().Add(30*time.Minute))
+	conflicted := f.reserve(t, 0, nil)
+	f.runOnce(t)
+	require.Equal(t, domain.AssignmentStateConflict, f.allocation(t, conflicted).State)
+	f.clock.Advance(f.allocation(t, other).Start.Sub(f.clock.Now()))
+	f.insertRecording(t, conflicted)
+
+	tomorrow := delayedStart().Add(24 * time.Hour)
+	f.moveTo(t, conflicted, tomorrow)
+	f.advance(t, delayedStart().Add(time.Minute))
+	assert.Equal(t, allocated(tomorrow, tomorrow.Add(30*time.Minute)), f.allocation(t, conflicted))
+}
