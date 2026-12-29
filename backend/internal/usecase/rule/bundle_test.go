@@ -142,6 +142,54 @@ func TestEngineBundlesSeveralEpisodes(t *testing.T) {
 	}
 }
 
+// TestEngineReservesEpisodesWithoutNumber は、話数がなく番組名とサブタイトルが同じ放送を、時間が重なるときだけ同じエピソードとしてまとめることを確認する。
+// 毎日同じサブタイトルで流れる番組は、エピソードが違っても番組名が変わらないからである。
+func TestEngineReservesEpisodesWithoutNumber(t *testing.T) {
+	t.Parallel()
+
+	const name = "灯台の地図「あさの霧笛」"
+	tests := []struct {
+		name string
+		// simulcast は、最初の放送と同じ時刻に、BS でも流すかどうか。
+		simulcast bool
+		// recordingEnd は、同じ番組名の録画中の録画が終わる、testNow からの時間。0 なら録画がない。
+		recordingEnd time.Duration
+		want         map[int64]bool
+	}{
+		{name: "毎日の放送は、どれも予約する", want: map[int64]bool{300: true, 301: true, 302: true}},
+		{name: "同じ時刻の放送は、1 本だけを予約する", simulcast: true, want: map[int64]bool{400: true, 301: true, 302: true}},
+		{name: "録画中の録画と時間が重ならなければ、予約する", recordingEnd: time.Hour, want: map[int64]bool{300: true, 301: true, 302: true}},
+		{name: "録画中の録画と時間が重なれば、予約しない", recordingEnd: 5*time.Hour + 30*time.Minute, want: map[int64]bool{301: true, 302: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			programs := []*faketuner.Program{
+				episodeProgram(grNetworkID, grServiceID, 300, 5*time.Hour, name),
+				episodeProgram(grNetworkID, grServiceID, 301, 29*time.Hour, name),
+				episodeProgram(grNetworkID, grServiceID, 302, 53*time.Hour, name),
+			}
+			if tt.simulcast {
+				programs = append(programs, episodeProgram(bsNetworkID, bsServiceID, 400, 5*time.Hour, name))
+			}
+			f := newEngineFixture(t, programs...)
+			if tt.recordingEnd != 0 {
+				start := testNow().Add(-time.Hour)
+				_, err := f.pool.Exec(t.Context(),
+					`INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+					VALUES ($1, $2, $3, '', $4, $5, 'recording', $4, $4, $4)`,
+					id.New(), faketuner.ServiceItemID(grNetworkID, subServiceID), name, start, testNow().Add(tt.recordingEnd))
+				require.NoError(t, err)
+			}
+			f.createEpisodeRule(t, true)
+			f.run(t)
+
+			assert.Equal(t, tt.want, f.reservedEpisodes(t))
+		})
+	}
+}
+
 // TestEngineSkipsRecordedEpisodes は、同じエピソードを「録画済みのエピソードを見る期間」の内に録っていれば、どの放送も予約しないことを確認する (#1498)。
 // 録画履歴は、自分で録ったものを期間で切り、ほかの録画ソフトからインポートしたものは切らない。録画中の録画も数える。
 func TestEngineSkipsRecordedEpisodes(t *testing.T) {
