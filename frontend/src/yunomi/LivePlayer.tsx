@@ -55,6 +55,7 @@ import {
   SettingsButton,
   VolumeControl,
 } from './PlayerControls';
+import { PlayerFallback } from './PlayerFallback';
 import {
   QualitySelect,
   qualityHintMessage,
@@ -74,7 +75,7 @@ import {
 } from './reconnect';
 import { dataBroadcastSource, hlsURL, toVideoFormat, type Transcoding } from './route';
 import { useLiveScrambled } from './useLiveScrambled';
-import { usePlayerEvent, type PlayerSnapshot } from './playerState';
+import type { PlayerSnapshot } from './playerState';
 import { useLiveCatchUp, useLowLatency } from './liveCatchUp';
 import { usePlayerAudio } from './usePlayerAudio';
 import { usePictureInPictureReturn } from './usePictureInPictureReturn';
@@ -118,6 +119,7 @@ import { useDataBroadcastFeature } from './useDataBroadcastFeature';
 import { useEventRelay } from './useEventRelay';
 import { useRefreshOnMissing } from './useRefreshOnMissing';
 import { usePlayerTile } from './playerTile';
+import { type RelayedSleep, useProgramEndSleep } from './useProgramEndSleep';
 import { useWatchMini } from './WatchHost';
 import { EventRelayAlert, EventRelayOverlay } from './EventRelayNotice';
 
@@ -196,6 +198,11 @@ export type LiveSource = {
   onProgramEnd: () => void;
   // fetchRecordings は、録画中の録画を読む。視聴が切れたときに、理由として示す。
   fetchRecordings: () => Promise<LiveTunerRecording[]>;
+  // relayedSleep は、イベントリレーで画面を移るときに、移った先でも続けるスリープタイマーの選択。画面を開いたときにだけ読む。
+  // 続けるものがなければ null。リレー先へ移らない、並べた画面では省く。
+  relayedSleep?: RelayedSleep | null;
+  // onRelaySleep は、relayedSleep を替える。
+  onRelaySleep?: (sleep: RelayedSleep | null) => void;
 };
 
 // Disconnection は、視聴が切れたことと、つなぎ直すまでの秒と、切れた理由とみなす録画。
@@ -252,13 +259,18 @@ function DisconnectionReason({ disconnection }: { disconnection: Disconnection }
 const undecidedRecheckMs = 60_000;
 
 export function LivePlayer({ source }: { source: LiveSource }) {
-  const { serviceId, data, range, onProgramEnd } = source;
+  const { serviceId, data, range, onProgramEnd, onRelaySleep } = source;
   const { t } = useTranslation();
   const navigate = useNavigate();
   const neighbors = neighborServices(data.services, serviceId);
   // tile は、並べた画面 (#2925) のプレイヤーなら、その枚の状態。並べた画面では、局を替えても画面を移らず、その枚の局を替える。
   const tile = usePlayerTile();
   const activeTile = tile === null || tile.active;
+  // relayedSleep は、イベントリレーで移ってくる前のスリープタイマーの選択。1 回だけ使い、この後に開く画面では使わない。
+  const [relayedSleep] = useState(() =>
+    source.relayedSleep?.serviceId === serviceId ? source.relayedSleep : null,
+  );
+  useEffect(() => onRelaySleep?.(null), [onRelaySleep]);
   const tune = (id: string) =>
     tile === null
       ? void navigate({ to: '/play/live/$serviceId', params: { serviceId: id } })
@@ -614,26 +626,6 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   );
   // mini は、小さなプレイヤー (#1602) で見ているか。
   const mini = useWatchMini();
-  // 見ている番組がイベントリレーで別のサービスに移ったら、リレー先へ切り替える (#2791)。
-  // バッファを再生している間は、再生している位置の放送時刻で、番組が終わったかを決める。
-  const relay = useEventRelay({
-    serviceId,
-    serviceName: data.node?.__typename === 'Service' ? data.node.name : '',
-    bufferFrom:
-      data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer?.from ?? null) : null,
-    refreshAt: range.now,
-    behind: timeshift.behind,
-    // 並べた画面の枚は、リレー先へ自動では移らない。移ると、並べた画面を離れるからである。
-    mini: mini || tile !== null,
-    clock: () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
-  });
-  // イベントリレーで移ってきた画面で、再生が始まらずに切れたら (すぐのつなぎ直しでも戻れなかったら)、元のサービスへ戻る。
-  const relayFailed = relay.failed;
-  useEffect(() => {
-    if (disconnection !== null) {
-      relayFailed();
-    }
-  }, [disconnection, relayFailed]);
   // 音声は、経路ごとのメニューで選び、画質を変えても同じ音声を保つ。kyusu の経路では、番組の音声の構成から選ぶ。
   // バッファを再生している間に画質か音声を替えたら、それまでの位置から読み直す。
   const restartBehind = () => {
@@ -809,9 +801,47 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       },
       onCancel: () => setSeeking(null),
     },
+    sleep: relayedSleep ?? undefined,
   });
   // sleep は、スリープタイマー (#821)。時間になるか、番組が終わったら、プレイヤーを閉じてチューナーを手放す。
   const { sleep, scrub } = inputs;
+  // 見ている番組がイベントリレーで別のサービスに移ったら、リレー先へ切り替える (#2791)。
+  // バッファを再生している間は、再生している位置の放送時刻で、番組が終わったかを決める。
+  const relay = useEventRelay({
+    serviceId,
+    serviceName: data.node?.__typename === 'Service' ? data.node.name : '',
+    bufferFrom:
+      data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer?.from ?? null) : null,
+    refreshAt: range.now,
+    behind: timeshift.behind,
+    // 並べた画面の枚は、リレー先へ自動では移らない。移ると、並べた画面を離れるからである。
+    mini: mini || tile !== null,
+    clock: () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
+    onFollow: (to) => onRelaySleep?.({ choice: sleep.choice, deadline: sleep.deadline, ...to }),
+    onGiveUp: (from) => {
+      // 番組の続きを見られないので、番組が終わったときと同じく止める。
+      if (sleep.choice === 'programEnd') {
+        sleep.fire();
+
+        return false;
+      }
+      onRelaySleep?.({
+        choice: sleep.choice,
+        deadline: sleep.deadline,
+        serviceId: from,
+        programId: null,
+      });
+
+      return true;
+    },
+  });
+  // イベントリレーで移ってきた画面で、再生が始まらずに切れたら (すぐのつなぎ直しでも戻れなかったら)、元のサービスへ戻る。
+  const relayFailed = relay.failed;
+  useEffect(() => {
+    if (disconnection !== null) {
+      relayFailed();
+    }
+  }, [disconnection, relayFailed]);
   // player は、プレイヤーの今の状態 (#811)。タブの題名、OS のメディア操作、ほかの端末は、どれもこれを読む。
   const player = {
     kind: 'LIVE',
@@ -833,10 +863,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   } satisfies PlayerSnapshot;
   // タブの題名、OS のメディア操作、ほかの端末に、プレイヤーの状態を通知する。ほかの端末には、映像が出てから通知する。
   const playerEvents = usePlayerPresence(player, commands, media === null ? null : player);
-  usePlayerEvent(playerEvents, 'programChanged', ({ previous }) => {
-    if (sleep.choice === 'programEnd' && previous !== null) {
-      sleep.fire();
-    }
+  useProgramEndSleep(sleep, playerEvents, {
+    awaitsRelay: relay.awaits,
+    relayedProgramId: relayedSleep?.programId ?? null,
   });
   // osd は、選局したときと番組が変わったときに、番組の情報を映像に重ねて出しているか (#815)。
   // バッファを再生している間は、放送中の番組と映像の番組が違うので出さない。
@@ -855,7 +884,11 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   );
 
   if (service === null) {
-    return <Alert color="amber">{t('live.notFound')}</Alert>;
+    return (
+      <PlayerFallback>
+        <Alert color="amber">{t('live.notFound')}</Alert>
+      </PlayerFallback>
+    );
   }
   // resumeBehind は、バッファの配信が切れたら、通知を出さずに今の位置から読み直す (#1083)。続けて切れるなら、ライブに戻る。
   // 映像の要素が復号に失敗して止まったなら、壊れた所を飛び越えて読み直す。
@@ -992,14 +1025,15 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     />
   );
 
-  // overlays は、全画面と別のウィンドウで、映像に重ねる切断の通知とデータ放送のリモコン (#435)。
-  // 切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
-  const overlays = overlaid && (
+  // overlays は、映像の外の通知が見えないときに、映像に重ねるもの。全画面と別のウィンドウでは、切断の通知と
+  // データ放送のリモコンを重ね (#435)、切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
+  // 並べた画面 (#2925) の枚は、映像の外に通知を出さないので、いつも切断の通知を重ねる。
+  const overlays = (
     <>
-      {disconnection === null && relay.notice !== null && (
+      {overlaid && disconnection === null && relay.notice !== null && (
         <EventRelayOverlay relay={relay} notice={relay.notice} />
       )}
-      {disconnection !== null && (
+      {(overlaid || tile !== null) && disconnection !== null && (
         <PlayerAlert
           title={t('live.disconnected')}
           action={{ label: t('live.reconnectNow'), onClick: reconnectNow }}
@@ -1007,7 +1041,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           <DisconnectionReason disconnection={disconnection} />
         </PlayerAlert>
       )}
-      {dataBroadcastEnabled && (
+      {overlaid && dataBroadcastEnabled && (
         <DataBroadcastRemoteOverlay
           state={dataBroadcast.state}
           receiving={dataBroadcast.receiving}
@@ -1218,7 +1252,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       </Stack>
     </Modal>
   );
-  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー) だけを描く。
+  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー、切断の通知) だけを描く。
   // 番組の情報、番組表、局の一覧は出さない。枚を並べる場所を、映像に使うためである。
   if (tile !== null) {
     return (
@@ -1315,13 +1349,18 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             />
             {relay.notice !== null && <EventRelayAlert relay={relay} notice={relay.notice} />}
             {disconnection !== null && (
-              <Alert color="amber" role="alert" title={t('live.disconnected')}>
-                <Stack gap="xs" align="flex-start">
-                  <DisconnectionReason disconnection={disconnection} />
-                  <Button size="compact-sm" variant="light" color="amber" onClick={reconnectNow}>
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
+                  <Stack gap={4} miw={0}>
+                    <Text size="sm" fw={700}>
+                      {t('live.disconnected')}
+                    </Text>
+                    <DisconnectionReason disconnection={disconnection} />
+                  </Stack>
+                  <Button size="xs" variant="default" flex="none" onClick={reconnectNow}>
                     {t('live.reconnectNow')}
                   </Button>
-                </Stack>
+                </Group>
               </Alert>
             )}
             {program !== null && (

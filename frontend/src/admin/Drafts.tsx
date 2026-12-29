@@ -2,7 +2,7 @@ import { Button, Group } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useNumberRangeMessage } from '../settings/AutoSaveFields';
+import { useNumberError } from '../settings/AutoSaveFields';
 
 // maxSortOrder は、並び順の上限。サーバーの上限と同じ。
 const maxSortOrder = 10000;
@@ -66,22 +66,16 @@ export function useDrafts<V>(parse: Parse<V>) {
 // useSortOrderParse は、並び順の欄の値を読む関数を返す。nullable なら、空の欄を「並び順の上書きを消す」(null) として読む。
 export function useSortOrderParse(nullable: boolean): Parse<number | null> {
   const { t } = useTranslation();
-  const rangeMessage = useNumberRangeMessage();
+  const numberError = useNumberError();
 
   return (draft) => {
     if (draft === '') {
       return nullable ? { value: null } : { error: t('settings.autosave.required') };
     }
-    if (
-      typeof draft !== 'number' ||
-      !Number.isInteger(draft) ||
-      draft < 0 ||
-      draft > maxSortOrder
-    ) {
-      return { error: rangeMessage({ min: 0, max: maxSortOrder, integer: true }) };
-    }
+    const number = Number(draft);
+    const error = numberError(draft, { min: 0, max: maxSortOrder, integer: true });
 
-    return { value: draft };
+    return error === null ? { value: number } : { error };
   };
 }
 

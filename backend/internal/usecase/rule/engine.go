@@ -482,6 +482,8 @@ func (e *Engine) avoidDuplicates(
 		lastRecorded[historyKey{titleKey: row.TitleKey, serviceID: row.ServiceID}] = row.LastEndAt
 	}
 	dropDuplicateTitles(now, matched, titleKeys, lastRecorded, skipped)
+	// 同じ放送の番組を、どのサービスでも録画済みとして外すので、一覧には予約するときと同じ 1 つだけを残す。
+	pickSharedEvents(skipped, func(s *skippedProgram) []byte { return s.row.RelatedItems })
 
 	return nil
 }
@@ -494,16 +496,18 @@ type historyKey struct {
 
 // dropDuplicateTitles は、titleKeys の番組のうち、同じ番組名を期間内に録画済み (lastRecorded は最後に録った録画の終わり) のものから、
 // 重複を避けるルールを外す。matched と skipped の扱いは avoidDuplicates と同じ。
+// 録画済みかは、番組のサービスと、同じイベントを流すほかのサービス (イベント共有) の履歴で判断する。番組のサービスだけを見ると、
+// メインチャンネルで録画済みの番組の再放送を、同じイベントを流すサブチャンネルで録り直す。
 func dropDuplicateTitles(
 	now time.Time, matched map[programKey]*desiredProgram, titleKeys map[programKey]string, lastRecorded map[historyKey]time.Time,
 	skipped map[programKey]*skippedProgram,
 ) {
 	for key, titleKey := range titleKeys {
-		last, ok := lastRecorded[historyKey{titleKey: titleKey, serviceID: key.serviceID}]
+		d := matched[key]
+		last, ok := lastRecordedOfEvent(key.serviceID, d.row.RelatedItems, titleKey, lastRecorded)
 		if !ok {
 			continue
 		}
-		d := matched[key]
 		dropped := d.dropRules(func(r *compiledRule) bool {
 			return r.AvoidDuplicates && (r.DuplicateWindowDays == nil || !last.Before(now.Add(-time.Duration(*r.DuplicateWindowDays)*day)))
 		})
@@ -518,6 +522,25 @@ func dropDuplicateTitles(
 			}
 		}
 	}
+}
+
+// lastRecordedOfEvent は、番組名のキー titleKey の番組を、サービス serviceID か、同じイベントを流すほかのサービスで最後に録った録画の終わりを返す。
+// どのサービスでも録っていなければ、2 つ目の値は false。relatedItems を読めなければ、serviceID だけを見る。
+func lastRecordedOfEvent(
+	serviceID int64, relatedItems []byte, titleKey string, lastRecorded map[historyKey]time.Time,
+) (time.Time, bool) {
+	last, found := lastRecorded[historyKey{titleKey: titleKey, serviceID: serviceID}]
+	shared, err := domain.SharedPrograms(serviceID, relatedItems)
+	if err != nil {
+		return last, found
+	}
+	for _, p := range shared {
+		if t, ok := lastRecorded[historyKey{titleKey: titleKey, serviceID: p.ServiceID}]; ok && (!found || t.After(last)) {
+			last, found = t, true
+		}
+	}
+
+	return last, found
 }
 
 // CancelledBroadcastTolerance は、人が無効にした予約と同じ放送とみなす、開始の差の最大 (付録 A、#1504)。

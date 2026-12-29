@@ -2,6 +2,7 @@ package episode
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -47,12 +48,35 @@ func summaryMatches(a, b *Episode) bool {
 }
 
 // sameAnime は、両方にしょぼいカレンダーの作品と話数があれば、それで同じエピソードかを決める。2 つ目の値は、決まったかどうか。
+// 複数の話数を書いた番組名どうしは、作品か話数が違えば違うエピソードとし、同じなら決めない。番組名が同じ別の期の放送を、取り違えないためである。
 func sameAnime(a, b *Episode) (bool, bool) {
+	if differentAnime(a, b) {
+		return false, true
+	}
 	if a.Anime == nil || b.Anime == nil {
 		return false, false
 	}
 
 	return *a.Anime == *b.Anime, true
+}
+
+// irregularAnime は、複数の話数か小数の話数を書いた番組名の放送が結びついた、しょぼいカレンダーの作品と話数を返す。なければ nil。
+func (e *Episode) irregularAnime() *Anime {
+	switch {
+	case e.Several:
+		return e.SeveralAnime
+	case e.Decimal:
+		return e.Anime
+	default:
+		return nil
+	}
+}
+
+// differentAnime は、複数の話数か小数の話数を書いた番組名どうしで、しょぼいカレンダーの作品か話数が違うかどうかを返す。
+func differentAnime(a, b *Episode) bool {
+	x, y := a.irregularAnime(), b.irregularAnime()
+
+	return x != nil && y != nil && *x != *y
 }
 
 // Same は、2 つのエピソードが同じかどうかを返す。
@@ -66,10 +90,13 @@ func Same(a, b *Episode) bool {
 		return false
 	}
 	switch {
-	case a.Number != b.Number:
+	case a.Number != b.Number || a.Numbering != b.Numbering:
 		return false
 	case a.Arc != "" && b.Arc != "" && a.Arc != b.Arc:
 		return false
+	case a.Numbering != "":
+		// 話数の後ろには「一挙放送」のような、エピソードを見分けない語も来るので、一致してもシリーズ名の違いを緩めない。
+		return SameSeries(a, b) && !subtitlesConflict(a, b)
 	case summaryMatches(a, b):
 		return true
 	case a.Subtitle == "" || b.Subtitle == "":
@@ -80,8 +107,9 @@ func Same(a, b *Episode) bool {
 		return true
 	}
 
-	// サブタイトルが一致してシリーズ名が違うときは、片方の芯がもう片方のシリーズ名に含まれれば同じエピソードとする。
-	return coreContained(a, b) || coreContained(b, a)
+	// サブタイトルが一致してシリーズ名が違うときは、片方の芯がもう片方のシリーズ名に含まれ、シリーズ名の中の数字の並びが同じなら、
+	// 同じエピソードとする。数字が違えば、週のサブタイトルが同じ帯ドラマの別の回 (「作品(51)第11週」と「作品(52)第11週」) かもしれない。
+	return (coreContained(a, b) || coreContained(b, a)) && digitSequence(a.Series) == digitSequence(b.Series)
 }
 
 func coreContained(a, b *Episode) bool {
@@ -98,14 +126,16 @@ func certainlySame(a, b *Episode) bool {
 	if !a.knownByTitle() || !b.knownByTitle() {
 		return false
 	}
-	if a.Number != b.Number {
+	if a.Number != b.Number || a.Numbering != b.Numbering {
 		return false
 	}
 	switch {
 	case summaryMatches(a, b):
 		return true
 	case a.Subtitle != "" && a.Subtitle == b.Subtitle:
-		return Same(a, b)
+		// 話数の並びの後ろには「一挙放送」のような、エピソードを見分けない語も来る。編を書かない放送を介して別の編をつながないよう、
+		// シリーズ名も一致するときだけにする。
+		return Same(a, b) && (a.Numbering == "" || a.Series == b.Series)
 	case a.Subtitle == "":
 		return (b.Subtitle == "" || b.UncertainSubtitle) && a.Series == b.Series
 	case b.Subtitle == "":
@@ -120,19 +150,34 @@ func weeklyKey(fingerprint string) string {
 	return digitsPattern.ReplaceAllString(fingerprint, "#")
 }
 
+// numberKey は、話数の種類を数えるための、話数か話数の並びを返す。書いてある話数をすべては読み取れなければ、番組名で代える。話数がなければ空。
+func (e *Episode) numberKey() string {
+	switch {
+	case e.Number > 0:
+		return strconv.Itoa(e.Number)
+	case e.Numbering != "":
+		return e.Numbering
+	case e.Several || e.Decimal:
+		return e.Key
+	default:
+		return ""
+	}
+}
+
 // SuppressWeeklySummaries は、毎週同じ概要 (番組紹介) を、関わるエピソードの概要の指紋から除く。
-// 同じキーの中で話数が 2 種類以上あれば、その概要はエピソードを見分けないので使わない。episodes の指紋を書き換える。
+// 同じキーの中で話数 (複数の話数や小数の話数も) が 2 種類以上あれば、その概要はエピソードを見分けないので使わない。episodes の指紋を書き換える。
 func SuppressWeeklySummaries(episodes []*Episode) {
-	numbers := map[string]map[int]bool{}
+	numbers := map[string]map[string]bool{}
 	for _, ep := range episodes {
-		if ep.Fingerprint == "" || ep.Number == 0 {
+		number := ep.numberKey()
+		if ep.Fingerprint == "" || number == "" {
 			continue
 		}
 		key := weeklyKey(ep.Fingerprint)
 		if numbers[key] == nil {
-			numbers[key] = map[int]bool{}
+			numbers[key] = map[string]bool{}
 		}
-		numbers[key][ep.Number] = true
+		numbers[key][number] = true
 	}
 	for _, ep := range episodes {
 		if ep.Fingerprint != "" && len(numbers[weeklyKey(ep.Fingerprint)]) >= 2 {

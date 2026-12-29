@@ -20,6 +20,7 @@ import (
 
 // RecordingHandler は、録画を配信する (GET /internal/streams/recordings/{id}?start=秒)。download を付けると、録画ファイルの名前で保存させる。
 // 録画を終えた録画を start なしで要求されたら、長さを返し、HTTP の Range に答える。外部プレイヤーは Range でシークする。
+// 録画中の録画では、WithRangesInProgress のハンドラーだけが Range に答える。
 //
 // インデックスを使って、録画の始まりから start 秒の位置を GOP の先頭のバイト位置に変換し、そこからセグメントを連結して流す。
 // 引き継ぎで重なった区間は切り詰める。録画中の録画は、ファイルの末尾まで読んだら、ファイルが伸びるのを待ちながら流し続ける。
@@ -27,6 +28,8 @@ type RecordingHandler struct {
 	source *stream.RecordingSource
 	gate   DownloadGate
 	logger *slog.Logger
+	// rangesInProgress は、録画中の録画でも、Range に答えるかどうか (WithRangesInProgress)。
+	rangesInProgress bool
 }
 
 // DownloadGate は、管理者が録画のダウンロードを有効にしているかを返す (#1762)。*settings.URLGate が満たす。
@@ -41,7 +44,17 @@ var _ http.Handler = new(RecordingHandler)
 // NewRecordingHandler は RecordingHandler を返す。store は、このインスタンスにマウントされたプール。
 // gate で、download を受け付けるかを確認する。pollInterval が 0 なら 500 ミリ秒にする。
 func NewRecordingHandler(pool *pgxpool.Pool, store *kago.Store, gate DownloadGate, logger *slog.Logger, pollInterval time.Duration) *RecordingHandler {
-	return &RecordingHandler{source: stream.NewRecordingSource(pool, store, pollInterval), gate: gate, logger: logger}
+	return &RecordingHandler{source: stream.NewRecordingSource(pool, store, pollInterval), gate: gate, logger: logger, rangesInProgress: false}
+}
+
+// WithRangesInProgress は、録画中の録画でも、Range を付けた要求に、要求を受けた時点までの内容から答えるハンドラーを返す (#3348)。
+// EPGStation 互換の API で使う。外部プレイヤーは、追っかけ再生でも Range: bytes=0- を付けることがあり、答えると、その時点の末尾で
+// 再生が終わるので、ほかの経路では使わない。
+func (h *RecordingHandler) WithRangesInProgress() *RecordingHandler {
+	copied := *h
+	copied.rangesInProgress = true
+
+	return &copied
 }
 
 func (h *RecordingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +102,7 @@ func (h *RecordingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	if !recording.InProgress && r.URL.Query().Get("start") == "" {
+	if h.servesWhole(r, recording) {
 		if download {
 			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": recording.FileName()}))
 		}
@@ -108,6 +121,15 @@ func (h *RecordingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := recording.Write(r.Context(), w, pos); err != nil && r.Context().Err() == nil {
 		h.logger.WarnContext(r.Context(), "failed to stream the recording", slog.String("recording_id", recordingID.String()), slog.Any("error", err))
 	}
+}
+
+// servesWhole は、録画を、流し続けずに、長さの決まった 1 本のファイルとして返すかどうか。開始位置を指定した要求には、その位置から流す。
+func (h *RecordingHandler) servesWhole(r *http.Request, recording *stream.Recording) bool {
+	if r.URL.Query().Get("start") != "" {
+		return false
+	}
+
+	return !recording.InProgress || (h.rangesInProgress && r.Header.Get("Range") != "")
 }
 
 // downloadsEnabled は、管理者が録画のダウンロードを有効にしているかを確認する。有効でなければ、応答を書いて false を返す。
@@ -131,9 +153,14 @@ func (h *RecordingHandler) downloadsEnabled(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
-// serveContent は、録画を終えた録画を、長さの決まった 1 本のファイルとして返す。Range に答えるので、外部プレイヤーがシークできる (#535)。
+// serveContent は、録画を長さの決まった 1 本のファイルとして返す。Range に答えるので、外部プレイヤーがシークできる (#535)。
+// 録画中の録画は、要求を受けた時点までの内容を返す (#3348)。
 func (h *RecordingHandler) serveContent(w http.ResponseWriter, r *http.Request, recording *stream.Recording) {
-	content, err := recording.Content(r.Context())
+	open := recording.Content
+	if recording.InProgress {
+		open = recording.Snapshot
+	}
+	content, err := open(r.Context())
 	if err != nil {
 		h.internalError(w, r, err)
 
@@ -142,6 +169,13 @@ func (h *RecordingHandler) serveContent(w http.ResponseWriter, r *http.Request, 
 	defer content.Close()
 	w.Header().Set("Content-Type", contentTypeTS)
 	w.Header().Set("Cache-Control", "no-store")
+	if recording.InProgress && content.Size() == 0 {
+		// http.ServeContent は、長さが 0 なら Range を無視して 200 を返す。録画を始めた直後の録画が空で終わったと誤解させないよう、416 を返す。
+		w.Header().Set("Content-Range", "bytes */0")
+		http.Error(w, "nothing has been recorded yet", http.StatusRequestedRangeNotSatisfiable)
+
+		return
+	}
 	http.ServeContent(w, r, "", time.Time{}, content)
 }
 

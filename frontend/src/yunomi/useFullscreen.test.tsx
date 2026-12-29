@@ -222,7 +222,7 @@ describe('useFullscreen の並べた画面 (#2925)', () => {
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(
         PlayerTileContext.Provider,
-        { value: { active: true, tune: () => {} } },
+        { value: { active: true, tune: () => {}, fullscreenTarget: null } },
         children,
       );
 

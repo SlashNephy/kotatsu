@@ -345,6 +345,127 @@ func TestReport(t *testing.T) {
 	}
 }
 
+// report は、ユーザー userID が、12 時からの番組を from 分から to 分まで再生したことを報告する。
+func (f *fixture) report(t *testing.T, db dramalibrary.Database, userID uuid.UUID, target *animerecord.Target, from, to int) {
+	t.Helper()
+
+	_, err := dramalibrary.Report(t.Context(), db, nil, userID, target,
+		[]*animerecord.Interval{{From: at(12, from), To: at(12, to)}}, testNow())
+	require.NoError(t, err)
+}
+
+// TestUnwatchResetsPlayed は、見たエピソードを取り消したら、同じ番組を少し再生しただけでは戻らず、もう一度割合まで見たら戻ることを確認する。
+// 取り消したユーザーの、そのエピソードの番組のほかの見た区間は残す。
+func TestUnwatchResetsPlayed(t *testing.T) {
+	t.Parallel()
+
+	for _, recording := range []bool{false, true} {
+		t.Run(fmt.Sprintf("recording=%t", recording), func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, true)
+			f.cacheSeries(t, map[int32][]int32{1: {1, 2, 3, 4}})
+			target := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil}
+			if recording {
+				// 番組の結びつきがアーカイブから消えても、録画の結びつきは残る。
+				recordingID := f.addRecording(t, 1, 4, stateCompleted, at(12, 0))
+				target = &animerecord.Target{ServiceID: nil, RecordingID: &recordingID}
+			} else {
+				f.link(t, 12, 0, 4)
+			}
+			require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice, series, dramalibrary.StatusWatching, testNow()))
+			f.report(t, f.pool, f.alice, target, 0, 7)
+			f.report(t, f.pool, f.bob, target, 0, 5)
+			f.link(t, 11, 30, 3)
+			_, err := dramalibrary.Report(t.Context(), f.pool, nil, f.alice, &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil},
+				[]*animerecord.Interval{{From: at(11, 30), To: at(11, 35)}}, testNow())
+			require.NoError(t, err)
+			require.Equal(t, []string{watchedByPlayback}, f.watchedEpisodes(t, f.alice))
+
+			require.NoError(t, dramalibrary.SetWatched(t.Context(), f.pool, f.alice, &dramalibrary.Episode{SeriesID: series, Season: 1, Number: 4}, false, testNow()))
+			f.report(t, f.pool, f.alice, target, 7, 8)
+			f.report(t, f.pool, f.alice, target, 0, 1)
+			assert.Empty(t, f.watchedEpisodes(t, f.alice), "2 minutes after unmarking is below 20%")
+			status, err := dramalibrary.Status(t.Context(), f.pool, f.alice, series)
+			require.NoError(t, err)
+			assert.Equal(t, dramalibrary.StatusWatching, status)
+
+			f.report(t, f.pool, f.alice, target, 1, 5)
+			assert.Equal(t, []string{watchedByPlayback}, f.watchedEpisodes(t, f.alice), "6 minutes after unmarking reaches 20% again")
+
+			// bob の 5 分と、alice の別のエピソードの 5 分は残っているので、1 分ずつ足すと 20% に届く。
+			f.report(t, f.pool, f.bob, target, 5, 6)
+			assert.Equal(t, []string{watchedByPlayback}, f.watchedEpisodes(t, f.bob), "the other user keeps the played spans")
+			_, err = dramalibrary.Report(t.Context(), f.pool, nil, f.alice, &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil},
+				[]*animerecord.Interval{{From: at(11, 35), To: at(11, 36)}}, testNow())
+			require.NoError(t, err)
+			assert.Equal(t, []string{"1:3:playback", watchedByPlayback}, f.watchedEpisodes(t, f.alice), "the other episode keeps the played spans")
+		})
+	}
+}
+
+// TestUnwatchDuringReport は、見たエピソードを取り消すのと再生の報告が重なっても、後から来たほうが先のほうの終わりを待ち、
+// 取り消した直後に見たエピソードへ戻らないことを確認する。
+func TestUnwatchDuringReport(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// unwatchFirst が true なら、取り消しの途中に報告が届く。false なら、報告の途中で取り消す。
+		unwatchFirst bool
+	}{
+		{name: "unmarking waits for the report", unwatchFirst: false},
+		{name: "the report waits for unmarking", unwatchFirst: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, true)
+			f.link(t, 12, 0, 4)
+			f.cacheSeries(t, map[int32][]int32{1: {1, 2, 3, 4}})
+			require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice, series, dramalibrary.StatusWatching, testNow()))
+			target := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil}
+			f.report(t, f.pool, f.alice, target, 0, 7)
+			require.Equal(t, []string{watchedByPlayback}, f.watchedEpisodes(t, f.alice))
+			unwatch := func(db dramalibrary.Database) error {
+				return dramalibrary.SetWatched(t.Context(), db, f.alice, &dramalibrary.Episode{SeriesID: series, Season: 1, Number: 4}, false, testNow())
+			}
+			report := func(db dramalibrary.Database) error {
+				_, err := dramalibrary.Report(t.Context(), db, nil, f.alice, target, []*animerecord.Interval{{From: at(12, 7), To: at(12, 8)}}, testNow())
+
+				return err
+			}
+			first, second := report, unwatch
+			if tt.unwatchFirst {
+				first, second = unwatch, report
+			}
+
+			tx, err := f.pool.Begin(t.Context())
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+			var holder int32
+			require.NoError(t, tx.QueryRow(t.Context(), `SELECT pg_backend_pid()`).Scan(&holder))
+			require.NoError(t, first(tx))
+			done := make(chan error, 1)
+			go func() { done <- second(f.pool) }()
+			require.Eventually(t, func() bool {
+				var waiting bool
+				err := f.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, holder).Scan(&waiting)
+
+				return err == nil && waiting
+			}, 10*time.Second, 10*time.Millisecond)
+			require.NoError(t, tx.Commit(t.Context()))
+			require.NoError(t, <-done)
+
+			assert.Empty(t, f.watchedEpisodes(t, f.alice))
+			status, err := dramalibrary.Status(t.Context(), f.pool, f.alice, series)
+			require.NoError(t, err)
+			assert.Equal(t, dramalibrary.StatusWatching, status)
+			f.report(t, f.pool, f.alice, target, 8, 9)
+			assert.Empty(t, f.watchedEpisodes(t, f.alice), "the spans before unmarking are gone")
+		})
+	}
+}
+
 // TestLibrary は、見ている作品ごとに、最後に見たエピソード、次に見るエピソード、次の放送、録画のあるエピソードを求めることを確認する (#1652)。
 func TestLibrary(t *testing.T) {
 	t.Parallel()

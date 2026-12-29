@@ -1,0 +1,10 @@
+/* 文字だけの押せる行や語。マウスを乗せたときに地の色を変え、押せることを示す。 */
+.pressable {
+  border-radius: var(--mantine-radius-sm);
+}
+
+@media (hover: hover) {
+  .pressable:hover:not(:disabled) {
+    background: var(--mantine-color-default-hover);
+  }
+}

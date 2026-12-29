@@ -261,23 +261,28 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 			return err
 		}
 
-		user, err := sqlc.New(tx).GetUserByUsername(ctx, username)
-		usable := err == nil && user.DisabledAt == nil && user.PasswordHash != nil
+		q := sqlc.New(tx)
+		user, err := q.GetUserByUsername(ctx, username)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("failed to get the user: %w", err)
 		}
-		var hash *string
-		if usable {
-			hash = user.PasswordHash
-		}
+		// ユーザーがいなければ、user は空で、ハッシュも nil になる。
+		hash := loginPasswordHash(&user)
 		verification, err := verifyPassword(secret, hash)
 		if err != nil {
 			return err
 		}
+		if verification.OK {
+			verification, err = reverifyPassword(ctx, tx, &user, secret, verification)
+			if err != nil {
+				return err
+			}
+			hash = loginPasswordHash(&user)
+		}
 
 		if !verification.OK {
 			var userID *uuid.UUID
-			if usable {
+			if hash != nil {
 				userID = &user.ID
 			}
 			invalid = true
@@ -306,6 +311,43 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 	}
 
 	return token, challenge, nil
+}
+
+// reverifyPassword は、verification で確認できたユーザーの行をロックして user に読み直し、今も同じ結果になるかを確認する。
+//
+// 検証には時間がかかるので、ユーザーの行は検証した後にロックする。検証している間にパスワードを設定されたか、
+// ユーザーを無効にされていれば、パスワードを間違えたときと同じく扱う。
+// ロックした後に始まった設定と無効化は、Challenge がコミットされるのを待ってから、Challenge を消す。
+//
+// ハッシュだけが変わっていれば、変わった後のハッシュで検証し直す。ほかの端末からのログインが、同じパスワードのハッシュを
+// 作り直しただけのときに、正しいパスワードを拒まないためである。ロックしたまま検証するのは、このときだけである。
+func reverifyPassword(
+	ctx context.Context, tx pgx.Tx, user *sqlc.User, secret string, verification *password.Verification,
+) (*password.Verification, error) {
+	verified := *user.PasswordHash
+	locked, err := sqlc.New(tx).GetUserForUpdate(ctx, user.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to lock the user: %w", err)
+	}
+	*user = locked
+	current := loginPasswordHash(user)
+	if current == nil {
+		return &password.Verification{OK: false, NeedsRehash: false}, nil
+	}
+	if *current == verified {
+		return verification, nil
+	}
+
+	return verifyPassword(secret, current)
+}
+
+// loginPasswordHash は、ログインで確認するパスワードのハッシュを返す。ユーザーが無効か、パスワードを持たなければ nil を返す。
+func loginPasswordHash(user *sqlc.User) *string {
+	if user.DisabledAt != nil {
+		return nil
+	}
+
+	return user.PasswordHash
 }
 
 // acquireVerification は、パスワードを確認する順番を取り、空ける関数を返す。
@@ -421,7 +463,7 @@ func (l *Logins) recordFailure(
 	})
 }
 
-// succeed は、第二要素の確認を待つ Challenge を作る。
+// succeed は、第二要素の確認を待つ Challenge を作る。user の行をロックしてから呼ぶ。
 // アカウントと IP の組の失敗の回数は、第二要素まで確認し終えてから消す (finish)。ここで消すと、パスワードの確認から
 // やり直すたびに、第二要素を試せる回数が戻り、第二要素のコードを総当たりできてしまう。
 // rehashed が nil でなければ、今のパラメーターで作り直したハッシュに置き換える。
