@@ -75,7 +75,7 @@ func (h *Handler) Recorded(w http.ResponseWriter, r *http.Request) {
 	}
 	params := &query.ListAPIRecordingsParams{
 		Keyword: values.Get("keyword"), SourceRuleID: ruleID, ServiceID: channelID, Genre: genreID,
-		Oldest: values.Get("isReverse") == "true", Skip: offset, MaxCount: limit,
+		Oldest: isTrue(values, "isReverse"), Skip: offset, MaxCount: limit,
 	}
 	rows, err := h.queries.ListAPIRecordings(r.Context(), params)
 	if err != nil {

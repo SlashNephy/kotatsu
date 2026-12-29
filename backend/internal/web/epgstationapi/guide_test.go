@@ -157,7 +157,7 @@ func TestChannelsAndConfig(t *testing.T) {
 		Broadcast map[string]bool `json:"broadcast"`
 	}
 	require.Equal(t, http.StatusOK, get(t, h.Config, "/api/config", &config))
-	assert.Equal(t, map[string]bool{"GR": true, "BS": true, "CS": false, "SKY": false}, config.Broadcast)
+	assert.Equal(t, map[string]bool{"GR": true, "BS": true, "CS": false, "SKY": false, "BS4K": false}, config.Broadcast)
 }
 
 // TestSchedules は、時間帯と放送波の種別で番組を絞り、時刻をミリ秒で返すことを確認する。
@@ -231,4 +231,88 @@ func TestSchedulesUndecided(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{newsName}, names)
+}
+
+// TestBS4K は、BS4K のサービスがあることを config で返し、番組表には、BS4K=true を渡したときだけ出すことを確認する (#3350)。
+// EPGStation は、BS4K を知らないクライアントに BS4K のサービスを返さない。
+func TestBS4K(t *testing.T) {
+	t.Parallel()
+
+	h, pool, _ := newHandler(t)
+	const bs4kService = int64(1100101)
+	exec(t, pool, "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('BS4K', 'BS4K', 40)")
+	exec(t, pool, `INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+		VALUES ($1, 11, 101, '高精細', '高精細', 1, 'BS4K', '1', $2, $2)`, bs4kService, testNow())
+
+	var config struct {
+		Broadcast map[string]bool `json:"broadcast"`
+	}
+	require.Equal(t, http.StatusOK, get(t, h.Config, "/api/config", &config))
+	assert.True(t, config.Broadcast["BS4K"])
+
+	for query, want := range map[string][]int64{
+		"":                    {grService, bsService},
+		"&BS4K=false":         {grService, bsService},
+		"&BS4K=true":          {grService, bsService, bs4kService},
+		"&BS4K=true&GR=false": {bsService, bs4kService},
+	} {
+		var schedules []schedule
+		require.Equal(t, http.StatusOK, get(t, h.Schedules, schedulesPath(query), &schedules), query)
+		ids := make([]int64, 0, len(schedules))
+		for _, s := range schedules {
+			ids = append(ids, s.Channel.ID)
+		}
+		assert.Equal(t, want, ids, query)
+	}
+}
+
+// TestSchedulesFree は、isFree が true なら無料の番組、false なら有料の番組だけを返し、渡さなければ絞らないことを確認する (#3350)。
+func TestSchedulesFree(t *testing.T) {
+	t.Parallel()
+
+	h, pool, _ := newHandler(t)
+	exec(t, pool, "UPDATE programs SET is_free = false WHERE service_id = $1", bsService)
+	for query, want := range map[string][]string{
+		"":              {newsName, bsName},
+		"&isFree=true":  {newsName},
+		"&isFree=false": {bsName},
+	} {
+		var schedules []schedule
+		require.Equal(t, http.StatusOK, get(t, h.Schedules, schedulesPath(query), &schedules), query)
+		names := []string{}
+		for _, s := range schedules {
+			for _, p := range s.Programs {
+				names = append(names, p.Name)
+			}
+		}
+		assert.Equal(t, want, names, query)
+	}
+}
+
+// TestHalfWidth は、isHalfWidth が true なら、サービス名と番組名を、EPGStation と同じ対応で半角にすることを確認する (#3350)。
+func TestHalfWidth(t *testing.T) {
+	t.Parallel()
+
+	const symbols = "Ａ〜～”’‘￥　！カナ－—🈑"
+	h, pool, _ := newHandler(t)
+	exec(t, pool, "UPDATE services SET name = $1 WHERE id = $2", symbols, grService)
+	exec(t, pool, "UPDATE programs SET name = $1 WHERE service_id = $2", symbols, grService)
+	for query, want := range map[string]string{
+		"":                   symbols,
+		"&isHalfWidth=false": symbols,
+		"&isHalfWidth=true":  "A~~\"'`\\ !カナ-—🈑",
+	} {
+		var schedules []schedule
+		require.Equal(t, http.StatusOK, get(t, h.Schedules, schedulesPath(query), &schedules), query)
+		require.NotEmpty(t, schedules, query)
+		require.Len(t, schedules[0].Programs, 1, query)
+		assert.Equal(t, want, schedules[0].Channel.Name, query)
+		assert.Equal(t, "A~~\"'`\\ !カナ-—🈑", schedules[0].Channel.HalfWidthName, query)
+		assert.Equal(t, want, schedules[0].Programs[0].Name, query)
+	}
+}
+
+// schedulesPath は、testNow から 1 時間の番組表のパスに、query を足す。
+func schedulesPath(query string) string {
+	return fmt.Sprintf("/api/schedules?startAt=%d&endAt=%d%s", testNow().UnixMilli(), testNow().Add(time.Hour).UnixMilli(), query)
 }

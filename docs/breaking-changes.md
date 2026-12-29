@@ -4,6 +4,16 @@
 更新する前に、今のバージョンより後のバージョンに書いたことをすべて読み、書いてある対処を済ませてください。
 更新の手順は[運用](operations.md#更新)にあります。
 
+## v2026.12.15
+
+v2026.12.14からの変更です。
+
+### EPGStation互換のAPIは、`BS4K=true`を渡したときだけ、BS4Kの番組表を返す
+
+EPGStation互換のAPIの`GET /api/epgstation/api/schedules`は、BS4Kのサービスを`BS4K=true`を渡したときだけ返すようにしました（[設計書 9.8](spec.v1.md#98-api-トークン)、#3350）。EPGStationに合わせるためです。これまでは、`BS4K=false`を渡さない限り返していました。
+
+- BS4Kの番組表を読むクライアントは、`BS4K=true`を渡してください。kiririnのように、`GET /api/epgstation/api/config`の`broadcast`にある種別をそのまま渡すクライアントでは、何もしなくても今までどおり読めます。
+
 ## v2026.12.14
 
 v2026.12.13からの変更です。

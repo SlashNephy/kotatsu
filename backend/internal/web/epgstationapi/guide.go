@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,9 +16,12 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/query"
 )
 
-// broadcastTypes は、EPGStation の放送波の種別。config の broadcast と、schedules の絞り込みに使う。
+// typeBS4K は、EPGStation の v3 が足した放送波の種別。
+const typeBS4K = "BS4K"
+
+// broadcastTypes は、EPGStation の放送波の種別。config の broadcast に使う。
 func broadcastTypes() []string {
-	return []string{"GR", "BS", "CS", "SKY"}
+	return []string{"GR", "BS", "CS", "SKY", typeBS4K}
 }
 
 // secondsLimit は、時刻をミリ秒でなく秒で渡されたとみなす上限。ミリ秒なら 1973 年より前になる値を、秒とみなす。
@@ -133,7 +137,8 @@ func (h *Handler) Channels(w http.ResponseWriter, r *http.Request) {
 }
 
 // Schedules は GET /api/schedules に答える。startAt から endAt に重なる番組を、サービスごとに返す。
-// GR、BS、CS、SKY に false を渡した種別のサービスは外す。isHalfWidth が true なら、番組名などを半角にする。
+// GR、BS、CS、SKY に false を渡した種別のサービスは外す。BS4K のサービスは、BS4K に true を渡したときだけ返す。
+// isFree が true なら無料の番組だけ、false なら有料の番組だけを返す。isHalfWidth が true なら、サービス名と番組名などを半角にする。
 func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()
 	from, errFrom := parseTime(values.Get("startAt"))
@@ -155,11 +160,14 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 	byService := make(map[int64]*scheduleChannel, len(rows))
 	ids := make([]int64, 0, len(rows))
 	for i := range rows {
-		// 種別を渡さなければ、その種別も返す。
-		if values.Get(rows[i].ChannelType) == "false" {
+		if !wantsType(values, rows[i].ChannelType) {
 			continue
 		}
-		schedule := &scheduleChannel{Channel: channelOf(&rows[i]), Programs: []*program{}}
+		ch := channelOf(&rows[i])
+		if toHalfWidth {
+			ch.Name = ch.HalfWidthName
+		}
+		schedule := &scheduleChannel{Channel: ch, Programs: []*program{}}
 		schedules = append(schedules, schedule)
 		byService[rows[i].ID] = schedule
 		ids = append(ids, rows[i].ID)
@@ -170,7 +178,11 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	onlyFree, onlyPaid := isTrue(values, "isFree"), values.Get("isFree") == "false"
 	for i := range programs {
+		if (onlyFree && !programs[i].IsFree) || (onlyPaid && programs[i].IsFree) {
+			continue
+		}
 		schedule := byService[programs[i].ServiceID]
 		p, err := programOf(&programs[i], schedule.Channel, toHalfWidth)
 		if err != nil {
@@ -181,6 +193,16 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		schedule.Programs = append(schedule.Programs, p)
 	}
 	h.writeJSON(w, r, schedules)
+}
+
+// wantsType は、schedules で、放送波の種別 channelType のサービスを求められたかどうかを返す。種別を渡さなければ、その種別も返す。
+// EPGStation では、後から足した BS4K だけが省略でき、省略すると返さない。BS4K を知らないクライアントに合わせて、同じにする (#3350)。
+func wantsType(values url.Values, channelType string) bool {
+	if channelType == typeBS4K {
+		return isTrue(values, channelType)
+	}
+
+	return values.Get(channelType) != "false"
 }
 
 func programOf(row *domain.Program, ch *channel, toHalfWidth bool) (*program, error) {
@@ -228,11 +250,17 @@ func extendedText(extended map[string]string, toHalfWidth bool) string {
 
 // wantsHalfWidth は、isHalfWidth で、名前や説明を半角にするよう求められたかどうかを返す。
 func wantsHalfWidth(r *http.Request) bool {
-	return r.URL.Query().Get("isHalfWidth") == "true"
+	return isTrue(r.URL.Query(), "isHalfWidth")
 }
 
-// halfWidth は、全角の英数字と記号、全角の空白を半角にする。EPGStation の isHalfWidth と同じく、カタカナや
-// ARIB の囲み文字 (🈑 など) はそのまま残す。NFKC は囲み文字を中の文字に分解し、番組名に「字」などが混ざるので使わない。
+// isTrue は、真偽値の引数 name に true を渡されたかどうかを返す。
+func isTrue(values url.Values, name string) bool {
+	return values.Get(name) == "true"
+}
+
+// halfWidth は、全角の英数字と記号、全角の空白を、EPGStation の isHalfWidth と同じ対応で半角にする。カタカナは、そのまま残す。
+// ARIB の囲み文字 (🈑 など) も残す。EPGStation は、既定の設定では、番組を取り込むときに [字] のような括弧の書き方に変えている。
+// NFKC は囲み文字を中の文字に分解し、番組名に「字」などが混ざるので使わない。
 func halfWidth(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -240,6 +268,16 @@ func halfWidth(s string) string {
 			return r - '！' + '!'
 		case r == '　':
 			return ' '
+		case r == '〜':
+			return '~'
+		case r == '”':
+			return '"'
+		case r == '’':
+			return '\''
+		case r == '‘':
+			return '`'
+		case r == '￥':
+			return '\\'
 		default:
 			return r
 		}
