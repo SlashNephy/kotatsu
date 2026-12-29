@@ -37,6 +37,7 @@ import { useTranslation } from 'react-i18next';
 
 import { runCommand, type PlayerCommands, type SimpleCommandId } from './commands';
 import classes from './PlayerControls.module.css';
+import { forgetKeyboardFocus } from './keyboardFocus';
 import { usePlayerTile } from './playerTile';
 import { controlsAttribute } from './useControlsVisibility';
 import type { VideoState } from './useVideoState';
@@ -62,12 +63,20 @@ type Props = {
 export function PlayerControls({ visible, seek, start, status, end }: Props) {
   const mini = useWatchMini();
   const tile = usePlayerTile();
+  const bar = useRef<HTMLDivElement>(null);
+  // 操作バーを隠しても、ボタンのフォーカスは残る。見えないボタンをスペースで押さないようにする (設計書 7.5)。
+  useEffect(() => {
+    if (!visible) {
+      forgetKeyboardFocus(bar.current);
+    }
+  }, [visible]);
   if (mini) {
     return null;
   }
 
   return (
     <div
+      ref={bar}
       className={classes.bar}
       data-visible={visible}
       // 並べた画面の枚 (#2925) では、枚が狭いときに、入りきらない操作を設定のメニューに移す (#3287)。
