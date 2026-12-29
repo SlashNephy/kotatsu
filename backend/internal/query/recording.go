@@ -47,10 +47,25 @@ type SearchRecordingsOldestParams struct {
 	MaxCount     int32
 }
 
-// ListAPIRecordingsParams は、ListAPIRecordings の条件。
+// APIRecordingsFilter は、EPGStation 互換 API の録画を絞り込む条件。nil と空は、絞り込まない。
+type APIRecordingsFilter struct {
+	// Keyword は、空白で区切った語。番組名か概要のどちらか一方に、すべての語がある録画に絞る。
+	Keyword string
+	// SourceRuleID は、EPGStation からインポートしたルールの、インポート元の ID。0 なら、ルールによらない録画に絞る。
+	SourceRuleID *int64
+	ServiceID    *int64
+	// Genre は、ジャンルの大分類 (lv1)。
+	Genre *int64
+}
+
+// ListAPIRecordingsParams は、ListAPIRecordings の条件と並び順。
 type ListAPIRecordingsParams struct {
-	Keyword  string
-	Skip     int32
+	APIRecordingsFilter
+
+	// Oldest は、録画を始めた日時の古い順に返すかどうか。
+	Oldest bool
+	Skip   int32
+	// MaxCount は、返す件数の上限。0 なら、残りをすべて返す。
 	MaxCount int32
 }
 
@@ -202,22 +217,31 @@ func (q *Queries) GetRecordingIDByAPIID(ctx context.Context, apiID int64) (uuid.
 	return result, nil
 }
 
-// CountAPIRecordings は、EPGStation 互換 API の録画の数を返す。
-// keyword は、ListAPIRecordings と同じく、正規化してから探す。
-func (q *Queries) CountAPIRecordings(ctx context.Context, keyword string) (int64, error) {
-	result, err := sqlc.New(q.pool).CountAPIRecordings(ctx, apiKeyword(keyword))
-	if err != nil {
-		return 0, err
-	}
-
-	return result, nil
+// CountAPIRecordings は、EPGStation 互換 API の、条件に合う録画の数を返す。
+func (q *Queries) CountAPIRecordings(ctx context.Context, filter *APIRecordingsFilter) (int64, error) {
+	return sqlc.New(q.pool).CountAPIRecordings(ctx, sqlc.CountAPIRecordingsParams{
+		Keywords: apiKeywords(filter.Keyword), SourceRuleID: filter.SourceRuleID, ServiceID: filter.ServiceID, Genre: filter.Genre,
+	})
 }
 
-// ListAPIRecordings は、EPGStation 互換 API の録画を返す。
-// キーワードは、画面の録画の検索と同じく、正規化して、番組名の正規化したカラムから探す。% と _ は、文字そのものとして探す (#1726)。
-func (q *Queries) ListAPIRecordings(ctx context.Context, arg ListAPIRecordingsParams) ([]domain.APIRecording, error) {
-	params := sqlc.ListAPIRecordingsParams(arg)
-	params.Keyword = apiKeyword(arg.Keyword)
+// ListAPIRecordings は、EPGStation 互換 API の録画を、録画を始めた日時の順に返す。
+func (q *Queries) ListAPIRecordings(ctx context.Context, arg *ListAPIRecordingsParams) ([]domain.APIRecording, error) {
+	params := sqlc.ListAPIRecordingsParams{
+		Keywords: apiKeywords(arg.Keyword), SourceRuleID: arg.SourceRuleID, ServiceID: arg.ServiceID, Genre: arg.Genre,
+		Skip: arg.Skip, MaxCount: arg.MaxCount,
+	}
+	if arg.Oldest {
+		result, err := sqlc.New(q.pool).ListAPIRecordingsOldest(ctx, sqlc.ListAPIRecordingsOldestParams(params))
+		if err != nil {
+			return nil, err
+		}
+		out := make([]domain.APIRecording, len(result))
+		for i := range result {
+			out[i] = domain.APIRecording(result[i])
+		}
+
+		return out, nil
+	}
 	result, err := sqlc.New(q.pool).ListAPIRecordings(ctx, params)
 	if err != nil {
 		return nil, err
@@ -373,9 +397,16 @@ func (q *Queries) GetRecordingNicologPath(ctx context.Context, recordingID uuid.
 	return *path, nil
 }
 
-// apiKeyword は、EPGStation 互換 API の録画のキーワードを、正規化したカラムに当てる LIKE のパターンにする。空なら空を返す。
-func apiKeyword(keyword string) string {
-	return escapeLike(domain.Normalize(strings.TrimSpace(keyword)))
+// apiKeywords は、EPGStation 互換 API の録画のキーワードを空白で区切り、語ごとに、正規化したカラムに当てる LIKE のパターンにする。
+// 画面の録画の検索と同じく正規化し、% と _ は、文字そのものとして探す (#1726)。正規化すると、全角の空白は半角になる。
+func apiKeywords(keyword string) []string {
+	words := strings.Fields(domain.Normalize(keyword))
+	patterns := make([]string, len(words))
+	for i, word := range words {
+		patterns[i] = "%" + escapeLike(word) + "%"
+	}
+
+	return patterns
 }
 
 // ListRecordingWatchedParams は、ListRecordingWatched の条件。

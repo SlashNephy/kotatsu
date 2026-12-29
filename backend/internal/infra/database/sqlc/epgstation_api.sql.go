@@ -16,11 +16,33 @@ import (
 const countAPIRecordings = `-- name: CountAPIRecordings :one
 SELECT count(*) FROM recordings r
 WHERE EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment')
-  AND ($1::text = '' OR COALESCE(r.name_normalized, r.name) ILIKE '%' || $1::text || '%')
+  AND (COALESCE(r.name_normalized, r.name) ILIKE ALL($1::text[])
+    OR COALESCE(r.description_normalized, r.description) ILIKE ALL($1::text[]))
+  AND ($2::bigint IS NULL
+    OR ($2::bigint = 0 AND r.rule_id IS NULL)
+    OR r.rule_id = (SELECT i.target_id FROM import_sources i
+      WHERE i.source = 'epgstation' AND i.kind = 'rule' AND i.source_id = $2::bigint))
+  AND ($3::bigint IS NULL OR r.service_id = $3::bigint)
+  AND ($4::bigint IS NULL OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::bigint = $4::bigint
+  ))
 `
 
-func (q *Queries) CountAPIRecordings(ctx context.Context, keyword string) (int64, error) {
-	row := q.db.QueryRow(ctx, countAPIRecordings, keyword)
+type CountAPIRecordingsParams struct {
+	Keywords     []string
+	SourceRuleID *int64
+	ServiceID    *int64
+	Genre        *int64
+}
+
+// ListAPIRecordings と同じ条件に当たる録画の数を返す。
+func (q *Queries) CountAPIRecordings(ctx context.Context, arg CountAPIRecordingsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAPIRecordings,
+		arg.Keywords,
+		arg.SourceRuleID,
+		arg.ServiceID,
+		arg.Genre,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -96,15 +118,27 @@ SELECT r.api_id, r.id, r.service_id, r.name, r.description, r.start_at, r.end_at
     ORDER BY f.started_at, f.id LIMIT 1), '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS image_segment_id
 FROM recordings r
 WHERE EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment')
-  AND ($1::text = '' OR COALESCE(r.name_normalized, r.name) ILIKE '%' || $1::text || '%')
+  AND (COALESCE(r.name_normalized, r.name) ILIKE ALL($1::text[])
+    OR COALESCE(r.description_normalized, r.description) ILIKE ALL($1::text[]))
+  AND ($2::bigint IS NULL
+    OR ($2::bigint = 0 AND r.rule_id IS NULL)
+    OR r.rule_id = (SELECT i.target_id FROM import_sources i
+      WHERE i.source = 'epgstation' AND i.kind = 'rule' AND i.source_id = $2::bigint))
+  AND ($3::bigint IS NULL OR r.service_id = $3::bigint)
+  AND ($4::bigint IS NULL OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::bigint = $4::bigint
+  ))
 ORDER BY r.recorded_from DESC, r.id DESC
-LIMIT $3 OFFSET $2
+LIMIT NULLIF($6::int, 0) OFFSET $5
 `
 
 type ListAPIRecordingsParams struct {
-	Keyword  string
-	Skip     int32
-	MaxCount int32
+	Keywords     []string
+	SourceRuleID *int64
+	ServiceID    *int64
+	Genre        *int64
+	Skip         int32
+	MaxCount     int32
 }
 
 type ListAPIRecordingsRow struct {
@@ -124,9 +158,19 @@ type ListAPIRecordingsRow struct {
 }
 
 // EPGStation 互換の API (#431、設計書 9.8) で返す録画。セグメントがなく、再生できない録画は返さない。
-// 録画を、録画を始めた日時の新しい順に、offset から max_count 件返す。keyword が空でなければ、番組名で絞る。
+// 録画を、録画を始めた日時の新しい順に、offset から max_count 件返す。max_count が 0 なら、残りをすべて返す。
+// keywords は LIKE のパターンで、番組名か概要のどちらか一方にすべてが当たる録画に絞る。空なら絞らない。
+// source_rule_id は、EPGStation からインポートしたルールの、インポート元の ID。0 なら、ルールによらない録画に絞る。
+// 並び順をパラメーターで切り替えると、インデックスの順に読めなくなるので、古い順は ListAPIRecordingsOldest に分ける。
 func (q *Queries) ListAPIRecordings(ctx context.Context, arg ListAPIRecordingsParams) ([]ListAPIRecordingsRow, error) {
-	rows, err := q.db.Query(ctx, listAPIRecordings, arg.Keyword, arg.Skip, arg.MaxCount)
+	rows, err := q.db.Query(ctx, listAPIRecordings,
+		arg.Keywords,
+		arg.SourceRuleID,
+		arg.ServiceID,
+		arg.Genre,
+		arg.Skip,
+		arg.MaxCount,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +178,96 @@ func (q *Queries) ListAPIRecordings(ctx context.Context, arg ListAPIRecordingsPa
 	items := []ListAPIRecordingsRow{}
 	for rows.Next() {
 		var i ListAPIRecordingsRow
+		if err := rows.Scan(
+			&i.APIID,
+			&i.ID,
+			&i.ServiceID,
+			&i.Name,
+			&i.Description,
+			&i.StartAt,
+			&i.EndAt,
+			&i.Genres,
+			&i.State,
+			&i.Protected,
+			&i.Extended,
+			&i.Size,
+			&i.ImageSegmentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAPIRecordingsOldest = `-- name: ListAPIRecordingsOldest :many
+SELECT r.api_id, r.id, r.service_id, r.name, r.description, r.start_at, r.end_at, r.genres, r.state, r.protected,
+  r.extended,
+  (SELECT coalesce(sum(f.size), 0) FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment')::bigint AS size,
+  -- 代表画像を置くセグメント (書いたものがある最初のセグメント。thumbnail.ImageSegment と同じ)。なければ全て 0 の ID。
+  coalesce((SELECT f.id FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment' AND f.size > 0
+    ORDER BY f.started_at, f.id LIMIT 1), '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS image_segment_id
+FROM recordings r
+WHERE EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment')
+  AND (COALESCE(r.name_normalized, r.name) ILIKE ALL($1::text[])
+    OR COALESCE(r.description_normalized, r.description) ILIKE ALL($1::text[]))
+  AND ($2::bigint IS NULL
+    OR ($2::bigint = 0 AND r.rule_id IS NULL)
+    OR r.rule_id = (SELECT i.target_id FROM import_sources i
+      WHERE i.source = 'epgstation' AND i.kind = 'rule' AND i.source_id = $2::bigint))
+  AND ($3::bigint IS NULL OR r.service_id = $3::bigint)
+  AND ($4::bigint IS NULL OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(r.genres) g WHERE (g ->> 'lv1')::bigint = $4::bigint
+  ))
+ORDER BY r.recorded_from, r.id
+LIMIT NULLIF($6::int, 0) OFFSET $5
+`
+
+type ListAPIRecordingsOldestParams struct {
+	Keywords     []string
+	SourceRuleID *int64
+	ServiceID    *int64
+	Genre        *int64
+	Skip         int32
+	MaxCount     int32
+}
+
+type ListAPIRecordingsOldestRow struct {
+	APIID          int64
+	ID             uuid.UUID
+	ServiceID      int64
+	Name           string
+	Description    string
+	StartAt        time.Time
+	EndAt          time.Time
+	Genres         []byte
+	State          domain.RecordingState
+	Protected      bool
+	Extended       []byte
+	Size           int64
+	ImageSegmentID uuid.UUID
+}
+
+// ListAPIRecordings の古い順。
+func (q *Queries) ListAPIRecordingsOldest(ctx context.Context, arg ListAPIRecordingsOldestParams) ([]ListAPIRecordingsOldestRow, error) {
+	rows, err := q.db.Query(ctx, listAPIRecordingsOldest,
+		arg.Keywords,
+		arg.SourceRuleID,
+		arg.ServiceID,
+		arg.Genre,
+		arg.Skip,
+		arg.MaxCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAPIRecordingsOldestRow{}
+	for rows.Next() {
+		var i ListAPIRecordingsOldestRow
 		if err := rows.Scan(
 			&i.APIID,
 			&i.ID,

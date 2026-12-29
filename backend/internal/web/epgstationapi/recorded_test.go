@@ -17,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/web/epgstationapi"
 )
 
 type recorded struct {
@@ -123,6 +124,142 @@ func TestRecorded(t *testing.T) {
 	require.Equal(t, http.StatusOK, get(t, h.Recorded, "/api/recorded?keyword=ねこの&isHalfWidth=true", &half))
 	require.Len(t, half.Records, 1)
 	assert.Equal(t, "ねこの番組2", half.Records[0].Name)
+}
+
+// TestRecordedKeyword は、キーワードを空白で区切り、番組名か概要のどちらか一方に、すべての語がある録画を返すことを確認する (#3350)。
+func TestRecordedKeyword(t *testing.T) {
+	t.Parallel()
+
+	h, pool, dataRoot := newHandler(t)
+	now := testNow()
+	inName, name := addRecording(t, pool, dataRoot, "朝のニュース　天気", "completed", now.Add(-2*time.Hour), 1, false)
+	describe(t, pool, inName, "ＮＨＫの番組")
+	inDescription, description := addRecording(t, pool, dataRoot, "昼のドラマ", "completed", now.Add(-time.Hour), 1, false)
+	describe(t, pool, inDescription, "天気と朝の物語")
+	// 正規化したカラムを足す前の録画は、番組名と概要をそのまま比較する。
+	old, unnormalized := addRecording(t, pool, dataRoot, "夜の番組", "completed", now, 1, false)
+	exec(t, pool, "UPDATE recordings SET name_normalized = NULL, description_normalized = NULL, description = '星空' WHERE id = $1", old)
+
+	tests := []struct {
+		name    string
+		keyword string
+		want    []int64
+	}{
+		{name: "語の順を問わない", keyword: "天気 ニュース", want: []int64{name}},
+		{name: "全角の空白でも区切る", keyword: "天気　朝の", want: []int64{description, name}},
+		{name: "概要だけにある語", keyword: "nhk", want: []int64{name}},
+		{name: "番組名と概要に分かれた語は一致しない", keyword: "ニュース nhk", want: []int64{}},
+		{name: "続いた空白と前後の空白", keyword: "  天気   物語 ", want: []int64{description}},
+		{name: "空白だけなら絞らない", keyword: " 　", want: []int64{unnormalized, description, name}},
+		{name: "ワイルドカードの文字を含む語", keyword: "天気 %", want: []int64{}},
+		{name: "正規化していない録画", keyword: "星空", want: []int64{unnormalized}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertRecorded(t, h, "?keyword="+url.QueryEscape(tt.keyword), tt.want, int64(len(tt.want)))
+		})
+	}
+}
+
+// TestRecordedFilters は、ルール、サービス、ジャンルでの絞り込みと、古い順の並びと、件数の区切り方が、EPGStation と同じことを確認する (#3350)。
+func TestRecordedFilters(t *testing.T) {
+	t.Parallel()
+
+	h, pool, dataRoot := newHandler(t)
+	now := testNow()
+	manualID, manual := addRecording(t, pool, dataRoot, "番組予約", "completed", now.Add(-3*time.Hour), 1, false)
+	exec(t, pool, `UPDATE recordings SET genres = '[{"lv1":7,"lv2":0,"un1":15,"un2":15},{"lv1":3,"lv2":1,"un1":15,"un2":15}]' WHERE id = $1`, manualID)
+	importedID, imported := addRecording(t, pool, dataRoot, "インポートしたルール", "completed", now.Add(-2*time.Hour), 1, false)
+	exec(t, pool, "UPDATE recordings SET rule_id = $1, service_id = $2 WHERE id = $3", addRule(t, pool, new(int64(12))), bsService, importedID)
+	ownID, own := addRecording(t, pool, dataRoot, "画面で作ったルール", "recording", now.Add(-time.Hour), 1, false)
+	exec(t, pool, `UPDATE recordings SET rule_id = $1, genres = '[{"lv1":0,"lv2":3,"un1":15,"un2":15}]' WHERE id = $2`, addRule(t, pool, nil), ownID)
+
+	all := []int64{own, imported, manual}
+	tests := []struct {
+		name      string
+		query     string
+		want      []int64
+		wantTotal int64
+	}{
+		{name: "古い順", query: "isReverse=true", want: []int64{manual, imported, own}, wantTotal: 3},
+		{name: "古い順で区切る", query: "isReverse=true&offset=1&limit=1", want: []int64{imported}, wantTotal: 3},
+		{name: "新しい順", query: "isReverse=false", want: all, wantTotal: 3},
+		{name: "ルールによらない録画", query: "ruleId=0", want: []int64{manual}, wantTotal: 1},
+		{name: "インポート元のルールの ID", query: "ruleId=12", want: []int64{imported}, wantTotal: 1},
+		{name: "ないルール", query: "ruleId=13", want: []int64{}, wantTotal: 0},
+		{name: "サービス", query: "channelId=" + strconv.FormatInt(bsService, 10), want: []int64{imported}, wantTotal: 1},
+		{name: "ないサービス", query: "channelId=1", want: []int64{}, wantTotal: 0},
+		{name: "0 番のジャンル", query: "genre=0", want: []int64{own}, wantTotal: 1},
+		{name: "2 つ目のジャンル", query: "genre=3", want: []int64{manual}, wantTotal: 1},
+		{name: "条件を重ねる", query: "genre=3&ruleId=12", want: []int64{}, wantTotal: 0},
+		{name: "条件とキーワードを重ねて古い順", query: "isReverse=true&keyword=" + url.QueryEscape("ルール") + "&limit=1", want: []int64{imported}, wantTotal: 2},
+		// 返す録画には、必ず放送の TS がある。
+		{name: "放送の TS がある録画", query: "hasOriginalFile=true", want: all, wantTotal: 3},
+		{name: "上限なし", query: "limit=0", want: all, wantTotal: 3},
+		{name: "上限なしで途中から", query: "limit=0&offset=2", want: []int64{manual}, wantTotal: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertRecorded(t, h, "?"+tt.query, tt.want, tt.wantTotal)
+		})
+	}
+	for _, query := range []string{"ruleId=x", "channelId=x", "genre=x", "offset=x", "limit=-1"} {
+		assert.Equal(t, http.StatusBadRequest, get(t, h.Recorded, "/api/recorded?"+query, nil), query)
+	}
+}
+
+// TestRecordedLimit は、100 件を超える limit でも、その件数まで返すことを確認する (#3350)。
+func TestRecordedLimit(t *testing.T) {
+	t.Parallel()
+
+	h, pool, dataRoot := newHandler(t)
+	const count = 105
+	for i := range count {
+		addRecording(t, pool, dataRoot, "番組", "completed", testNow().Add(time.Duration(i)*time.Minute), 1, false)
+	}
+	for query, want := range map[string]int{"": 24, "?limit=101": 101, "?limit=1000": count} {
+		var got recordedList
+		require.Equal(t, http.StatusOK, get(t, h.Recorded, "/api/recorded"+query, &got))
+		assert.Len(t, got.Records, want, query)
+		assert.Equal(t, int64(count), got.Total, query)
+	}
+}
+
+func assertRecorded(t *testing.T, h *epgstationapi.Handler, query string, want []int64, wantTotal int64) {
+	t.Helper()
+
+	var got recordedList
+	require.Equal(t, http.StatusOK, get(t, h.Recorded, "/api/recorded"+query, &got))
+	ids := make([]int64, 0, len(got.Records))
+	for _, r := range got.Records {
+		ids = append(ids, r.ID)
+	}
+	assert.Equal(t, want, ids)
+	assert.Equal(t, wantTotal, got.Total)
+}
+
+func describe(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, description string) {
+	t.Helper()
+
+	exec(t, pool, "UPDATE recordings SET description = $1, description_normalized = $2 WHERE id = $3", description, domain.Normalize(description), id)
+}
+
+// addRule は、ルールを足し、その ID を返す。sourceID が nil でなければ、EPGStation からインポートしたルールにする。
+func addRule(t *testing.T, pool *pgxpool.Pool, sourceID *int64) uuid.UUID {
+	t.Helper()
+
+	id := uuid.New()
+	exec(t, pool, `INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay, created_at, updated_at)
+		VALUES ($1, 'ルール', '', true, '{}', '{}', false, true, $2, $2)`, id, testNow())
+	if sourceID != nil {
+		exec(t, pool, "INSERT INTO import_sources (source, kind, source_id, target_id, created_at) VALUES ('epgstation', 'rule', $1, $2, $3)", *sourceID, id, testNow())
+	}
+
+	return id
 }
 
 func getItem(t *testing.T, handler http.HandlerFunc, id int64, out any) int {
