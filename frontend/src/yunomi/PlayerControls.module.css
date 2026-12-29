@@ -238,6 +238,64 @@
   }
 }
 
+/* 並べた画面の枚 (#2925) で、操作バーから設定のメニューに移す操作 (#3287)。入りきる幅の枚では、操作バーに出したままにする。 */
+.tileBarItem {
+  display: contents;
+}
+
+.tileMenuStart,
+.tileMenuVolume,
+.tileMenuEnd {
+  display: none;
+}
+
+/* ミュートのボタンの横に広がる音量のスライダー (80px) は、ほかのボタンを枚の外へ押し出すので、メニューに移す。 */
+@container player (max-width: 350px) {
+  .bar[data-tile] .volumeSlider {
+    display: none;
+  }
+
+  .tileMenuVolume {
+    display: block;
+  }
+}
+
+/* 字幕、実況、キャプチャのボタンと、ライブのマークを外し、再生、音、設定、全画面だけにする。
+   再生のボタンは、タイムシフトのバッファがあるときだけ出る。遅れているときにライブに戻る操作は、メニューに出す。 */
+@container player (max-width: 280px) {
+  .bar[data-tile] {
+    padding-inline: 4px;
+  }
+
+  .bar[data-tile] .row {
+    justify-content: space-between;
+  }
+
+  .bar[data-tile] .status,
+  .tileBarItem {
+    display: none;
+  }
+
+  .tileMenuEnd {
+    display: flex;
+  }
+}
+
+/* 局を 3 カラムに並べたスマートフォンなど、ボタンが 4 つ入らない枚では、設定と全画面だけを残す。 */
+@container player (max-width: 152px) {
+  .bar[data-tile] .row {
+    justify-content: flex-end;
+  }
+
+  .bar[data-tile] .start {
+    display: none;
+  }
+
+  .tileMenuStart {
+    display: flex;
+  }
+}
+
 /* 映像の右下に出す通知 (データ受信中など)。操作バーのボタンに重ならないよう、バーの上に置く。 */
 .notice {
   position: absolute;
@@ -286,7 +344,7 @@
   }
 }
 
-/* 切断や再生のエラーの通知 (#435)。全画面と別のウィンドウで、映像の真ん中に重ねる。ボタンを押せるよう、操作を受ける。 */
+/* 切断や再生のエラーの通知 (#435)。全画面と別のウィンドウと、並べた画面の枚で、映像の真ん中に重ねる。ボタンを押せるよう、操作を受ける。 */
 .alert {
   position: absolute;
   inset-block-start: 50%;
@@ -305,6 +363,33 @@
   color: #fff;
   text-align: center;
   pointer-events: auto;
+}
+
+/* スマートフォンで並べた枚のような狭いプレイヤーでは、理由まで出すと映像からはみ出し、ボタンを押せない。
+   見出しとボタンだけを映像の全体に重ねる。 */
+@container player (max-width: 288px) {
+  .alert {
+    inset: 0;
+    translate: none;
+    gap: 2px;
+    justify-content: center;
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .alertTitle {
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.3;
+  }
+
+  .alertDetail {
+    display: none;
+  }
+
+  .alertAction {
+    padding-inline: 4px;
+  }
 }
 
 /* 全画面と別のウィンドウで、映像の左下に重ねるデータ放送のリモコン (#435)。操作バーの上に出す。 */

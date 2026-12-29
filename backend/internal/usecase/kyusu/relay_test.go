@@ -1,7 +1,9 @@
 package kyusu_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -9,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"uuid"
 
@@ -185,6 +188,122 @@ func TestRelayErrors(t *testing.T) {
 			assert.Equal(t, tt.wantBody, strings.TrimSpace(got.body))
 		})
 	}
+}
+
+// cutKyusu は、セグメントの途中まで送り、cut が閉じるか、Relay がリクエストを取りやめたら、残りを送らずに接続を切る kyusu を立てる。
+func cutKyusu(t *testing.T, cut <-chan struct{}) *registry.Instance {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp2t")
+		_, _ = w.Write(make([]byte, 188*1000))
+		_ = http.NewResponseController(w).Flush()
+		select {
+		case <-cut:
+		case <-r.Context().Done():
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(server.Close)
+	address, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	return &registry.Instance{ID: uuid.New(), Role: kyusuRole, Address: address.Host}
+}
+
+// TestRelayCutOff は、kyusu の応答が途中で切れたら、受け取った分で終わる正しい応答に見せず、クライアントへの応答も打ち切ることを確認する。
+// 完全な応答に見えると、プレイヤーは欠けたセグメントを取得し直さない。クライアントが先に去ったときは、プロキシの失敗としてログに残さない。
+func TestRelayCutOff(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// clientLeaves は、kyusu が切る前に、クライアントが読むのをやめるか。
+		clientLeaves bool
+		wantErr      error
+		wantLogs     []string
+	}{
+		{name: "kyusu dies", clientLeaves: false, wantErr: io.ErrUnexpectedEOF, wantLogs: []string{"WARN: the response from kyusu was cut off"}},
+		{name: "the client leaves", clientLeaves: true, wantErr: context.Canceled, wantLogs: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			token, err := kyusu.NewToken(keyMaterial)
+			require.NoError(t, err)
+			cut := make(chan struct{})
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			mux := http.NewServeMux()
+			mux.Handle(hlsPattern, kyusu.NewRelay(&fakeInstances{instances: []*registry.Instance{cutKyusu(t, cut)}}, token, logger))
+			server := httptest.NewUnstartedServer(mux)
+			// panic のスタックなど、net/http が書くものも同じログに集める。
+			server.Config.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
+			server.Start()
+			t.Cleanup(server.Close)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/internal/streams/services/3273601024/hls/720p/1/segment00001.ts", nil)
+			require.NoError(t, err)
+			resp, err := httpclienttest.New(t).Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			if tt.clientLeaves {
+				cancel()
+			} else {
+				close(cut)
+			}
+			_, err = io.ReadAll(resp.Body)
+			require.ErrorIs(t, err, tt.wantErr)
+
+			// Relay のハンドラーが返るのを待ってから、ログを読む。
+			server.Close()
+			assert.Equal(t, tt.wantLogs, logLines(t, &logs))
+		})
+	}
+}
+
+// brokenWriter は、クライアントとの接続が切れていて、本文を書けない ResponseWriter。
+type brokenWriter struct{ *httptest.ResponseRecorder }
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+// TestRelayWriteError は、クライアントへの書き込みの失敗を、kyusu の応答が切れたと取り違えないことを確認する。
+// 書き込みは、net/http がクライアントの切断に気づいて context を取りやめるより先に失敗することがある。
+func TestRelayWriteError(t *testing.T) {
+	t.Parallel()
+
+	token, err := kyusu.NewToken(keyMaterial)
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	mux := http.NewServeMux()
+	mux.Handle(hlsPattern, kyusu.NewRelay(&fakeInstances{instances: []*registry.Instance{cutKyusu(t, make(chan struct{}))}}, token, slog.New(slog.NewJSONHandler(&logs, nil))))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/streams/services/3273601024/hls/720p/1/segment00001.ts", nil)
+
+	require.NotPanics(t, func() { mux.ServeHTTP(brokenWriter{httptest.NewRecorder()}, req) })
+
+	assert.Empty(t, logLines(t, &logs))
+}
+
+// logLines は、JSON のログを、「レベル: メッセージ」の並びにする。
+func logLines(t *testing.T, logs io.Reader) []string {
+	t.Helper()
+
+	lines := []string{}
+	decoder := json.NewDecoder(logs)
+	for decoder.More() {
+		var record struct {
+			Level string `json:"level"`
+			Msg   string `json:"msg"`
+		}
+		require.NoError(t, decoder.Decode(&record))
+		lines = append(lines, record.Level+": "+record.Msg)
+	}
+
+	return lines
 }
 
 // TestRecordingRelay は、録画の仮想 HLS を、書き方をそろえた録画の ID で kyusu にプロキシし、録画の ID でないものはプロキシしないことを確認する。

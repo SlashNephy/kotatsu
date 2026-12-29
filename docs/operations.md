@@ -184,6 +184,13 @@ rm data/kotatsu-backup-key.txt
 docker compose up -d
 ```
 
+途中で失敗すると（`the restore failed partway`）、戻す先のDBにテーブルが残ることがあり、そのままではやり直せません。
+原因を取り除いてから、戻す先のDBを作り直し、もう一度実行します。
+
+DBが空でないというエラー（`the database to restore into must be empty`）で止まったときは、DBを何も変えていません。
+使っているDBを指しているかもしれないので、エラーに出たDBの名前を確認してください。
+前に失敗した復元の残りだと分かっているときだけ、そのDBを作り直します。分からなければ消さずに、別の空のDBを作って戻します。
+
 バックアップのアプリの秘密キーが、設定の`auth.secret_key`と違えば、何も変えずに止まります。
 別のマシンに戻すときなど、秘密キーを設定し直すなら、`--secret-key-out`で秘密キーをファイルに書き出させ、その値を`auth.secret_key`に設定してから起動します。
 

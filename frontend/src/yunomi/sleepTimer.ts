@@ -23,11 +23,21 @@ export function remainingMinutes(deadline: number, now: number): number {
   return Math.max(Math.ceil((deadline - now) / 60_000), 0);
 }
 
+// SleepSelection は、スリープタイマーの選択。deadline は、止める時刻 (ミリ秒)。時刻で止めないなら null。
+export type SleepSelection = {
+  readonly choice: SleepChoice;
+  readonly deadline: number | null;
+};
+
+const sleepOff: SleepSelection = { choice: 'off', deadline: null };
+
 // checkIntervalMs は、止める時刻を過ぎたかを確認する間隔。
 const checkIntervalMs = 1_000;
 
 export type SleepTimer = {
   choice: SleepChoice;
+  // deadline は、止める時刻 (ミリ秒)。時刻で止めないなら null。
+  deadline: number | null;
   setChoice: (choice: SleepChoice) => void;
   // remaining は、時間で止めるときの残りの分。時間で止めないなら null。
   remaining: number | null;
@@ -36,9 +46,10 @@ export type SleepTimer = {
 };
 
 // useSleepTimer は、スリープタイマーを返す。時間になったら onStop を呼び、選択を切る。
-export function useSleepTimer(onStop: () => void): SleepTimer {
-  const [choice, setChoiceState] = useState<SleepChoice>('off');
-  const [deadline, setDeadline] = useState<number | null>(null);
+// initial は、画面を開いたときの選択。イベントリレーで移ってきた画面で、移る前の選択を続けるのに使う。
+export function useSleepTimer(onStop: () => void, initial: SleepSelection = sleepOff): SleepTimer {
+  const [choice, setChoiceState] = useState<SleepChoice>(initial.choice);
+  const [deadline, setDeadline] = useState<number | null>(initial.deadline);
   const [now, setNow] = useState(() => Date.now());
   const stopRef = useRef(onStop);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
@@ -74,6 +85,7 @@ export function useSleepTimer(onStop: () => void): SleepTimer {
 
   return {
     choice,
+    deadline,
     setChoice: (next) => {
       const current = Date.now();
       setChoiceState(next);

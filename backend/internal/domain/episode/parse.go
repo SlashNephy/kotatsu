@@ -41,8 +41,14 @@ type Episode struct {
 	HasSeason bool
 	// Core は、シリーズ名を空白と括弧で区切った語のうち、一番長い語 (芯)。
 	Core string
-	// Number は話数。読めなければ 0。
+	// Number は話数。読めないか、番組名の話数が複数か小数なら 0。
 	Number int
+	// Numbering は、番組名に書いてある複数の話数 (1~3、1,2) か小数の話数 (12.5) を揃えたもの。話数が 1 つか、すべては読み取れなければ空。
+	Numbering string
+	// Several は、番組名に複数の話数が書いてあるかどうか。話数をすべては読み取れなくても true にする。
+	Several bool
+	// Decimal は、番組名に小数の話数が 1 つだけ書いてあるかどうか。話数を読み取れなくても true にする。
+	Decimal bool
 	// Subtitle はサブタイトル。UncertainSubtitle は、サブタイトルが後ろの枠名や出演者かもしれない (確かでない) かどうか。
 	Subtitle          string
 	UncertainSubtitle bool
@@ -50,20 +56,23 @@ type Episode struct {
 	Fingerprint string
 	// Key は、飾りのマークを除いて揃えた番組名。エピソードの分からない放送を、同時刻の同じ番組名でまとめるのに使う。
 	Key string
-	// Special は、番組名か概要に、総集編や特別編のような、通常のエピソードでないマークがあるかどうか。
+	// Special は、番組名か概要に、総集編や特別編のような、通常のエピソードでないマークがあるか、番組名の話数が複数か小数かどうか。
 	Special bool
 	// Anime は、しょぼいカレンダーの作品と話数。なければ nil。
 	Anime *Anime
+	// SeveralAnime は、複数の話数を書いた番組名の放送が結びついた、しょぼいカレンダーの作品と話数。なければ nil。
+	// まとめたエピソードの 1 つだけかもしれないので、同じエピソードとみなすのには使わず、違うエピソードとみなすのにだけ使う。
+	SeveralAnime *Anime
 }
 
-// Known は、エピソードが分かる (話数かサブタイトルを読めたか、しょぼいカレンダーのエピソードに結びついた) かどうかを返す。
+// Known は、エピソードが分かる (話数かサブタイトルか、複数の話数か小数の話数を読めたか、しょぼいカレンダーのエピソードに結びついた) かどうかを返す。
 func (e *Episode) Known() bool {
 	return e.knownByTitle() || e.Anime != nil
 }
 
-// knownByTitle は、番組名か概要から、話数かサブタイトルを読めたかどうかを返す。
+// knownByTitle は、番組名か概要から、話数かサブタイトルか、複数の話数か小数の話数を読めたかどうかを返す。
 func (e *Episode) knownByTitle() bool {
-	return e.Number > 0 || e.Subtitle != ""
+	return e.Number > 0 || e.Numbering != "" || e.Subtitle != ""
 }
 
 var (
@@ -83,10 +92,6 @@ var (
 	seasonPattern = regexp.MustCompile(`[(\[【]?第([0-9]+|[〇一二三四五六七八九十]+)(期|シーズン|クール|章|部)[)\]】]?`)
 	// seasonFollowPattern は、期のすぐ後ろに来てよいもの (話数のマークか、第＋数字)。
 	seasonFollowPattern = regexp.MustCompile(`^(?:#|第[0-9])`)
-	// titleNumberPattern は、番組名の話数 (#N、第N話、第N回)。NFKC で ＃ は # になる。
-	titleNumberPattern = regexp.MustCompile(`#([0-9]+)|第([0-9]+)[話回]`)
-	// englishNumberPattern は、番組名の英語の話数の呼び方。
-	englishNumberPattern = regexp.MustCompile(`(?i)(?:chapter|episode|ep|request|file|case|act|lesson|mission|karte)\.?([0-9]+)`)
 	// trailingArcPattern は、番組名の末尾の「空白＋『編』で終わる語」。
 	trailingArcPattern = regexp.MustCompile(`\s(\S+編)$`)
 	// workFramePattern は、作品名の先頭の「アニメ」「ドラマ」の枠。地上波と BS で、先頭の枠名だけが違う局に合わせる。
@@ -123,12 +128,24 @@ func Parse(src *Source) *Episode {
 		HasSeason:         t.hasSeason,
 		Core:              core(t.work + " " + t.arc),
 		Number:            t.number,
+		Numbering:         t.numbers,
+		Several:           t.numbering == numberingSeveral,
+		Decimal:           t.numbering == numberingDecimal,
 		Subtitle:          canon(t.subtitle),
 		UncertainSubtitle: isUncertain(t.subtitle),
 		Fingerprint:       fingerprint(description),
 		Key:               canon(stripped),
-		Special:           hasSpecialMark(name) || hasSpecialMark(description),
+		Special:           hasSpecialMark(name) || hasSpecialMark(description) || t.numbering != numberingSingle,
 		Anime:             src.Anime,
+		SeveralAnime:      nil,
+	}
+	if ep.Several {
+		// 番組名が複数のエピソードを書いていれば、その 1 つだけに結びついていても、そのエピソードとみなさない。
+		ep.Anime, ep.SeveralAnime = nil, src.Anime
+	}
+	if t.numbering != numberingSingle {
+		// 記述子の話数と概要の話数も、まとめたエピソードの 1 つか、小数を落とした値かもしれないので読まない。
+		return ep
 	}
 	if src.SeriesEpisode != nil && *src.SeriesEpisode > 0 {
 		ep.Number = int(*src.SeriesEpisode)
@@ -260,8 +277,12 @@ type title struct {
 	work      string
 	arc       string
 	hasSeason bool
+	// numbering が numberingSingle でなければ、number は読まず、書いてある話数を numbers に読む。
+	numbering numbering
 	number    int
-	subtitle  string
+	// numbers は、複数の話数か小数の話数を揃えたもの。すべては読み取れなければ空で、subtitle も読まない。
+	numbers  string
+	subtitle string
 }
 
 // parseTitle は、飾りのマークを除いた番組名を、作品名、編、期、話数、サブタイトルに分ける。
@@ -269,7 +290,7 @@ func parseTitle(name string) *title {
 	if m := framePattern.FindStringIndex(name); m != nil {
 		name = strings.TrimSpace(name[m[1]:])
 	}
-	t := &title{work: "", arc: "", hasSeason: false, number: 0, subtitle: ""}
+	t := &title{work: "", arc: "", hasSeason: false, numbering: numberingSingle, number: 0, numbers: "", subtitle: ""}
 	rest := name
 	quoted := false
 	if m := leadingQuotePattern.FindStringSubmatch(name); m != nil {
@@ -282,9 +303,11 @@ func parseTitle(name string) *title {
 	var before string
 	full := rest
 	if m, ok := findTitleNumber(rest); ok {
-		t.number = m.number
 		before = rest[:m.start]
-		t.subtitle = trailingSubtitle(rest[m.end:])
+		t.numbering, t.numbers, t.subtitle = readNumbering(m, rest[m.end:])
+		if t.numbering == numberingSingle {
+			t.number = m.value.number
+		}
 	} else {
 		full = strings.TrimSpace(trailingFramesPattern.ReplaceAllString(rest, ""))
 		before = full
@@ -311,38 +334,6 @@ func parseTitle(name string) *title {
 	t.work = strings.TrimSpace(t.work)
 
 	return t
-}
-
-// numberMatch は、番組名で読んだ話数と、その位置。
-type numberMatch struct {
-	start, end int
-	number     int
-}
-
-// findTitleNumber は、番組名の話数を探す。「#N」「第N話」「第N回」を先に探し、無ければ英語の呼び方を読む。
-func findTitleNumber(s string) (*numberMatch, bool) {
-	for _, m := range titleNumberPattern.FindAllStringSubmatchIndex(s, -1) {
-		digits := submatch(s, m, 1) + submatch(s, m, 2)
-		if n, ok := parseDigits(digits); ok {
-			return &numberMatch{start: m[0], end: m[1], number: n}, true
-		}
-	}
-	for _, m := range englishNumberPattern.FindAllStringSubmatchIndex(s, -1) {
-		before, _ := utf8.DecodeLastRuneInString(s[:m[0]])
-		after, _ := utf8.DecodeRuneInString(s[m[1]:])
-		// 直前が英字、数字、括弧なら語の一部、直後が「年」なら年なので読まない。
-		if m[0] > 0 && (isLatin(before) || unicode.IsDigit(before) || strings.ContainsRune("【[(", before)) {
-			continue
-		}
-		if after == '年' {
-			continue
-		}
-		if n, ok := parseDigits(s[m[2]:m[3]]); ok {
-			return &numberMatch{start: m[0], end: m[1], number: n}, true
-		}
-	}
-
-	return nil, false
 }
 
 // submatch は、i 番目の部分一致を返す。一致しなければ空。

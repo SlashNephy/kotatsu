@@ -16,6 +16,10 @@ const (
 	InvariantSingleHolder Invariant = "single-holder"
 	// InvariantStaleGenerationRejected は「古い世代の拒否」。
 	InvariantStaleGenerationRejected Invariant = "stale-generation-rejected"
+	// InvariantOwnFilesOnly は「自分のファイルだけの削除」。
+	InvariantOwnFilesOnly Invariant = "own-files-only"
+	// InvariantRelayAfterRecordedEnd は「録画の終わりからのリレー待ち」。
+	InvariantRelayAfterRecordedEnd Invariant = "relay-after-recorded-end"
 	// InvariantUnavailablePoolKept は「確認できないプールの記録の保持」。
 	InvariantUnavailablePoolKept Invariant = "unavailable-pool-kept"
 )

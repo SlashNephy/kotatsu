@@ -129,6 +129,11 @@ func (d *FFmpegDetector) signals(ctx context.Context, input *Input) (*signals, e
 	wg.Go(func() { log = parseStderr(stderr, onBlock) })
 	wg.Wait()
 	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			// ctx のエラーを包まないと、nekonote が止まっただけでも River が失敗とみなし、試した回数に数える。
+			return nil, fmt.Errorf("FFmpeg was stopped: %w", ctx.Err())
+		}
+
 		return nil, fmt.Errorf("failed to detect CM sections with FFmpeg: %w: %s", err, strings.Join(log.tail, "; "))
 	}
 

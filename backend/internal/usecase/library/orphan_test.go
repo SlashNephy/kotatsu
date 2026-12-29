@@ -104,6 +104,25 @@ func TestFindOrphans(t *testing.T) {
 	}, f.orphans(t))
 }
 
+// TestFindOrphansLeftByFinalization は、つないだ後に消された録画のファイルが、置き換えのジョブが終わった後もプールに残っていれば、
+// DB にないファイルとして返すことを確認する。プールが見えない間にジョブが終わると、ファイルが残る (設計書 5.4)。
+func TestFindOrphansLeftByFinalization(t *testing.T) {
+	t.Parallel()
+
+	f := orphanFixture(t)
+	left := []orphan{
+		{pool: poolID, path: recordingName + ".m2ts.joining", segmentDir: false},
+		{pool: poolID, path: removedByJoin, segmentDir: false},
+	}
+	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings")
+	require.NoError(t, err)
+	assert.NotContains(t, f.orphans(t), left[1], "the job still uses the file")
+
+	_, err = f.pool.Exec(t.Context(), "UPDATE river_job SET state = 'completed', finalized_at = now() WHERE kind = $1", new(segjoin.FinalizeArgs).Kind())
+	require.NoError(t, err)
+	assert.Subset(t, f.orphans(t), left)
+}
+
 // TestFindOrphansKeepsJoiningFileWithLongName は、名前の長い録画をつないでいる途中のファイルを、DB にないファイルとしないことを確認する。
 // 長い名前は切り詰めて接尾辞を付けるので、接尾辞を外しても録画ファイルの名前に戻らない。
 func TestFindOrphansKeepsJoiningFileWithLongName(t *testing.T) {

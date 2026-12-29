@@ -19,7 +19,7 @@ const recording = {
   missingSegments: 1,
 };
 
-// search は、探すたびに results を順に返す環境で欄を出し、「探す」を押す。
+// search は、探すたびに results を順に返す環境で欄を出し、「録画を検索」を押す。
 async function search(...results: { found: (typeof recording)[]; unavailable: string[] }[]) {
   let next = 0;
   const environment = createTestEnvironment(() => {
@@ -43,7 +43,7 @@ async function search(...results: { found: (typeof recording)[]; unavailable: st
 }
 
 const searchAgain = () =>
-  act(async () => fireEvent.click(screen.getByRole('button', { name: '探す' })));
+  act(async () => fireEvent.click(screen.getByRole('button', { name: '録画を検索' })));
 
 const none = 'ファイルの見つからない録画はありません';
 
@@ -71,11 +71,11 @@ describe('ファイルの見つからない録画の、確認できないプー�
     await search({ found: [recording], unavailable: ['archive'] });
 
     expect((await screen.findByRole('alert')).textContent).toContain('archive');
-    expect(screen.getByRole('checkbox', { name: '架空のドラマ を選ぶ' })).toHaveProperty(
+    expect(screen.getByRole('checkbox', { name: '架空のドラマ を選択' })).toHaveProperty(
       'checked',
       true,
     );
-    expect(screen.getByRole('button', { name: '選んだ 1 件をDBから消す' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: '選択した 1 件をDBから削除' })).toHaveProperty(
       'disabled',
       false,
     );
