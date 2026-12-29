@@ -79,8 +79,8 @@ func (f *fixture) insertRecording(t *testing.T, reservationID uuid.UUID) {
 	t.Helper()
 
 	now := f.clock.Now()
-	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at, extension_limit_at)
-		SELECT $1, id, service_id, name, '', start_at, end_at, 'recording', $2, $2, $2, planned_end_at + interval '3 hours' FROM reservations WHERE id = $3`, id.New(), now, reservationID)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at, extension_limit_at)
+		SELECT $1, id, service_id, event_id, name, '', start_at, end_at, 'recording', $2, $2, $2, planned_end_at + interval '3 hours' FROM reservations WHERE id = $3`, id.New(), now, reservationID)
 	require.NoError(t, err)
 	_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_assignments (id, reservation_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
 		VALUES ($1, $2, 2, 'recording', 1, $3, $4, $5, $5)`, id.New(), reservationID, id.New(), now.Add(10*time.Second), now)

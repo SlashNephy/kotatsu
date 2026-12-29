@@ -202,3 +202,56 @@ func TestReservationConflictNotAssignable(t *testing.T) {
 	require.Empty(t, f.query(t, reservationConflictQuery, map[string]any{varID: reservation.ID, varChanges: []any{}}, &got))
 	assert.Nil(t, got.ReservationConflict)
 }
+
+// TestReservationConflictWithOvertime は、延長して予定の終わりを過ぎた録画がチューナーを使っている間、後ろの予約の比較に、
+// 後ろの予約だけを一部のみとして返すことを確認する。延長した録画は優先度を変えても譲らないので並べない (設計書 4.5、#3305)。
+func TestReservationConflictWithOvertime(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	services := f.serviceIDs(t)
+	now := testNow()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO tuners (tuner_index, name, types, is_available, is_remote, is_fault, updated_at)
+		VALUES (0, 'GR0', '{GR}', $2, $3, $3, $1)`, now, true, false)
+	require.NoError(t, err)
+
+	create := func(service, name string) string {
+		t.Helper()
+
+		var got struct {
+			CreateTimeReservation reservationResult `json:"createTimeReservation"`
+		}
+		require.Empty(t, f.query(t, createTimeReservation, map[string]any{varInput: map[string]any{
+			varService: services[service], varStartAt: onePM, varEndAt: fourteen, varName: name, varSettings: map[string]any{varPriority: 1},
+		}}, &got))
+
+		return got.CreateTimeReservation.ID
+	}
+	create("こたつテスト1", "延長した録画")
+	next := create("こたつテスト2", "後ろの予約")
+	for _, statement := range []string{
+		`UPDATE reservations SET start_at = $1::timestamptz - interval '32 minutes', end_at = $1::timestamptz - interval '2 minutes',
+			planned_start_at = $1::timestamptz - interval '32 minutes', planned_end_at = $1::timestamptz - interval '2 minutes',
+			assignment_state = 'ok', assigned_tuner = 0 WHERE name = '延長した録画'`,
+		`UPDATE reservations SET start_at = $1::timestamptz - interval '2 minutes', end_at = $1::timestamptz + interval '28 minutes' WHERE name = '後ろの予約'`,
+		`INSERT INTO recordings (id, reservation_id, service_id, name, description, recorded_from, state, start_at, end_at, created_at, updated_at, overtime_until)
+			SELECT gen_random_uuid(), id, service_id, name, '', start_at, 'recording', start_at, end_at, start_at, $1::timestamptz, $1::timestamptz + interval '8 minutes'
+			FROM reservations WHERE name = '延長した録画'`,
+		`INSERT INTO recording_assignments (id, reservation_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
+			SELECT gen_random_uuid(), id, 1, 'recording', 1, gen_random_uuid(), $1::timestamptz + interval '10 seconds', $1::timestamptz, $1::timestamptz
+			FROM reservations WHERE name = '延長した録画'`,
+	} {
+		_, err := f.pool.Exec(t.Context(), statement, now)
+		require.NoError(t, err)
+	}
+
+	var got reservationConflictResult
+	require.Empty(t, f.query(t, reservationConflictQuery, map[string]any{varID: next, varChanges: []any{}}, &got))
+	require.NotNil(t, got.ReservationConflict)
+	require.Len(t, got.ReservationConflict.Entries, 1)
+	entry := got.ReservationConflict.Entries[0]
+	assert.Equal(t, "後ろの予約", entry.Reservation.Name)
+	assert.Equal(t, "PARTIAL", entry.Current.State)
+	assert.Equal(t, entry.Current, *entry.Trial)
+}

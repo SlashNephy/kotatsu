@@ -51,7 +51,18 @@ func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Tim
 		return nil, err
 	}
 
-	return &Inputs{Rows: rows, Reservations: reservations, Tuners: tuners}, nil
+	in := &Inputs{Rows: rows, Reservations: reservations, Tuners: tuners}
+	// EDCB では、競合した予約を録りに行かない。延長が短くても試みなくなるので、延長した録画を数えない (#3305)。
+	if shareByService {
+		return in, nil
+	}
+	overtimes, err := q.ListOvertimeRecordings(ctx, sqlc.ListOvertimeRecordingsParams{HeldAfter: now.Add(-holdGrace), Now: now})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list overtime recordings: %w", err)
+	}
+	in.addOvertimes(overtimes, now)
+
+	return in, nil
 }
 
 // inputs は、DB の予約を割り当ての入力にする。録画設定は、全体の既定値に、ルール予約ならルールの上書き、
@@ -200,7 +211,7 @@ func usableTuners(ctx context.Context, q *sqlc.Queries) ([]*Tuner, error) {
 	}
 	tuners := make([]*Tuner, 0, len(rows))
 	for _, row := range rows {
-		tuners = append(tuners, &Tuner{Index: int(row.TunerIndex), Types: row.Types, Blocks: append([]Block{}, blocks[row.TunerIndex]...)})
+		tuners = append(tuners, &Tuner{Index: int(row.TunerIndex), Types: row.Types, Blocks: append([]Block{}, blocks[row.TunerIndex]...), Overtimes: []*Overtime{}})
 	}
 
 	return tuners, nil

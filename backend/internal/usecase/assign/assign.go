@@ -66,6 +66,20 @@ type Tuner struct {
 	// Blocks は、Kotatsu の外の予約 (EDCB の予約) がこのチューナーを使う時間帯 (#1536)。
 	// この時間帯は、どの予約にも譲らない。録画が始まった予約も、この時間帯にかかる分は削る。
 	Blocks []Block
+	// Overtimes は、番組が延長し、録画の予定の終わりを過ぎてもこのチューナーを使っている録画 (#3305)。
+	// 割り当ての対象の予約ではないので、結果には含めない。使っている間は、どの予約にも譲らない。
+	Overtimes []*Overtime
+}
+
+// Overtime は、番組が延長し、予定の終わりを過ぎてもチューナーを使っている録画 (#3305)。
+type Overtime struct {
+	ReservationID uuid.UUID
+	ChannelType   string
+	Channel       string
+	// Service は、Reservation.Service と同じ。
+	Service int64
+	// Start は録画の予定の終わり、End は延長で決まっている終わり。
+	Start, End time.Time
 }
 
 // Block は、チューナーを Kotatsu の外の予約がふさぐ時間帯。
@@ -202,6 +216,8 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 //
 // 録画が始まった後に番組が繰り下がった予約は、新しい開始を待つ時間帯も、どの需要よりも先に、録画しているチューナーに置く (#3306)。
 //
+// 番組が延長し、予定の終わりを過ぎた録画がチューナーを使う時間帯も、どの需要よりも先に置く (#3305)。
+//
 // 戻り値は、予約と同じ順に並べる。
 func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 	// 候補のチューナーを番号の順に見て、渡された並び順で結果が変わらないようにする。
@@ -210,6 +226,7 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 	slices.SortStableFunc(queue, compareDemands)
 
 	byTuner := seedBlocks(tuners)
+	seedOvertimes(tuners, byTuner)
 	seedHolds(reservations, tuners, byTuner, queue)
 	results := map[uuid.UUID]*Assignment{}
 	for rank := 0; len(queue) > 0; rank++ {
@@ -271,7 +288,7 @@ func settle(byTuner map[int][]*placed, results map[uuid.UUID]*Assignment) {
 	for tuner, list := range byTuner {
 		trim(list)
 		for _, p := range list {
-			// Kotatsu の外の予約と、繰り下がった番組を待つ時間帯は、予約の割り当てではない。
+			// Kotatsu の外の予約と、延長した録画と、繰り下がった番組を待つ時間帯は、予約の割り当てではない。
 			if p.rank <= seededRank {
 				continue
 			}
