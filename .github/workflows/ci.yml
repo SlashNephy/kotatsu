@@ -483,12 +483,19 @@ jobs:
 
   # 録画中に mikan を入れ替える場面を、neko と複数の mikan を別のプロセスで立てて確認する (#2195、docs/testing.md)。
   # 画面は使わないので、Go が変わったときだけ流す。
+  # 録画の時間を実際に待つので、場面を 1 つずつ流すと 40 分ほどかかる。場面を分け、別のランナーで並べて流す (#3353)。
+  # 分ける数を変えるときは、shard の一覧だけを変える。
   e2e-recording:
     needs: changes
     if: needs.changes.outputs.go == 'true'
+    name: e2e-recording (${{ matrix.shard }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -508,8 +515,9 @@ jobs:
       - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/go-cache
         with:
+          # どの組も同じものをビルドするので、キャッシュは組ごとに分けない。
           name: ${{ github.job }}
-      - run: mise run e2e:recording
+      - run: mise run e2e:recording -shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # 配布するアーカイブを、リリースと同じ組み方 (GoReleaser のスナップショット) で作る (#1523)。smoke-os が、Windows と macOS で開いて確認する。
   archives:

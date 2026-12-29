@@ -113,27 +113,34 @@ type options struct {
 	oldKotatsu  string
 	databaseURL string
 	tsPath      string
-	scenarios   []string
+	scenarios   []*scenario
 	work        string
 }
 
 func run() int {
 	var opts options
-	var scenarios string
+	var scenarios, shard string
 	flag.StringVar(&opts.kotatsu, "kotatsu", "./bin/kotatsu", "kotatsu binary to test")
 	flag.StringVar(&opts.oldKotatsu, "old-kotatsu", "", "kotatsu binary that does not know the latest migration (for outdated-mikan)")
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
-	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stalled-database,stop-recording,stop-without-mikan,time-reservation-links,handover-overtime,yield-tuner,cut-stream,cut-while-splicing,relay-overtime,daily-program,delayed-after-start",
-		"comma-separated scenarios to run")
+	flag.StringVar(&scenarios, "scenario", "", "comma-separated scenarios to run (all scenarios when empty)")
+	flag.StringVar(&shard, "shard", "", "run only this shard of the scenarios, as <index>/<total> (no sharding when empty)")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
-	opts.scenarios = strings.Split(scenarios, ",")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	selected, err := selectScenarios(scenarios)
+	if err == nil {
+		opts.scenarios, err = shardScenarios(selected, shard)
+	}
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to choose the scenarios", slog.Any("error", err))
+
+		return 1
+	}
 	if err := runAll(ctx, logger, &opts); err != nil {
 		logger.ErrorContext(ctx, "e2e recording test failed", slog.Any("error", err))
 
@@ -159,18 +166,15 @@ func runAll(ctx context.Context, logger *slog.Logger, opts *options) error {
 	if err != nil {
 		return fmt.Errorf("failed to read the TS file: %w", err)
 	}
-	for _, name := range opts.scenarios {
-		scenario, ok := scenarioOf(name)
-		if !ok {
-			return fmt.Errorf("unknown scenario %q", name)
-		}
+	for _, scenario := range opts.scenarios {
+		name := scenario.name
 		logger := logger.With(slog.String("scenario", name))
 		logger.InfoContext(ctx, "starting the scenario", slog.String("work", filepath.Join(opts.work, name)))
 		env, err := newStack(ctx, logger, opts, name, ts)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		err = scenario(ctx, env)
+		err = scenario.run(ctx, env)
 		env.close(ctx)
 		if err != nil {
 			return fmt.Errorf("%s: %w (logs in %s)", name, err, env.dir)
@@ -186,35 +190,6 @@ func runAll(ctx context.Context, logger *slog.Logger, opts *options) error {
 	}
 
 	return nil
-}
-
-// scenarioOf は、名前 name の場面を返す。
-func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
-	scenario, ok := map[string]func(ctx context.Context, s *stack) error{
-		"unreadable-settings":    unreadableSettings,
-		"outdated-mikan":         outdatedMikan,
-		"crashed-mikan":          crashedMikan,
-		"database-error-at-end":  databaseErrorAtEnd,
-		"handover-before-start":  handoverBeforeStart,
-		"vanished-program":       vanishedProgram,
-		"replaced-program":       replacedProgram,
-		"replaced-from-start":    replacedFromStart,
-		"cancelled-after-start":  cancelledAfterStart,
-		"stop-recording":         stopRecording,
-		"stop-without-mikan":     stopWithoutMikan,
-		"time-reservation-links": timeReservationLinks,
-		"yield-tuner":            yieldTuner,
-		"cut-stream":             cutStream,
-		"cut-while-splicing":     cutWhileSplicing,
-		"lost-commit":            lostCommit,
-		"handover-overtime":      handoverOvertime,
-		"relay-overtime":         relayOvertime,
-		"daily-program":          dailyProgram,
-		"delayed-after-start":    delayedAfterStart,
-		"stalled-database":       stalledDatabase,
-	}[name]
-
-	return scenario, ok
 }
 
 // unreadableSettings は、引き継いだ mikan がセグメントを作る前に録画設定を読めなくても、録画を失敗にせず、続きを録ることを確認する。
