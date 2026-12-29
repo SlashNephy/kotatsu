@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	// defaultRecordedLimit と maxRecordedLimit は、録画の一覧で一度に返す件数の既定値と上限。
+	// defaultRecordedLimit は、録画の一覧で一度に返す件数の既定値。EPGStation と同じく、上限は設けない (#3350)。
 	defaultRecordedLimit = 24
-	maxRecordedLimit     = 100
 	stateRecording       = "recording"
 )
 
@@ -54,7 +53,9 @@ type recordedResponse struct {
 	Total   int64           `json:"total"`
 }
 
-// Recorded は GET /api/recorded に答える。録画を、録画を始めた日時の新しい順に、offset と limit で区切って返す。
+// Recorded は GET /api/recorded に答える。録画を、録画を始めた日時の新しい順 (isReverse が true なら古い順) に、
+// offset と limit で区切って返す。limit が 0 なら、offset から後をすべて返す。
+// 返す録画には必ず放送の TS があるので、hasOriginalFile は読まない。
 func (h *Handler) Recorded(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()
 	offset, errOffset := parseCount(values.Get("offset"), 0)
@@ -64,17 +65,25 @@ func (h *Handler) Recorded(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	keyword := values.Get("keyword")
-	q := h.queries
-	rows, err := q.ListAPIRecordings(r.Context(), query.ListAPIRecordingsParams{
-		Keyword: keyword, Skip: offset, MaxCount: min(limit, maxRecordedLimit),
-	})
+	ruleID, okRule := parseOptionalID(values.Get("ruleId"))
+	channelID, okChannel := parseOptionalID(values.Get("channelId"))
+	genreID, okGenre := parseOptionalID(values.Get("genre"))
+	if !okRule || !okChannel || !okGenre {
+		http.Error(w, "ruleId, channelId, and genre must be integers", http.StatusBadRequest)
+
+		return
+	}
+	params := &query.ListAPIRecordingsParams{
+		Keyword: values.Get("keyword"), SourceRuleID: ruleID, ServiceID: channelID, Genre: genreID,
+		Oldest: values.Get("isReverse") == "true", Skip: offset, MaxCount: limit,
+	}
+	rows, err := h.queries.ListAPIRecordings(r.Context(), params)
 	if err != nil {
 		h.fail(w, r, fmt.Errorf("failed to list the recordings: %w", err))
 
 		return
 	}
-	total, err := q.CountAPIRecordings(r.Context(), keyword)
+	total, err := h.queries.CountAPIRecordings(r.Context(), &params.APIRecordingsFilter)
 	if err != nil {
 		h.fail(w, r, fmt.Errorf("failed to count the recordings: %w", err))
 
@@ -217,4 +226,17 @@ func parseCount(s string, fallback int32) (int32, error) {
 	}
 
 	return int32(v), nil
+}
+
+// parseOptionalID は、絞り込みに使う整数を読む。空なら nil を返す。整数でなければ false を返す。
+func parseOptionalID(s string) (*int64, bool) {
+	if s == "" {
+		return nil, true
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return nil, false
+	}
+
+	return &v, true
 }
