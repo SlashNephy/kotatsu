@@ -17,6 +17,8 @@ type errorResponse struct {
 // writeError は、エラーを EPGStation と同じ形の JSON で書く。
 func writeError(w http.ResponseWriter, status int, message string) {
 	w.Header().Del("Content-Length")
+	// 保存させる応答が途中でエラーに変わると (範囲外の Range など)、エラーを録画ファイルの名前で保存させてしまう。
+	w.Header().Del("Content-Disposition")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(&errorResponse{Code: status, Message: message}); err != nil {

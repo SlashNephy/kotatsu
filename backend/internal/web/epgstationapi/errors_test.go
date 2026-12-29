@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/web/epgstationapi"
 )
 
@@ -18,7 +19,7 @@ import (
 func TestJSONErrors(t *testing.T) {
 	t.Parallel()
 
-	const contentType, rangeHeader = "Content-Type", "Content-Range"
+	const contentType, rangeHeader, disposition = "Content-Type", "Content-Range", "Content-Disposition"
 	tests := []struct {
 		name       string
 		handler    http.HandlerFunc
@@ -30,6 +31,7 @@ func TestJSONErrors(t *testing.T) {
 			name: "プレーンテキストのエラー",
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(rangeHeader, "bytes */10")
+				w.Header().Set(disposition, "attachment; filename=a.m2ts")
 				http.Error(w, "out of range", http.StatusRequestedRangeNotSatisfiable)
 			},
 			wantStatus: http.StatusRequestedRangeNotSatisfiable, wantType: "application/json; charset=utf-8", wantBody: `{"code":416,"message":"out of range"}` + "\n",
@@ -73,6 +75,7 @@ func TestJSONErrors(t *testing.T) {
 			assert.Equal(t, tt.wantBody, rec.Body.String())
 			if tt.wantStatus == http.StatusRequestedRangeNotSatisfiable {
 				assert.Equal(t, "bytes */10", rec.Header().Get(rangeHeader))
+				assert.Empty(t, rec.Header().Get(disposition), "エラーを録画ファイルの名前で保存させない")
 			}
 		})
 	}
@@ -120,14 +123,20 @@ func TestRequireEnabledErrors(t *testing.T) {
 	assert.Equal(t, unknown.Body.String(), got.Body.String())
 	assert.Equal(t, unknown.Header(), got.Header())
 
-	broken := serve(epgstationapi.RequireEnabled(&apiGate{err: io.ErrUnexpectedEOF}, http.NotFoundHandler()))
-	var body struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
+	for status, gateErr := range map[int]error{
+		http.StatusInternalServerError: io.ErrUnexpectedEOF,
+		http.StatusServiceUnavailable:  settings.ErrDatabaseUnavailable,
+	} {
+		broken := serve(epgstationapi.RequireEnabled(&apiGate{err: gateErr}, http.NotFoundHandler()))
+		var body struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		}
+		require.NoError(t, json.Unmarshal(broken.Body.Bytes(), &body))
+		assert.Equal(t, status, broken.Code)
+		assert.Equal(t, status, body.Code)
+		assert.Equal(t, http.StatusText(status), body.Message)
 	}
-	require.NoError(t, json.Unmarshal(broken.Body.Bytes(), &body))
-	assert.Equal(t, http.StatusInternalServerError, body.Code)
-	assert.Equal(t, "Internal Server Error", body.Message)
 }
 
 // TestWithDownload は、isDownload が true のときだけ、録画の配信に download を渡すことを確認する (#3350)。
