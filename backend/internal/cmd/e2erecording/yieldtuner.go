@@ -33,20 +33,7 @@ const (
 // yieldTuner は、チューナーが 1 本しかなく、後ろの優先度の高い予約に本編の終わりを削られた録画が、番組の終わりが未定になっても延長せず、
 // 予定の終わりでチューナーを譲り、後ろの予約を始まりから録れることを確認する (recording-first、設計書 5.1)。
 func yieldTuner(ctx context.Context, s *stack) error {
-	s.fake.SetTuners([]*faketuner.TunerConfig{{Name: "GR0", Types: []string{"GR"}}})
-	if _, err := s.startRecordingStack(ctx); err != nil {
-		return err
-	}
-	var firstID, secondID int64
-	err := s.eventually(ctx, "two services on different channels are imported", stepTimeout, func(ctx context.Context) (bool, error) {
-		err := s.pool.QueryRow(ctx, `SELECT a.id, b.id FROM services a JOIN services b ON b.channel_type = a.channel_type AND b.channel <> a.channel
-			WHERE a.channel_type = 'GR' ORDER BY a.id, b.id LIMIT 1`).Scan(&firstID, &secondID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-
-		return err == nil, err
-	})
+	firstID, secondID, err := s.startSingleTunerStack(ctx)
 	if err != nil {
 		return err
 	}
@@ -76,7 +63,6 @@ func yieldTuner(ctx context.Context, s *stack) error {
 		return err
 	}
 	lowRecording := &recording{reservationID: lowRec, endAt: startAt.Add(yieldAfter), holder: ""}
-	highRecording := &recording{reservationID: highRec, endAt: startAt.Add(yieldAfter + yieldedRecordFor), holder: ""}
 	err = s.eventually(ctx, "a mikan starts the lower recording", leadTime+stepTimeout, func(ctx context.Context) (bool, error) {
 		state, err := s.state(ctx, lowRecording)
 
@@ -101,24 +87,69 @@ func yieldTuner(ctx context.Context, s *stack) error {
 	if err := s.waitForEnd(ctx, lowRecording, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
 		return fmt.Errorf("the lower recording: %w", err)
 	}
-	if err := s.eventually(ctx, "the higher recording starts", stepTimeout, func(ctx context.Context) (bool, error) {
-		state, err := s.state(ctx, highRecording)
+
+	return s.checkRecordedOnTime(ctx, highRec, startAt.Add(yieldAfter+yieldedRecordFor))
+}
+
+// startSingleTunerStack は、地上波のチューナーを 1 本にして neko と mikan を立て、チャンネルの違う 2 つのサービスの ID を返す。
+func (s *stack) startSingleTunerStack(ctx context.Context) (int64, int64, error) {
+	s.fake.SetTuners([]*faketuner.TunerConfig{{Name: "GR0", Types: []string{"GR"}}})
+	if _, err := s.startRecordingStack(ctx); err != nil {
+		return 0, 0, err
+	}
+	var firstID, secondID int64
+	err := s.eventually(ctx, "two services on different channels are imported", stepTimeout, func(ctx context.Context) (bool, error) {
+		err := s.pool.QueryRow(ctx, `SELECT a.id, b.id FROM services a JOIN services b ON b.channel_type = a.channel_type AND b.channel <> a.channel
+			WHERE a.channel_type = 'GR' ORDER BY a.id, b.id LIMIT 1`).Scan(&firstID, &secondID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+
+		return err == nil, err
+	})
+
+	return firstID, secondID, err
+}
+
+// checkRecordedOnTime は、予約 reservationID の録画が、録る予定の始まりから yieldTolerance までに始まり、番組の終わり endAt まで録って
+// 完了することを確認する。
+func (s *stack) checkRecordedOnTime(ctx context.Context, reservationID uuid.UUID, endAt time.Time) error {
+	rec := &recording{reservationID: reservationID, endAt: endAt, holder: ""}
+	// 予定の始まりまでの時間も待つ。
+	if err := s.eventually(ctx, "the recording starts", max(0, time.Until(endAt))+stepTimeout, func(ctx context.Context) (bool, error) {
+		state, err := s.state(ctx, rec)
 
 		return err == nil && state.segments > 0, err
 	}); err != nil {
 		return err
 	}
 	var late time.Duration
-	err = s.pool.QueryRow(ctx, `SELECT f.started_at - v.planned_start_at FROM recordings r JOIN reservations v ON v.id = r.reservation_id
-		JOIN recording_files f ON f.recording_id = r.id AND f.kind = 'segment' WHERE v.id = $1 ORDER BY f.started_at LIMIT 1`, highRec).Scan(&late)
+	err := s.pool.QueryRow(ctx, `SELECT f.started_at - v.planned_start_at FROM recordings r JOIN reservations v ON v.id = r.reservation_id
+		JOIN recording_files f ON f.recording_id = r.id AND f.kind = 'segment' WHERE v.id = $1 ORDER BY f.started_at LIMIT 1`, reservationID).Scan(&late)
 	if err != nil {
-		return fmt.Errorf("failed to read the start of the higher recording: %w", err)
+		return fmt.Errorf("failed to read the start of the recording: %w", err)
 	}
 	if late > yieldTolerance {
-		return fmt.Errorf("the higher recording started %s after its planned start", late)
+		return fmt.Errorf("the recording started %s after its planned start", late)
 	}
 
-	return s.waitForEnd(ctx, highRecording, []string{stateCompleted, stateCompletedWithErrors}, 1)
+	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
+}
+
+// waitForAssignment は、予約 reservationID の割り当てが、番組 program の時刻のまま、状態 want になるまで待つ。
+func (s *stack) waitForAssignment(ctx context.Context, reservationID uuid.UUID, want domain.AssignmentState, program *faketuner.Program) error {
+	return s.eventually(ctx, "the reservation becomes "+string(want), stepTimeout, func(ctx context.Context) (bool, error) {
+		var state domain.AssignmentState
+		var startAt time.Time
+		var planned bool
+		err := s.pool.QueryRow(ctx, "SELECT assignment_state, start_at, planned_start_at <= start_at AND planned_end_at >= end_at FROM reservations WHERE id = $1 AND planned_start_at IS NOT NULL", reservationID).
+			Scan(&state, &startAt, &planned)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+
+		return err == nil && state == want && planned && startAt.UnixMilli() == program.StartAt, err
+	})
 }
 
 func yieldProgram(serviceID int64, eventID int, name string, startAt time.Time, duration time.Duration) *faketuner.Program {

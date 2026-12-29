@@ -13,7 +13,7 @@ import (
 //
 // 相手は、次のすべてを満たす予約である。画面に出す相手とスケジューラの判断が食い違わないよう、割り当ての結果から求める。
 //   - その予約の種別を受けられるチューナーに割り当てられている
-//   - 区間 (マージン込み) が、相手の録画する予定の時刻と重なる
+//   - 区間 (マージン込み) が、相手の録画する予定の時刻と重なる。相手が繰り下がった番組を待つ録画なら、待つ時間帯とも比較する (#3306)
 //   - 物理チャンネルが違う。同じチャンネルは 1 本のチューナーを共有するので、諦めても何も空かない
 //
 // 相手は、録画する予定の始まりの早い順に並べ、同じなら予約 ID の順にする。正常な予約と、相手のない予約には空の並びを返す。
@@ -37,7 +37,8 @@ func Peers(reservations []*Reservation, tuners []*Tuner, assignments []*Assignme
 			if b.Tuner == NoTuner || other.channel() == r.channel() || !slices.Contains(types[b.Tuner], r.ChannelType) {
 				continue
 			}
-			if overlap(r.fullStart(), r.fullEnd(), b.PlannedStart, b.PlannedEnd) > 0 {
+			if overlap(r.fullStart(), r.fullEnd(), b.PlannedStart, b.PlannedEnd) > 0 ||
+				other.waiting() && overlap(r.fullStart(), r.fullEnd(), other.HeldSince, other.fullStart()) > 0 {
 				found = append(found, j)
 			}
 		}
