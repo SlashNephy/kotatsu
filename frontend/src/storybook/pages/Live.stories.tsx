@@ -92,6 +92,7 @@ export const EventRelayNotices: Story = {
             switchTo: () => {},
             goBack: () => {},
             dismiss: () => {},
+            awaits: () => false,
             started: () => {},
             failed: () => {},
           };

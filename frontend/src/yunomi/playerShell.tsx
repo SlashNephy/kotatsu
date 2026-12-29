@@ -44,7 +44,7 @@ import type { PlaybackRoute } from './route';
 import { ScrubBubble } from './ScrubBubble';
 import { copyPositionUrl } from './shareUrl';
 import { ShortcutsHelp } from './ShortcutsHelp';
-import { useSleepTimer, type SleepTimer } from './sleepTimer';
+import { useSleepTimer, type SleepSelection, type SleepTimer } from './sleepTimer';
 import { swipeVolumeStep } from './swipe';
 import { useSwipeControlsSetting, volumeChangeable } from './swipeControls';
 import { onVideoSurface, useControlsVisibility } from './useControlsVisibility';
@@ -345,6 +345,8 @@ export type PlayerInputsOptions = {
   onDoubleTap?: (side: Exclude<TapSide, 'center'>) => void;
   // slideSeek は、映像を長押ししたまま横に滑らせるシーク (#1601)。onLongPress は、メニューを開くので渡さない。
   slideSeek: Omit<SlideSeekOptions, 'onSlideStart' | 'onLongPress'>;
+  // sleep は、画面を開いたときのスリープタイマーの選択。省くと、切った状態から始める。
+  sleep?: SleepSelection;
 };
 
 // usePlayerInputs は、キー、ゲームパッド、マウス、タッチの操作と、スリープタイマーを、commands につなぐ。
@@ -354,7 +356,7 @@ export function usePlayerInputs(
   options: PlayerInputsOptions,
 ): PlayerInputs {
   const { t } = useTranslation();
-  const sleep = useSleepTimer(() => commands.stop?.());
+  const sleep = useSleepTimer(() => commands.stop?.(), options.sleep);
   usePlayerShortcuts(commands, shell.pip.window);
   // contextMenu は、映像を右クリックしたときのメニュー (#1140)。
   const contextMenu = usePlayerContextMenu(commands);
