@@ -480,13 +480,10 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 		// インデックスを作れなかったセグメントは、書き終えたら、重なりを切り詰めずに始まりから流す (設計書 7.2)。
 		return pieces, false, nil
 	}
-	tail := lastIndex[len(lastIndex)-1].PTS
-	for _, entry := range next.segment.index {
-		if entry.Offset >= next.from && (next.to < 0 || entry.Offset < next.to) && ts.PTSDiff(tail, entry.PTS) > 0 {
-			next.from = entry.Offset
+	if from, ok := skipOverlap(segments[position], next); ok {
+		next.from = from
 
-			return pieces, false, nil
-		}
+		return pieces, false, nil
 	}
 	if growing {
 		// 新しいセグメントに、まだ重なりより後の I フレームがない。インデックスが伸びるのを待つ。
@@ -495,6 +492,20 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 
 	// セグメント全体が、流し終えた区間と重なっている。
 	return pieces[1:], false, nil
+}
+
+// skipOverlap は、終わりまで流した last と重なる区間を除いて next を流し始める、I フレームのバイトの位置を返す。重なっていなければ、
+// 最初の I フレームの位置を返す。next の配信する範囲に、該当する I フレームがなければ false を返す。どちらにもインデックスがあるものとする。
+func skipOverlap(last *segment, next *piece) (int64, bool) {
+	overlapping := mayOverlap(last, next.segment)
+	tail := last.index[len(last.index)-1].PTS
+	for _, entry := range next.segment.index {
+		if entry.Offset >= next.from && (next.to < 0 || entry.Offset < next.to) && (!overlapping || ts.PTSDiff(tail, entry.PTS) > 0) {
+			return entry.Offset, true
+		}
+	}
+
+	return 0, false
 }
 
 // lastBefore は、始まりの順に並べた segments のうち、at より前に始まった最後のセグメントの添え字を返す。なければ -1 を返す。

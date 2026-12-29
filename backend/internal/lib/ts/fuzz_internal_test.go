@@ -200,16 +200,19 @@ func writeInChunks(stream, cuts []byte, write func(p []byte)) {
 
 // fuzzResult は、TS の読み取りがまとめて返すもの。書き込みの区切り方で変わってはならない。
 type fuzzResult struct {
-	Stats       *Stats
-	Present     *PresentFollowing
-	Index       []byte
-	Times       []time.Time
-	Logos       []Logo
-	NITs        []NIT
-	SDTs        []SDT
-	BITs        []BIT
-	Structure   *StreamStructure
-	Cues        Cues
+	Stats     *Stats
+	Present   *PresentFollowing
+	Index     []byte
+	Times     []time.Time
+	Logos     []Logo
+	NITs      []NIT
+	SDTs      []SDT
+	BITs      []BIT
+	Structure *StreamStructure
+	Cues      Cues
+	Timeline  Timeline
+	// Elapsed は、Captions のそれぞれの、Timeline で求めた時間。
+	Elapsed     []time.Duration
 	Captions    []Caption
 	UnknownDRCS []DRCSGlyph
 	// Segments は、Splitter が区切ったセグメントの内容。
@@ -242,7 +245,7 @@ func readFuzzStream(t *testing.T, stream, cuts []byte) *fuzzResult {
 
 	got := &fuzzResult{
 		Stats: nil, Present: nil, Index: []byte{}, Times: []time.Time{}, Logos: []Logo{}, NITs: []NIT{}, SDTs: []SDT{}, BITs: []BIT{},
-		Structure: nil, Cues: Cues{}, Captions: []Caption{}, UnknownDRCS: []DRCSGlyph{},
+		Structure: nil, Cues: Cues{}, Timeline: Timeline{runs: []*videoRun{}}, Elapsed: []time.Duration{}, Captions: []Caption{}, UnknownDRCS: []DRCSGlyph{},
 		Segments: map[int]*fuzzSegment{},
 	}
 	var index bytes.Buffer
@@ -292,7 +295,12 @@ func readFuzzStream(t *testing.T, stream, cuts []byte) *fuzzResult {
 	got.Index = index.Bytes()
 	got.Structure = collector.Build(got.Stats)
 	got.Cues = *cues.Cues()
+	got.Timeline = *cues.Timeline()
 	got.Captions = captions.Captions()
+	for i := range got.Captions {
+		elapsed, _ := got.Timeline.Elapsed(got.Captions[i].Packet, got.Captions[i].PTS)
+		got.Elapsed = append(got.Elapsed, elapsed)
+	}
 	got.UnknownDRCS = captions.UnknownDRCS()
 
 	return got

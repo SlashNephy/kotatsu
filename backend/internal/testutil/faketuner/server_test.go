@@ -290,6 +290,32 @@ func TestSameChannelSharesTuner(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 }
 
+// TestCutPreviousOnNextOpen は、次に同じサービスのストリームを開いたときだけ、それまでのストリームが切れ、新しいストリームと、
+// 相乗りしている別のサービスのストリームは流れ続けることを確認する。
+func TestCutPreviousOnNextOpen(t *testing.T) {
+	t.Parallel()
+
+	fake, server := singleTunerServer(t)
+	previous := openStream(t, server.URL, serviceA, -1)
+	cut := fake.CutPreviousOnNextOpen(serviceA)
+	other := openStream(t, server.URL, serviceA2, 0)
+	readTS(t, previous.Body)
+
+	next := openStream(t, server.URL, serviceA, 2)
+	require.Equal(t, http.StatusOK, next.StatusCode)
+	_, err := io.Copy(io.Discard, previous.Body)
+	require.NoError(t, err)
+	<-cut
+	readTS(t, next.Body)
+	readTS(t, other.Body)
+
+	// 効くのは 1 度だけなので、もう一度開いても切らない。
+	last := openStream(t, server.URL, serviceA, 2)
+	readTS(t, last.Body)
+	readTS(t, next.Body)
+	assertTunerUsers(t, fake, 0, 2, 2)
+}
+
 func TestStreamErrors(t *testing.T) {
 	t.Parallel()
 

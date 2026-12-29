@@ -136,8 +136,8 @@ func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
 	}
 }
 
-// TestRecordOnce は、同じユーザー、番組、エピソード、記録先の組を 1 回だけ記録することを確認する。見続けても、見直しても送り直さない。
-// 連携していないユーザーの番組は、記録しない。
+// TestRecordOnce は、同じユーザー、番組、エピソード、記録先の組を 1 回だけ記録することを確認する。見続けても、見直しても、見たエピソードを取り消してから見直しても
+// 送り直さない。連携していないユーザーの番組は、記録しない。
 func TestRecordOnce(t *testing.T) {
 	t.Parallel()
 
@@ -154,6 +154,14 @@ func TestRecordOnce(t *testing.T) {
 	f.watch(t, f.alice, 7, at(12, 10))
 	f.watch(t, f.alice, 0, at(12, 10))
 	assert.Empty(t, f.inserter.takeRecords(), "watching more does not record again")
+	// 見たエピソードを取り消すと、見た区間は初めから数え直すが、もう一度割合まで見ても送り直さない (設計書 3.9)。
+	episode := &dramalibrary.Episode{SeriesID: series, Season: 1, Number: 3}
+	require.NoError(t, dramalibrary.SetWatched(t.Context(), f.pool, f.alice.UserID, episode, false, f.clock.Now()))
+	f.watch(t, f.alice, 0, at(12, 10))
+	watched, err := dramalibrary.Watched(t.Context(), f.pool, f.alice.UserID, episode)
+	require.NoError(t, err)
+	assert.True(t, watched)
+	assert.Empty(t, f.inserter.takeRecords(), "watching again after unmarking does not record again")
 	f.simkl.Lock()
 	sent := len(f.simkl.History)
 	f.simkl.Unlock()

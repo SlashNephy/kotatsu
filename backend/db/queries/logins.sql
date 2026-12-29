@@ -36,6 +36,13 @@ DELETE FROM login_throttles WHERE last_failed_at < @reset_before AND locked_unti
 -- name: GetLoginChallengeForUpdate :one
 SELECT * FROM login_challenges WHERE token_hash = @token_hash AND expires_at > @now FOR UPDATE;
 
+-- name: LockLoginChallengeUser :one
+-- 第二要素の確認を待つログインのユーザーの行を、LockUser と同じくロックする。待っているログインの行はロックしない。
+SELECT u.id, u.username FROM users u
+JOIN login_challenges c ON c.user_id = u.id
+WHERE c.token_hash = @token_hash AND c.expires_at > @now
+FOR UPDATE OF u;
+
 -- name: IncrementLoginChallengeFailures :one
 UPDATE login_challenges SET failed_attempts = failed_attempts + 1 WHERE id = @id RETURNING failed_attempts;
 

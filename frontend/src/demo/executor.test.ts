@@ -110,6 +110,7 @@ describe('demo executor answers the queries of the screens', () => {
         nowEnd: new Date(now + 1000).toISOString(),
         to: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
         recordings: 12,
+        continueWatching: 6,
         upcoming: 5,
       },
     },

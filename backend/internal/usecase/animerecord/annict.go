@@ -159,7 +159,7 @@ func (a *Annict) RecordEpisode(ctx context.Context, token string, workIDs []int3
 			}
 
 			// エピソードのない作品は、「見た」にすることが記録なので、何度送っても同じになる。
-			return &Recorded{URL: fmt.Sprintf("%s/works/%d", a.webURL, work.AnnictID), FollowUp: nil}, nil
+			return &Recorded{URL: fmt.Sprintf("%s/works/%d", a.webURL, work.AnnictID), FollowUp: nil, Episode: nil}, nil
 		}
 		episodes, err := a.episodes(ctx, token, work.AnnictID)
 		if err != nil {
@@ -172,7 +172,7 @@ func (a *Annict) RecordEpisode(ctx context.Context, token string, workIDs []int3
 		if err := a.createRecord(ctx, token, found.ID); err != nil {
 			return nil, err
 		}
-		recorded := &Recorded{URL: fmt.Sprintf("%s/works/%d/episodes/%d", a.webURL, work.AnnictID, found.AnnictID), FollowUp: nil}
+		recorded := &Recorded{URL: fmt.Sprintf("%s/works/%d/episodes/%d", a.webURL, work.AnnictID, found.AnnictID), FollowUp: nil, Episode: nil}
 		// 作品の状態は、記録を付けたことを残してから変える。ここで失敗を返すと、送り直しで記録が二重になる。
 		if next, ok := NextStatus(rules, episode.First, episode.Last, annictStatus(work.ViewerStatusState)); ok {
 			state := annictWatching
@@ -431,7 +431,7 @@ func (a *Annict) works(ctx context.Context, token string, ids []int32) ([]*annic
 		} `json:"searchWorks"`
 	}
 	const query = `query ($ids: [Int!]) { searchWorks(annictIds: $ids) { nodes { id annictId noEpisodes viewerStatusState } } }`
-	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{"ids": ids}, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{keyIDs: ids}, &data); err != nil {
 		return nil, err
 	}
 	byID := map[int32]*annictWork{}
@@ -474,7 +474,7 @@ func (a *Annict) episodes(ctx context.Context, token string, workID int32) ([]*a
 				} `json:"nodes"`
 			} `json:"searchWorks"`
 		}
-		variables := map[string]any{"ids": []int32{workID}, "first": annictEpisodesPage, "after": after}
+		variables := map[string]any{keyIDs: []int32{workID}, "first": annictEpisodesPage, "after": after}
 		if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 			return nil, err
 		}

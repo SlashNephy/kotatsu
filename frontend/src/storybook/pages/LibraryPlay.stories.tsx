@@ -128,7 +128,7 @@ export const SavedOffline: Story = {
       },
     ]),
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '視聴のほかの操作' }));
     await screen.findByRole('menuitem', { name: 'オフライン再生' });
   },
 };

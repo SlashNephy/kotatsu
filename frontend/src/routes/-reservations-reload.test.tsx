@@ -52,9 +52,9 @@ test('続きを読み込む間に一覧を読み直したら、読み直す前�
 
   // まとめて無効にすると、一覧を読み直す。
   const loads = requests.filter((name) => name === 'reservationsQuery').length;
-  fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+  fireEvent.click(screen.getByRole('button', { name: '選択' }));
   fireEvent.click(screen.getAllByRole('checkbox').at(-1)!);
-  fireEvent.click(await screen.findByRole('button', { name: /^無効にする|^選んだ.*無効/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^選択した.*無効/ }));
   await waitFor(() =>
     expect(requests.filter((name) => name === 'reservationsQuery').length).toBeGreaterThan(loads),
   );

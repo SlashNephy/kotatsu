@@ -71,28 +71,40 @@ func Restore(ctx context.Context, opts *RestoreOptions, r io.Reader, identities 
 		if err := checkEmpty(ctx, opts.DB); err != nil {
 			return err
 		}
-		if err := database.MigrateTo(ctx, opts.Logger, opts.DB, manifest.SchemaVersion); err != nil {
-			return err
-		}
-		if err := load(ctx, opts, archive, manifest); err != nil {
-			return err
-		}
-		// 戻した行を、最新のスキーマに合わせる。正規化したカラムを埋める処理も、ここで戻した行に効く。
-		if err := database.Migrate(ctx, opts.Logger, opts.Clock, opts.DB); err != nil {
-			return err
-		}
-		// 戻した行のキーも、kotatsu migrate と同じく、今のバイナリの計算に合わせる。
-		if err := keyrebuild.Run(ctx, opts.Logger, opts.DB); err != nil {
-			return err
+		if err := populate(ctx, opts, archive, manifest); err != nil {
+			// 空だった DB にテーブルが残り、このままやり直すと checkEmpty で止まるので、作り直すよう案内する (#3303)。
+			return fmt.Errorf("the restore failed partway: %w; "+
+				"the database was empty before this restore but may now have tables, so recreate the database before restoring again", err)
 		}
 
-		return jobs.Migrate(ctx, opts.Logger, opts.DB)
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return manifest, nil
+}
+
+// populate は、空の DB にマイグレーションを当て、バックアップの内容を流し込んで、最新のバージョンまで上げる。
+// 失敗すると、マイグレーションで作ったテーブルが DB に残る。
+func populate(ctx context.Context, opts *RestoreOptions, archive *tar.Reader, manifest *Manifest) error {
+	if err := database.MigrateTo(ctx, opts.Logger, opts.DB, manifest.SchemaVersion); err != nil {
+		return err
+	}
+	if err := load(ctx, opts, archive, manifest); err != nil {
+		return err
+	}
+	// 戻した行を、最新のスキーマに合わせる。正規化したカラムを埋める処理も、ここで戻した行に効く。
+	if err := database.Migrate(ctx, opts.Logger, opts.Clock, opts.DB); err != nil {
+		return err
+	}
+	// 戻した行のキーも、kotatsu migrate と同じく、今のバイナリの計算に合わせる。
+	if err := keyrebuild.Run(ctx, opts.Logger, opts.DB); err != nil {
+		return err
+	}
+
+	return jobs.Migrate(ctx, opts.Logger, opts.DB)
 }
 
 func readManifestEntry(archive *tar.Reader) (*Manifest, error) {
@@ -160,7 +172,12 @@ WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND c.relname <> 
 	if len(tables) > 0 {
 		shown := tables[:min(len(tables), 5)]
 
-		return fmt.Errorf("%w; it has %d tables (%s)", ErrDatabaseNotEmpty, len(tables), strings.Join(shown, ", "))
+		// 使っている DB を誤って指したのか、前に失敗した復元の残りなのかは、ここでは見分けられない。
+		// 使っている DB を消させないよう、確認と、別の空の DB に戻すことを先に案内する (#3303)。
+		return fmt.Errorf("%w; database %q has %d tables (%s); "+
+			"check that this is the intended database, and restore into a new empty database; "+
+			"recreate this one only if a failed restore left these tables",
+			ErrDatabaseNotEmpty, db.Config().ConnConfig.Database, len(tables), strings.Join(shown, ", "))
 	}
 
 	return nil
