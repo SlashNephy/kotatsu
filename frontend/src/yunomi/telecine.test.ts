@@ -85,6 +85,29 @@ describe('TelecineDetector', () => {
     expect(feed(detector, 40, diffsOf(1, 40, 40))).toBe(1);
   });
 
+  test('動く 60i から止まった絵に替わっても、プルダウンとみなさない', () => {
+    // 動いたフィールドと止まったフィールドが混ざる割合によって、繰り返しの中央値だけが小さくなることがある。
+    const locked = Array.from({ length: 41 }, (_, moving) => moving).filter((moving) => {
+      const detector = new TelecineDetector();
+      const diffs = [
+        ...Array.from({ length: moving }, () => 5),
+        ...Array.from({ length: 80 }, () => 0.1),
+      ];
+
+      return diffs.some((diff, field) => detector.push(field, diff) !== null);
+    });
+
+    expect(locked).toEqual([]);
+  });
+
+  test('場面の切り替わりで 1 枚だけ差が大きくなっても、プルダウンを見つける', () => {
+    const detector = new TelecineDetector();
+    const diffs = diffsOf(0, 0, 40);
+    diffs[13] = 70;
+
+    expect(feed(detector, 0, diffs)).toBe(0);
+  });
+
   test('通し番号が飛んだら、数え直す', () => {
     const detector = new TelecineDetector();
     feed(detector, 0, diffsOf(3, 0, 40));
@@ -157,5 +180,47 @@ describe('FieldSampler', () => {
     sampler.sample(picture(16, 16, 10, 20), 0, 16, 16, 16);
 
     expect(sampler.sample(picture(32, 16, 10, 20), 0, 32, 32, 16)).toBeNull();
+  });
+
+  // edge は、横の位置 x より左が明るい、縦の縁を持つ面を返す。上のフィールドは top、下のフィールドは bottom の位置に縁を置く。
+  function edge(width: number, height: number, top: number, bottom: number): Uint8Array {
+    const heap = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      heap.fill(200, y * width, y * width + (y % 2 === 0 ? top : bottom));
+    }
+
+    return heap;
+  }
+
+  test('同じ絵のフィールドを組み合わせれば、くしは出ない', () => {
+    const sampler = new FieldSampler();
+    sampler.sample(edge(64, 64, 16, 16), 0, 64, 64, 64);
+
+    expect(sampler.combing('current', 'current')).toBe(0);
+  });
+
+  test('縁の位置がずれたフィールドを組み合わせると、ずれた幅の割合だけくしが出る', () => {
+    const sampler = new FieldSampler();
+    sampler.sample(edge(64, 64, 16, 32), 0, 64, 64, 64);
+
+    expect(sampler.combing('current', 'current')).toBe(0.25);
+  });
+
+  test('1 つ前のフレームのフィールドとの組み合わせでも、くしを数える', () => {
+    const sampler = new FieldSampler();
+    sampler.sample(edge(64, 64, 0, 16), 0, 64, 64, 64);
+    sampler.sample(edge(64, 64, 16, 48), 0, 64, 64, 64);
+
+    expect(sampler.combing('current', 'previous')).toBe(0);
+    expect(sampler.combing('previous', 'current')).toBe(0.75);
+    expect(sampler.combing('current', 'current')).toBe(0.5);
+  });
+
+  test('なめらかに明るさが変わる絵では、くしは出ない', () => {
+    const sampler = new FieldSampler();
+    const heap = Uint8Array.from({ length: 64 * 64 }, (_, index) => Math.floor(index / 64) * 3);
+    sampler.sample(heap, 0, 64, 64, 64);
+
+    expect(sampler.combing('current', 'current')).toBe(0);
   });
 });
