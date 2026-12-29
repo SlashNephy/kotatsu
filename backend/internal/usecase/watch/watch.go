@@ -18,6 +18,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/usecase/epg"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/usersettings"
 )
@@ -161,7 +162,8 @@ func NewNotifier(pool *pgxpool.Pool, clk clock.Clock, liveURL func(serviceID int
 }
 
 // Notify は、通知を送る時刻を過ぎた視聴予約を消し、それぞれ予約したユーザーだけに届く通知を記録する。
-// あわせて、放送が終わった番組と、EPG から消えた番組の視聴予約を消す。通知した数と、片付けた数を返す。
+// あわせて、放送が終わった番組と、EPG から消えた番組の視聴予約を消す。バックアップから戻した後、番組表に戻るのを待つ番組のものは残す。
+// 通知した数と、片付けた数を返す。
 // 消すのと通知を記録するのを 1 つのトランザクションで行うので、nekonote が何台あっても二度は通知しない。
 func (n *Notifier) Notify(ctx context.Context) (int, int64, error) {
 	notified := 0
@@ -184,6 +186,12 @@ func (n *Notifier) Notify(ctx context.Context) (int, int64, error) {
 			}
 		}
 		notified = len(due)
+		// バックアップから戻した後に待っている番組 (設計書 11.4) も、番組表に戻らないまま放送が終われば、待つのをやめて片付ける。
+		if _, err := q.DeleteExpiredAwaitedPrograms(ctx, sqlc.DeleteExpiredAwaitedProgramsParams{
+			UndecidedBefore: now.Add(-epg.DefaultArchiveGrace), Now: now,
+		}); err != nil {
+			return fmt.Errorf("failed to delete the expired awaited programs: %w", err)
+		}
 		pruned, err = q.PruneWatchReservations(ctx, now)
 		if err != nil {
 			return fmt.Errorf("failed to prune the watch reservations: %w", err)

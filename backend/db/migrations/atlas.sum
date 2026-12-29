@@ -1,4 +1,4 @@
-h1:sjt8E1dTzydUFdtMU+7KIwaJFOlFXf9LPiE4ZS3ohK8=
+h1:/AytuCBvlYy+40XyxPn3AY7NoaBMjmyzdBE8/1ngCXE=
 20261009102215_init.sql h1:djnv0wCljjLLAM5B5hIIhKRznUe+i3cP9cxgvQGM8xc=
 20261009105537_coordination.sql h1:4kuzfKBnc3dZixraSK3FOFkkX25e2X59okkh0iXnETo=
 20261009114515_audit_events.sql h1:5zL6ffLkLETRIkZis+kRS1SdjTlgdvLW4NNecIsxWQE=
@@ -184,3 +184,4 @@ h1:sjt8E1dTzydUFdtMU+7KIwaJFOlFXf9LPiE4ZS3ohK8=
 20261225075915_add_recordings_state_index.sql h1:ITPKoFzJ/Es3l1VU8fbwXfe5YhRN1wRBsemFTvWKX6M=
 20261226135955_rematch_offset_anime.sql h1:2CRRrP0dOSKkIkpxthHlpzoMUG1rXeq3SAwXDRat4QI=
 20261227042002_add_series_prefix_indexes.sql h1:OJRA7wNCiWipW5B6VpJ8FQ2HPO8HvIXlOHy+GN9XArI=
+20261229033000_add_awaited_programs.sql h1:P5ZQSgkc+YISEY0equa2ebaDw7wP5lxYhdeT+x9SHlo=
