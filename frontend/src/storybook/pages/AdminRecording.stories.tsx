@@ -3,6 +3,7 @@ import { userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { call } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
 
 // 録画の設定 (/admin/recording) の画面 (#2056)。録画とルールの既定値と、字幕の自動生成のモデルの保存先の状態を並べる。
@@ -232,11 +233,7 @@ export const CaptionModelDownloadFailed: Story = {
 export const CaptionModelDeleting: Story = {
   args: { overrides: CaptionModelPlaced.args?.overrides },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
-    if (remove === undefined) {
-      throw new Error('the story could not find remove');
-    }
-    await userEvent.click(remove);
+    await chooseInMenu(canvas, /の操作$/, '削除');
     await within(document.body).findByRole('dialog');
   },
 };

@@ -13,6 +13,41 @@ import (
 	"uuid"
 )
 
+const deleteDramaEpisodeWatchProgress = `-- name: DeleteDramaEpisodeWatchProgress :exec
+DELETE FROM anime_watch_progress w
+WHERE w.user_id = $1 AND (
+  EXISTS (
+    SELECT 1 FROM program_drama_matches m
+    WHERE m.service_id = w.service_id AND m.start_at = w.start_at
+      AND m.tmdb_series_id = $2::integer AND m.season_number = $3::integer AND m.episode_number = $4::integer
+  )
+  OR EXISTS (
+    SELECT 1 FROM recording_drama_matches m
+    JOIN recordings r ON r.id = m.recording_id
+    WHERE r.service_id = w.service_id AND r.start_at = w.start_at
+      AND m.tmdb_series_id = $2::integer AND m.season_number = $3::integer AND m.episode_number = $4::integer
+  )
+)
+`
+
+type DeleteDramaEpisodeWatchProgressParams struct {
+	UserID        uuid.UUID
+	TmdbSeriesID  int32
+	SeasonNumber  int32
+	EpisodeNumber int32
+}
+
+// エピソードに結びついた番組の、ユーザーの見た区間を消す。番組の結びつきが消えても録画の結びつきは残るので、録画した番組の区間も消す。
+func (q *Queries) DeleteDramaEpisodeWatchProgress(ctx context.Context, arg DeleteDramaEpisodeWatchProgressParams) error {
+	_, err := q.db.Exec(ctx, deleteDramaEpisodeWatchProgress,
+		arg.UserID,
+		arg.TmdbSeriesID,
+		arg.SeasonNumber,
+		arg.EpisodeNumber,
+	)
+	return err
+}
+
 const deleteDramaWatchedEpisode = `-- name: DeleteDramaWatchedEpisode :execrows
 DELETE FROM drama_watched_episodes
 WHERE user_id = $1 AND tmdb_series_id = $2 AND season_number = $3 AND episode_number = $4

@@ -3,6 +3,7 @@ import { userEvent } from 'storybook/test';
 
 import { asViewer, merge, minutesAgo } from '../conditions';
 import { failingWith, holdAll, PageStory } from '../PageStory';
+import { confirmDialog } from '../menu';
 
 // バックアップ (/admin/backup) の画面 (#2056)。最後の結果 (まだない、バックアップした、失敗した)、公開鍵の有無と入力、
 // 今すぐバックアップするよう頼んだとき、保存の途中と失敗を並べる。
@@ -77,7 +78,7 @@ export const RunRequested: Story = {
 export const InvalidKey: Story = {
   args: { overrides: withRun(succeeded) },
   play: async ({ canvas }) => {
-    await userEvent.type(await canvas.findByLabelText('公開鍵を足す'), 'ssh-ed25519');
+    await userEvent.type(await canvas.findByLabelText('公開鍵を追加'), 'ssh-ed25519');
   },
 };
 
@@ -85,21 +86,7 @@ export const InvalidKey: Story = {
 export const ValidKey: Story = {
   args: { overrides: withRun(succeeded) },
   play: async ({ canvas }) => {
-    await userEvent.type(await canvas.findByLabelText('公開鍵を足す'), newKey);
-  },
-};
-
-// 公開鍵の一覧を保存している途中。読み直すまで、足すのと消すのを止める。
-export const SavingKeys: Story = {
-  args: {
-    overrides: withRun(succeeded),
-    hold: ({ name }) => name === 'backupMutation',
-  },
-  play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
-    if (remove !== undefined) {
-      await userEvent.click(remove);
-    }
+    await userEvent.type(await canvas.findByLabelText('公開鍵を追加'), newKey);
   },
 };
 
@@ -107,9 +94,10 @@ export const SavingKeys: Story = {
 export const SaveFailed: Story = {
   args: { overrides: withRun(succeeded) },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
+      await confirmDialog('削除');
     }
   },
 };

@@ -85,6 +85,22 @@ export function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+// pressesButton は、キーを受けた部品が、そのキーで押せるボタンかを返す。タブやメニューの項目もボタンで描いている。
+// Enter は、操作に割り当てていなければ、もともとボタンに届く。
+export function pressesButton(event: Pick<KeyboardEvent, 'key' | 'target'>): boolean {
+  return (
+    event.key === ' ' &&
+    event.target !== null &&
+    'tagName' in event.target &&
+    event.target.tagName === 'BUTTON'
+  );
+}
+
+// playerViews は、キーを受けるウィンドウ。このウィンドウと、プレイヤーを移した別のウィンドウ (pipWindow)。
+export function playerViews(pipWindow: Window | null): readonly Window[] {
+  return pipWindow === null || pipWindow === window ? [window] : [window, pipWindow];
+}
+
 // listenKeyDown は、このウィンドウと、プレイヤーを移した別のウィンドウ (pipWindow) の keydown を受ける。返した関数で外す。
 // Document Picture-in-Picture では、プレイヤーを別のウィンドウへ移すので、そのウィンドウにフォーカスがある間のキーは、
 // このウィンドウには来ない (#2395)。
@@ -92,7 +108,7 @@ export function listenKeyDown(
   pipWindow: Window | null,
   listener: (event: KeyboardEvent) => void,
 ): () => void {
-  const views = pipWindow === null || pipWindow === window ? [window] : [window, pipWindow];
+  const views = playerViews(pipWindow);
   for (const view of views) {
     view.addEventListener('keydown', listener);
   }

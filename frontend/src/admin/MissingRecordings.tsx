@@ -1,20 +1,10 @@
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Group,
-  Modal,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Button, Card, Checkbox, Group, Modal, Stack, Table, Text } from '@mantine/core';
+import { FileQuestionMark } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth, DataTable } from '../futon';
+import { EmptyState, ProgramTitle, toHalfWidth, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   MissingRecordingsQuery,
@@ -36,6 +26,7 @@ const query = graphql`
       missingSegments
       deletesRecording
     }
+    missingRecordingsUnavailablePools
   }
 `;
 
@@ -69,15 +60,21 @@ export function MissingRecordings() {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const [found, setFound] = useState<readonly Missing[] | null>(null);
+  // unavailable は、ディレクトリが空か開けないので、見つからない録画を探せなかったプールの ID。
+  const [unavailable, setUnavailable] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [searching, setSearching] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [cleaning, setCleaning] = useState(false);
 
+  // busy は、消しているか、探しているか。どちらも終わると選択を決め直すので、その間は選ばせず、消させない。
+  const busy = cleaning || searching;
+
   // search は、ファイルの見つからない録画を探す。消した後に探し直すときは、消した結果の表示を残す (keepMessage)。
   const search = async (keepMessage = false) => {
     setSearching(true);
+    setConfirming(false);
     if (!keepMessage) {
       setMessage(null);
     }
@@ -90,8 +87,20 @@ export function MissingRecordings() {
       ).toPromise();
       const list = data?.missingRecordings ?? [];
       setFound(list);
-      // 保護した録画は消さないので、はじめから選ばない。
-      setSelected(new Set(list.filter((m) => !m.recording.protected).map((m) => m.recording.id)));
+      setUnavailable(data?.missingRecordingsUnavailablePools ?? []);
+      // 保護した録画は消さないので、はじめから選ばない。前の一覧で利用者が外した録画も、選び直さない。
+      const unselected = new Set(
+        (found ?? [])
+          .filter((m) => !m.recording.protected && !selected.has(m.recording.id))
+          .map((m) => m.recording.id),
+      );
+      setSelected(
+        new Set(
+          list
+            .filter((m) => !m.recording.protected && !unselected.has(m.recording.id))
+            .map((m) => m.recording.id),
+        ),
+      );
     } catch {
       setMessage({ ok: false, text: t('admin.missing.searchError') });
     } finally {
@@ -141,10 +150,14 @@ export function MissingRecordings() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.missing.title')}
-          </Title>
-          <Button size="xs" variant="default" loading={searching} onClick={() => void search()}>
+          <CardTitle icon={FileQuestionMark}>{t('admin.missing.title')}</CardTitle>
+          <Button
+            size="xs"
+            variant="default"
+            loading={searching}
+            disabled={cleaning}
+            onClick={() => void search()}
+          >
             {t('admin.missing.search')}
           </Button>
         </Group>
@@ -156,10 +169,20 @@ export function MissingRecordings() {
             {message.text}
           </Alert>
         )}
+        {unavailable.length > 0 && (
+          <Alert
+            color="amber"
+            role="alert"
+            title={t('admin.missing.unavailableTitle', { pools: unavailable.join(', ') })}
+          >
+            {t('admin.missing.unavailable')}
+          </Alert>
+        )}
         {found !== null && found.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('admin.missing.none')}
-          </Text>
+          <EmptyState
+            icon={FileQuestionMark}
+            title={t(unavailable.length > 0 ? 'admin.missing.noneInOthers' : 'admin.missing.none')}
+          />
         )}
         {found !== null && found.length > 0 && (
           <>
@@ -181,7 +204,7 @@ export function MissingRecordings() {
                           name: toHalfWidth(m.recording.name),
                         })}
                         checked={selected.has(m.recording.id)}
-                        disabled={m.recording.protected}
+                        disabled={m.recording.protected || busy}
                         onChange={(event) => toggle(m.recording.id, event.currentTarget.checked)}
                       />
                     </Table.Td>
@@ -216,7 +239,7 @@ export function MissingRecordings() {
             <Group justify="flex-end">
               <Button
                 color="red"
-                disabled={selected.size === 0}
+                disabled={selected.size === 0 || busy}
                 loading={cleaning}
                 onClick={() => setConfirming(true)}
               >

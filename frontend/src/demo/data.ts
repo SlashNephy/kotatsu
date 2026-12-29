@@ -545,6 +545,7 @@ export function createRootValue(
     webhooks: () => [],
     timeshiftChannels: () => [],
     missingRecordings: () => [],
+    missingRecordingsUnavailablePools: () => [],
     orphanFiles: () => [],
     recordingRenames: () => [],
     libraryArtifacts: () => ({ size: 0, files: 0 }),
@@ -989,6 +990,12 @@ export function createRootValue(
     extractARIBCaptions: () => 0,
     // デモは DB を書き出さないので、バックアップの設定を変えさせない (#1926)。
     updateBackupSettings: () => {
+      throw new Error('backups are not available in the demo');
+    },
+    addBackupRecipient: () => {
+      throw new Error('backups are not available in the demo');
+    },
+    removeBackupRecipient: () => {
       throw new Error('backups are not available in the demo');
     },
     runBackup: () => {

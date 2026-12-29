@@ -1,0 +1,27 @@
+/* 録画のカードの行は、サムネイルから日時まで、局名、タグの 3 行。 */
+/* カードを隠す側の display: none が効くよう、インラインのスタイルにしない。 */
+/* カラムを 1fr にすると、長い番組名で広がるので、minmax(0, 1fr) にする。 */
+
+/* 親のグリッドの行に合わせないときは、伸びた分を日時の行の下に足す。 */
+.card {
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 親のグリッドの行をそのまま自分の行にし、横に並ぶカードと行の高さをそろえる。 */
+.alignedCard {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* カードと、その下の当たった字幕を入れる枠。カードの 3 行に、字幕の 1 行を足す。 */
+/* 字幕の数は録画ごとに違うので、行を分けないと、字幕の少ない録画のカードが縦に伸びて、中が空く。 */
+.cell {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+}

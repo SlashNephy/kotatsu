@@ -216,7 +216,7 @@ func TestCleanUpMissing(t *testing.T) {
 		{
 			name:     "すべて見つからなければ録画を消す",
 			segments: []segment{{pool: poolID, path: segmentA, exists: false}, {pool: poolID, path: segmentB, exists: false}},
-			want:     &library.CleanUpResult{Deleted: true, PrunedSegments: 0}, wantFiles: 0, wantActions: []string{"recording.deleted"},
+			want:     &library.CleanUpResult{Deleted: true, PrunedSegments: 0}, wantFiles: 0, wantActions: []string{deletedAction},
 		},
 		{
 			name:     "一部だけなら、見つからないセグメントの記録だけを消す",
@@ -240,6 +240,8 @@ func TestCleanUpMissing(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
+			// プールが空だと、ディスクが外れているかもしれないので、見つからないとはみなさない (TestMissingInUnavailablePool)。
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, "ほかの録画.m2ts"), []byte("ts"), 0o600))
 			recordingID := f.segmented(t, time.Hour, tt.protected, tt.segments...)
 			actor := audit.User(f.userID)
 			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
@@ -285,9 +287,8 @@ func TestCleanUpMissingKeepsRemainingVideo(t *testing.T) {
 	t.Parallel()
 
 	const (
-		mp4     = "a.720p.mp4"
-		deleted = "recording.deleted"
-		pruned  = "recording.missing_segments_removed"
+		mp4    = "a.720p.mp4"
+		pruned = "recording.missing_segments_removed"
 	)
 	gone := []segment{{pool: poolID, path: segmentA, exists: false}, {pool: poolID, path: segmentB, exists: false}}
 	tests := []struct {
@@ -307,7 +308,7 @@ func TestCleanUpMissingKeepsRemainingVideo(t *testing.T) {
 		{
 			name: "MP4 も見つからなければ録画ごと消す", segments: gone,
 			others:      []segment{{pool: poolID, path: mp4, exists: false}},
-			wantDeleted: true, wantPruned: 0, wantAction: deleted,
+			wantDeleted: true, wantPruned: 0, wantAction: deletedAction,
 		},
 		{
 			name: "MP4 の 1 つが残っていれば録画を残す", segments: gone,
@@ -317,7 +318,7 @@ func TestCleanUpMissingKeepsRemainingVideo(t *testing.T) {
 		{
 			name: "動画でないファイルだけなら録画ごと消す", segments: gone,
 			others:      []segment{{pool: poolID, path: "a.chapter", exists: true}, {pool: poolID, path: "a.srt", exists: true}},
-			wantDeleted: true, wantPruned: 0, wantAction: deleted,
+			wantDeleted: true, wantPruned: 0, wantAction: deletedAction,
 		},
 		{
 			name: "MP4 のプールをマウントしていなければ、見つからないとはみなさず録画を残す", segments: gone,
@@ -336,6 +337,8 @@ func TestCleanUpMissingKeepsRemainingVideo(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
+			// プールが空だと、ディスクが外れているかもしれないので、見つからないとはみなさない (TestMissingInUnavailablePool)。
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, "ほかの録画.m2ts"), []byte("ts"), 0o600))
 			recordingID := f.segmented(t, time.Hour, false, tt.segments...)
 			for _, other := range tt.others {
 				f.addOther(t, recordingID, other)

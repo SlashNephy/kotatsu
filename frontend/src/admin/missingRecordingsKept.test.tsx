@@ -42,7 +42,7 @@ describe('片付けたときに録画が残るかの表示 (#3301)', () => {
         </RelayEnvironmentProvider>
       </MantineProvider>,
     );
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '探す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '録画を検索' })));
 
     expect(await screen.findByText(want)).toBeDefined();
   });

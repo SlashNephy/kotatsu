@@ -450,7 +450,7 @@ func recordedBefore(
 		}
 		e := &episode.Recorded{Episode: episode.Parse(&episode.Source{
 			Name: row.Name, Description: row.Description, Extended: "", SeriesEpisode: row.SeriesEpisode, Anime: anime,
-		})}
+		}), StartAt: row.StartAt, EndAt: row.EndAt}
 		recorded = append(recorded, e)
 		services[e] = row.ServiceID
 	}

@@ -12,10 +12,12 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { trackKeyboardFocus } from './keyboardFocus';
 import { loadMiniPlayer } from './miniPlayer';
 import type { PlayerMedia } from './playerMedia';
 import { browserStorage } from './volume';
 import classes from './WatchHost.module.css';
+import { useReleaseFullscreen } from './windowFill';
 
 // 視聴の画面 (ライブ視聴、録画とタイムシフトの再生、端末に保存した録画の再生) を、各ルートの下ではなく、
 // アプリの根元に置いた WatchHost の下で描く (#1602)。ルートは、何を描くかを useHostedWatch で渡すだけにする。
@@ -132,7 +134,7 @@ export function useWatchMini(): boolean {
 }
 
 // useCloseWatch は、視聴の画面 (小さなプレイヤーを含む) を閉じる関数を返す。ホストの外では何もしない。
-// 「この端末で試す」(#1771) が、ほかの再生と重ならないように、試し始める前に閉じる。
+// 「この端末の性能を計測」(#1771) が、ほかの再生と重ならないように、試し始める前に閉じる。
 export function useCloseWatch(): () => void {
   const store = useContext(WatchStoreContext);
 
@@ -142,6 +144,8 @@ export function useCloseWatch(): () => void {
 // WatchHostProvider は、視聴の画面のホストを用意する。ルートの Outlet と WatchHost の両方を包む。
 export function WatchHostProvider({ children }: { children: ReactNode }) {
   const [store] = useState(createWatchStore);
+  // プレイヤーのない画面でボタンへ移したフォーカスも、プレイヤーを開いた後に見分けられるよう、アプリの根元で見分け続ける (設計書 7.5)。
+  useEffect(() => trackKeyboardFocus(window), []);
 
   return <WatchStoreContext value={store}>{children}</WatchStoreContext>;
 }
@@ -175,6 +179,7 @@ function WatchFrame({
   mini: boolean;
 }) {
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  useReleaseFullscreen();
   // 全画面のまま画面を離れて小さなプレイヤーになったら、全画面を抜ける。小さなプレイヤーの操作は、全画面では隠れて押せない。
   useEffect(() => {
     if (!mini || frame === null) {

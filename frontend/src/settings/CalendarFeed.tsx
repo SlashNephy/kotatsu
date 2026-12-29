@@ -1,3 +1,4 @@
+import { CalendarDays } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
@@ -62,6 +63,7 @@ export function CalendarFeed({ feed, onChanged, run, fail, environment }: Props)
 
   return (
     <FeedCard
+      icon={CalendarDays}
       title={t('settings.account.calendarFeed')}
       description={t('settings.account.calendarFeedDescription')}
       issuedMessage={t('settings.account.calendarFeedIssued')}

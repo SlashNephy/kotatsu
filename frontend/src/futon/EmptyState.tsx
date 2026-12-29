@@ -14,7 +14,14 @@ type Props = {
 export function EmptyState({ icon: Icon, title, hint }: Props) {
   return (
     // 冬の雪 (SeasonalOverlay) を、枠の上に積もらせる。
-    <Alert color="gray" icon={<Icon size={20} aria-hidden />} title={title} data-snow-ledge>
+    // Alert の既定の役割 (alert) だと、空の一覧を失敗と同じ緊急の警告として読み上げるので、status にする。
+    <Alert
+      color="gray"
+      role="status"
+      icon={<Icon size={20} aria-hidden />}
+      title={title}
+      data-snow-ledge
+    >
       {hint !== undefined && (
         <Text size="sm" c="dimmed">
           {hint}

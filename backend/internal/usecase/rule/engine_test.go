@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -551,6 +552,111 @@ func TestEnginePicksOneOfSharedEvents(t *testing.T) {
 	serviceIDs, err = pgx.CollectRows(rows, pgx.RowTo[int64])
 	require.NoError(t, err)
 	assert.Equal(t, []int64{serviceID()}, serviceIDs)
+}
+
+// TestEngineAvoidsDuplicatesOfSharedEvents は、録画済みの番組の再放送を、同じイベントを流すサブチャンネルで録り直さないことと、
+// 「重複でスキップ」の一覧に、同じ放送を 1 回だけ、録画済みの理由で載せることを確認する。
+func TestEngineAvoidsDuplicatesOfSharedEvents(t *testing.T) {
+	t.Parallel()
+
+	const avoiding, plain = "avoiding", "plain"
+	type ruleSpec struct {
+		name     string
+		avoid    bool
+		services []int64
+	}
+	mainID, subID := serviceID(), faketuner.ServiceItemID(grNetworkID, subServiceID)
+	both := []int64{mainID, subID}
+	tests := []struct {
+		name string
+		// recordedOn は、同じ番組名を録画済みのサービス。0 なら、録画していない。
+		recordedOn int64
+		rules      []ruleSpec
+		// wantReserved は、予約するサービスと、予約に結び付くルール。
+		wantReserved map[int64][]string
+		// wantSkipped は、一覧に載せるサービスと、外したルール。
+		wantSkipped map[int64][]string
+	}{
+		{
+			name: "録画していなければ、メインチャンネルで予約する", recordedOn: 0,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: both}},
+			wantReserved: map[int64][]string{mainID: {avoiding}}, wantSkipped: map[int64][]string{},
+		},
+		{
+			name: "メインチャンネルで録画済みなら、サブチャンネルでも予約しない", recordedOn: mainID,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: both}},
+			wantReserved: map[int64][]string{}, wantSkipped: map[int64][]string{mainID: {avoiding}},
+		},
+		{
+			name: "サブチャンネルで録画済みなら、メインチャンネルでも予約しない", recordedOn: subID,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: both}},
+			wantReserved: map[int64][]string{}, wantSkipped: map[int64][]string{mainID: {avoiding}},
+		},
+		{
+			name: "サブチャンネルだけのルールも、メインチャンネルの録画を見る", recordedOn: mainID,
+			rules:        []ruleSpec{{name: avoiding, avoid: true, services: []int64{subID}}},
+			wantReserved: map[int64][]string{}, wantSkipped: map[int64][]string{subID: {avoiding}},
+		},
+		{
+			name: "重複の回避をしないルールがサブチャンネルに一致すれば、そのルールだけで予約する", recordedOn: mainID,
+			rules: []ruleSpec{
+				{name: avoiding, avoid: true, services: both},
+				{name: plain, avoid: false, services: []int64{subID}},
+			},
+			wantReserved: map[int64][]string{subID: {plain}}, wantSkipped: map[int64][]string{mainID: {avoiding}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t, sharedEvent(grServiceID, subServiceID), sharedEvent(subServiceID, grServiceID))
+			recordedEnd := testNow().Add(-47 * time.Hour)
+			if tt.recordedOn != 0 {
+				_, err := f.pool.Exec(t.Context(),
+					"INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $6)",
+					id.New(), tt.recordedOn, rule.TitleKey(sharedEventName), sharedEventName, testNow().Add(-48*time.Hour), recordedEnd)
+				require.NoError(t, err)
+			}
+			for _, r := range tt.rules {
+				f.createRule(t, sharedEventName, func(in *rule.Input) {
+					in.Name = r.name
+					in.AvoidDuplicates = r.avoid
+					in.Conditions.ServiceIDs = r.services
+				})
+			}
+			f.run(t)
+
+			rows, err := f.pool.Query(t.Context(), `SELECT r.service_id, array_agg(u.name ORDER BY u.name) AS rules
+				FROM reservations r JOIN reservation_rules l ON l.reservation_id = r.id JOIN rules u ON u.id = l.rule_id GROUP BY r.service_id`)
+			require.NoError(t, err)
+			reserved := map[int64][]string{}
+			var (
+				service int64
+				names   []string
+			)
+			_, err = pgx.ForEachRow(rows, []any{&service, &names}, func() error {
+				reserved[service] = slices.Clone(names)
+
+				return nil
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantReserved, reserved)
+
+			skipped, err := rule.FindSkippedDuplicates(t.Context(), f.pool, f.clock, time.UTC)
+			require.NoError(t, err)
+			got := map[int64][]string{}
+			for _, s := range skipped {
+				assert.Equal(t, rule.SkipReasonDuplicateTitle, s.Reason)
+				require.NotNil(t, s.LastRecordedAt)
+				assert.WithinDuration(t, recordedEnd, *s.LastRecordedAt, time.Second)
+				for _, r := range s.Rules {
+					got[s.ServiceID] = append(got[s.ServiceID], r.Name)
+				}
+			}
+			assert.Equal(t, tt.wantSkipped, got)
+		})
+	}
 }
 
 // TestEngineMatchesProgramsInParallel は、番組を並べて照合しても (#878)、どの番組も落とさず、一致したルールをすべて残すことを確認する。

@@ -1,0 +1,39 @@
+/* 行全体を押せる一覧の行。行の中のリンクの押せる範囲を、行いっぱいに広げる。 */
+/* 行を <a> で囲むと、行の中にほかのボタンやリンクを置けないので、リンクの ::after を行に重ねる。 */
+.row {
+  position: relative;
+}
+
+.link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* 行と同じ角の丸みで、行の内側にフォーカスの輪を出す。行 (Card) は、はみ出した分を切り落とす。 */
+.link:focus-visible {
+  outline: none;
+}
+
+.link:focus-visible::after {
+  border-radius: var(--mantine-radius-default);
+  outline: 2px solid var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
+  outline-offset: -2px;
+}
+
+/* 行の中の、別に押せるボタンやリンク。行のリンクより手前に置く。 */
+.control {
+  position: relative;
+  z-index: 1;
+}
+
+@media (hover: hover) {
+  .row:has(.link:hover) {
+    background: var(--mantine-color-default-hover);
+  }
+}
