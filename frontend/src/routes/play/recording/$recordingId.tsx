@@ -1,4 +1,4 @@
-import { Alert, Anchor } from '@mantine/core';
+import { Alert } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useListState } from '../../../recordings/listSearch';
 import { Suspense, useEffect, useEffectEvent, useState } from 'react';
@@ -6,9 +6,16 @@ import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
-import { rememberReturnTo } from '../../../auth/returnTo';
-import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
+import {
+  ErrorBoundary,
+  PageLoader,
+  ProgramTitle,
+  useNow,
+  PageBreadcrumbs,
+  clearActionNotice,
+  notifyActionFailed,
+} from '../../../futon';
+import { graphQLErrorDetails } from '../../../relay/environment';
 import {
   autoCaptionsActive,
   CaptionModelsLink,
@@ -30,12 +37,14 @@ import { resumePosition } from '../../../yunomi/resume';
 import { parseStartSeconds } from '../../../yunomi/shareUrl';
 import type { RecordingIdPlayGenerateCaptionsMutation } from './__generated__/RecordingIdPlayGenerateCaptionsMutation.graphql';
 import type { RecordingIdPlayQuery } from './__generated__/RecordingIdPlayQuery.graphql';
+import { PlayerFallback } from '../../../yunomi/PlayerFallback';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
 import { readableParams } from '../../../futon/readableId';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
 import { autoCaptionPositions } from '../../../yunomi/AutoCaptionOverlay';
 import type { PlayerMedia } from '../../../yunomi/playerMedia';
+import { LoadErrorAlert } from '../../../relay/LoadErrorAlert';
 
 // PlaySearch は、再生の画面の URL のクエリ。t は、再生を始める位置 (録画の始まりからの秒)。キャプチャの履歴から撮った場面を開くのと、今の位置の URL の共有に使う (#457)。
 type PlaySearch = { t?: number };
@@ -102,26 +111,20 @@ function PlayWatch({ recordingId, start }: { recordingId: string; start: number 
       {/* 同じルートのまま別の録画へ移ったときは、前の録画のエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={recordingId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                // 共有された URL をログインしていない端末で開いても、ログインの後に同じ位置から再生する。
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('recordings.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+        fallback={(error, retry) => (
+          <PlayerFallback>
+            <LoadErrorAlert
+              error={error}
+              retry={retry}
+              reason={
+                graphQLErrorDetails(error).code === 'NOT_FOUND'
+                  ? t('recordings.notFound')
+                  : undefined
+              }
+              rememberReturn
+            />
+          </PlayerFallback>
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player key={recordingId} recordingId={recordingId} start={start} />
@@ -272,7 +275,6 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
       refresh();
     }
   }, [requested]);
-  const [captionsError, setCaptionsError] = useState(false);
   const [generateCaptions, requestingCaptions] =
     useMutation<RecordingIdPlayGenerateCaptionsMutation>(graphql`
       mutation RecordingIdPlayGenerateCaptionsMutation($id: ID!) {
@@ -321,7 +323,11 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
   const resumeAt = playableStart(opening.at, duration);
 
   if (recording === null) {
-    return <Alert color="amber">{t('recordings.notFound')}</Alert>;
+    return (
+      <PlayerFallback>
+        <Alert color="amber">{t('recordings.notFound')}</Alert>
+      </PlayerFallback>
+    );
   }
   const { recordedFrom, gaps } = recording;
   // gapMarks は、録画が途切れた位置のマーク (#479)。途切れた区間はシークバーの長さに含めないので (#754)、長さのないマークにし、
@@ -343,20 +349,21 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
           onGenerate:
             data.viewer.role === 'VIEWER'
               ? null
-              : () =>
+              : () => {
+                  clearActionNotice();
                   generateCaptions({
                     variables: { id: recordingId },
                     onCompleted: (_response, errors) => {
-                      const failed = (errors ?? []).length > 0;
-                      setCaptionsError(failed);
-                      if (!failed) {
+                      if ((errors ?? []).length > 0) {
+                        notifyActionFailed(t('recordings.actionError'));
+                      } else {
                         setRequested((count) => count + 1);
                       }
                     },
-                    onError: () => setCaptionsError(true),
-                  }),
+                    onError: () => notifyActionFailed(t('recordings.actionError')),
+                  });
+                },
           requesting: requestingCaptions,
-          failed: captionsError,
         };
   // channelId は、実況のチャンネルの ID。実況を切っているユーザーにもボタンを出すため、外部へ問い合わせずに返る値を使う (設計書 7.4)。
   const channelId = recording.service.jikkyoChannelId ?? null;

@@ -80,9 +80,10 @@ func (q *Queries) DeleteWatchRuleDismissal(ctx context.Context, arg DeleteWatchR
 
 const deleteWatchRuleReservations = `-- name: DeleteWatchRuleReservations :execrows
 DELETE FROM watch_reservations w
-USING programs p
 WHERE w.user_id = $1 AND w.watch_rule_id = $2
-  AND p.service_id = w.service_id AND p.event_id = w.event_id AND p.start_at > $3
+  AND NOT EXISTS (
+    SELECT 1 FROM programs p WHERE p.service_id = w.service_id AND p.event_id = w.event_id AND p.start_at <= $3
+  )
 `
 
 type DeleteWatchRuleReservationsParams struct {
@@ -92,6 +93,7 @@ type DeleteWatchRuleReservationsParams struct {
 }
 
 // ユーザーの視聴ルールが作った視聴予約のうち、番組の放送が始まっていないものを消す。視聴ルールを消すときに使う (#1268)。
+// 番組が programs にないもの (バックアップから戻した後、番組表に戻るのを待つ番組など) も消す。残すと、手で付けたものと同じ扱いになるためである。
 func (q *Queries) DeleteWatchRuleReservations(ctx context.Context, arg DeleteWatchRuleReservationsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteWatchRuleReservations, arg.UserID, arg.WatchRuleID, arg.Now)
 	if err != nil {
@@ -337,9 +339,11 @@ func (q *Queries) LockWatchRules(ctx context.Context, userID uuid.UUID) error {
 const pruneWatchRuleDismissals = `-- name: PruneWatchRuleDismissals :execrows
 DELETE FROM watch_rule_dismissals d
 WHERE NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = d.service_id AND p.event_id = d.event_id)
+  AND NOT EXISTS (SELECT 1 FROM awaited_programs a WHERE a.service_id = d.service_id AND a.event_id = d.event_id)
 `
 
 // 番組が programs からなくなった (アーカイブに移ったか、EPG から消えた) 番組の、手で外した記録を消す。
+// バックアップから戻した後、番組表に戻るのを待つ番組 (awaited_programs) のものは残す (設計書 11.4)。
 func (q *Queries) PruneWatchRuleDismissals(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneWatchRuleDismissals)
 	if err != nil {

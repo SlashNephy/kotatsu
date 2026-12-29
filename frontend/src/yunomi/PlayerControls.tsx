@@ -37,6 +37,8 @@ import { useTranslation } from 'react-i18next';
 
 import { runCommand, type PlayerCommands, type SimpleCommandId } from './commands';
 import classes from './PlayerControls.module.css';
+import { forgetKeyboardFocus } from './keyboardFocus';
+import { usePlayerTile } from './playerTile';
 import { controlsAttribute } from './useControlsVisibility';
 import type { VideoState } from './useVideoState';
 import { maxVolume } from './volume';
@@ -60,15 +62,30 @@ type Props = {
 // 小さなプレイヤー (#1602) では出さない。小さなプレイヤーは、自分の操作を重ねる。
 export function PlayerControls({ visible, seek, start, status, end }: Props) {
   const mini = useWatchMini();
+  const tile = usePlayerTile();
+  const bar = useRef<HTMLDivElement>(null);
+  // 操作バーを隠しても、ボタンのフォーカスは残る。見えないボタンをスペースで押さないようにする (設計書 7.5)。
+  useEffect(() => {
+    if (!visible) {
+      forgetKeyboardFocus(bar.current);
+    }
+  }, [visible]);
   if (mini) {
     return null;
   }
 
   return (
-    <div className={classes.bar} data-visible={visible} {...{ [controlsAttribute]: '' }}>
+    <div
+      ref={bar}
+      className={classes.bar}
+      data-visible={visible}
+      // 並べた画面の枚 (#2925) では、枚が狭いときに、入りきらない操作を設定のメニューに移す (#3287)。
+      data-tile={tile !== null || undefined}
+      {...{ [controlsAttribute]: '' }}
+    >
       {seek}
       <div className={classes.row}>
-        <div className={classes.group}>{start}</div>
+        <div className={`${classes.group} ${classes.start}`}>{start}</div>
         <div className={classes.status}>{status}</div>
         <div className={classes.group}>{end}</div>
       </div>
@@ -296,6 +313,39 @@ export function PlayButton({ video, commands }: { video: VideoState; commands: P
   );
 }
 
+// shownVolume は、画面に出す音量。ミュートしている間に目盛りが残っていると、音が出るように見えるので、0 として見せる。
+const shownVolume = (video: VideoState) => (video.muted ? 0 : video.volume);
+
+// VolumeSlider は、音量のスライダー。操作バーと、狭い枚の設定のメニュー (#3287) に置く。
+export function VolumeSlider({
+  video,
+  commands,
+  color,
+}: {
+  video: VideoState;
+  commands: PlayerCommands;
+  color?: string;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Slider
+      aria-label={t('player.volume')}
+      thumbLabel={t('player.volume')}
+      min={0}
+      max={maxVolume}
+      step={0.01}
+      // 100% より上は、WebAudio で上げる (#453)。100% の位置に目盛りを付ける。
+      marks={[{ value: 1 }]}
+      size={4}
+      {...(color === undefined ? {} : { color })}
+      label={null}
+      value={shownVolume(video)}
+      onChange={(volume) => runCommand(commands, 'setVolume', volume)}
+    />
+  );
+}
+
 // VolumeControl は、ミュートのボタンと、ホバーで広がる音量のスライダー。
 // optional は、狭い画面で外してよいかどうか。外しても、右クリック (Android では長押し) のメニューと m のキーでミュートできる。
 export function VolumeControl({
@@ -308,8 +358,7 @@ export function VolumeControl({
   optional?: boolean;
 }) {
   const { t } = useTranslation();
-  // ミュートしている間に目盛りが残っていると、音が出るように見えるので、0 として見せる。
-  const shown = video.muted ? 0 : video.volume;
+  const shown = shownVolume(video);
   const icon = shown < 0.01 ? VolumeX : shown < 0.5 ? Volume1 : Volume2;
 
   return (
@@ -321,20 +370,7 @@ export function VolumeControl({
         icon={icon}
       />
       <div className={classes.volumeSlider}>
-        <Slider
-          aria-label={t('player.volume')}
-          thumbLabel={t('player.volume')}
-          min={0}
-          max={maxVolume}
-          step={0.01}
-          // 100% より上は、WebAudio で上げる (#453)。100% の位置に目盛りを付ける。
-          marks={[{ value: 1 }]}
-          size={4}
-          color="white"
-          label={null}
-          value={shown}
-          onChange={(volume) => runCommand(commands, 'setVolume', volume)}
-        />
+        <VolumeSlider video={video} commands={commands} color="white" />
       </div>
     </div>
   );
@@ -541,8 +577,9 @@ export function PlayerNotice({
   );
 }
 
-// PlayerAlert は、切断や再生のエラーを、映像の真ん中に重ねて通知する (#435)。全画面と別のウィンドウでは、映像の外の通知が
-// 見えないので、そのときに使う。action を渡すと、その操作 (つなぎ直す、やり直す) のボタンを添える。
+// PlayerAlert は、切断や再生のエラーを、映像の真ん中に重ねて通知する (#435)。全画面と別のウィンドウと、並べた画面 (#2925) の枚では、
+// 映像の外の通知が見えないので、そのときに使う。幅の狭いプレイヤーでは、children を出さない。
+// action を渡すと、その操作 (つなぎ直す、やり直す) のボタンを添える。
 export function PlayerAlert({
   title,
   children,
@@ -554,12 +591,18 @@ export function PlayerAlert({
 }) {
   return (
     <div className={classes.alert} role="alert" {...{ [controlsAttribute]: '' }}>
-      <Text size="sm" fw={700}>
+      <Text size="sm" fw={700} className={classes.alertTitle}>
         {title}
       </Text>
-      {children}
+      {children !== undefined && <div className={classes.alertDetail}>{children}</div>}
       {action !== undefined && (
-        <Button size="compact-xs" variant="white" color="dark" onClick={action.onClick}>
+        <Button
+          size="compact-xs"
+          variant="white"
+          color="dark"
+          className={classes.alertAction}
+          onClick={action.onClick}
+        >
           {action.label}
         </Button>
       )}

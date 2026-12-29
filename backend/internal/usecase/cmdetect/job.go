@@ -3,6 +3,7 @@ package cmdetect
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -447,7 +448,7 @@ func (w *DetectWorker) work(ctx context.Context, detector Detector, job *river.J
 	if err != nil {
 		return fmt.Errorf("failed to list the recording files: %w", err)
 	}
-	segments, err := w.segments(files)
+	segments, err := w.segments(&recording, files)
 	if err != nil {
 		return err
 	}
@@ -470,7 +471,7 @@ func (w *DetectWorker) work(ctx context.Context, detector Detector, job *river.J
 	materials := make([]SegmentMaterial, 0, len(segments))
 	for i, segment := range segments {
 		sections, segmentReport, material, err := detectWithMaterial(ctx, detector,
-			&Input{Path: segment.path, ServiceID: serviceID(sid), Progress: progress.observer(ctx, segments, i), Program: programOf(&recording, segments, i), Open: nil, Duration: 0})
+			&Input{Path: segment.path, ServiceID: serviceID(sid), Progress: progress.observer(ctx, segments, i), Program: programOf(&recording, segments, i), Open: nil, Duration: 0, Gaps: segment.gaps})
 		if errors.Is(err, ErrNoVideo) {
 			// 映像のないセグメント (チューナーが絵を出す前に閉じたものなど) は、見分けるものがないので飛ばす。
 			continue
@@ -568,6 +569,27 @@ func programStart(recording *sqlc.Recording, recordedFrom time.Time) time.Time {
 	return *started
 }
 
+// recordingGap は、録画の途切れた区間 (recordings.gaps)。
+type recordingGap struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// innerGaps は、録画の途切れた区間 gaps のうち、file の表す時間の途中に入るものを、file を書き始めた日時からの時間で返す。
+// 録画の冒頭と終わりの途切れと、分かれたセグメントの間の途切れは、ファイルの中にないので含めない。
+func innerGaps(gaps []recordingGap, file *sqlc.RecordingFile) []Section {
+	inner := []Section{}
+	for _, g := range gaps {
+		if g.From.After(file.StartedAt) && file.EndedAt != nil && g.To.Before(*file.EndedAt) {
+			// 材料に残した値と比較できるよう、マイクロ秒に丸める。
+			start, end := g.From.Sub(file.StartedAt).Truncate(time.Microsecond), g.To.Sub(file.StartedAt).Truncate(time.Microsecond)
+			inner = append(inner, Section{Start: start, End: end})
+		}
+	}
+
+	return inner
+}
+
 // align は、セグメントごとの区間を、録画を始めた日時からの時間にそろえて、1 つにまとめる。
 // 途切れた区間も時間に含めて数え、再生の位置にするのは画面に任せる。
 func (w *DetectWorker) align(recordedFrom time.Time, segments []segment, found [][]Section) []Section {
@@ -583,7 +605,7 @@ func (w *DetectWorker) align(recordedFrom time.Time, segments []segment, found [
 }
 
 // redetect は、録画の材料が残っていて、どのセグメントも材料から決められれば、読み直さずに判定し直した区間を返す (#1507)。
-// 材料がない、形式のバージョンが違う、壊れている、セグメントが変わった (つないだ、名前を変えた)、ロゴで決められないセグメントがある、
+// 材料がない、形式のバージョンが違う、壊れている、セグメントが変わった (つないだ、名前を変えた)、途切れた区間が変わった、ロゴで決められないセグメントがある、
 // のどれかなら、ok を false にして、読み直させる。
 func (w *DetectWorker) redetect(ctx context.Context, detector Detector, recording *sqlc.Recording, segments []segment) ([][]Section, *Report, bool) {
 	md, ok := detector.(MaterialDetector)
@@ -600,7 +622,7 @@ func (w *DetectWorker) redetect(ctx context.Context, detector Detector, recordin
 	}
 	segmentMaterials := make([]*Material, 0, len(segments))
 	for i, segment := range segments {
-		if materials[i].Path != segment.key {
+		if materials[i].Path != segment.key || !slices.Equal(materials[i].Material.Gaps, segment.gaps) {
 			return nil, nil, false
 		}
 		segmentMaterials = append(segmentMaterials, materials[i].Material)
@@ -747,13 +769,19 @@ type segment struct {
 	// key は、材料 (#1507) と照合する、セグメントのファイルの名前。保存先プールとパスと大きさで、つないだり名前を変えたりしたら変わる。
 	key       string
 	startedAt time.Time
+	// gaps は、録画の途切れた区間のうち、ファイルの途中に入るもの。時刻は startedAt からの時間。
+	gaps []Section
 	// size は、ファイルの大きさ (バイト)。進み具合に使う。
 	size int64
 }
 
 // segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。
 // 一部のセグメントだけで見分けると、残りの CM が抜けたまま記録されるので、マウントされていないプールのセグメントがあれば、取りやめる。
-func (w *DetectWorker) segments(files []sqlc.RecordingFile) ([]segment, error) {
+func (w *DetectWorker) segments(recording *sqlc.Recording, files []sqlc.RecordingFile) ([]segment, error) {
+	gaps := []recordingGap{}
+	if err := json.Unmarshal(recording.Gaps, &gaps); err != nil {
+		return nil, fmt.Errorf("failed to decode the recording gaps: %w", err)
+	}
 	segments := []segment{}
 	unmounted := 0
 	for i := range files {
@@ -771,7 +799,8 @@ func (w *DetectWorker) segments(files []sqlc.RecordingFile) ([]segment, error) {
 			return nil, err
 		}
 		segments = append(segments, segment{
-			path: path, key: fmt.Sprintf("%s/%s#%d", file.PoolID, file.Path, file.Size), startedAt: file.StartedAt, size: file.Size,
+			path: path, key: fmt.Sprintf("%s/%s#%d", file.PoolID, file.Path, file.Size), startedAt: file.StartedAt,
+			gaps: innerGaps(gaps, file), size: file.Size,
 		})
 	}
 	if len(segments) == 0 {

@@ -356,7 +356,7 @@ func listCaptures(ctx context.Context, tx pgx.Tx) ([]capture, error) {
 	return captures, nil
 }
 
-// copyTable は、テーブル table の行を COPY TO で読み、chunkSize ごとのエントリーにして書く。書いた大きさを返す。
+// copyTable は、テーブル table の行 (tableSources にあれば、その問い合わせの行) を COPY TO で読み、chunkSize ごとのエントリーにして書く。書いた大きさを返す。
 func copyTable(ctx context.Context, tx pgx.Tx, archive *tar.Writer, table *Table, modTime time.Time) (int64, error) {
 	nulled := nullColumns()[table.Name]
 	exprs := make([]string, 0, len(table.Columns))
@@ -368,7 +368,11 @@ func copyTable(ctx context.Context, tx pgx.Tx, archive *tar.Writer, table *Table
 		}
 		exprs = append(exprs, pgx.Identifier{column}.Sanitize())
 	}
-	sql := fmt.Sprintf("COPY (SELECT %s FROM %s) TO STDOUT", strings.Join(exprs, ", "), pgx.Identifier{table.Name}.Sanitize())
+	from := pgx.Identifier{table.Name}.Sanitize()
+	if source, ok := tableSources()[table.Name]; ok {
+		from = "(" + source + ") AS source"
+	}
+	sql := fmt.Sprintf("COPY (SELECT %s FROM %s) TO STDOUT", strings.Join(exprs, ", "), from)
 
 	chunks := &chunkWriter{archive: archive, prefix: tablesPrefix + table.Name + "/", modTime: modTime, buf: make([]byte, 0, chunkSize), seq: 0, total: 0}
 	if _, err := tx.Conn().PgConn().CopyTo(ctx, chunks, sql); err != nil {

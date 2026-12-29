@@ -62,11 +62,24 @@
   outline-offset: -2px;
 }
 
-/* 最近の録画は、余りが出ないよう、カラムの数に合わせて出す数を変える。 */
-/* スマホ幅は 2 カラム × 2 行で 4 件、タブレット幅は 3 カラム × 2 行で 6 件、広い画面は 4 カラム × 1 行で 4 件。 */
+/* 最近の録画と続きから見るは、余りが出ないよう、カラムの数に合わせて出す数を変える。 */
 /* 隠したカードの代表画像は遅延読み込みなので、読み込まれない。 */
-@media (max-width: 47.99375em), (min-width: 62em) {
+/* 最近の録画は 2 行にする。スマホ幅は 2 カラムで 4 件、タブレット幅は 3 カラムで 6 件、広い画面は 4 カラムで 8 件。 */
+@media (max-width: 47.99375em) {
   .recentGrid > :nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@media (min-width: 48em) and (max-width: 61.99375em) {
+  .recentGrid > :nth-child(n + 7) {
+    display: none;
+  }
+}
+
+/* 続きから見るは、スマホ幅とタブレット幅では最近の録画と同じにし、広い画面では 4 カラム × 1 行で 4 件にする。 */
+@media (max-width: 47.99375em), (min-width: 62em) {
+  .continueWatchingGrid > :nth-child(n + 5) {
     display: none;
   }
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webhook"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
+	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 )
 
 // webhookType は、Webhook の ID に付ける型の名前。
@@ -38,6 +39,8 @@ func (r *Resolver) listWebhooks(ctx context.Context) ([]*model.Webhook, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Webhook の URL は、Discord や Slack ではそれ自体が秘密のトークンを含む (設計書 9.5)。
+	httpserver.DisableCompression(ctx)
 	result := make([]*model.Webhook, 0, len(webhooks))
 	for _, w := range webhooks {
 		result = append(result, webhookModel(w))

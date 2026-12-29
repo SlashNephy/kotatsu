@@ -738,6 +738,8 @@ CREATE INDEX programs_start_at_idx ON programs (start_at);
 CREATE INDEX programs_service_id_start_at_idx ON programs (service_id, start_at);
 -- 続きの放送 (#1564) を、シリーズ名と放送の時刻で検索する。
 CREATE INDEX programs_series_start_at_idx ON programs (series, start_at) WHERE (episode_number IS NOT NULL);
+-- 作品名で始まるシリーズ名の番組 (#2023) を検索する。B-tree は行ごとに違う作品名の前方一致 (^@) に使えない。
+CREATE INDEX programs_series_prefix_idx ON programs USING spgist (series) WHERE (episode_number IS NOT NULL);
 
 -- EPG の変更の記録 (設計書 3.3)。反映のたびに、変更のあったサービスと時間帯を、通知のバージョンと一緒に残す。
 -- 通知で届くのはバージョンだけなので、受け取った側は、自分が知っているバージョンより後の行を読んで、何が変わったかを知る。
@@ -1442,6 +1444,8 @@ CREATE INDEX recording_history_title_key_service_id_end_at_idx ON recording_hist
 
 -- 前のエピソードを録らない (#1499) 照合で、候補の放送のシリーズ名で履歴を検索する。期間で切らないので、インデックスがなければ全件を読む。
 CREATE INDEX recording_history_series_idx ON recording_history (series);
+-- 作品名で始まるシリーズ名の履歴 (#2023) を検索する。B-tree は行ごとに違う作品名の前方一致 (^@) に使えない。
+CREATE INDEX recording_history_series_prefix_idx ON recording_history USING spgist (series);
 
 -- ドラマの続きの放送 (#1564) で、録画済みのエピソードを TMDB の作品で検索する。
 CREATE INDEX recording_history_tmdb_series_id_idx ON recording_history (tmdb_series_id) WHERE (tmdb_series_id IS NOT NULL);
@@ -1507,6 +1511,19 @@ CREATE TABLE watch_rule_dismissals (
   event_id bigint NOT NULL,
   created_at timestamptz NOT NULL,
   PRIMARY KEY (user_id, service_id, event_id)
+);
+
+-- バックアップから戻した後、番組表に戻るのを待つ番組 (設計書 4.8、11.4)。programs はバックアップに入れないので、戻した直後は、
+-- 視聴予約と手で外した記録の番組がどれも見つからない。EPG から消えた番組として片付けないよう、待つ番組をここに持つ。
+-- ふつうの運用では空で、バックアップするときに、視聴予約と手で外した記録のある番組の時刻を programs から読んで、このテーブルの行として書く。
+CREATE TABLE awaited_programs (
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  event_id bigint NOT NULL,
+  -- バックアップしたときの番組の時刻。終了時刻が未定なら、programs と同じく、end_at は始まりとほぼ同じ時刻になる。
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  end_undecided boolean NOT NULL,
+  PRIMARY KEY (service_id, event_id)
 );
 
 -- キャプチャ (設計書 7.5、#908)。視聴画面で撮った画像を、撮ったユーザーだけのものとして残す。画像は、データディレクトリの
@@ -1756,7 +1773,7 @@ CREATE TABLE syobocal_programs (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   -- 話数。話数のない放送 (特番など) では空。
   count text NOT NULL,
@@ -1778,7 +1795,7 @@ CREATE TABLE anime_episode_broadcasts (
   channel_id integer NOT NULL,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- StOffset (秒)。実際の放送は、start_at と end_at をこれだけずらしたもの。
+  -- StOffset (秒)。繰り下げなどで、いつもの放送時間からずれた長さ。start_at と end_at には、すでに入っているので足さない。
   offset_seconds integer NOT NULL,
   episode_count double precision NOT NULL
 );

@@ -250,6 +250,14 @@ type AuditEvent struct {
 	ActorClient *string
 }
 
+type AwaitedProgram struct {
+	ServiceID    int64
+	EventID      int64
+	StartAt      time.Time
+	EndAt        time.Time
+	EndUndecided bool
+}
+
 type BackupRun struct {
 	ID         uuid.UUID
 	Trigger    string

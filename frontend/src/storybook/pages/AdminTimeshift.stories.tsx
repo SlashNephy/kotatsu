@@ -83,7 +83,7 @@ export const WhileWatching: Story = {
 export const ConfirmRemove: Story = {
   args: { overrides: channels },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '外す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove === undefined) {
       throw new Error('the story could not find remove');
     }

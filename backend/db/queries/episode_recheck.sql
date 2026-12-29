@@ -23,13 +23,13 @@ WHERE r.id = @id;
 -- 先に作った録画に限るのは、同時に始まった同じエピソードの録画が、互いを録画済みとみなして両方やめないためである。api_id は録画を作るときに
 -- 振る番号で、EPGStation からインポートした録画はインポート元の ID を引き継ぐが、インポートするのは録り終えた録画だけなので、録画中の録画では作った順になる。
 -- 同じエピソードの録画が複数あれば、最初に一致したものを取得するので、決まった順で返す (#1985)。
-SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count
+SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.start_at, h.end_at
 FROM recording_history h
 LEFT JOIN recordings hr ON hr.id = h.recording_id
 WHERE (h.imported OR h.start_at >= @since)
   AND (hr.id IS NULL OR NOT (hr.service_id = @service_id AND hr.event_id IS NOT DISTINCT FROM sqlc.narg(event_id)::bigint))
 UNION ALL
-SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count
+SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count, rec.start_at, rec.end_at
 FROM recordings rec
 LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
 LEFT JOIN LATERAL (
@@ -40,7 +40,7 @@ LEFT JOIN LATERAL (
 ) a ON true
 WHERE rec.state = 'recording' AND rec.api_id < @api_id AND rec.start_at >= @since
   AND NOT (rec.service_id = @service_id AND rec.event_id IS NOT DISTINCT FROM sqlc.narg(event_id)::bigint)
-ORDER BY service_id, name, description;
+ORDER BY service_id, name, description, start_at;
 
 -- name: GetRecordingEpisodeSource :one
 -- 録画のエピソードを読み取るための、番組のシリーズの記述子の話数と、録画が 1 つのエピソードに結びついたときの TID と話数。

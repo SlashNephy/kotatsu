@@ -1,5 +1,4 @@
 import {
-  Title,
   Box,
   Alert,
   Button,
@@ -15,10 +14,11 @@ import {
   Text,
   Textarea,
   TextInput,
+  Menu,
 } from '@mantine/core';
+import { Trash2, SlidersHorizontal, Video } from 'lucide-react';
 import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { useTimeZoneLabel } from '../futon/timeZone';
-import { Save, Trash2 } from 'lucide-react';
 import { useBlocker, useLocation, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,8 +28,8 @@ import classes from './RuleEditor.module.css';
 import type { RuleEditorCreateMutation } from './__generated__/RuleEditorCreateMutation.graphql';
 import type { RuleEditorDeleteMutation } from './__generated__/RuleEditorDeleteMutation.graphql';
 import type { RuleEditorUpdateMutation } from './__generated__/RuleEditorUpdateMutation.graphql';
-import { hasConditions, hasRuleTargets } from '../conditions/form';
-import { Authorship } from '../futon';
+import { durationsReversed, hasRuleTargets } from '../conditions/form';
+import { Authorship, CardTitle, MoreMenu } from '../futon';
 import { ConditionsFields, type ServiceOption } from '../conditions/ConditionsFields';
 import { cmDetectorOf, toInput, toSaveInput, type RuleForm } from './form';
 import { RuleGroupSelect } from './RuleGroupSelect';
@@ -217,6 +217,7 @@ export function RuleEditor({
   });
   const [result, setResult] = useState<'saved' | 'error' | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [templateInvalid, setTemplateInvalid] = useState(false);
   // namingGroup は、新しいグループの名前を入れているかどうか。作る前に保存すると元のグループのままになるので、その間は保存させない。
   const [namingGroup, setNamingGroup] = useState(false);
   // previewPrograms は、プレビューに出ている番組。ファイル名のテンプレートを当てはめる番組の候補にする。
@@ -241,14 +242,14 @@ export function RuleEditor({
     }
   `);
   const input = toInput(form);
-  // 録画ルールは、番組を選ぶ条件がなければ保存させない (#1501)。絞り込みの条件だけなら、プレビューに「条件なし」と示す。
+  // 録画ルールは、番組を選ぶ条件がなければ保存させない (#1501)。理由はフォームに出し、プレビューでは繰り返さない。
   const conditionsGiven = hasRuleTargets(form);
-  const onlyFilters = !conditionsGiven && hasConditions(form);
   // 有効期間は、開始が終了より前でなければ保存できない。tenban も同じ条件で拒む。
   const validityInvalid =
     form.validFrom !== null &&
     form.validUntil !== null &&
     Date.parse(form.validFrom) >= Date.parse(form.validUntil);
+  const invalid = validityInvalid || durationsReversed(form) || templateInvalid;
   const set = (patch: Partial<RuleForm>) => {
     setResult(null);
     setFields(patch);
@@ -260,7 +261,7 @@ export function RuleEditor({
       readOnly ||
       input.name === '' ||
       !conditionsGiven ||
-      validityInvalid ||
+      invalid ||
       namingGroup ||
       creating ||
       updating
@@ -316,9 +317,7 @@ export function RuleEditor({
             <Stack>
               <Card withBorder>
                 <Stack gap="sm">
-                  <Title order={3} size="h5">
-                    {t('rules.section.basic')}
-                  </Title>
+                  <CardTitle icon={SlidersHorizontal}>{t('rules.section.basic')}</CardTitle>
                   <TextInput
                     label={t('rules.name')}
                     value={form.name}
@@ -379,9 +378,7 @@ export function RuleEditor({
               />
               <Card withBorder>
                 <Stack gap="sm">
-                  <Title order={3} size="h5">
-                    {t('rules.section.recording')}
-                  </Title>
+                  <CardTitle icon={Video}>{t('rules.section.recording')}</CardTitle>
                   <Group align="flex-end">
                     <Switch
                       label={t('rules.avoidDuplicates')}
@@ -444,6 +441,7 @@ export function RuleEditor({
                     }
                     programs={previewPrograms}
                     disabled={readOnly}
+                    onInvalidChange={setTemplateInvalid}
                   />
                   <MarginFields
                     start={form.settings.startMarginSeconds}
@@ -461,7 +459,6 @@ export function RuleEditor({
                   <DraftNumberInput
                     label={t('rules.priority')}
                     description={t('rules.priorityDescription')}
-                    maw={360}
                     value={form.settings.priority}
                     onChange={(priority) => set({ settings: { ...form.settings, priority } })}
                     min={-10}
@@ -470,7 +467,6 @@ export function RuleEditor({
                   />
                   <Select
                     label={t('rules.joinSegments')}
-                    maw={360}
                     data={[
                       { value: joinDefault, label: t('rules.joinSegmentsDefault') },
                       { value: 'true', label: t('rules.joinSegmentsOn') },
@@ -494,7 +490,6 @@ export function RuleEditor({
                   />
                   <Select
                     label={t('rules.detectCm')}
-                    maw={360}
                     data={[
                       { value: joinDefault, label: t('rules.detectCmDefault') },
                       { value: 'true', label: t('rules.detectCmOn') },
@@ -517,7 +512,6 @@ export function RuleEditor({
                   {/* 全体に従うなら、録画を終えるときの全体の設定で決める (#1682)。 */}
                   <Select
                     label={t('rules.generateCaptions')}
-                    maw={360}
                     data={[
                       { value: joinDefault, label: t('rules.generateCaptionsDefault') },
                       { value: 'true', label: t('rules.generateCaptionsOn') },
@@ -542,7 +536,6 @@ export function RuleEditor({
                   {/* 全体に従うなら、見分けるときの全体の設定で決める (#1505)。 */}
                   <Select
                     label={t('rules.cmDetector')}
-                    maw={360}
                     data={[
                       { value: joinDefault, label: t('rules.detectCmDefault') },
                       { value: 'FFMPEG', label: t('admin.settings.cmDetectorFfmpeg') },
@@ -560,7 +553,6 @@ export function RuleEditor({
                   <Select
                     label={t('rules.transcode')}
                     description={t('rules.transcodeHelp')}
-                    maw={360}
                     data={[
                       { value: joinDefault, label: t('rules.transcodeDefault') },
                       ...transcodeOptions(t, transcodePresets),
@@ -585,7 +577,6 @@ export function RuleEditor({
                   <Select
                     label={t('rules.transcodeFrameRate')}
                     description={t('rules.transcodeFrameRateHelp')}
-                    maw={360}
                     data={[
                       { value: joinDefault, label: t('rules.transcodeDefault') },
                       ...frameRateOptions(t),
@@ -634,30 +625,25 @@ export function RuleEditor({
                 </Alert>
               )}
               {!readOnly && (
-                <Group justify="space-between">
-                  {ruleId !== undefined ? (
-                    <Button
-                      type="button"
-                      color="red"
-                      variant="subtle"
-                      onClick={() => setDeleting(true)}
-                      leftSection={<Trash2 size={16} aria-hidden />}
-                    >
-                      {t('rules.delete')}
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
+                <Group justify="flex-end" gap="xs">
                   <Button
                     type="submit"
                     loading={creating || updating}
-                    disabled={
-                      input.name === '' || !conditionsGiven || validityInvalid || namingGroup
-                    }
-                    leftSection={<Save size={16} aria-hidden />}
+                    disabled={input.name === '' || !conditionsGiven || invalid || namingGroup}
                   >
                     {t('rules.save')}
                   </Button>
+                  {ruleId !== undefined && (
+                    <MoreMenu name={input.name}>
+                      <Menu.Item
+                        color="red"
+                        leftSection={<Trash2 size={16} aria-hidden />}
+                        onClick={() => setDeleting(true)}
+                      >
+                        {t('rules.delete')}
+                      </Menu.Item>
+                    </MoreMenu>
+                  )}
                 </Group>
               )}
             </Stack>
@@ -667,12 +653,7 @@ export function RuleEditor({
       <Grid.Col span={{ base: 12, md: 5 }}>
         {/* 広い画面では、条件を変えながら結果を見られるよう、プレビューをスクロールしても見える位置に留める。 */}
         <Box className={classes.preview}>
-          <RulePreview
-            input={input}
-            enabled={conditionsGiven}
-            disabledHint={onlyFilters ? t('rules.preview.unconditioned') : undefined}
-            onPrograms={setPreviewPrograms}
-          />
+          <RulePreview input={input} enabled={conditionsGiven} onPrograms={setPreviewPrograms} />
         </Box>
       </Grid.Col>
       {deleting && ruleId !== undefined && (

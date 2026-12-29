@@ -567,7 +567,8 @@ type BackupSettings struct {
 
 // 定期のバックアップの設定を変える (#1926)。省いた項目は変えない。
 type BackupSettingsInput struct {
-	// 暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。
+	// 暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。画面は addBackupRecipient と removeBackupRecipient で
+	// 1 つずつ変えるので、使わない。更新の前から開いている画面のために残す (設計書 11.4)。
 	Recipients []string `json:"recipients,omitempty"`
 	// バックアップする間隔 (1〜720 時間)。
 	IntervalHours *int `json:"intervalHours,omitempty"`
@@ -2644,7 +2645,7 @@ type SkippedDuplicate struct {
 	Rules []*SkippedRule `json:"rules"`
 	// 外した理由。
 	Reason rule.SkipReason `json:"reason"`
-	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を同じサービスで最後に録った録画の終わり。
+	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を、同じサービスか、同じイベントを流すサービスで最後に録った録画の終わり。
 	// OTHER_BROADCAST では null。
 	LastRecordedAt *time.Time `json:"lastRecordedAt,omitempty"`
 	// RECORDED_EPISODE のときの、同じエピソードを録った録画。ほかの理由では null。
