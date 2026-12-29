@@ -4822,7 +4822,6 @@ type Query {
     非表示のサービスと、管理者が無効にした種別のサービスも含めるかどうか
     """
     includeHidden: Boolean! = false
-
     """
     上流から消えたサービスも含めるかどうか
     """
@@ -4992,12 +4991,19 @@ type Query {
   rule を指定すると、そのルールに一致した予約だけを返す。
   kinds を指定すると、その種類の予約だけを返す。
   """
-  reservations(from: Time!, to: Time!, states: [AssignmentState!], kinds: [ReservationKind!], enabled: Boolean, rule: ID,
+  reservations(
+    from: Time!
+    to: Time!
+    states: [AssignmentState!]
+    kinds: [ReservationKind!]
+    enabled: Boolean
+    rule: ID
     """
     返す件数 (1〜100)
     """
     first: Int! = 50
-  after: String): ReservationConnection!
+    after: String
+  ): ReservationConnection!
   """
   すべてのルールを、作った順に返す。
   """
@@ -5010,7 +5016,8 @@ type Query {
     返す件数 (1〜50)
     """
     first: Int! = 20
-  after: String): RuleConnection!
+    after: String
+  ): RuleConnection!
   """
   ルールのすべてのグループを、一覧で並べる順に返す (#1493)。
   """
@@ -5024,12 +5031,14 @@ type Query {
   ルールの照合と同じく、放送が始まった番組、終了時刻が未定の番組、ルールの有効期間の外の番組は含めない。
   重複の回避は考えない。first、after と hasNextPage、イベント共有の扱いは searchPrograms と同じ。
   """
-  previewRule(input: RuleInput!,
+  previewRule(
+    input: RuleInput!
     """
     返す件数 (1〜100)
     """
     first: Int! = 50
-  after: String): ProgramConnection!
+    after: String
+  ): ProgramConnection!
   """
   番組の検索 (設計書 3.5)。ルールの照合と同じ照合関数で、開始時刻の順に返す。管理者が無効にしたチャンネル種別の番組は返さない (設計書 3.1)。
   archive を指定したときだけ、その期間の放送が終わった番組も検索する。
@@ -5037,12 +5046,15 @@ type Query {
   サブチャンネルが元のサービスと同じ番組を流している (イベント共有) ときは、元の番組も一致していれば、元の番組だけを返す。
   照合に時間がかかりすぎたら (15 秒)、条件を絞ってもらうよう BAD_USER_INPUT を返す。
   """
-  searchPrograms(conditions: ProgramConditionsInput!, archive: ArchiveRangeInput,
+  searchPrograms(
+    conditions: ProgramConditionsInput!
+    archive: ArchiveRangeInput
     """
     返す件数 (1〜100)
     """
     first: Int! = 50
-  after: String): ProgramConnection!
+    after: String
+  ): ProgramConnection!
   """
   ログイン中のユーザーの第二要素の状態。
   """
@@ -7453,6 +7465,7 @@ type TimeshiftProgram {
   """
   番組の先頭から録れていて、頭から再生できるかどうか。mikan が番組の替わりに気づいて記録した番組だけが、頭から録れている。
   タイムシフトに足したときや、落ちた mikan の後を録り直したときに放送中だった番組は、途中から録っている。
+  ストリームが切れている間に始まり、開き直してから気づいた番組も、途中から録っている。
   """
   fromStart: Boolean!
   """

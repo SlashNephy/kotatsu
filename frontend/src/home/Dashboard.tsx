@@ -38,7 +38,10 @@ const maxUpcoming = 5;
 const upcomingFetch = 20;
 
 // recentRecordings は、ホームのために読む最近の録画の数。並べるカラムの数によって、出す数を CSS で絞る (recentGrid)。
-const recentRecordings = 6;
+const recentRecordings = 8;
+
+// maxContinueWatching は、ホームのために読む続きから見るの数。最近の録画と同じく、出す数を CSS で絞る (continueWatchingGrid)。
+const maxContinueWatching = 6;
 
 export type DashboardRange = { now: number; nowEnd: string; from: string; to: string };
 
@@ -73,6 +76,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
         $nowEnd: Time!
         $to: Time!
         $recordings: Int!
+        $continueWatching: Int!
         $upcoming: Int!
       ) {
         tunerServerHealth {
@@ -134,7 +138,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
           }
         }
         # 録画とライブラリのファイル (#2297) を、最後に見た新しい順に混ぜて返す。
-        continueWatching(first: $recordings) {
+        continueWatching(first: $continueWatching) {
           __typename
           ... on Recording {
             id
@@ -261,6 +265,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       nowEnd: range.nowEnd,
       to: range.to,
       recordings: recentRecordings,
+      continueWatching: maxContinueWatching,
       upcoming: upcomingFetch,
     },
     { fetchKey: `${changes}:${removals}`, fetchPolicy: 'store-and-network' },
@@ -425,20 +430,24 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       {data.continueWatching.length > 0 && (
         <Stack gap="xs">
           <CardTitle icon={History}>{t('home.continueWatching')}</CardTitle>
-          <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
+          <SimpleGrid
+            cols={{ base: 2, sm: 3, md: 4 }}
+            spacing="xs"
+            className={classes.continueWatchingGrid}
+          >
             {data.continueWatching.map((item) =>
               item.__typename === 'Recording' ? (
                 <ContinueWatchingCard
                   key={item.id}
                   recording={item}
-                  first={recentRecordings}
+                  first={maxContinueWatching}
                   onRemoved={onRemoved}
                 />
               ) : item.__typename === 'ContinueWatchingLibraryFile' ? (
                 <ContinueWatchingLibraryCard
                   key={item.id}
                   file={item}
-                  first={recentRecordings}
+                  first={maxContinueWatching}
                   onRemoved={onRemoved}
                 />
               ) : null,

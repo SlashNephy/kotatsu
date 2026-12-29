@@ -128,9 +128,9 @@ function GuidePage() {
   return (
     <Stack gap="sm" className={pageClasses.page}>
       <Title order={2}>{t('guide.title')}</Title>
-      {/* ビューを外したら、エラーの表示を消して読み直す。 */}
+      {/* ビューを外したら、エラーの表示を消して読み直す。key で作り直すと、ビューを変えるたびに、見ていた時刻を失う。 */}
       <ErrorBoundary
-        key={view ?? ''}
+        resetKey={view}
         fallback={(error, retry) =>
           view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
             // 消したビューのリンクを開いたときは、ビューを外して開き直せるようにする。
@@ -607,6 +607,7 @@ function Guide() {
                   )
                 : undefined
             }
+            columnsKey={`${type}:${view ?? ''}`}
             scrollKey={scrollKey}
             scrollProgram={keepTime ? undefined : focused?.id}
             scrollTime={

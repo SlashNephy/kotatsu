@@ -52,7 +52,7 @@ func metadataServer(t *testing.T, cacheControl string, document func(clientID st
 			w.Header().Set("Cache-Control", cacheControl)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(document(srv.URL + metadataPath))
+		assert.NoError(t, json.NewEncoder(w).Encode(document(srv.URL+metadataPath)))
 	})
 	mux.HandleFunc("GET /redirect/{n}", func(w http.ResponseWriter, r *http.Request) {
 		switch n := r.PathValue("n"); n {
@@ -313,7 +313,7 @@ func TestFetcherFetchesOnceConcurrently(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
 		<-release
-		_ = json.NewEncoder(w).Encode(claudeCodeDocument(srvURL + metadataPath))
+		assert.NoError(t, json.NewEncoder(w).Encode(claudeCodeDocument(srvURL+metadataPath)))
 	}))
 	t.Cleanup(srv.Close)
 	srvURL = srv.URL
@@ -363,7 +363,7 @@ func TestFetcherClosesConnections(t *testing.T) {
 			states := map[net.Conn]http.ConnState{}
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				proto.Store(int64(r.ProtoMajor))
-				_ = json.NewEncoder(w).Encode(claudeCodeDocument(srvURL + metadataPath))
+				assert.NoError(t, json.NewEncoder(w).Encode(claudeCodeDocument(srvURL+metadataPath)))
 			}))
 			srv.Config.ConnState = func(conn net.Conn, state http.ConnState) {
 				mu.Lock()

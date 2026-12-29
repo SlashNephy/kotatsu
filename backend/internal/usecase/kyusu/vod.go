@@ -457,10 +457,10 @@ func (v *VOD) servePlaylist(w http.ResponseWriter, r *http.Request, source vodSo
 	}
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-store")
-	// 映像を変換しないプリセットのタイムシフトは、古いチャンクを破棄すると前のセグメントが消える。EVENT のプレイリストは
-	// 前のセグメントを消せないので、種類を付けない (#2400)。
-	sliding := source.kind == timeshiftKind && preset.Passthrough
-	_, _ = io.WriteString(w, vodPlaylist(recording.Keyframes(), recording.InProgress, preset.Passthrough, sliding))
+	// タイムシフトは、古いチャンクを破棄すると前のセグメントが消える。EVENT のプレイリストは前のセグメントを消せないので、
+	// 種類を付けない (#2400)。
+	segments := vodSegments(recording.Keyframes(), recording.Seek(0).At, recording.InProgress, preset.Passthrough)
+	_, _ = io.WriteString(w, vodPlaylist(segments, recording.InProgress, source.kind == timeshiftKind))
 }
 
 // open は、録画かタイムシフトのバッファを開く。インデックスがまだなければ errNotIndexed を返す。
@@ -572,14 +572,16 @@ type vodSegment struct {
 }
 
 // vodSegments は、I フレームの時間の並びから、プレイリストに載せるセグメントを返す。keyframes は空でない。
-// 映像を変換するプリセットでは、2 秒ずつに区切る。変換しないプリセット (passthrough) では、I フレームでしか切れないので、
-// 2 秒ずつの枠の中の最初の I フレームで区切る (#806、#2400)。
+// from は、映像が残っている最初の時間。タイムシフトの古いチャンクを破棄すると、0 より後になる。
+// 映像を変換するプリセットでは、2 秒ずつに区切る。from より前に始まるセグメントは、始まりの映像がないので載せない。
+// 変換しないプリセット (passthrough) では、I フレームでしか切れないので、2 秒ずつの枠の中の最初の I フレームで区切る (#806、#2400)。
 // 録画を終えていれば、最後のセグメントを録画の終わりまでにする。録画中は、書き終えた区間のセグメントだけを返す。
-func vodSegments(keyframes []time.Duration, inProgress, passthrough bool) []vodSegment {
+func vodSegments(keyframes []time.Duration, from time.Duration, inProgress, passthrough bool) []vodSegment {
 	duration, count := vodTimeline(keyframes, inProgress)
 	if !passthrough {
-		segments := make([]vodSegment, 0, count)
-		for k := range count {
+		first := int((from + VODSegmentDuration - 1) / VODSegmentDuration)
+		segments := make([]vodSegment, 0, max(count-first, 0))
+		for k := first; k < count; k++ {
 			start := time.Duration(k) * VODSegmentDuration
 			segments = append(segments, vodSegment{number: k, start: start, length: min(VODSegmentDuration, duration-start)})
 		}
@@ -629,10 +631,9 @@ func passthroughStarts(keyframes []time.Duration) []passthroughStart {
 	return starts
 }
 
-// vodPlaylist は、I フレームの時間の並びから、録画の仮想 HLS のプレイリストを作る。keyframes は空でない。
+// vodPlaylist は、segments から、録画の仮想 HLS のプレイリストを作る。
 // sliding なら、前のセグメントが消えうるので、EXT-X-PLAYLIST-TYPE を付けない。
-func vodPlaylist(keyframes []time.Duration, inProgress, passthrough, sliding bool) string {
-	segments := vodSegments(keyframes, inProgress, passthrough)
+func vodPlaylist(segments []vodSegment, inProgress, sliding bool) string {
 	playlistType := "VOD"
 	if inProgress {
 		playlistType = "EVENT"
@@ -643,8 +644,8 @@ func vodPlaylist(keyframes []time.Duration, inProgress, passthrough, sliding boo
 		target = max(target, segment.length)
 	}
 
-	// EXT-X-MEDIA-SEQUENCE は、最初のセグメントの番号。映像を変換しないプリセットのタイムシフトでは、古いチャンクを破棄すると
-	// 前のセグメントが消えるので、残った最初のセグメントの番号から数える (#2400)。
+	// EXT-X-MEDIA-SEQUENCE は、最初のセグメントの番号。タイムシフトでは、古いチャンクを破棄すると前のセグメントが消えるので、
+	// 残った最初のセグメントの番号から数える (#2400)。画面は、この番号から、最初のセグメントの時刻を求める。
 	sequence := 0
 	if len(segments) > 0 {
 		sequence = segments[0].number
@@ -721,7 +722,7 @@ func (v *VOD) awaitSegment(ctx context.Context, s *vodSession, preset *Preset, n
 	if err != nil {
 		return "", err
 	}
-	segments := vodSegments(recording.Keyframes(), recording.InProgress, preset.Passthrough)
+	segments := vodSegments(recording.Keyframes(), recording.Seek(0).At, recording.InProgress, preset.Passthrough)
 	if !slices.ContainsFunc(segments, func(segment vodSegment) bool { return segment.number == number }) {
 		return "", errOutOfRange
 	}
@@ -980,6 +981,10 @@ func (v *VOD) start(ctx context.Context, s *vodSession, preset *Preset, number i
 		}
 	}
 	pos := recording.Seek(max(at-seekMargin, 0))
+	if at < pos.At {
+		// 要求を受けた後に、チャンクを破棄した。残った I フレームから書くと、番号と映像がずれる。
+		return nil, errOutOfRange
+	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &vodRun{
 		start: number, startedAt: fileClock(s.dir, v.clock), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},

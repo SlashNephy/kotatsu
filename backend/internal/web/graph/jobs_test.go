@@ -268,11 +268,15 @@ func TestJobProgress(t *testing.T) {
 		// written は、進み具合を書いた試行。0 なら書いていない。
 		written     int
 		remainingMs *int64
-		want        *progress
+		// age は、今の試行を始める何秒前に進み具合を書いたか。
+		age  int
+		want *progress
 	}{
 		{name: jobStateRunning, state: jobStateRunning, written: 2, remainingMs: new(int64(61_500)), want: &progress{Ratio: 0.42, RemainingSeconds: new(62)}},
 		{name: "unknown remaining", state: jobStateRunning, written: 2, remainingMs: nil, want: &progress{Ratio: 0.42, RemainingSeconds: nil}},
 		{name: "previous attempt", state: jobStateRunning, written: 1, remainingMs: nil, want: nil},
+		// 止めて試した回数に数えなかったジョブは、同じ試行の番号でやり直す。
+		{name: "stopped run of the same attempt", state: jobStateRunning, written: 2, remainingMs: nil, age: 60, want: nil},
 		{name: "not written yet", state: jobStateRunning, written: 0, remainingMs: nil, want: nil},
 		{name: "finished", state: "retryable", written: 2, remainingMs: nil, want: nil},
 	}
@@ -285,8 +289,8 @@ func TestJobProgress(t *testing.T) {
 		_, err = f.pool.Exec(t.Context(), "UPDATE river_job SET state = $2, attempt = 2, attempted_at = now() WHERE id = $1", id, tt.state)
 		require.NoError(t, err)
 		if tt.written > 0 {
-			_, err = f.pool.Exec(t.Context(), "INSERT INTO job_progress (job_id, attempt, ratio, remaining_ms, updated_at) VALUES ($1, $2, 0.42, $3, now())",
-				id, tt.written, tt.remainingMs)
+			_, err = f.pool.Exec(t.Context(), "INSERT INTO job_progress (job_id, attempt, ratio, remaining_ms, updated_at) VALUES ($1, $2, 0.42, $3, now() - $4 * interval '1 second')",
+				id, tt.written, tt.remainingMs, tt.age)
 			require.NoError(t, err)
 		}
 	}

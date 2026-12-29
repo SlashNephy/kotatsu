@@ -159,7 +159,7 @@ func (c *Client) hasSSEEvents(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
-	req, err := c.newRequest(ctx, "events", nil)
+	req, err := c.newRequest(ctx, []string{pathEvents}, nil)
 	if err != nil {
 		return false, err
 	}
@@ -199,9 +199,9 @@ func (c *Client) OpenEvents(ctx context.Context) (tunerserver.EventStream, error
 }
 
 func (c *Client) openEvents(ctx context.Context, server *ServerInfo) (tunerserver.EventStream, error) {
-	path := "api/events/stream"
+	path := apiPath(pathEvents, pathStream)
 	if server.SSEEvents {
-		path = "events"
+		path = []string{pathEvents}
 	}
 	req, err := c.newRequest(ctx, path, nil)
 	if err != nil {
