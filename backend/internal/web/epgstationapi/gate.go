@@ -28,16 +28,16 @@ type TokenAuthenticator interface {
 var _ TokenAuthenticator = new(auth.APITokens)
 
 // RequireEnabled は、管理者が EPGStation 互換の API を有効にしている間だけ、next を呼ぶ (#1769、設計書 9.8)。
-// 無効の間は、API があることを明かさないよう、トークンを確認する前に 404 を返す。
+// 無効の間は、API があることを明かさないよう、トークンを確認する前に 404 を返す。ほかの知らないパスと見分けられないよう、JSON にしない。
 // DB に届かず、キャッシュした設定もなければ 503 を返す。
 func RequireEnabled(gate Gate, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		enabled, err := gate.EPGStationAPIEnabled(r.Context())
 		switch {
 		case errors.Is(err, settings.ErrDatabaseUnavailable):
-			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+			writeError(w, http.StatusServiceUnavailable, http.StatusText(http.StatusServiceUnavailable))
 		case err != nil:
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			writeError(w, http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError))
 		case !enabled:
 			http.NotFound(w, r)
 		default:

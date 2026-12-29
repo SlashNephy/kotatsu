@@ -1541,7 +1541,8 @@ func handleEPGStationAPI(
 	h := epgstationapi.New(deps.DB, storeOf(deps.Config), deps.Clock, streamLogger)
 	// 管理者が有効にしている間だけ提供する (#1769)。無効の間は、API があることを通知しないよう、トークンを確認する前に 404 を返す。
 	protect := func(next http.Handler) echo.HandlerFunc {
-		return echo.WrapHandler(epgstationapi.RequireEnabled(urlGate, tokens.BearerMiddleware(auth.RequirePermission(domain.PermissionWatch)(next))))
+		return echo.WrapHandler(epgstationapi.RequireEnabled(urlGate,
+			epgstationapi.JSONErrors(tokens.BearerMiddleware(auth.RequirePermission(domain.PermissionWatch)(next)))))
 	}
 	prefix := epgstationPathPrefix + "api/"
 	routes := map[string]http.Handler{
@@ -1559,7 +1560,7 @@ func handleEPGStationAPI(
 		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は、録画中でも Range に答える (#3348)。
 		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
 		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
-			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0).WithRangesInProgress(), "")))),
+			h.WithRecording(epgstationapi.WithDownload(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0).WithRangesInProgress()), "")))),
 		"thumbnails/:id": h.WithRecording(thumbnail.NewImageHandler(deps.DB, storeOf(deps.Config), streamLogger), thumbnail.ThumbnailFileName),
 	}
 	for path, handler := range routes {
