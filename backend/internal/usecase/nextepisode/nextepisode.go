@@ -66,11 +66,17 @@ type Drama struct {
 // シリーズ名は、前のエピソードを録らない設定 (#1499) と同じく、SameSeries のように緩めない。局ごとの飾りの違いで、別の期や編のエピソードを出さないためである。
 // 番組名からシリーズ名か話数を読めなければ、TMDB の作品とシーズンとエピソードの番号で探す (ドラマ)。エピソードの番号は、TMDB のものどうしでだけ比較する。
 // 特別編 (シーズン 0) のエピソードは、放送の順に番号が付いていないので、探さない。
+//
+// 番組名に複数の話数を書いた録画 (#1~#3) では探さない。結びついたエピソードがそのうちの 1 つだけのことがあり、録画に入っているエピソードを
+// 続きの放送に出してしまうためである。
 func KeyOf(src *episode.Source, drama *Drama) *Key {
-	if src.Anime != nil && src.Anime.TID > 0 && src.Anime.Count > 0 {
-		return &Key{TID: src.Anime.TID, Count: src.Anime.Count, Series: "", Number: 0, Drama: nil}
-	}
 	ep := episode.Parse(src)
+	if ep.Several {
+		return nil
+	}
+	if ep.Anime != nil && ep.Anime.TID > 0 && ep.Anime.Count > 0 {
+		return &Key{TID: ep.Anime.TID, Count: ep.Anime.Count, Series: "", Number: 0, Drama: nil}
+	}
 	if ep.Series != "" && ep.Number > 0 {
 		return &Key{TID: 0, Count: 0, Series: ep.Series, Number: ep.Number, Drama: nil}
 	}

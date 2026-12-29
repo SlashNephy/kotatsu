@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -43,9 +45,11 @@ func epgstationSeed() []string {
 	}
 }
 
-// poolFlag は、録画の保存先ディレクトリにプールを対応付けるフラグ。
 const (
+	// poolFlag は、録画の保存先ディレクトリにプールを対応付けるフラグ。
 	poolFlag = "--pool"
+	// subcommandImport は、インポートのサブコマンド。
+	subcommandImport = "import"
 	// sourceFlag は、EPGStation の DB の URL を指定するフラグ。
 	sourceFlag = "--source"
 	// mapRecordedToMain は、EPGStation の既定の保存先ディレクトリをプール main に対応付ける。
@@ -54,7 +58,7 @@ const (
 
 // importArgs は、kotatsu import epgstation の引数を返す。
 func importArgs(args ...string) []string {
-	return append([]string{"import", "epgstation"}, args...)
+	return append([]string{subcommandImport, "epgstation"}, args...)
 }
 
 func TestImportEPGStationDryRun(t *testing.T) {
@@ -384,8 +388,48 @@ func TestImportFilesArguments(t *testing.T) {
 			t.Parallel()
 
 			cmd := cli.NewCommand(importOptions(t))
-			cmd.SetArgs(append([]string{"import", "files"}, tt.args...))
+			cmd.SetArgs(append([]string{subcommandImport, "files"}, tt.args...))
 			require.EqualError(t, cmd.ExecuteContext(t.Context()), tt.wantErr)
 		})
 	}
+}
+
+// TestImportFilesUnreadableDirectory は、読む権限のないディレクトリを飛ばしたことと、その理由を、結果に出すことを確認する。
+func TestImportFilesUnreadableDirectory(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() <= 0 {
+		t.Skip("the permissions of a directory do not restrict root, and Windows does not have them")
+	}
+	opts, _ := importDatabase(t, true)
+	dir := t.TempDir()
+	lookup := opts.LookupEnv
+	opts.LookupEnv = func(key string) (string, bool) {
+		if key == "KOTATSU_STORAGE_POOLS" {
+			return "main=" + dir, true
+		}
+
+		return lookup(key)
+	}
+	hidden := filepath.Join(dir, "import/hidden")
+	require.NoError(t, os.MkdirAll(hidden, 0o700))
+	require.NoError(t, os.Chmod(hidden, 0))
+	t.Cleanup(func() { _ = os.Chmod(hidden, 0o700) })
+	var out bytes.Buffer
+	cmd := cli.NewCommand(opts)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{subcommandImport, "files", "main:import", flagDryRun})
+	require.NoError(t, cmd.ExecuteContext(t.Context()))
+	assert.Equal(t, `TS file import plan (dry run; nothing was written)
+
+Would import             0
+Already imported         0
+Already recording files  0
+Skipped                  0
+Unreadable directories   1
+
+Unreadable directories (the files in them were not checked)
+  PATH           REASON
+  import/hidden  openat import/hidden: permission denied
+`, out.String())
 }

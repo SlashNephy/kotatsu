@@ -78,7 +78,7 @@ func TestCaptionScannerDuplicatePackets(t *testing.T) {
 			scanner := ts.NewCaptionScanner(programNum, nil)
 			_, err := scanner.Write(join(pkts))
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, scanner.Captions())
+			assert.Equal(t, tt.want, captionsOf(scanner))
 		})
 	}
 }

@@ -124,7 +124,7 @@ func (w *CMWorker) Work(ctx context.Context, job *river.Job[CMArgs]) error {
 	defer cancel()
 	input := &cmdetect.Input{
 		Path: ref.Library + "/" + ref.Path, ServiceID: file.Index.Broadcast.ServiceID, Progress: nil,
-		Program: cmProgram(file.Index.Broadcast), Duration: duration,
+		Program: cmProgram(file.Index.Broadcast), Duration: duration, Gaps: nil,
 		Open: func() (io.ReadSeekCloser, error) { return library.Open(ctx, ref.Path) },
 	}
 	sections, report, err := cmdetect.Detect(ctx, detector, input)

@@ -1,3 +1,4 @@
+import { Checkbox, Menu, type CheckboxProps, type MenuProps } from '@mantine/core';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -8,8 +9,26 @@ import { generatePrograms } from '../demo/epg';
 import { createEventHub } from '../demo/events';
 import { createExecutor } from '../demo/executor';
 
-import { createDemoEnvironment, renderRoute } from '../test/route';
+import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../test/route';
 import { Route } from './reservations';
+
+// Checkbox と Menu は動きを変えずに、描いた回数だけを数えられるようにする。予約の行を描き直したかを確認するのに使う。
+vi.mock(import('@mantine/core'), async (importOriginal) => {
+  const original = await importOriginal();
+  const { Checkbox, Menu } = original;
+
+  return {
+    ...original,
+    Checkbox: Object.assign(
+      vi.fn((props: CheckboxProps) => <Checkbox {...props} />),
+      Checkbox,
+    ),
+    Menu: Object.assign(
+      vi.fn((props: MenuProps) => <Menu {...props} />),
+      Menu,
+    ),
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -164,10 +183,10 @@ describe('予約の一覧', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
     await waitFor(() => expect(firstRow().dataset.disabled).toBe('true'));
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(within(firstRow()).getByRole('checkbox'));
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を有効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を有効にする' })),
     );
 
     await waitFor(() => expect(firstRow().dataset.disabled).toBeUndefined());
@@ -211,10 +230,10 @@ describe('予約の一覧', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
     await waitFor(() => expect(lastRow().dataset.disabled).toBe('true'));
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(within(lastRow()).getByRole('checkbox'));
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を有効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を有効にする' })),
     );
     await screen.findByRole('button', { name: 'さらに読み込む' });
     await loadMore();
@@ -270,6 +289,30 @@ describe('予約の一覧', () => {
     await act(async () => release());
     await waitFor(() => expect(menus().length).toBeGreaterThan(second));
     expect(row().dataset.disabled).toBe('true');
+  });
+
+  test('予約を選んだり外したりしても、その行の選ぶ欄のほかは描き直さない', async () => {
+    await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment());
+    fireEvent.click(await screen.findByRole('button', { name: '選択' }));
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.length).toBeGreaterThan(1);
+    const box = boxes.find((element) => !element.disabled)!;
+    vi.mocked(Checkbox).mockClear();
+    vi.mocked(Menu).mockClear();
+    const label = box.getAttribute('aria-label');
+    const drawn = () => vi.mocked(Checkbox).mock.calls.map(([props]) => props['aria-label']);
+
+    fireEvent.click(box);
+    expect(box.checked).toBe(true);
+    expect(screen.getByRole('button', { name: '選択した1件を無効にする' })).toBeTruthy();
+    expect(boxes.filter((element) => element.checked)).toEqual([box]);
+    expect(drawn()).toEqual([label]);
+    expect(Menu).not.toHaveBeenCalled();
+
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    expect(drawn()).toEqual([label, label]);
+    expect(Menu).not.toHaveBeenCalled();
   });
 
   test('まとめての操作は絞り込みで隠れた、選んだ予約には及ばない (#2339)', async () => {
@@ -339,21 +382,21 @@ describe('予約の一覧', () => {
       store: new Store(new RecordSource()),
     });
     await renderRoute(Route, '/reservations', '/reservations', environment);
-    await screen.findByRole('button', { name: '選ぶ' });
+    await screen.findByRole('button', { name: '選択' });
 
     // 競合していない予約も選んでから、録画が欠ける見込みの予約に絞る。
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: ok }));
     fireEvent.click(screen.getByRole('checkbox', { name: conflict }));
-    expect(screen.getByRole('button', { name: '選んだ2件を無効にする' })).toBeDefined();
+    expect(screen.getByRole('button', { name: '選択した2件を無効にする' })).toBeDefined();
     await act(async () =>
-      fireEvent.click(screen.getByRole('radio', { name: '録画が欠ける見込み' })),
+      fireEvent.click(screen.getByRole('button', { name: /録画が欠ける見込み/ })),
     );
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: ok })).toBeNull());
     await screen.findByRole('checkbox', { name: conflict });
 
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を無効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を無効にする' })),
     );
 
     await waitFor(async () =>
@@ -361,5 +404,76 @@ describe('予約の一覧', () => {
         Object.fromEntries((await states()).map((node) => [node.name, node.enabled])),
       ).toMatchObject({ [ok]: true, [conflict]: false }),
     );
+  });
+
+  test('絞り込みを変えて読み直す間も、絞り込みのボタンと前の一覧を出したままにする', async () => {
+    const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
+    let release: () => void = () => {};
+    let hold = false;
+    const environment = new Environment({
+      network: Network.create(async (request, variables) => {
+        if (hold) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
+      }),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/reservations', '/reservations', environment);
+    const before = (await screen.findAllByRole('button', { name: '予約の操作' })).length;
+
+    hold = true;
+    const filter = screen.getByRole('button', { name: /録画が欠ける見込み/ });
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => fireEvent.click(filter));
+
+    expect(filter.isConnected).toBe(true);
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('button', { name: '予約の操作' })).toHaveLength(before);
+
+    hold = false;
+    await act(async () => release());
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: '予約の操作' }).length).toBeLessThan(before),
+    );
+  });
+});
+
+describe('視聴予約の一覧', () => {
+  // サーバーは、終了時刻が未定の番組の endAt に、開始の 1 ミリ秒後を返す。
+  test('終了時刻が未定の番組は、終わりの時刻の代わりに未定と出す', async () => {
+    const environment = createTestEnvironment((request) =>
+      request.name === 'WatchReservationListQuery'
+        ? {
+            data: {
+              watchReservations: [
+                {
+                  notifyAt: '2026-12-31T11:55:00Z',
+                  program: {
+                    id: 'Program:1',
+                    name: '炭火の匠',
+                    startAt: '2026-12-31T12:00:00Z',
+                    endAt: '2026-12-31T12:00:00.001Z',
+                    endUndecided: true,
+                    watchReserved: true,
+                    service: {
+                      id: 'Service:1',
+                      name: 'こたつテスト1',
+                      logoUrl: null,
+                      channelType: { type: 'GR', id: 'ChannelType:GR' },
+                    },
+                  },
+                },
+              ],
+            },
+          }
+        : undefined,
+    );
+    await renderRoute(Route, '/reservations', '/reservations?watch=true', environment);
+    await screen.findByText('炭火の匠');
+
+    expect(screen.getByText(/〜/).textContent).toMatch(/ \d{2}:\d{2} 〜 終了未定$/);
   });
 });

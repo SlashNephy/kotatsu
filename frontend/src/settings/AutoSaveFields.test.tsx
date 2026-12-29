@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 
-import { useAutoSaveField } from './AutoSaveFields';
+import { useAutoSavedValue, useAutoSaveField } from './AutoSaveFields';
 
 // deferred は、保存の結果を、テストの中で決めて返す Promise を作る。
 function deferred() {
@@ -385,5 +385,178 @@ describe('useAutoSaveField の打っている途中の食い違い (#2553)', () 
 
     expect(onSave).not.toHaveBeenCalled();
     expect(result.current.conflictModal.props).toMatchObject({ opened: true, mine: '345' });
+  });
+});
+
+describe('useAutoSavedValue', () => {
+  // renderList は、一覧をまるごと置き換えて保存する項目を描く。saved は、描くたびに新しい配列で渡す。
+  // onSave は、呼ばれた順に saves の Promise を返す。
+  function renderList(initial: string[], saves: Promise<boolean>[]) {
+    const onSave = vi.fn<(value: readonly string[]) => Promise<boolean>>(
+      () => saves.shift() ?? Promise.resolve(true),
+    );
+    const hook = renderHook(
+      ({ saved }: { saved: string[] }) =>
+        useAutoSavedValue<readonly string[]>(
+          [...saved],
+          onSave,
+          (a, b) => a.length === b.length && a.every((item) => b.includes(item)),
+        ),
+      { initialProps: { saved: initial } },
+    );
+    const shown = () => hook.result.current[0];
+    // add は、画面に出ている一覧に item を足して保存する。
+    const add = (item: string) => {
+      act(() => hook.result.current[1]([...shown(), item]));
+    };
+    // receive は、読み直した一覧を受け取る。
+    const receive = (saved: string[]) => hook.rerender({ saved });
+    // settle は、保存の Promise を決め、結果を受け取らせる。
+    const settle = async (save: ReturnType<typeof deferred>, ok: boolean) => {
+      await act(async () => {
+        save.resolve(ok);
+        await save.promise;
+      });
+    };
+
+    return { onSave, shown, add, receive, settle };
+  }
+
+  test('前の保存を読み直した値が届いても、後から変えた値を残す', async () => {
+    const first = deferred();
+    const { onSave, shown, add, receive, settle } = renderList(['a'], [first.promise]);
+
+    add('b');
+    add('c');
+    receive(['a', 'b']);
+    expect(shown()).toEqual(['a', 'b', 'c']);
+    await settle(first, true);
+    expect(shown()).toEqual(['a', 'b', 'c']);
+
+    add('d');
+    expect(onSave).toHaveBeenLastCalledWith(['a', 'b', 'c', 'd']);
+  });
+
+  test('前の保存が終わった後に次を変え、その後で前の保存を読み直した値が届いても、変えた値を残す', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { shown, add, receive, settle } = renderList(['a'], [first.promise, second.promise]);
+
+    add('b');
+    await settle(first, true);
+    add('c');
+    receive(['a', 'b']);
+
+    expect(shown()).toEqual(['a', 'b', 'c']);
+  });
+
+  test('続けて送った保存がすべて終わった後に、前の保存を読み直した値が届いても、後から変えた値を残す', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { shown, add, receive, settle } = renderList(['a'], [first.promise, second.promise]);
+
+    add('b');
+    add('c');
+    await settle(first, true);
+    await settle(second, true);
+    receive(['a', 'b']);
+    expect(shown()).toEqual(['a', 'b', 'c']);
+
+    // 最後の保存を読み直した値が届いた後は、同じ値でも、ほかで変わった値として出す。
+    receive(['a', 'b', 'c']);
+    receive(['a', 'b']);
+    expect(shown()).toEqual(['a', 'b']);
+  });
+
+  test.each([
+    { name: '保存が終わる前に', before: true },
+    { name: '保存が終わった後に', before: false },
+  ])(
+    '$name、最後の保存を読み直した値が届いたら、その後は、ほかで変わった値を出す',
+    async ({ before }) => {
+      const first = deferred();
+      const second = deferred();
+      const { shown, add, receive, settle } = renderList(['a'], [first.promise, second.promise]);
+
+      add('b');
+      add('c');
+      await settle(first, true);
+      receive(['a', 'b']);
+      if (before) {
+        receive(['a', 'b', 'c']);
+        await settle(second, true);
+      } else {
+        await settle(second, true);
+        expect(shown()).toEqual(['a', 'b', 'c']);
+        receive(['a', 'b', 'c']);
+      }
+      expect(shown()).toEqual(['a', 'b', 'c']);
+
+      receive(['a']);
+      expect(shown()).toEqual(['a']);
+    },
+  );
+
+  test('後の保存ができなければ、前の保存で保存した値に戻す', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { shown, add, receive, settle } = renderList(['a'], [first.promise, second.promise]);
+
+    add('b');
+    add('c');
+    receive(['a', 'b']);
+    await settle(first, true);
+    await settle(second, false);
+
+    expect(shown()).toEqual(['a', 'b']);
+  });
+
+  test('前の保存ができなくても、後から変えた値を残し、それも保存できなければ、保存してある値に戻す', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { shown, add, settle } = renderList(['a'], [first.promise, second.promise]);
+
+    add('b');
+    add('c');
+    await settle(first, false);
+    expect(shown()).toEqual(['a', 'b', 'c']);
+
+    await settle(second, false);
+    expect(shown()).toEqual(['a']);
+  });
+
+  test('保存の途中に、送っていない値が届いたら、ほかで変わった値として出す', () => {
+    const { shown, add, receive } = renderList(['a'], [deferred().promise]);
+
+    add('b');
+    receive(['z']);
+
+    expect(shown()).toEqual(['z']);
+  });
+
+  test('切り替えて元に戻したら、前の保存を読み直した値が届いても、元の値を出す', async () => {
+    const first = deferred();
+    const second = deferred();
+    const saves = [first.promise, second.promise];
+    const { result, rerender } = renderHook(
+      ({ saved }: { saved: boolean }) =>
+        useAutoSavedValue(saved, () => saves.shift() ?? Promise.resolve(true)),
+      { initialProps: { saved: false } },
+    );
+
+    act(() => result.current[1](true));
+    act(() => result.current[1](false));
+    rerender({ saved: true });
+    expect(result.current[0]).toBe(false);
+
+    await act(async () => {
+      first.resolve(true);
+      second.resolve(true);
+      await second.promise;
+    });
+    rerender({ saved: false });
+    expect(result.current[0]).toBe(false);
+    rerender({ saved: true });
+    expect(result.current[0]).toBe(true);
   });
 });

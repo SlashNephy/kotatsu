@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { defaultTimeZone, setTimeZone, timeZone } from '../../futon/timeZone';
@@ -57,7 +57,7 @@ describe('OfflinePage', () => {
     expect(timeZone()).toBe('America/New_York');
   });
 
-  test('録画ごとに「オフライン再生」と「端末から削除」を置く', async () => {
+  test('録画ごとに「オフライン再生」を置き、「端末から削除」はメニューに入れる', async () => {
     vi.mocked(useOfflineRecordings).mockReturnValue({
       saved: [saved('Recording:1', 'みかんの時間', '2026-11-28T12:00:00Z', 'Asia/Tokyo')],
       states: new Map(),
@@ -67,6 +67,7 @@ describe('OfflinePage', () => {
     await renderRoute(Route, '/offline/', '/offline', createDemoEnvironment());
 
     expect(screen.getByRole('link', { name: 'オフライン再生' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'みかんの時間を端末から削除' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'みかんの時間の操作' }));
+    expect(await screen.findByRole('menuitem', { name: '端末から削除' })).toBeTruthy();
   });
 });

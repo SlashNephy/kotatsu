@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<b4acd8a4b8693be669b13c3f5e25d409>>
- * @relayHash ac8f75f6ebe4b3dbeb39fc658575fbc0
+ * @generated SignedSource<<8d8034b11c2397988f07f1d075cf96ae>>
+ * @relayHash 9f46f429809f3e0b1084081eda056322
  * @lightSyntaxTransform
  */
 
@@ -8,12 +8,12 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 0a9ad10c1035ba597a25f7c07666a31a60caae4380d45d6a9f7832ca055323b0
+// @relayRequestID 6c3e1ac4998b6d9eb8ec471fd31f6dc47c36f1920b8f1aa7fec4454c9fb0c4a7
 
 import { ConcreteRequest } from 'relay-runtime';
+import { Result } from "relay-runtime";
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
-export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type ReservationConflictChange = {
   enabled?: boolean | null | undefined;
@@ -25,15 +25,8 @@ export type reservationsConflictsReservationIdQuery$variables = {
   id: string;
 };
 export type reservationsConflictsReservationIdQuery$data = {
-  readonly reservationConflict: {
+  readonly reservationConflict: Result<{
     readonly entries: ReadonlyArray<{
-      readonly current: {
-        readonly plannedEndAt: string;
-        readonly plannedStartAt: string;
-        readonly state: AssignmentState;
-        readonly tuner: number | null | undefined;
-      };
-      readonly enabled: boolean;
       readonly fullEndAt: string;
       readonly fullStartAt: string;
       readonly priority: number;
@@ -41,7 +34,6 @@ export type reservationsConflictsReservationIdQuery$data = {
       readonly reservation: {
         readonly endAt: string;
         readonly id: string;
-        readonly kind: ReservationKind;
         readonly name: string;
         readonly service: {
           readonly channelType: {
@@ -95,7 +87,7 @@ export type reservationsConflictsReservationIdQuery$data = {
         readonly state: AssignmentState;
       } | null | undefined;
     }>;
-  } | null | undefined;
+  } | null | undefined, unknown>;
   readonly viewer: {
     readonly role: Role;
   };
@@ -153,24 +145,17 @@ v6 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "kind",
+  "name": "startAt",
   "storageKey": null
 },
 v7 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "startAt",
-  "storageKey": null
-},
-v8 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
   "name": "endAt",
   "storageKey": null
 },
-v9 = {
+v8 = {
   "alias": null,
   "args": null,
   "concreteType": "ChannelType",
@@ -188,14 +173,14 @@ v9 = {
   ],
   "storageKey": null
 },
-v10 = {
+v9 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "priority",
   "storageKey": null
 },
-v11 = {
+v10 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingSettingsOverrides",
@@ -231,7 +216,7 @@ v11 = {
       "name": "endMarginSeconds",
       "storageKey": null
     },
-    (v10/*:: as any*/),
+    (v9/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -277,109 +262,91 @@ v11 = {
   ],
   "storageKey": null
 },
-v12 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "enabled",
-  "storageKey": null
-},
-v13 = {
+v11 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "recording",
   "storageKey": null
 },
-v14 = {
+v12 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "fullStartAt",
   "storageKey": null
 },
-v15 = {
+v13 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "fullEndAt",
   "storageKey": null
 },
-v16 = {
+v14 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "state",
   "storageKey": null
 },
-v17 = [
-  (v16/*:: as any*/),
-  {
-    "alias": null,
-    "args": null,
-    "kind": "ScalarField",
-    "name": "tuner",
-    "storageKey": null
-  },
-  {
-    "alias": null,
-    "args": null,
-    "kind": "ScalarField",
-    "name": "plannedStartAt",
-    "storageKey": null
-  },
-  {
-    "alias": null,
-    "args": null,
-    "kind": "ScalarField",
-    "name": "plannedEndAt",
-    "storageKey": null
-  }
+v15 = {
+  "alias": null,
+  "args": null,
+  "concreteType": "ReservationConflictAssignment",
+  "kind": "LinkedField",
+  "name": "trial",
+  "plural": false,
+  "selections": [
+    (v14/*:: as any*/),
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "tuner",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "plannedStartAt",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "plannedEndAt",
+      "storageKey": null
+    }
+  ],
+  "storageKey": null
+},
+v16 = [
+  (v14/*:: as any*/)
 ],
+v17 = {
+  "alias": null,
+  "args": null,
+  "concreteType": "ReservationConflictAssignment",
+  "kind": "LinkedField",
+  "name": "current",
+  "plural": false,
+  "selections": (v16/*:: as any*/),
+  "storageKey": null
+},
 v18 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationConflictAssignment",
   "kind": "LinkedField",
-  "name": "current",
+  "name": "trial",
   "plural": false,
-  "selections": (v17/*:: as any*/),
+  "selections": (v16/*:: as any*/),
   "storageKey": null
 },
 v19 = {
-  "alias": null,
-  "args": null,
-  "concreteType": "ReservationConflictAssignment",
-  "kind": "LinkedField",
-  "name": "trial",
-  "plural": false,
-  "selections": (v17/*:: as any*/),
-  "storageKey": null
-},
-v20 = [
-  (v16/*:: as any*/)
-],
-v21 = {
-  "alias": null,
-  "args": null,
-  "concreteType": "ReservationConflictAssignment",
-  "kind": "LinkedField",
-  "name": "current",
-  "plural": false,
-  "selections": (v20/*:: as any*/),
-  "storageKey": null
-},
-v22 = {
-  "alias": null,
-  "args": null,
-  "concreteType": "ReservationConflictAssignment",
-  "kind": "LinkedField",
-  "name": "trial",
-  "plural": false,
-  "selections": (v20/*:: as any*/),
-  "storageKey": null
-},
-v23 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationConflictTuner",
@@ -409,8 +376,8 @@ v23 = {
       "name": "blocks",
       "plural": true,
       "selections": [
-        (v7/*:: as any*/),
-        (v8/*:: as any*/)
+        (v6/*:: as any*/),
+        (v7/*:: as any*/)
       ],
       "storageKey": null
     }
@@ -440,103 +407,104 @@ return {
         "storageKey": null
       },
       {
-        "alias": null,
-        "args": (v3/*:: as any*/),
-        "concreteType": "ReservationConflict",
-        "kind": "LinkedField",
-        "name": "reservationConflict",
-        "plural": false,
-        "selections": [
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "ReservationConflictEntry",
-            "kind": "LinkedField",
-            "name": "entries",
-            "plural": true,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Reservation",
-                "kind": "LinkedField",
-                "name": "reservation",
-                "plural": false,
-                "selections": [
-                  (v4/*:: as any*/),
-                  (v5/*:: as any*/),
-                  (v6/*:: as any*/),
-                  (v7/*:: as any*/),
-                  (v8/*:: as any*/),
-                  {
-                    "alias": null,
-                    "args": null,
-                    "concreteType": "Service",
-                    "kind": "LinkedField",
-                    "name": "service",
-                    "plural": false,
-                    "selections": [
-                      (v5/*:: as any*/),
-                      (v9/*:: as any*/)
-                    ],
-                    "storageKey": null
-                  },
-                  (v11/*:: as any*/)
-                ],
-                "storageKey": null
-              },
-              (v10/*:: as any*/),
-              (v12/*:: as any*/),
-              (v13/*:: as any*/),
-              (v14/*:: as any*/),
-              (v15/*:: as any*/),
-              (v18/*:: as any*/),
-              (v19/*:: as any*/)
-            ],
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "ReservationConflictEntry",
-            "kind": "LinkedField",
-            "name": "worsened",
-            "plural": true,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Reservation",
-                "kind": "LinkedField",
-                "name": "reservation",
-                "plural": false,
-                "selections": [
-                  (v4/*:: as any*/),
-                  (v5/*:: as any*/),
-                  (v7/*:: as any*/),
-                  {
-                    "alias": null,
-                    "args": null,
-                    "concreteType": "Service",
-                    "kind": "LinkedField",
-                    "name": "service",
-                    "plural": false,
-                    "selections": [
-                      (v5/*:: as any*/)
-                    ],
-                    "storageKey": null
-                  }
-                ],
-                "storageKey": null
-              },
-              (v21/*:: as any*/),
-              (v22/*:: as any*/)
-            ],
-            "storageKey": null
-          },
-          (v23/*:: as any*/)
-        ],
-        "storageKey": null
+        "kind": "CatchField",
+        "field": {
+          "alias": null,
+          "args": (v3/*:: as any*/),
+          "concreteType": "ReservationConflict",
+          "kind": "LinkedField",
+          "name": "reservationConflict",
+          "plural": false,
+          "selections": [
+            {
+              "alias": null,
+              "args": null,
+              "concreteType": "ReservationConflictEntry",
+              "kind": "LinkedField",
+              "name": "entries",
+              "plural": true,
+              "selections": [
+                {
+                  "alias": null,
+                  "args": null,
+                  "concreteType": "Reservation",
+                  "kind": "LinkedField",
+                  "name": "reservation",
+                  "plural": false,
+                  "selections": [
+                    (v4/*:: as any*/),
+                    (v5/*:: as any*/),
+                    (v6/*:: as any*/),
+                    (v7/*:: as any*/),
+                    {
+                      "alias": null,
+                      "args": null,
+                      "concreteType": "Service",
+                      "kind": "LinkedField",
+                      "name": "service",
+                      "plural": false,
+                      "selections": [
+                        (v5/*:: as any*/),
+                        (v8/*:: as any*/)
+                      ],
+                      "storageKey": null
+                    },
+                    (v10/*:: as any*/)
+                  ],
+                  "storageKey": null
+                },
+                (v9/*:: as any*/),
+                (v11/*:: as any*/),
+                (v12/*:: as any*/),
+                (v13/*:: as any*/),
+                (v15/*:: as any*/)
+              ],
+              "storageKey": null
+            },
+            {
+              "alias": null,
+              "args": null,
+              "concreteType": "ReservationConflictEntry",
+              "kind": "LinkedField",
+              "name": "worsened",
+              "plural": true,
+              "selections": [
+                {
+                  "alias": null,
+                  "args": null,
+                  "concreteType": "Reservation",
+                  "kind": "LinkedField",
+                  "name": "reservation",
+                  "plural": false,
+                  "selections": [
+                    (v4/*:: as any*/),
+                    (v5/*:: as any*/),
+                    (v6/*:: as any*/),
+                    {
+                      "alias": null,
+                      "args": null,
+                      "concreteType": "Service",
+                      "kind": "LinkedField",
+                      "name": "service",
+                      "plural": false,
+                      "selections": [
+                        (v5/*:: as any*/)
+                      ],
+                      "storageKey": null
+                    }
+                  ],
+                  "storageKey": null
+                },
+                (v17/*:: as any*/),
+                (v18/*:: as any*/)
+              ],
+              "storageKey": null
+            },
+            (v19/*:: as any*/)
+          ],
+          "storageKey": null
+        },
+        "to": "RESULT"
       }
     ],
     "type": "Query",
@@ -592,7 +560,6 @@ return {
                   (v5/*:: as any*/),
                   (v6/*:: as any*/),
                   (v7/*:: as any*/),
-                  (v8/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -602,22 +569,20 @@ return {
                     "plural": false,
                     "selections": [
                       (v5/*:: as any*/),
-                      (v9/*:: as any*/),
+                      (v8/*:: as any*/),
                       (v4/*:: as any*/)
                     ],
                     "storageKey": null
                   },
-                  (v11/*:: as any*/)
+                  (v10/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v10/*:: as any*/),
+              (v9/*:: as any*/),
+              (v11/*:: as any*/),
               (v12/*:: as any*/),
               (v13/*:: as any*/),
-              (v14/*:: as any*/),
-              (v15/*:: as any*/),
-              (v18/*:: as any*/),
-              (v19/*:: as any*/)
+              (v15/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -639,7 +604,7 @@ return {
                 "selections": [
                   (v4/*:: as any*/),
                   (v5/*:: as any*/),
-                  (v7/*:: as any*/),
+                  (v6/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -656,19 +621,19 @@ return {
                 ],
                 "storageKey": null
               },
-              (v21/*:: as any*/),
-              (v22/*:: as any*/)
+              (v17/*:: as any*/),
+              (v18/*:: as any*/)
             ],
             "storageKey": null
           },
-          (v23/*:: as any*/)
+          (v19/*:: as any*/)
         ],
         "storageKey": null
       }
     ]
   },
   "params": {
-    "id": "0a9ad10c1035ba597a25f7c07666a31a60caae4380d45d6a9f7832ca055323b0",
+    "id": "6c3e1ac4998b6d9eb8ec471fd31f6dc47c36f1920b8f1aa7fec4454c9fb0c4a7",
     "metadata": {},
     "name": "reservationsConflictsReservationIdQuery",
     "operationKind": "query",
@@ -677,6 +642,6 @@ return {
 };
 })();
 
-(node as any).hash = "90fb773d527641a8be63084df8dca86b";
+(node as any).hash = "c8e70c62aa3d5b715879ea318ccd8370";
 
 export default node;

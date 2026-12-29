@@ -176,6 +176,31 @@ func (q *Queries) InsertLoginChallenge(ctx context.Context, arg InsertLoginChall
 	return err
 }
 
+const lockLoginChallengeUser = `-- name: LockLoginChallengeUser :one
+SELECT u.id, u.username FROM users u
+JOIN login_challenges c ON c.user_id = u.id
+WHERE c.token_hash = $1 AND c.expires_at > $2
+FOR UPDATE OF u
+`
+
+type LockLoginChallengeUserParams struct {
+	TokenHash []byte
+	Now       time.Time
+}
+
+type LockLoginChallengeUserRow struct {
+	ID       uuid.UUID
+	Username string
+}
+
+// 第二要素の確認を待つログインのユーザーの行を、LockUser と同じくロックする。待っているログインの行はロックしない。
+func (q *Queries) LockLoginChallengeUser(ctx context.Context, arg LockLoginChallengeUserParams) (LockLoginChallengeUserRow, error) {
+	row := q.db.QueryRow(ctx, lockLoginChallengeUser, arg.TokenHash, arg.Now)
+	var i LockLoginChallengeUserRow
+	err := row.Scan(&i.ID, &i.Username)
+	return i, err
+}
+
 const lockUser = `-- name: LockUser :one
 SELECT id, username FROM users WHERE id = $1 FOR UPDATE
 `

@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<b078e4d0b6651cad59f26a214a20ba91>>
- * @relayHash 5afc41eb32d1148a967007746bfe2425
+ * @generated SignedSource<<6800071e2dfe78b885951dbb94a2e934>>
+ * @relayHash 6a196cd6b9d738f825447cd69953e7d8
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 34ec4665cfe1542ba675c1659313ff2bc96853b7156d742b3960c69f9774cde9
+// @relayRequestID 7263522600a6d5777c16f844cbc106986a642e7a854274bf41aad08e8b3cb2fb
 
 import { ConcreteRequest } from 'relay-runtime';
+export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type SkipReason = "DUPLICATE_TITLE" | "EARLIER_EPISODE" | "OTHER_BROADCAST" | "RECORDED_EPISODE" | "%future added value";
 export type SkippedDuplicateListQuery$variables = Record<PropertyKey, never>;
 export type SkippedDuplicateListQuery$data = {
@@ -55,6 +56,9 @@ export type SkippedDuplicateListQuery$data = {
       readonly name: string;
     }>;
   }>;
+  readonly viewer: {
+    readonly role: Role;
+  };
 };
 export type SkippedDuplicateListQuery = {
   response: SkippedDuplicateListQuery$data;
@@ -66,38 +70,45 @@ var v0 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "id",
+  "name": "role",
   "storageKey": null
 },
 v1 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "name",
+  "name": "id",
   "storageKey": null
 },
 v2 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "startAt",
+  "name": "name",
   "storageKey": null
 },
 v3 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "endAt",
+  "name": "startAt",
   "storageKey": null
 },
 v4 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "logoUrl",
+  "name": "endAt",
   "storageKey": null
 },
 v5 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "logoUrl",
+  "storageKey": null
+},
+v6 = {
   "alias": null,
   "args": null,
   "concreteType": "ChannelType",
@@ -115,7 +126,7 @@ v5 = {
   ],
   "storageKey": null
 },
-v6 = {
+v7 = {
   "alias": null,
   "args": null,
   "concreteType": "SkippedRule",
@@ -123,26 +134,26 @@ v6 = {
   "name": "rules",
   "plural": true,
   "selections": [
-    (v0/*:: as any*/),
-    (v1/*:: as any*/)
+    (v1/*:: as any*/),
+    (v2/*:: as any*/)
   ],
-  "storageKey": null
-},
-v7 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "reason",
   "storageKey": null
 },
 v8 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "lastRecordedAt",
+  "name": "reason",
   "storageKey": null
 },
 v9 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "lastRecordedAt",
+  "storageKey": null
+},
+v10 = {
   "alias": null,
   "args": null,
   "concreteType": "Recording",
@@ -150,11 +161,11 @@ v9 = {
   "name": "recording",
   "plural": false,
   "selections": [
-    (v0/*:: as any*/)
+    (v1/*:: as any*/)
   ],
   "storageKey": null
 },
-v10 = {
+v11 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
@@ -171,108 +182,15 @@ return {
       {
         "alias": null,
         "args": null,
-        "concreteType": "SkippedDuplicate",
+        "concreteType": "User",
         "kind": "LinkedField",
-        "name": "skippedDuplicates",
-        "plural": true,
+        "name": "viewer",
+        "plural": false,
         "selections": [
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "Program",
-            "kind": "LinkedField",
-            "name": "program",
-            "plural": false,
-            "selections": [
-              (v0/*:: as any*/),
-              (v1/*:: as any*/),
-              (v2/*:: as any*/),
-              (v3/*:: as any*/),
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Service",
-                "kind": "LinkedField",
-                "name": "service",
-                "plural": false,
-                "selections": [
-                  (v1/*:: as any*/),
-                  (v4/*:: as any*/),
-                  (v5/*:: as any*/)
-                ],
-                "storageKey": null
-              }
-            ],
-            "storageKey": null
-          },
-          (v6/*:: as any*/),
-          (v7/*:: as any*/),
-          (v8/*:: as any*/),
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "SkippedRecording",
-            "kind": "LinkedField",
-            "name": "recorded",
-            "plural": false,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Service",
-                "kind": "LinkedField",
-                "name": "service",
-                "plural": false,
-                "selections": [
-                  (v1/*:: as any*/)
-                ],
-                "storageKey": null
-              },
-              (v3/*:: as any*/),
-              (v9/*:: as any*/)
-            ],
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "Program",
-            "kind": "LinkedField",
-            "name": "instead",
-            "plural": false,
-            "selections": [
-              (v0/*:: as any*/),
-              (v2/*:: as any*/),
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Service",
-                "kind": "LinkedField",
-                "name": "service",
-                "plural": false,
-                "selections": [
-                  (v1/*:: as any*/),
-                  (v5/*:: as any*/)
-                ],
-                "storageKey": null
-              }
-            ],
-            "storageKey": null
-          },
-          (v10/*:: as any*/)
+          (v0/*:: as any*/)
         ],
         "storageKey": null
-      }
-    ],
-    "type": "Query",
-    "abstractKey": null
-  },
-  "kind": "Request",
-  "operation": {
-    "argumentDefinitions": [],
-    "kind": "Operation",
-    "name": "SkippedDuplicateListQuery",
-    "selections": [
+      },
       {
         "alias": null,
         "args": null,
@@ -289,10 +207,10 @@ return {
             "name": "program",
             "plural": false,
             "selections": [
-              (v0/*:: as any*/),
               (v1/*:: as any*/),
               (v2/*:: as any*/),
               (v3/*:: as any*/),
+              (v4/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -301,19 +219,18 @@ return {
                 "name": "service",
                 "plural": false,
                 "selections": [
-                  (v1/*:: as any*/),
-                  (v4/*:: as any*/),
+                  (v2/*:: as any*/),
                   (v5/*:: as any*/),
-                  (v0/*:: as any*/)
+                  (v6/*:: as any*/)
                 ],
                 "storageKey": null
               }
             ],
             "storageKey": null
           },
-          (v6/*:: as any*/),
           (v7/*:: as any*/),
           (v8/*:: as any*/),
+          (v9/*:: as any*/),
           {
             "alias": null,
             "args": null,
@@ -330,13 +247,12 @@ return {
                 "name": "service",
                 "plural": false,
                 "selections": [
-                  (v1/*:: as any*/),
-                  (v0/*:: as any*/)
+                  (v2/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v3/*:: as any*/),
-              (v9/*:: as any*/)
+              (v4/*:: as any*/),
+              (v10/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -348,8 +264,8 @@ return {
             "name": "instead",
             "plural": false,
             "selections": [
-              (v0/*:: as any*/),
-              (v2/*:: as any*/),
+              (v1/*:: as any*/),
+              (v3/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -358,23 +274,143 @@ return {
                 "name": "service",
                 "plural": false,
                 "selections": [
-                  (v1/*:: as any*/),
-                  (v5/*:: as any*/),
-                  (v0/*:: as any*/)
+                  (v2/*:: as any*/),
+                  (v6/*:: as any*/)
                 ],
                 "storageKey": null
               }
             ],
             "storageKey": null
           },
-          (v10/*:: as any*/)
+          (v11/*:: as any*/)
+        ],
+        "storageKey": null
+      }
+    ],
+    "type": "Query",
+    "abstractKey": null
+  },
+  "kind": "Request",
+  "operation": {
+    "argumentDefinitions": [],
+    "kind": "Operation",
+    "name": "SkippedDuplicateListQuery",
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "User",
+        "kind": "LinkedField",
+        "name": "viewer",
+        "plural": false,
+        "selections": [
+          (v0/*:: as any*/),
+          (v1/*:: as any*/)
+        ],
+        "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "SkippedDuplicate",
+        "kind": "LinkedField",
+        "name": "skippedDuplicates",
+        "plural": true,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "Program",
+            "kind": "LinkedField",
+            "name": "program",
+            "plural": false,
+            "selections": [
+              (v1/*:: as any*/),
+              (v2/*:: as any*/),
+              (v3/*:: as any*/),
+              (v4/*:: as any*/),
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v2/*:: as any*/),
+                  (v5/*:: as any*/),
+                  (v6/*:: as any*/),
+                  (v1/*:: as any*/)
+                ],
+                "storageKey": null
+              }
+            ],
+            "storageKey": null
+          },
+          (v7/*:: as any*/),
+          (v8/*:: as any*/),
+          (v9/*:: as any*/),
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "SkippedRecording",
+            "kind": "LinkedField",
+            "name": "recorded",
+            "plural": false,
+            "selections": [
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v2/*:: as any*/),
+                  (v1/*:: as any*/)
+                ],
+                "storageKey": null
+              },
+              (v4/*:: as any*/),
+              (v10/*:: as any*/)
+            ],
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "Program",
+            "kind": "LinkedField",
+            "name": "instead",
+            "plural": false,
+            "selections": [
+              (v1/*:: as any*/),
+              (v3/*:: as any*/),
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v2/*:: as any*/),
+                  (v6/*:: as any*/),
+                  (v1/*:: as any*/)
+                ],
+                "storageKey": null
+              }
+            ],
+            "storageKey": null
+          },
+          (v11/*:: as any*/)
         ],
         "storageKey": null
       }
     ]
   },
   "params": {
-    "id": "34ec4665cfe1542ba675c1659313ff2bc96853b7156d742b3960c69f9774cde9",
+    "id": "7263522600a6d5777c16f844cbc106986a642e7a854274bf41aad08e8b3cb2fb",
     "metadata": {},
     "name": "SkippedDuplicateListQuery",
     "operationKind": "query",
@@ -383,6 +419,6 @@ return {
 };
 })();
 
-(node as any).hash = "c618e412237182525617eabc598410b1";
+(node as any).hash = "432eb6b37d1a2656f738b860f244886b";
 
 export default node;

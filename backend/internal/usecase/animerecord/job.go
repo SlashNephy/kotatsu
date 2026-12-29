@@ -203,7 +203,12 @@ func (s *Service) send(
 			// 記録を付けたら、ジョブの期限が来ていても、付けたことを残す。残せないと、送り直しで記録が二重になる。
 			if err = s.finish(context.WithoutCancel(ctx), db, row, stateRecorded, &recorded.URL, nil, outcome); err == nil {
 				s.followUp(ctx, args, recorded)
-				s.advanceWishlist(context.WithoutCancel(ctx), db, args.UserID, args.Destination, workIDs, row.EpisodeNumber)
+				number := row.EpisodeNumber
+				if recorded.Episode != nil {
+					// 対応する作品のうち、記録した作品だけを、その作品での話数まで進める。
+					workIDs, number = []int32{recorded.Episode.WorkID}, &recorded.Episode.Number
+				}
+				s.advanceWishlist(context.WithoutCancel(ctx), db, args.UserID, args.Destination, workIDs, number)
 			}
 		case errors.Is(err, ErrPermanent) || last:
 			err = s.finish(ctx, db, row, stateFailed, nil, err, outcome)
