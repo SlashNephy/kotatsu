@@ -49,6 +49,15 @@ func (r *Resolver) missingRecordings(ctx context.Context) ([]*model.MissingRecor
 	return result, nil
 }
 
+// missingRecordingsUnavailablePools は、録画を記録したプールのうち、中を確認できず、見つからない録画を探せないものの ID を返す。
+func (r *Resolver) missingRecordingsUnavailablePools(ctx context.Context) ([]string, error) {
+	if err := administer(ctx); err != nil {
+		return nil, err
+	}
+
+	return r.library.UnavailablePools(ctx, r.db)
+}
+
 // cleanUpMissingRecordings は、録画 ids のセグメントのファイルを確認し直し、見つからないものの記録を DB から消す。
 // 第三者に影響しない管理の操作なので、再認証は求めない (設計書 9.5)。
 func (r *Resolver) cleanUpMissingRecordings(ctx context.Context, ids []string) (*model.CleanUpMissingRecordingsPayload, error) {

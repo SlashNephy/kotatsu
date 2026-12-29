@@ -545,6 +545,7 @@ export function createRootValue(
     webhooks: () => [],
     timeshiftChannels: () => [],
     missingRecordings: () => [],
+    missingRecordingsUnavailablePools: () => [],
     orphanFiles: () => [],
     recordingRenames: () => [],
     libraryArtifacts: () => ({ size: 0, files: 0 }),

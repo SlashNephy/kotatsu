@@ -20,6 +20,8 @@ const (
 	InvariantOwnFilesOnly Invariant = "own-files-only"
 	// InvariantRelayAfterRecordedEnd は「録画の終わりからのリレー待ち」。
 	InvariantRelayAfterRecordedEnd Invariant = "relay-after-recorded-end"
+	// InvariantUnavailablePoolKept は「確認できないプールの記録の保持」。
+	InvariantUnavailablePoolKept Invariant = "unavailable-pool-kept"
 )
 
 // Attr は、ログに条件の名前を付ける属性を返す。

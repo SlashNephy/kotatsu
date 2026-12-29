@@ -15,6 +15,7 @@ import (
 const (
 	missingRecordingsQuery = `{ missingRecordings { recording { id name } segments missingSegments } }`
 	cleanUpMissingMutation = `mutation($ids: [ID!]!) { cleanUpMissingRecordings(ids: $ids) { deletedRecordings prunedSegments skipped } }`
+	unavailablePoolsQuery  = `{ missingRecordings { recording { id } } missingRecordingsUnavailablePools }`
 	missingRecordingName   = "消えた録画"
 	remainingRecordingName = "残っている録画"
 )
@@ -63,4 +64,49 @@ func TestMissingRecordings(t *testing.T) {
 	var ignored struct{}
 	assert.Equal(t, []string{codeForbidden}, f.query(t, missingRecordingsQuery, nil, &ignored))
 	assert.Equal(t, []string{codeForbidden}, f.query(t, cleanUpMissingMutation, map[string]any{varIDs: []string{kept}}, &ignored))
+}
+
+// TestMissingRecordingsInEmptyPool は、プールが空なら、見つからない録画として返さず、頼まれても消さずに、確認できないプールとして返すことを確認する (#3225)。
+// ディスクをつなぎ直してファイルが戻れば、確認できないプールから外れる。
+func TestMissingRecordingsInEmptyPool(t *testing.T) {
+	t.Parallel()
+
+	f, dir := newRecordingFixture(t)
+	admin := f.as(t, adminName, domain.RoleAdmin)
+	recordingID := f.addRecording(t, dir, remainingRecordingName, "completed", time.Hour)
+	file := filepath.Join(dir, remainingRecordingName+".m2ts")
+	require.NoError(t, os.Remove(file))
+
+	type result struct {
+		MissingRecordings []struct {
+			Recording struct {
+				ID string `json:"id"`
+			} `json:"recording"`
+		} `json:"missingRecordings"`
+		UnavailablePools []string `json:"missingRecordingsUnavailablePools"`
+	}
+	var detached result
+	require.Empty(t, admin.query(t, unavailablePoolsQuery, nil, &detached))
+	assert.Empty(t, detached.MissingRecordings)
+	assert.Equal(t, []string{poolMain}, detached.UnavailablePools)
+
+	var cleaned struct {
+		CleanUpMissingRecordings struct {
+			DeletedRecordings int `json:"deletedRecordings"`
+			PrunedSegments    int `json:"prunedSegments"`
+		} `json:"cleanUpMissingRecordings"`
+	}
+	require.Empty(t, admin.query(t, cleanUpMissingMutation, map[string]any{varIDs: []string{recordingID}}, &cleaned))
+	assert.Zero(t, cleaned.CleanUpMissingRecordings.DeletedRecordings)
+	assert.Zero(t, cleaned.CleanUpMissingRecordings.PrunedSegments)
+	assert.Equal(t, []string{remainingRecordingName}, f.recordings(t, 10, nil, nil).names(), domain.InvariantUnavailablePoolKept)
+
+	require.NoError(t, os.WriteFile(file, []byte("ts"), 0o600))
+	var attached result
+	require.Empty(t, admin.query(t, unavailablePoolsQuery, nil, &attached))
+	assert.Empty(t, attached.MissingRecordings)
+	assert.Empty(t, attached.UnavailablePools)
+
+	var ignored struct{}
+	assert.Equal(t, []string{codeForbidden}, f.query(t, `{ missingRecordingsUnavailablePools }`, nil, &ignored))
 }

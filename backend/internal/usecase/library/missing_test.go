@@ -215,7 +215,7 @@ func TestCleanUpMissing(t *testing.T) {
 		{
 			name:     "すべて見つからなければ録画を消す",
 			segments: []segment{{pool: poolID, path: segmentA, exists: false}, {pool: poolID, path: segmentB, exists: false}},
-			want:     &library.CleanUpResult{Deleted: true, PrunedSegments: 0}, wantFiles: 0, wantActions: []string{"recording.deleted"},
+			want:     &library.CleanUpResult{Deleted: true, PrunedSegments: 0}, wantFiles: 0, wantActions: []string{deletedAction},
 		},
 		{
 			name:     "一部だけなら、見つからないセグメントの記録だけを消す",
@@ -239,6 +239,8 @@ func TestCleanUpMissing(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
+			// プールが空だと、ディスクが外れているかもしれないので、見つからないとはみなさない (TestMissingInUnavailablePool)。
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, "ほかの録画.m2ts"), []byte("ts"), 0o600))
 			recordingID := f.segmented(t, time.Hour, tt.protected, tt.segments...)
 			actor := audit.User(f.userID)
 			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
