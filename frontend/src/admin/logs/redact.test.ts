@@ -216,6 +216,59 @@ const cases: { rule: string; input: string; want: string; secrets?: string[]; ho
       input: 'std::vector a::b listening on [::] at 12:30:00',
       want: 'std::vector a::b listening on [::] at 12:30:00',
     },
+    {
+      rule: '12 角括弧のない IPv6 の後ろにポートが続いても、アドレスをマスクする',
+      input:
+        'to `2001:db8:12:3400::45:51724` (priority=0), 2001:db8::1:51724. fe80::1%eth0:443 2001:db8:12:3400:a1b2:c3d4:e5f6:789a:51724 2001:db8:12:3400:a1b2:c3d4:e5f6:789a:443',
+      want: `to \`${marks.ip}:51724\` (priority=0), ${marks.ip}:51724. ${marks.ip}:443 ${marks.ip}:51724 ${marks.ip}:443`,
+    },
+    {
+      // 4 桁までのポートは、アドレスの最後の組と区別できない。
+      rule: '12 ポートとアドレスの最後の組を区別できないときは、全体をマスクする',
+      input: 'from ::1:5172 and 2001:db8::45:443',
+      want: `from ${marks.ip} and ${marks.ip}`,
+    },
+    {
+      rule: '12 アドレスやポートの後ろにコロンが続いても、アドレスをマスクする',
+      input: 'lookup 2001:db8::1: timeout; read 2001:db8::1:51724: reset; ping fe80::a1%eth0: lost',
+      want: `lookup ${marks.ip}: timeout; read ${marks.ip}:51724: reset; ping ${marks.ip}: lost`,
+    },
+    {
+      rule: '12 どの組も英字で始まるアドレスの後ろにコロンだけが続いても、マスクする',
+      input:
+        'lookup fdab:ab12:cd34:ef56:a1b2:c3d4:e5f6:a7b8: timeout; dial fdab:ab34::cd56: refused; ping fe80::a1: lost; dial fd00::cafe: refused',
+      want: `lookup ${marks.ip}: timeout; dial ${marks.ip}: refused; ping ${marks.ip}: lost; dial ${marks.ip}: refused`,
+    },
+    {
+      rule: '12 数字だけの 8 組は、5 桁のポートが続くときだけマスクする',
+      input:
+        '2001:0268:1234:5678:0000:0000:0000:0001:51724 1024:1025:1026:1027:1028:1029:1030:1031: msg',
+      want: `${marks.ip}:51724 1024:1025:1026:1027:1028:1029:1030:1031: msg`,
+    },
+    {
+      rule: '12 IPv4 のアドレスを埋め込んだ IPv6 を、最後までマスクする',
+      input:
+        '::ffff:203.0.113.45 - GET [::ffff:203.0.113.45]:51724 {"id":"::ffff:203.0.113.45:51724"} 2001:db8::203.0.113.45:80 0:0:0:0:0:ffff:203.0.113.45 from ::203.0.113.45.',
+      want: `${marks.ip} - GET [${marks.ip}]:51724 {"id":"${marks.ip}:51724"} ${marks.ip}:80 ${marks.ip} from ${marks.ip}.`,
+    },
+    {
+      rule: '12 時刻、MAC アドレス、フィンガープリント、UUID は残す',
+      input:
+        '12:34:56 2026-12-26T12:34:56.789+09:00 00:00:5e:00:53:01 5e:00:53:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10:11 123e4567-e89b-12d3-a456-426614174000',
+      want: '12:34:56 2026-12-26T12:34:56.789+09:00 00:00:5e:00:53:01 5e:00:53:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10:11 123e4567-e89b-12d3-a456-426614174000',
+    },
+    {
+      rule: '12 ファイル名と行番号、`::` を含むプログラムの名前は残す',
+      input:
+        'main.go:42: recorder.go:12345 std::vector2:12 Net::HTTP2:12345 foo::bar1: a::b:12345 ab::c1: failed ab1::c2::d3 [::]:9090 :::9090',
+      want: 'main.go:42: recorder.go:12345 std::vector2:12 Net::HTTP2:12345 foo::bar1: a::b:12345 ab::c1: failed ab1::c2::d3 [::]:9090 :::9090',
+    },
+    {
+      rule: '12 eventId などの数字の並びは残す',
+      input:
+        '"eventId":1024 [1024 1025 1026] 1024:1025:1026 1:2:3:4:5:6:7:8:9 1024:1025:1026:1027:1028:1029:1030:1031:1032 1024:1025:1026:1027:1028:1029:1030:1031:1032:1033',
+      want: '"eventId":1024 [1024 1025 1026] 1024:1025:1026 1:2:3:4:5:6:7:8:9 1024:1025:1026:1027:1028:1029:1030:1031:1032 1024:1025:1026:1027:1028:1029:1030:1031:1032:1033',
+    },
     // 13. IPv4
     {
       rule: '13 IPv4 を伏せ、ポートと CIDR は残す',

@@ -53,9 +53,11 @@ const (
 )
 
 type fixture struct {
-	pool     *pgxpool.Pool
-	clock    *clocktest.Fake
-	dir      string
+	pool  *pgxpool.Pool
+	clock *clocktest.Fake
+	dir   string
+	// workDir は、取り出した WAV を置く一時ディレクトリを作る親。
+	workDir  string
 	store    *kago.Store
 	inserter *jobs.Client
 }
@@ -76,7 +78,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, err)
 	dir := t.TempDir()
 
-	return &fixture{pool: pool, clock: clk, dir: dir, store: kago.New(map[string]string{poolID: dir}, nil), inserter: inserter}
+	return &fixture{pool: pool, clock: clk, dir: dir, workDir: t.TempDir(), store: kago.New(map[string]string{poolID: dir}, nil), inserter: inserter}
 }
 
 // segmentAt は、録画を始めてから start 後に書き始めたセグメント。
@@ -150,7 +152,7 @@ func (f *fakeTranscriber) Transcribe(_ context.Context, wav string, progress fun
 
 func (f *fixture) worker(transcriber autocaption.Transcriber, extractor func() (autocaption.Extractor, error)) *autocaption.Worker {
 	return autocaption.NewWorker(f.pool, f.store, f.clock, slog.New(slog.DiscardHandler),
-		func(context.Context) (autocaption.Transcriber, error) { return transcriber, nil }, extractor, "")
+		func(context.Context) (autocaption.Transcriber, error) { return transcriber, nil }, extractor, f.workDir)
 }
 
 func work(t *testing.T, worker *autocaption.Worker, recordingID uuid.UUID) error {
@@ -198,6 +200,28 @@ func TestWorker(t *testing.T) {
 		Scan(&grams, &fresh))
 	assert.Equal(t, []string{"あ", "い", "が", "がる", "た", "たが", "ま", "また", "る"}, grams)
 	assert.True(t, fresh)
+}
+
+// TestWorkerRemovesAbandonedWorkDirs は、前のジョブが途中で落ちて残した作業ディレクトリを、次のジョブが片付け、
+// 自分の作業ディレクトリも残さないことを確認する。
+func TestWorkerRemovesAbandonedWorkDirs(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0})
+	abandoned := filepath.Join(f.workDir, "kotatsu-captions-1")
+	require.NoError(t, os.Mkdir(abandoned, 0o700))
+	wav := filepath.Join(abandoned, "0.wav")
+	require.NoError(t, os.WriteFile(wav, []byte("RIFF"), 0o600))
+	old := f.clock.Now().Add(-24 * time.Hour)
+	require.NoError(t, os.Chtimes(wav, old, old))
+	require.NoError(t, os.Chtimes(abandoned, old, old))
+
+	transcriber := &fakeTranscriber{cues: map[string][]autocaption.Cue{}, before: nil}
+	require.NoError(t, work(t, f.worker(transcriber, fakeAudio(map[string]time.Duration{segmentA: 0})), recordingID))
+	entries, err := os.ReadDir(f.workDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }
 
 // TestWorkerReplaces は、生成し直したら、前の字幕を置き換えることを確認する。
@@ -264,7 +288,7 @@ func TestWorkerCancels(t *testing.T) {
 					}
 
 					return fakeAudio(map[string]time.Duration{segmentA: 0})()
-				}, "")
+				}, f.workDir)
 			err := work(t, worker, recordingID)
 			var cancel *river.JobCancelError
 			require.ErrorAs(t, err, &cancel)

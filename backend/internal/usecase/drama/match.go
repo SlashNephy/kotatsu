@@ -157,6 +157,7 @@ type MatchResult struct {
 	// ジョブは、ContinueAfter の後に、続きを照合し直す。トークンが拒否された (401) ときは続けず、次の定期の照合に任せる。
 	Stopped bool `json:"stopped"`
 	// ContinueAfter は、続きを照合するまで待つ長さ。TMDB が 429 で示した長さか、上限に達したときは continueAfter。
+	// 429 で控えている間に動いた MatchHorizon と Finalize では、控え終えるまでの残りの長さ。続きを照合しないときは 0。
 	ContinueAfter time.Duration `json:"continueAfter"`
 	// Paused は、前に TMDB に拒否されて問い合わせを控えている間なので、何もしなかったかどうか。
 	Paused bool `json:"paused"`
@@ -229,8 +230,8 @@ func (m *Matcher) MatchChanges(ctx context.Context) (*MatchResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the drama match cursor: %w", err)
 	}
-	// 拒否されて控えている間は、バージョンを進めずに、控え終えてから読む。
-	if m.paused(token) {
+	// 拒否されて控えている間は、バージョンを進めずに、控え終えてから読む。1 分ごとの定期のジョブが読み直すので、このジョブは待たずに終える。
+	if _, paused := m.paused(token); paused {
 		result.Paused = true
 
 		return result, nil
@@ -299,8 +300,8 @@ func (m *Matcher) MatchHorizon(ctx context.Context) (*MatchResult, error) {
 
 		return result, nil
 	}
-	if m.paused(token) {
-		result.Paused = true
+	if wait, paused := m.paused(token); paused {
+		result.Paused, result.ContinueAfter = true, wait
 
 		return result, nil
 	}
@@ -335,8 +336,8 @@ func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 
 		return result, nil
 	}
-	if m.paused(token) {
-		result.Paused = true
+	if wait, paused := m.paused(token); paused {
+		result.Paused, result.ContinueAfter = true, wait
 
 		return result, nil
 	}
@@ -816,13 +817,20 @@ func (m *Matcher) reject(token string) {
 	m.rejectedToken, m.rejectedUntil = token, m.clock.Now().Add(unauthorizedPause)
 }
 
-// paused は、トークン token での TMDB への問い合わせを控えている間かどうかを返す。
-func (m *Matcher) paused(token string) bool {
+// paused は、トークン token での TMDB への問い合わせを控えている間かどうかと、続きを照合するまで待つ長さを返す。
+// トークンが拒否された (401) ときは続きを照合しないので、429 で控えている間でも、長さは 0 にする。
+func (m *Matcher) paused(token string) (time.Duration, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock.Now()
+	if token == m.rejectedToken && now.Before(m.rejectedUntil) {
+		return 0, true
+	}
+	if now.Before(m.limitedUntil) {
+		return m.limitedUntil.Sub(now), true
+	}
 
-	return now.Before(m.limitedUntil) || (token == m.rejectedToken && now.Before(m.rejectedUntil))
+	return 0, false
 }
 
 // request は、TMDB への問い合わせを 1 回数え、上限に達していれば errStop を返す。

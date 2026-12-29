@@ -41,7 +41,7 @@ export function useRefresh<TQuery extends OperationType>(
   return { refresh, state };
 }
 
-// RefreshButton は、管理の画面の「読み直す」。読み直している間はボタンを読み込み中にし、失敗したら、ボタンの近くに、
+// RefreshButton は、管理の画面の「再読み込み」。読み直している間はボタンを読み込み中にし、失敗したら、ボタンの近くに、
 // 表示しているのが前に読んだ値だと示す (#2555)。
 export function RefreshButton({ refresh, state }: { refresh: () => void; state: RefreshState }) {
   const { t } = useTranslation();

@@ -7,7 +7,7 @@ export const relayWaitMs = 10 * 60_000;
 // RelayTarget は、リレー先。program は、リレー先の番組。まだ EPG になければ null。
 export type RelayTarget = {
   readonly service: { readonly id: string; readonly name: string };
-  readonly program: { readonly startAt: string } | null | undefined;
+  readonly program: { readonly id: string; readonly startAt: string } | null | undefined;
 };
 
 // RelayProgram は、リレー先を持ちうる、見ているサービスの番組。
@@ -73,6 +73,20 @@ export function decideRelay(
   }
 
   return null;
+}
+
+// awaitsRelay は、番組 programId が終わっても、時刻 clock (Unix ミリ秒) に、続きを放送するリレー先へ移るのを待っているかを返す。
+export function awaitsRelay(
+  programs: readonly RelayProgram[],
+  programId: string,
+  clock: number,
+): boolean {
+  return programs.some(
+    (program) =>
+      program.id === programId &&
+      program.relayedTo.length > 0 &&
+      (program.endUndecided || clock - Date.parse(program.endAt) <= relayWaitMs),
+  );
 }
 
 // relayStartTimeoutMs は、リレー先へ移ってから、再生が始まるのを待つ時間の上限 (付録A)。過ぎたら元のサービスへ戻る。

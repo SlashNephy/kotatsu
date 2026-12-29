@@ -40,7 +40,7 @@ async function openConfirmation(fail: (error: unknown) => void) {
 
 function confirmButton(): HTMLButtonElement {
   return within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', {
-    name: action,
+    name: '削除',
   });
 }
 

@@ -481,11 +481,21 @@ func (s *Store) Exists(poolID, rel string) (bool, error) {
 type Checker struct {
 	store *Store
 	roots map[string]*os.Root
+	// directories と files は、FileSet.Contains が確認したディレクトリとファイル。
+	directories map[Location]inspected
+	files       map[Location]inspected
+	// pools は、プールの中を確認できない理由 (確認できれば nil)。
+	pools map[string]error
+	// links は、FileSet の場所のうち、シンボリックリンクであるものの、リンクの先のファイル。
+	links map[*FileSet]*linkTargets
 }
 
 // NewChecker は Checker を返す。
 func (s *Store) NewChecker() *Checker {
-	return &Checker{store: s, roots: map[string]*os.Root{}}
+	return &Checker{
+		store: s, roots: map[string]*os.Root{}, directories: map[Location]inspected{}, files: map[Location]inspected{},
+		pools: map[string]error{}, links: map[*FileSet]*linkTargets{},
+	}
 }
 
 // Exists は、Store.Exists と同じく、プールにファイル rel があるかを返す。
@@ -534,6 +544,10 @@ func (c *Checker) Close() {
 		_ = root.Close()
 	}
 	c.roots = map[string]*os.Root{}
+	c.directories = map[Location]inspected{}
+	c.files = map[Location]inspected{}
+	c.pools = map[string]error{}
+	c.links = map[*FileSet]*linkTargets{}
 }
 
 // root は、プール poolID を開いて返す。開いたプールは、Close まで使い回す。rel がプールの外を指すときは ErrInvalidPath を返す。
@@ -580,10 +594,18 @@ func (s *Store) openPool(poolID, rel string) (*os.Root, error) {
 }
 
 // removeEmptyParents は、rel の親のディレクトリが空なら、プールの直下まで遡って消す。空でないディレクトリで止める。
+// 親がシンボリックリンクなど、ディレクトリそのものでなければ、消さずに止める。root.Remove は、リンクの先が空でなくても
+// リンクを消すので、先に残った録画を、リンクを通したパスで開けなくなる (#3281)。
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない。
 func removeEmptyParents(root *os.Root, rel string) {
-	for dir := filepath.Dir(rel); dir != "." && root.Remove(dir) == nil; {
-		dir = filepath.Dir(dir)
+	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
+		// Windows のジャンクションも、IsDir は false を返す。
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return
+		}
+		if err := root.Remove(dir); err != nil {
+			return
+		}
 	}
 }
 

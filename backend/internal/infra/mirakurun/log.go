@@ -27,7 +27,7 @@ type StatusProcess struct {
 // Status は /api/status を取得する。
 func (c *Client) Status(ctx context.Context) (*Status, error) {
 	var status Status
-	if err := c.getJSON(ctx, "api/status", &status); err != nil {
+	if err := c.getJSON(ctx, apiPath("status"), &status); err != nil {
 		return nil, err
 	}
 
@@ -40,7 +40,7 @@ func (c *Client) Log(ctx context.Context) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
-	req, err := c.newRequest(ctx, "api/log", nil)
+	req, err := c.newRequest(ctx, apiPath("log"), nil)
 	if err != nil {
 		return nil, err
 	}

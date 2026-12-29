@@ -64,6 +64,14 @@ async function row({ canvas, canvasElement }: Context, username: string) {
   return within(element);
 }
 
+// chooseInMenu は、username の行の「⋮」のメニューから、name の操作を選ぶ。
+async function chooseInMenu(context: Context, username: string, name: string) {
+  const target = await row(context, username);
+  await userEvent.click(target.getByRole('button', { name: /の操作$/ }));
+  // メニューは、Story の外 (ポータル) に出る。
+  await userEvent.click(await within(document.body).findByRole('menuitem', { name }));
+}
+
 // clickInRow は、username の行の name のボタンを押す。
 async function clickInRow(context: Context, username: string, name: string) {
   const target = await row(context, username);
@@ -93,7 +101,7 @@ export const Editing: Story = {
 export const ResettingPassword: Story = {
   args: { overrides: users },
   play: async (context) => {
-    await clickInRow(context, 'member', 'パスワードを設定し直す');
+    await chooseInMenu(context, 'member', 'パスワードを再設定');
     const target = await row(context, 'member');
     await userEvent.type(target.getByLabelText('新しいパスワード'), 'kotatsu-demo');
   },
@@ -102,23 +110,23 @@ export const ResettingPassword: Story = {
 // 削除を確認しているとき (ユーザー名を打つまで、削除のボタンを押せない)。
 export const Deleting: Story = {
   args: { overrides: users },
-  play: async (context) => clickInRow(context, 'member', '削除'),
+  play: async (context) => chooseInMenu(context, 'member', '削除'),
 };
 
 // 削除の確認で、ユーザー名を打ち、削除のボタンを押せるようになったとき。
 export const DeleteConfirmed: Story = {
   args: { overrides: users },
   play: async (context) => {
-    await clickInRow(context, 'member', '削除');
-    const target = await row(context, 'member');
-    await userEvent.type(target.getByRole('textbox'), 'member');
+    await chooseInMenu(context, 'member', '削除');
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    await userEvent.type(dialog.getByRole('textbox'), 'member');
   },
 };
 
 // ユーザーを無効にし、保存した通知を出したとき。
 export const Disabled: Story = {
   args: { overrides: users },
-  play: async (context) => clickInRow(context, 'member', '無効にする'),
+  play: async (context) => chooseInMenu(context, 'member', '無効にする'),
 };
 
 // 操作に失敗したとき (失敗の通知を出す)。

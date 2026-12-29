@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,12 +20,8 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 )
 
-const (
-	// captionsMaxAttempts は、字幕を生成するジョブを試す回数の上限。録画と同じ。
-	captionsMaxAttempts = 3
-	// captionsTimeout は、字幕を生成するジョブの時間の上限。録画と同じ。
-	captionsTimeout = 6 * time.Hour
-)
+// captionsMaxAttempts は、字幕を生成するジョブを試す回数の上限。録画と同じ。
+const captionsMaxAttempts = 3
 
 // CaptionsArgs は、ライブラリのファイル (#1734) の音声から字幕を自動生成するジョブの引数。画像 (ImagesArgs) と同じく、ライブラリの名前と
 // パスで指し、頼んだときのファイルの ID を添える。
@@ -60,6 +57,7 @@ type CaptionsWorker struct {
 	indexer        *Indexer
 	source         *Source
 	clock          clock.Clock
+	logger         *slog.Logger
 	newTranscriber func(ctx context.Context) (autocaption.Transcriber, error)
 	newExtractor   func() (autocaption.ReaderExtractor, error)
 	// workDir は、取り出した WAV を置く一時ディレクトリを作る親。空なら OS の一時ディレクトリ。
@@ -70,17 +68,17 @@ var _ river.Worker[CaptionsArgs] = new(CaptionsWorker)
 
 // NewCaptionsWorker は CaptionsWorker を返す。indexer は、インデックスを作らない (読むだけの) もの。newTranscriber と newExtractor は、ジョブごとに呼ぶ。
 func NewCaptionsWorker(
-	libraries *medialib.Set, indexer *Indexer, clk clock.Clock,
+	libraries *medialib.Set, indexer *Indexer, clk clock.Clock, logger *slog.Logger,
 	newTranscriber func(ctx context.Context) (autocaption.Transcriber, error), newExtractor func() (autocaption.ReaderExtractor, error), workDir string,
 ) *CaptionsWorker {
 	return &CaptionsWorker{
 		WorkerDefaults: river.WorkerDefaults[CaptionsArgs]{}, libraries: libraries, indexer: indexer, source: NewSource(libraries, indexer),
-		clock: clk, newTranscriber: newTranscriber, newExtractor: newExtractor, workDir: workDir,
+		clock: clk, logger: logger, newTranscriber: newTranscriber, newExtractor: newExtractor, workDir: workDir,
 	}
 }
 
 func (w *CaptionsWorker) Timeout(*river.Job[CaptionsArgs]) time.Duration {
-	return captionsTimeout
+	return autocaption.JobTimeout
 }
 
 func (w *CaptionsWorker) Work(ctx context.Context, job *river.Job[CaptionsArgs]) error {
@@ -104,9 +102,9 @@ func (w *CaptionsWorker) Work(ctx context.Context, job *river.Job[CaptionsArgs])
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(w.workDir, "kotatsu-captions-")
+	dir, err := autocaption.MakeWorkDir(ctx, w.workDir, w.clock, w.logger)
 	if err != nil {
-		return fmt.Errorf("failed to create a working directory: %w", err)
+		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	cues, err := w.transcribe(ctx, library, file, extract, transcriber, filepath.Join(dir, "audio.wav"))
