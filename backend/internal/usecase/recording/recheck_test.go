@@ -324,6 +324,56 @@ func TestRecorderRechecksEpisodeFromPresentFollowing(t *testing.T) {
 	}
 }
 
+// TestRecorderRechecksEpisodeWithoutNumber は、話数がなくサブタイトルだけが同じエピソードの録画を、時間が重なるときだけやめることを確認する。
+// 毎日同じサブタイトルで流れる番組を、前の日の録画と同じエピソードとみなすと、録り逃すからである。
+func TestRecorderRechecksEpisodeWithoutNumber(t *testing.T) {
+	t.Parallel()
+
+	const name = recheckName + "「消えたみかん」"
+	tests := []struct {
+		name string
+		// recordedAt は、別の局で録った、番組名の同じ録画の開始の、予約した番組の開始からの時間。
+		recordedAt  time.Duration
+		wantStopped bool
+	}{
+		{name: "前の日に録った録画があっても、録る", recordedAt: -24 * time.Hour, wantStopped: false},
+		{name: "時間の重なる録画があれば、やめる", recordedAt: -10 * time.Minute, wantStopped: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.reserveBundled(t, 0, true)
+			start := programStart().Add(tt.recordedAt)
+			_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_history (id, service_id, title_key, name, description, start_at, end_at, created_at)
+				VALUES ($1, $2, $3, $3, '', $4, $5, $5)`, id.New(), grService(1), name, start, start.Add(30*time.Minute))
+			require.NoError(t, err)
+			pf := loopablePF(t, 0x0400, pfEvent{eventID: 5, name: "", description: ""}, pfEvent{eventID: 6, name: name, description: ""})
+			recorder, _ := f.newRecorder(t, newFakeTunerStream(t, pf), nil)
+			cancel, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+
+			if tt.wantStopped {
+				require.NoError(t, wait(t, done))
+				assert.Equal(t, disabledState{enabled: false, reason: new("recorded_episode"), service: new(grService(1))}, f.disabledState(t, reservationID))
+
+				return
+			}
+			require.Eventually(t, func() bool {
+				got, found := f.recording(t, reservationID)
+
+				return found && f.recordingName(t, reservationID) == name && got.state == string(domain.RecordingStateRecording)
+			}, waitTimeout, 10*time.Millisecond)
+			f.clock.Advance(recording.EpisodeRecheckTimeout)
+			require.Eventually(t, func() bool { return f.startedEvents(t) == 1 }, waitTimeout, 10*time.Millisecond)
+			assert.True(t, f.disabledState(t, reservationID).enabled)
+			cancel(errStopForTest)
+			require.ErrorIs(t, wait(t, done), errStopForTest)
+		})
+	}
+}
+
 // TestRecorderKeepsRecordingWithoutPresentFollowing は、予約した番組が EIT[p/f] に出ないまま、待つ上限が過ぎたら、
 // 番組表の情報のまま録り続け、録画の開始を通知することを確認する (#1500)。待っている間に書いた分も消さない。
 func TestRecorderKeepsRecordingWithoutPresentFollowing(t *testing.T) {

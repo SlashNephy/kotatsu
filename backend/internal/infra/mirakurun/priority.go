@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 )
@@ -18,8 +17,8 @@ const priorityProbeUser = "kotatsu"
 var _ tunerserver.PriorityChanger = new(Client)
 
 // priorityPath は、チューナーの利用者 userID の優先度を変える API のパス。
-func priorityPath(userID string) string {
-	return "api/tuners/users/" + url.PathEscape(userID) + "/priority"
+func priorityPath(userID string) []string {
+	return apiPath("tuners", "users", userID, "priority")
 }
 
 // hasPriorityChange は、開いているストリームの優先度を変える API (PUT /api/tuners/users/{id}/priority) を持つかを判定する (#2753)。

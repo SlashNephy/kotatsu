@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
+import { InfoField } from '../futon';
 import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { AutoSaveNumberInput } from '../settings/AutoSaveFields';
 import { commentOffsetStepMs, maxCommentOffsetMs, useCommentOffset } from './commentOffset';
@@ -10,10 +11,10 @@ import { commentOffsetStepMs, maxCommentOffsetMs, useCommentOffset } from './com
 export function CommentOffsetSetting({ onSaved }: { onSaved?: () => void }) {
   const { t } = useTranslation();
   const [ms, setMs] = useCommentOffset();
+  const label = t('player.commentOffset.label');
+  const description = t('player.commentOffset.description');
   const props = {
     size: 'xs',
-    label: t('player.commentOffset.label'),
-    description: t('player.commentOffset.description'),
     min: -maxCommentOffsetMs / 1_000,
     max: maxCommentOffsetMs / 1_000,
     step: commentOffsetStepMs / 1_000,
@@ -23,22 +24,29 @@ export function CommentOffsetSetting({ onSaved }: { onSaved?: () => void }) {
 
   if (onSaved !== undefined) {
     return (
-      <AutoSaveNumberInput
-        {...props}
-        value={ms / 1_000}
-        onSave={(seconds) => {
-          setMs(seconds * 1_000);
-          onSaved();
+      <InfoField size="xs" name={label} info={description}>
+        {(id) => (
+          <AutoSaveNumberInput
+            {...props}
+            id={id}
+            value={ms / 1_000}
+            onSave={(seconds) => {
+              setMs(seconds * 1_000);
+              onSaved();
 
-          return Promise.resolve(true);
-        }}
-      />
+              return Promise.resolve(true);
+            }}
+          />
+        )}
+      </InfoField>
     );
   }
 
   return (
     <DraftNumberInput
       {...props}
+      label={label}
+      description={description}
       value={ms / 1_000}
       onChange={(value) => setMs((value ?? 0) * 1_000)}
     />

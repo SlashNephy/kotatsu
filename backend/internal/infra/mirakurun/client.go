@@ -32,6 +32,11 @@ const (
 	// StreamErrorPreempted は、チューナーサーバーのほかの利用者にチューナーを取られて終えたこと (tunerserver.ErrTunerPreempted)。
 	StreamErrorPreempted = "tuner-preempted"
 
+	// チューナーサーバーの API のパスの、いくつもの API で使う要素。
+	pathServices = "services"
+	pathEvents   = "events"
+	pathStream   = "stream"
+
 	defaultUserAgent      = "kotatsu"
 	defaultRequestTimeout = 30 * time.Second
 	defaultDetectInterval = 10 * time.Minute
@@ -223,7 +228,7 @@ func New(opts *Options) (*Client, error) {
 // Version は /api/version を取得する。
 func (c *Client) Version(ctx context.Context) (*Version, error) {
 	var version Version
-	if err := c.getJSON(ctx, "api/version", &version); err != nil {
+	if err := c.getJSON(ctx, apiPath("version"), &version); err != nil {
 		return nil, err
 	}
 
@@ -234,7 +239,7 @@ func (c *Client) Version(ctx context.Context) (*Version, error) {
 // Date ヘッダーは秒の精度なので、比較するときは 1 秒程度の誤差を見込む。
 func (c *Client) ServerDate(ctx context.Context) (time.Time, error) {
 	var version Version
-	header, err := c.get(ctx, "api/version", nil, &version)
+	header, err := c.get(ctx, apiPath("version"), nil, &version)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -249,7 +254,7 @@ func (c *Client) ServerDate(ctx context.Context) (time.Time, error) {
 // Channels は /api/channels を取得する。
 func (c *Client) Channels(ctx context.Context) ([]*tunerserver.Channel, error) {
 	channels := []*channel{}
-	if err := c.getJSON(ctx, "api/channels", &channels); err != nil {
+	if err := c.getJSON(ctx, apiPath("channels"), &channels); err != nil {
 		return nil, err
 	}
 
@@ -259,7 +264,7 @@ func (c *Client) Channels(ctx context.Context) ([]*tunerserver.Channel, error) {
 // Services は /api/services を取得する。
 func (c *Client) Services(ctx context.Context) ([]*tunerserver.Service, error) {
 	services := []*service{}
-	if err := c.getJSON(ctx, "api/services", &services); err != nil {
+	if err := c.getJSON(ctx, apiPath(pathServices), &services); err != nil {
 		return nil, err
 	}
 
@@ -280,7 +285,7 @@ func (c *Client) Programs(ctx context.Context, query *tunerserver.ProgramsQuery)
 
 	// 全量の同期では数万件になるので、配列を 1 件ずつ読み、読んだそばから変換する (#2226)。
 	programs := []*tunerserver.Program{}
-	err := getJSONArray(ctx, c, "api/programs", values, func(p *program) {
+	err := getJSONArray(ctx, c, apiPath("programs"), values, func(p *program) {
 		if matchProgram(query, p) {
 			programs = append(programs, p.toTunerServer())
 		}
@@ -317,7 +322,7 @@ func (c *Client) OnAirPrograms(ctx context.Context) ([]*tunerserver.OnAirProgram
 	}
 
 	programs := []*onAirProgram{}
-	if err := c.getJSON(ctx, "api/onair", &programs); err != nil {
+	if err := c.getJSON(ctx, apiPath("onair"), &programs); err != nil {
 		return nil, err
 	}
 
@@ -327,7 +332,7 @@ func (c *Client) OnAirPrograms(ctx context.Context) ([]*tunerserver.OnAirProgram
 // Tuners は /api/tuners を取得する。
 func (c *Client) Tuners(ctx context.Context) ([]*tunerserver.Tuner, error) {
 	tuners := []*tuner{}
-	if err := c.getJSON(ctx, "api/tuners", &tuners); err != nil {
+	if err := c.getJSON(ctx, apiPath("tuners"), &tuners); err != nil {
 		return nil, err
 	}
 
@@ -348,7 +353,7 @@ func (c *Client) OpenServiceStream(ctx context.Context, serviceID int64, opts *t
 	if opts.Decode {
 		values.Set("decode", "1")
 	}
-	req, err := c.newRequest(ctx, "api/services/"+strconv.FormatInt(serviceID, 10)+"/stream", values)
+	req, err := c.newRequest(ctx, apiPath(pathServices, strconv.FormatInt(serviceID, 10), pathStream), values)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +373,7 @@ func (c *Client) OpenChannelStream(ctx context.Context, channelType, channel str
 	if opts.Decode {
 		values.Set("decode", "1")
 	}
-	req, err := c.newRequest(ctx, "api/channels/"+url.PathEscape(channelType)+"/"+url.PathEscape(channel)+"/stream", values)
+	req, err := c.newRequest(ctx, apiPath("channels", channelType, channel, pathStream), values)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +389,7 @@ func (c *Client) ServiceLogo(ctx context.Context, serviceID int64) ([]byte, erro
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
-	req, err := c.newRequest(ctx, "api/services/"+strconv.FormatInt(serviceID, 10)+"/logo", nil)
+	req, err := c.newRequest(ctx, apiPath(pathServices, strconv.FormatInt(serviceID, 10), "logo"), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -494,14 +499,14 @@ func (b *releasingBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
-func (c *Client) getJSON(ctx context.Context, path string, v any) error {
+func (c *Client) getJSON(ctx context.Context, path []string, v any) error {
 	_, err := c.get(ctx, path, nil, v)
 
 	return err
 }
 
 // get は JSON の API を呼び、応答を v に読み込んで、応答のヘッダーを返す。
-func (c *Client) get(ctx context.Context, path string, query url.Values, v any) (http.Header, error) {
+func (c *Client) get(ctx context.Context, path []string, query url.Values, v any) (http.Header, error) {
 	return c.request(ctx, path, query, func(body io.Reader) error {
 		return json.NewDecoder(body).Decode(v)
 	})
@@ -510,7 +515,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, v any) 
 // getJSONArray は、JSON の配列を返す API を呼び、要素を 1 件ずつ読んで each に渡す。null の要素は nil で渡す。
 // encoding/json の Decoder.Decode は、デコードする前に値の全体をバッファに読み込むので、大きな配列ではヒープがその大きさだけ増える。
 // ここでは要素ごとにデコードするので、バッファは要素 1 件ぶんで済む (#2226)。解釈は encoding/json (v1) に合わせる。
-func getJSONArray[T any](ctx context.Context, c *Client, path string, query url.Values, each func(*T)) error {
+func getJSONArray[T any](ctx context.Context, c *Client, path []string, query url.Values, each func(*T)) error {
 	_, err := c.request(ctx, path, query, func(body io.Reader) error {
 		opts := json.DefaultOptionsV1()
 		dec := jsontext.NewDecoder(body, opts)
@@ -541,7 +546,7 @@ func getJSONArray[T any](ctx context.Context, c *Client, path string, query url.
 }
 
 // request は JSON の API を呼び、応答の本文を decode で読んで、応答のヘッダーを返す。
-func (c *Client) request(ctx context.Context, path string, query url.Values, decode func(body io.Reader) error) (http.Header, error) {
+func (c *Client) request(ctx context.Context, path []string, query url.Values, decode func(body io.Reader) error) (http.Header, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
@@ -567,8 +572,18 @@ func (c *Client) request(ctx context.Context, path string, query url.Values, dec
 	return resp.Header, nil
 }
 
-func (c *Client) newRequest(ctx context.Context, path string, query url.Values) (*http.Request, error) {
-	u := c.baseURL.JoinPath(path)
+// apiPath は、/api の下の API のパスを、エスケープする前の要素の並びで返す。
+func apiPath(segments ...string) []string {
+	return append([]string{"api"}, segments...)
+}
+
+// newRequest は、接続先の URL に path の要素をつないだ GET の要求を作る。要素はここで 1 つずつエスケープするので、
+// 呼び出し側ではエスケープしない。
+func (c *Client) newRequest(ctx context.Context, path []string, query url.Values) (*http.Request, error) {
+	u := c.baseURL
+	for _, segment := range path {
+		u = u.JoinPath(url.PathEscape(segment))
+	}
 	u.RawQuery = query.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

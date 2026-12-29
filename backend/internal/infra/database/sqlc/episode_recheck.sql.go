@@ -125,13 +125,13 @@ func (q *Queries) IsEpisodeRecheckTarget(ctx context.Context, id uuid.UUID) (boo
 }
 
 const listEarlierRecordedEpisodes = `-- name: ListEarlierRecordedEpisodes :many
-SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count
+SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.start_at, h.end_at
 FROM recording_history h
 LEFT JOIN recordings hr ON hr.id = h.recording_id
 WHERE (h.imported OR h.start_at >= $1)
   AND (hr.id IS NULL OR NOT (hr.service_id = $2 AND hr.event_id IS NOT DISTINCT FROM $3::bigint))
 UNION ALL
-SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count
+SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count, rec.start_at, rec.end_at
 FROM recordings rec
 LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
 LEFT JOIN LATERAL (
@@ -142,7 +142,7 @@ LEFT JOIN LATERAL (
 ) a ON true
 WHERE rec.state = 'recording' AND rec.api_id < $4 AND rec.start_at >= $1
   AND NOT (rec.service_id = $2 AND rec.event_id IS NOT DISTINCT FROM $3::bigint)
-ORDER BY service_id, name, description
+ORDER BY service_id, name, description, start_at
 `
 
 type ListEarlierRecordedEpisodesParams struct {
@@ -159,6 +159,8 @@ type ListEarlierRecordedEpisodesRow struct {
 	SeriesEpisode *int32
 	SyobocalTid   *int32
 	AnimeCount    *float64
+	StartAt       time.Time
+	EndAt         time.Time
 }
 
 // 録り始めた録画 (api_id) と比較する「録画済みのエピソード」(#1500)。録画履歴のうち @since より後に始まったものと、ほかの録画ソフトから
@@ -188,6 +190,8 @@ func (q *Queries) ListEarlierRecordedEpisodes(ctx context.Context, arg ListEarli
 			&i.SeriesEpisode,
 			&i.SyobocalTid,
 			&i.AnimeCount,
+			&i.StartAt,
+			&i.EndAt,
 		); err != nil {
 			return nil, err
 		}

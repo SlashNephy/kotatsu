@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  awaitsRelay,
   decideRelay,
   type RelayProgram,
   type RelayTarget,
@@ -12,7 +13,7 @@ const at = (time: string) => Date.parse(`2026-10-10T${time}Z`);
 
 const target = (id: string, startAt: string | null): RelayTarget => ({
   service: { id, name: id },
-  program: startAt === null ? null : { startAt: `2026-10-10T${startAt}Z` },
+  program: startAt === null ? null : { id: `${id}-program`, startAt: `2026-10-10T${startAt}Z` },
 });
 
 const program = (
@@ -132,5 +133,23 @@ describe('decideRelay', () => {
     },
   ])('$name', ({ programs, watched, handled, clock, want }) => {
     expect(decideRelay(programs, new Set(watched), new Set(handled), at(clock))).toEqual(want);
+  });
+});
+
+describe('awaitsRelay', () => {
+  const programs = [
+    program('relayed', '12:00:00', '13:00:00', [target('sub', null)]),
+    program('undecided', '12:00:00', '13:00:00', [target('sub', null)], true),
+    program('plain', '12:00:00', '13:00:00'),
+  ];
+  test.each([
+    { name: '終わったばかりなら待つ', id: 'relayed', clock: '13:00:00', want: true },
+    { name: '待つ時間の終わりちょうどまでは待つ', id: 'relayed', clock: '13:10:00', want: true },
+    { name: '待つ時間を過ぎたら待たない', id: 'relayed', clock: '13:10:01', want: false },
+    { name: '終了時刻が未定なら待つ', id: 'undecided', clock: '14:00:00', want: true },
+    { name: 'リレー先がなければ待たない', id: 'plain', clock: '13:00:00', want: false },
+    { name: '番組表にない番組は待たない', id: 'unknown', clock: '13:00:00', want: false },
+  ])('$name', ({ id, clock, want }) => {
+    expect(awaitsRelay(programs, id, at(clock))).toBe(want);
   });
 });

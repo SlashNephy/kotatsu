@@ -1,4 +1,5 @@
-import { Alert, Anchor, Badge, Box, Group, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Group, SimpleGrid, Stack, Text } from '@mantine/core';
+import { CalendarClock, Clapperboard, History, Tv } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,7 @@ import { NextEpisodesPanel } from './NextEpisodesPanel';
 import type { DashboardQuery } from './__generated__/DashboardQuery.graphql';
 import classes from './Dashboard.module.css';
 import { broadcastDay, dateOf } from '../guide/layout';
-import { nextWakeAt, ProgramTitle, toHalfWidth, useWakeAt } from '../futon';
+import { nextWakeAt, ProgramTitle, toHalfWidth, useWakeAt, CardTitle, EmptyState } from '../futon';
 import { NowPlayingGrid } from '../guide/NowPlayingGrid';
 import { NowPlayingTabs } from '../guide/NowPlayingTabs';
 import { ServiceLabel } from '../guide/ServiceLabel';
@@ -37,7 +38,10 @@ const maxUpcoming = 5;
 const upcomingFetch = 20;
 
 // recentRecordings は、ホームのために読む最近の録画の数。並べるカラムの数によって、出す数を CSS で絞る (recentGrid)。
-const recentRecordings = 6;
+const recentRecordings = 8;
+
+// maxContinueWatching は、ホームのために読む続きから見るの数。最近の録画と同じく、出す数を CSS で絞る (continueWatchingGrid)。
+const maxContinueWatching = 6;
 
 export type DashboardRange = { now: number; nowEnd: string; from: string; to: string };
 
@@ -72,6 +76,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
         $nowEnd: Time!
         $to: Time!
         $recordings: Int!
+        $continueWatching: Int!
         $upcoming: Int!
       ) {
         tunerServerHealth {
@@ -133,7 +138,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
           }
         }
         # 録画とライブラリのファイル (#2297) を、最後に見た新しい順に混ぜて返す。
-        continueWatching(first: $recordings) {
+        continueWatching(first: $continueWatching) {
           __typename
           ... on Recording {
             id
@@ -260,6 +265,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       nowEnd: range.nowEnd,
       to: range.to,
       recordings: recentRecordings,
+      continueWatching: maxContinueWatching,
       upcoming: upcomingFetch,
     },
     { fetchKey: `${changes}:${removals}`, fetchPolicy: 'store-and-network' },
@@ -351,17 +357,17 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
 
       <Stack gap="xs">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('home.upcoming')}
-          </Title>
+          <CardTitle icon={CalendarClock}>{t('home.upcoming')}</CardTitle>
           <Anchor component={Link} to="/reservations" size="sm">
             {t('home.allReservations')}
           </Anchor>
         </Group>
         {upcoming.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('home.noReservations')}
-          </Text>
+          <EmptyState
+            icon={CalendarClock}
+            title={t('home.noReservations')}
+            hint={t('home.noReservationsHint')}
+          />
         ) : (
           <Box className={classes.upcomingList}>
             {upcoming.map(({ node }) => (
@@ -423,23 +429,25 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       {/* 途中まで見た録画かライブラリのファイルがあるときだけ、最近の録画の前に出す。 */}
       {data.continueWatching.length > 0 && (
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('home.continueWatching')}
-          </Title>
-          <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
+          <CardTitle icon={History}>{t('home.continueWatching')}</CardTitle>
+          <SimpleGrid
+            cols={{ base: 2, sm: 3, md: 4 }}
+            spacing="xs"
+            className={classes.continueWatchingGrid}
+          >
             {data.continueWatching.map((item) =>
               item.__typename === 'Recording' ? (
                 <ContinueWatchingCard
                   key={item.id}
                   recording={item}
-                  first={recentRecordings}
+                  first={maxContinueWatching}
                   onRemoved={onRemoved}
                 />
               ) : item.__typename === 'ContinueWatchingLibraryFile' ? (
                 <ContinueWatchingLibraryCard
                   key={item.id}
                   file={item}
-                  first={recentRecordings}
+                  first={maxContinueWatching}
                   onRemoved={onRemoved}
                 />
               ) : null,
@@ -453,17 +461,17 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
 
       <Stack gap="xs">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('home.recentRecordings')}
-          </Title>
+          <CardTitle icon={Clapperboard}>{t('home.recentRecordings')}</CardTitle>
           <Anchor component={Link} to="/recordings" size="sm">
             {t('home.allRecordings')}
           </Anchor>
         </Group>
         {data.recordings.edges.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('home.noRecordings')}
-          </Text>
+          <EmptyState
+            icon={Clapperboard}
+            title={t('home.noRecordings')}
+            hint={t('home.noRecordingsHint')}
+          />
         ) : (
           <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
             {data.recordings.edges.map(({ node }) => (
@@ -475,18 +483,20 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
 
       <Stack gap="xs">
         <div className={classes.nowPlayingHeader}>
-          <Title order={3} size="h5" className={classes.title}>
+          <CardTitle icon={Tv} className={classes.title}>
             {t('home.nowPlaying')}
-          </Title>
+          </CardTitle>
           <NowPlayingTabs state={tabs} className={classes.types} />
           <Anchor component={Link} to="/guide" size="sm" className={classes.link}>
             {t('home.openGuide')}
           </Anchor>
         </div>
         {tabs.rows.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('home.nothingPlaying')}
-          </Text>
+          <EmptyState
+            icon={Tv}
+            title={t('home.nothingPlaying')}
+            hint={t('home.nothingPlayingHint')}
+          />
         ) : (
           <NowPlayingGrid rows={tabs.rows} pinned={pinned} />
         )}

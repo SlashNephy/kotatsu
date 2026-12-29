@@ -15,6 +15,7 @@ import { createCaptions, type Captions } from './captions';
 import { defaultCaptionStyle, type CaptionStyle } from './captionStyle';
 import { useInterpolation, useInterpolationRate } from './frameInterpolation';
 import { usePlayerCover, type PlayerCover } from './playerCover';
+import { followSlidingPlaylist } from './slidingPlaylist';
 import type { HlsSegment } from './streamMeter';
 import { createPictureUpscaler } from './pictureUpscaler';
 import {
@@ -134,12 +135,24 @@ export function HlsPlayer({
   useInsertionEffect(() => {
     lowLatencyRef.current = lowLatency;
   });
+  // catchingUp は、遅れが広がったら速めて追いつくか。
+  const catchingUp = live && lowLatency;
   useEffect(() => {
-    const instance = hlsRef.current;
-    if (instance !== null) {
-      Object.assign(instance.config, liveSyncConfig(live && lowLatency));
+    if (hlsRef.current !== null) {
+      Object.assign(hlsRef.current.config, liveSyncConfig(catchingUp));
     }
-  }, [live, lowLatency]);
+    if (!catchingUp) {
+      return;
+    }
+
+    // 追いつかない設定に変えても、hls.js は速めていた再生を等速に戻さないので、ここで戻す。
+    // 追いつく再生をしていなければ、利用者が選んだ速さを変えないよう、何もしない。
+    return () => {
+      if (mediaRef.current !== null) {
+        mediaRef.current.playbackRate = 1;
+      }
+    };
+  }, [catchingUp, mediaRef]);
   const handlers = useRef({ onError, onLoaded, onMedia, onSegment, onCaughtUp });
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
@@ -301,6 +314,7 @@ export function HlsPlayer({
       return;
     }
     let destroyed = false;
+    let unfollow = () => {};
     // parsed は、この hls.js がプレイリストを読み終えたかどうか。それまでの pause は、前の hls.js を video から外したときに
     // ブラウザが出すものなので、一時停止とみなさない。
     let parsed = false;
@@ -325,6 +339,9 @@ export function HlsPlayer({
         enableWebVTT: false,
         enableCEA708Captions: false,
       });
+      if (!live && start.current !== undefined) {
+        unfollow = followSlidingPlaylist(instance, HlsClass.Events, video, start.current);
+      }
       // tsreadex が、字幕と文字スーパーを ID3 に入れて運ぶ (設計書 7.3)。時刻は、video の時刻にそろっている。
       instance.on(HlsClass.Events.FRAG_PARSING_METADATA, (_event, data) => {
         for (const sample of data.samples) {
@@ -506,6 +523,7 @@ export function HlsPlayer({
     return () => {
       destroyed = true;
       stopHolding();
+      unfollow();
       video.removeEventListener('pause', pause);
       video.removeEventListener('play', play);
       // hls.js を外すと、ブラウザは video を止めるので、外す前に見る。終わりまで再生して止まったのは、一時停止とみなさない。

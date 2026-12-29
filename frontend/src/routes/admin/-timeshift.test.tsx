@@ -124,9 +124,9 @@ describe('タイムシフトのディレクトリを設定していないとき 
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('button', { name: '追加' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '外す' }));
-    const confirm = await screen.findByRole('alert');
-    await act(async () => fireEvent.click(within(confirm).getByRole('button', { name: '外す' })));
+    fireEvent.click(screen.getByRole('button', { name: '削除' }));
+    const confirm = await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(within(confirm).getByRole('button', { name: '削除' })));
 
     await waitFor(() => expect(screen.queryByText('テスト放送')).toBeNull());
     expect(removed).toEqual(['service-1']);
@@ -150,7 +150,7 @@ describe('タイムシフトのディレクトリを設定していないとき 
     await renderRoute(Route, '/admin/timeshift', '/admin/timeshift', environment);
     await screen.findByRole('status');
 
-    expect(screen.queryByRole('button', { name: '外す' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '削除' })).toBeNull();
     expect(screen.queryByRole('heading', { name: '録る放送局' })).toBeNull();
   });
 });
