@@ -162,6 +162,20 @@ func (h *Handler) WithRecording(next http.Handler, file string) http.Handler {
 	})
 }
 
+// WithDownload は、isDownload が true なら、録画の配信の download を付けて、next を呼ぶ (#3350)。
+// 録画ファイルの名前で保存させる。管理者が録画のダウンロードを有効にしていないときと、録画中の録画は、録画の配信が拒否する。
+func WithDownload(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		values := r.URL.Query()
+		if isTrue(values, "isDownload") {
+			values.Set("download", "true")
+			r = r.Clone(r.Context())
+			r.URL.RawQuery = values.Encode()
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // hasThumbnail は、セグメントのファイル owner のディレクトリに、代表画像があるかを返す。
 func (h *Handler) hasThumbnail(owner uuid.UUID) bool {
 	if owner == uuid.Nil() {

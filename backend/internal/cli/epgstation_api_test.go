@@ -2,8 +2,10 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -142,8 +144,18 @@ func TestTenbanServesEPGStationAPI(t *testing.T) {
 			}
 			resp, err := httpclienttest.New(t).Do(req)
 			require.NoError(t, err)
-			_ = resp.Body.Close()
+			defer resp.Body.Close()
 			assert.Equal(t, tt.want, resp.StatusCode)
+			// EPGStation 互換の API は、認証や共有のハンドラーのエラーも、EPGStation と同じ形の JSON で返す (#3350)。
+			if strings.HasPrefix(tt.path, "/api/epgstation/") && tt.want >= http.StatusBadRequest {
+				var body struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				}
+				require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+				assert.Equal(t, tt.want, body.Code)
+				assert.NotEmpty(t, body.Message)
+			}
 		})
 	}
 }

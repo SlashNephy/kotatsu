@@ -14,6 +14,13 @@ EPGStation互換のAPIの`GET /api/epgstation/api/schedules`は、BS4Kのサー�
 
 - BS4Kの番組表を読むクライアントは、`BS4K=true`を渡してください。kiririnのように、`GET /api/epgstation/api/config`の`broadcast`にある種別をそのまま渡すクライアントでは、何もしなくても今までどおり読めます。
 
+### EPGStation互換のAPIは、`isDownload=true`を、録画のダウンロードとして扱う
+
+EPGStation互換のAPIの`GET /api/epgstation/api/videos/{id}`は、`isDownload=true`を渡すと、録画ファイルの名前で保存させる応答（`Content-Disposition: attachment`）を返すようにしました（[設計書 9.8](spec.v1.md#98-api-トークン)、#3350）。これまでは`isDownload`を無視していました。
+
+- 録画のダウンロードを有効にしていなければ、`isDownload=true`を付けた要求を拒否します（403）。使うときは、管理者が「設定」→「連携」で録画のダウンロードを有効にしてください。
+- 録画中の録画は、`isDownload=true`を付けると409を返します。録画が終わってから保存するか、`isDownload`を外してください。
+
 ## v2026.12.14
 
 v2026.12.13からの変更です。
