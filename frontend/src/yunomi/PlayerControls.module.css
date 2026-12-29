@@ -238,6 +238,64 @@
   }
 }
 
+/* 並べた画面の枚 (#2925) で、操作バーから設定のメニューに移す操作 (#3287)。入りきる幅の枚では、操作バーに出したままにする。 */
+.tileBarItem {
+  display: contents;
+}
+
+.tileMenuStart,
+.tileMenuVolume,
+.tileMenuEnd {
+  display: none;
+}
+
+/* ミュートのボタンの横に広がる音量のスライダー (80px) は、ほかのボタンを枚の外へ押し出すので、メニューに移す。 */
+@container player (max-width: 350px) {
+  .bar[data-tile] .volumeSlider {
+    display: none;
+  }
+
+  .tileMenuVolume {
+    display: block;
+  }
+}
+
+/* 字幕、実況、キャプチャのボタンと、ライブのマークを外し、再生、音、設定、全画面だけにする。
+   再生のボタンは、タイムシフトのバッファがあるときだけ出る。遅れているときにライブに戻る操作は、メニューに出す。 */
+@container player (max-width: 280px) {
+  .bar[data-tile] {
+    padding-inline: 4px;
+  }
+
+  .bar[data-tile] .row {
+    justify-content: space-between;
+  }
+
+  .bar[data-tile] .status,
+  .tileBarItem {
+    display: none;
+  }
+
+  .tileMenuEnd {
+    display: flex;
+  }
+}
+
+/* 局を 3 カラムに並べたスマートフォンなど、ボタンが 4 つ入らない枚では、設定と全画面だけを残す。 */
+@container player (max-width: 152px) {
+  .bar[data-tile] .row {
+    justify-content: flex-end;
+  }
+
+  .bar[data-tile] .start {
+    display: none;
+  }
+
+  .tileMenuStart {
+    display: flex;
+  }
+}
+
 /* 映像の右下に出す通知 (データ受信中など)。操作バーのボタンに重ならないよう、バーの上に置く。 */
 .notice {
   position: absolute;
