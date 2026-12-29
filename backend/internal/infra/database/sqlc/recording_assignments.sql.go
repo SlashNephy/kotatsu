@@ -202,33 +202,39 @@ SELECT r.id, r.kind, r.service_id, r.event_id, r.name, r.description, r.start_at
     SELECT 1 FROM reservations p
     WHERE p.id = ANY (r.assignment_peers) AND p.enabled AND p.assigned_tuner = r.assigned_tuner
       AND p.planned_start_at >= r.planned_end_at AND p.planned_start_at < r.end_at
-  ))::boolean AS yields_tuner
+  ))::boolean AS yields_tuner,
+  rec.extension_limit_at, rec.recorded_from
 FROM reservations r
 JOIN services s ON s.id = r.service_id
+LEFT JOIN recordings rec ON rec.reservation_id = r.id AND rec.state = 'recording'
 WHERE r.id = $1
 `
 
 type GetReservationForRecordingRow struct {
-	ID             uuid.UUID
-	Kind           domain.ReservationKind
-	ServiceID      int64
-	EventID        *int64
-	Name           string
-	Description    string
-	StartAt        time.Time
-	EndAt          time.Time
-	Enabled        bool
-	PlannedStartAt *time.Time
-	PlannedEndAt   *time.Time
-	Settings       []byte
-	ServiceName    string
-	ChannelType    string
-	Channel        string
-	YieldsTuner    bool
+	ID               uuid.UUID
+	Kind             domain.ReservationKind
+	ServiceID        int64
+	EventID          *int64
+	Name             string
+	Description      string
+	StartAt          time.Time
+	EndAt            time.Time
+	Enabled          bool
+	PlannedStartAt   *time.Time
+	PlannedEndAt     *time.Time
+	Settings         []byte
+	ServiceName      string
+	ChannelType      string
+	Channel          string
+	YieldsTuner      bool
+	ExtensionLimitAt *time.Time
+	RecordedFrom     *time.Time
 }
 
 // 録画に使う予約の情報。予定の時刻は、録画中も neko が計算し直すので、録画しながら読み直す。
 // yields_tuner は、同じチューナーの後ろの予約に、本編の終わりを削られているかどうか (設計書 4.5)。
+// extension_limit_at は、延長の上限 (#3317)。録画中でないか、上限を持たなければ NULL。
+// recorded_from は、録画中の録画を始めた時刻。録画中でなければ NULL。
 func (q *Queries) GetReservationForRecording(ctx context.Context, id uuid.UUID) (GetReservationForRecordingRow, error) {
 	row := q.db.QueryRow(ctx, getReservationForRecording, id)
 	var i GetReservationForRecordingRow
@@ -249,6 +255,8 @@ func (q *Queries) GetReservationForRecording(ctx context.Context, id uuid.UUID) 
 		&i.ChannelType,
 		&i.Channel,
 		&i.YieldsTuner,
+		&i.ExtensionLimitAt,
+		&i.RecordedFrom,
 	)
 	return i, err
 }

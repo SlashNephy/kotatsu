@@ -31,7 +31,7 @@ func (q *Queries) ClearDisabledAssignments(ctx context.Context) (int64, error) {
 const listAssignableReservations = `-- name: ListAssignableReservations :many
 SELECT r.id, r.kind, r.start_at, r.end_at, r.settings, r.assignment_state, r.assigned_tuner,
   r.planned_start_at, r.planned_end_at, r.assignment_peers, r.service_id, s.channel_type, s.channel,
-  held.created_at AS held_since
+  held.created_at AS held_since, held.extension_limit_at AS held_limit_at
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 LEFT JOIN recordings held ON held.reservation_id = r.id AND held.state = 'recording' AND EXISTS (
@@ -62,10 +62,12 @@ type ListAssignableReservationsRow struct {
 	ChannelType     string
 	Channel         string
 	HeldSince       *time.Time
+	HeldLimitAt     *time.Time
 }
 
 // 割り当ての対象の予約。有効で、録画の予定の終わりがまだ来ていないもの。
 // held_since は、mikan が担当を持って録っている録画の、録画を始めた時刻。録っていなければ NULL (#3306)。
+// held_limit_at は、その録画の延長の上限 (#3317)。
 // mikan が落ちるか担当を手放すと、担当の行は更新されなくなる。再起動した mikan かほかの mikan が続きを録るまでの間を見込み、
 // 最後の更新が @held_after より後なら、録っているとみなす。
 func (q *Queries) ListAssignableReservations(ctx context.Context, arg ListAssignableReservationsParams) ([]ListAssignableReservationsRow, error) {
@@ -92,6 +94,7 @@ func (q *Queries) ListAssignableReservations(ctx context.Context, arg ListAssign
 			&i.ChannelType,
 			&i.Channel,
 			&i.HeldSince,
+			&i.HeldLimitAt,
 		); err != nil {
 			return nil, err
 		}
