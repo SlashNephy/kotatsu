@@ -511,7 +511,7 @@
       "dataBroadcastStorageClear": "Delete saved data",
       "dataBroadcastStorageClearTitle": "Delete data broadcasting saved data",
       "dataBroadcastStorageCleared": "Deleted {{count}} items",
-      "dataBroadcastPreloadHelp": "Speeds up data broadcasting display when watching live, recordings, or library files. Requires an additional TS stream, which uses about 2 Mbps of bandwidth.",
+      "dataBroadcastPreloadHelp": "Speeds up data broadcasting display when watching live, recordings, timeshift, or library files. Requires an additional TS stream, which uses about 2 Mbps of bandwidth.",
       "autoPictureInPicture": "Automatically show in a separate window when switching tabs",
       "autoPictureInPictureHelp": "When you move to another tab during playback, the player is shown in a small window.",
       "fullscreenLandscape": "Lock to landscape in fullscreen",

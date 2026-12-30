@@ -507,7 +507,7 @@
       "dataBroadcastStorageClear": "保存データを削除",
       "dataBroadcastStorageClearTitle": "データ放送の保存データの削除",
       "dataBroadcastStorageCleared": "{{count}}件を消しました",
-      "dataBroadcastPreloadHelp": "ライブ視聴と、録画やライブラリのファイルの再生で、データ放送の表示を高速化します。追加のTSストリームが必要であるため、2 Mbps程度の通信が発生します。",
+      "dataBroadcastPreloadHelp": "ライブ視聴と、録画、タイムシフト、ライブラリのファイルの再生で、データ放送の表示を高速化します。追加のTSストリームが必要であるため、2 Mbps程度の通信が発生します。",
       "autoPictureInPicture": "タブを切り替えたら、自動で別のウィンドウに出す",
       "autoPictureInPictureHelp": "再生中にほかのタブへ移ると、視聴画面を小さなウィンドウに出します。",
       "fullscreenLandscape": "全画面で横向きに固定する",
