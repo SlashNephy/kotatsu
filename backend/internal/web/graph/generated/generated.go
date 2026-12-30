@@ -1237,6 +1237,7 @@ type ComplexityRoot struct {
 
 	Passkey struct {
 		CreatedAt  func(childComplexity int) int
+		Deletable  func(childComplexity int) int
 		ID         func(childComplexity int) int
 		LastUsedAt func(childComplexity int) int
 		Name       func(childComplexity int) int
@@ -1617,8 +1618,9 @@ type ComplexityRoot struct {
 	}
 
 	RecordingGap struct {
-		From func(childComplexity int) int
-		To   func(childComplexity int) int
+		From           func(childComplexity int) int
+		RemovedSeconds func(childComplexity int) int
+		To             func(childComplexity int) int
 	}
 
 	RecordingLiveStats struct {
@@ -1739,10 +1741,17 @@ type ComplexityRoot struct {
 		Trial       func(childComplexity int) int
 	}
 
+	ReservationConflictOvertime struct {
+		EndAt       func(childComplexity int) int
+		Reservation func(childComplexity int) int
+		StartAt     func(childComplexity int) int
+	}
+
 	ReservationConflictTuner struct {
-		Blocks func(childComplexity int) int
-		Index  func(childComplexity int) int
-		Types  func(childComplexity int) int
+		Blocks    func(childComplexity int) int
+		Index     func(childComplexity int) int
+		Overtimes func(childComplexity int) int
+		Types     func(childComplexity int) int
 	}
 
 	ReservationConnection struct {
@@ -2545,6 +2554,7 @@ type RecordingResolver interface {
 
 	StreamQuality(ctx context.Context, obj *model.Recording) ([]*model.StreamQuality, error)
 
+	Gaps(ctx context.Context, obj *model.Recording) ([]*model.RecordingGap, error)
 	CMSections(ctx context.Context, obj *model.Recording) ([]*model.RecordingCMSection, error)
 	CMDetection(ctx context.Context, obj *model.Recording) (*model.RecordingCMDetection, error)
 	CMDetectionNote(ctx context.Context, obj *model.Recording) (*string, error)
@@ -7892,6 +7902,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Passkey.CreatedAt(childComplexity), true
+	case "Passkey.deletable":
+		if e.ComplexityRoot.Passkey.Deletable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Passkey.Deletable(childComplexity), true
 	case "Passkey.id":
 		if e.ComplexityRoot.Passkey.ID == nil {
 			break
@@ -9838,6 +9854,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RecordingGap.From(childComplexity), true
+	case "RecordingGap.removedSeconds":
+		if e.ComplexityRoot.RecordingGap.RemovedSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecordingGap.RemovedSeconds(childComplexity), true
 	case "RecordingGap.to":
 		if e.ComplexityRoot.RecordingGap.To == nil {
 			break
@@ -10332,6 +10354,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ReservationConflictEntry.Trial(childComplexity), true
 
+	case "ReservationConflictOvertime.endAt":
+		if e.ComplexityRoot.ReservationConflictOvertime.EndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictOvertime.EndAt(childComplexity), true
+	case "ReservationConflictOvertime.reservation":
+		if e.ComplexityRoot.ReservationConflictOvertime.Reservation == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictOvertime.Reservation(childComplexity), true
+	case "ReservationConflictOvertime.startAt":
+		if e.ComplexityRoot.ReservationConflictOvertime.StartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictOvertime.StartAt(childComplexity), true
+
 	case "ReservationConflictTuner.blocks":
 		if e.ComplexityRoot.ReservationConflictTuner.Blocks == nil {
 			break
@@ -10344,6 +10385,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ReservationConflictTuner.Index(childComplexity), true
+	case "ReservationConflictTuner.overtimes":
+		if e.ComplexityRoot.ReservationConflictTuner.Overtimes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Overtimes(childComplexity), true
 	case "ReservationConflictTuner.types":
 		if e.ComplexityRoot.ReservationConflictTuner.Types == nil {
 			break
@@ -14819,7 +14866,7 @@ type GoogleDriveConnection {
   accountName: String!
   connectedAt: Time!
   """
-  リフレッシュトークンが使えなくなった (取り消された、同意の画面が「テスト中」で期限が切れたなど) と分かった日時。
+  Google に接続を拒否された (取り消された、同意の画面が「テスト中」で期限が切れた、クライアント ID とシークレットが合わないなど) と分かった日時。
   使えていれば null。接続し直すまで、Drive を読まない。
   """
   revokedAt: Time
@@ -15776,6 +15823,8 @@ type Passkey {
   createdAt: Time!
   "最後にログインに使った日時。使っていなければ null。"
   lastUsedAt: Time
+  "消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。"
+  deletable: Boolean!
 }
 
 extend type Query {
@@ -15788,7 +15837,7 @@ extend type Mutation {
   renamePasskey(id: ID!, name: String!): Passkey!
   """
   パスキーを消し、消したパスキーの ID を返す。直近 10 分以内の認証が要る。
-  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (BAD_USER_INPUT)。
+  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (CONFLICT。extensions.reason は last_passkey)。
   """
   deletePasskey(id: ID!): ID!
 }
@@ -16267,13 +16316,18 @@ type SegmentVideoFormat {
 type RecordingGap {
   from: Time!
   to: Time!
+  """
+  配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
+  タイムシフトのバッファでは、いつも区間の長さを返す。
+  """
+  removedSeconds: Float!
 }
 
 """
 CM とみなした区間 (#479)。録画を終えた後に、nekonote が見分ける。
 """
 type RecordingCMSection {
-  "区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分を詰める。"
+  "区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分 (removedSeconds) を詰める。"
   from: Time!
   to: Time!
 }
@@ -16948,6 +17002,8 @@ type ReservationConflictTuner {
   types: [String!]!
   "Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。"
   blocks: [ReservationConflictBlock!]!
+  "番組が延長し、予定の終わりを過ぎても続いている録画のうち、チューナーを使う時間帯が一群の区間に重なるもの (#3305)。"
+  overtimes: [ReservationConflictOvertime!]!
 }
 
 """
@@ -16955,6 +17011,17 @@ type ReservationConflictTuner {
 """
 type ReservationConflictBlock {
   startAt: Time!
+  endAt: Time!
+}
+
+"""
+番組が延長し、予定の終わりを過ぎても続いている録画。優先度を変えてもチューナーを譲らないので、一群の予約には含めない。
+"""
+type ReservationConflictOvertime {
+  reservation: Reservation!
+  "録画の予定の終わり。ここから、延長した分としてチューナーを使う。"
+  startAt: Time!
+  "チューナーを使う見込みの終わり。延長が続くと後ろへ動く。"
   endAt: Time!
 }
 
@@ -20885,6 +20952,8 @@ func (ec *executionContext) childFields_Passkey(ctx context.Context, field graph
 		return ec.fieldContext_Passkey_createdAt(ctx, field)
 	case "lastUsedAt":
 		return ec.fieldContext_Passkey_lastUsedAt(ctx, field)
+	case "deletable":
+		return ec.fieldContext_Passkey_deletable(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Passkey", field.Name)
 }
@@ -21441,6 +21510,8 @@ func (ec *executionContext) childFields_RecordingGap(ctx context.Context, field 
 		return ec.fieldContext_RecordingGap_from(ctx, field)
 	case "to":
 		return ec.fieldContext_RecordingGap_to(ctx, field)
+	case "removedSeconds":
+		return ec.fieldContext_RecordingGap_removedSeconds(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RecordingGap", field.Name)
 }
@@ -21681,6 +21752,18 @@ func (ec *executionContext) childFields_ReservationConflictEntry(ctx context.Con
 	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictEntry", field.Name)
 }
 
+func (ec *executionContext) childFields_ReservationConflictOvertime(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "reservation":
+		return ec.fieldContext_ReservationConflictOvertime_reservation(ctx, field)
+	case "startAt":
+		return ec.fieldContext_ReservationConflictOvertime_startAt(ctx, field)
+	case "endAt":
+		return ec.fieldContext_ReservationConflictOvertime_endAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictOvertime", field.Name)
+}
+
 func (ec *executionContext) childFields_ReservationConflictTuner(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "index":
@@ -21689,6 +21772,8 @@ func (ec *executionContext) childFields_ReservationConflictTuner(ctx context.Con
 		return ec.fieldContext_ReservationConflictTuner_types(ctx, field)
 	case "blocks":
 		return ec.fieldContext_ReservationConflictTuner_blocks(ctx, field)
+	case "overtimes":
+		return ec.fieldContext_ReservationConflictTuner_overtimes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictTuner", field.Name)
 }
@@ -46661,6 +46746,29 @@ func (ec *executionContext) fieldContext_Passkey_lastUsedAt(_ context.Context, f
 	return graphql.NewScalarFieldContext("Passkey", field, false, false, "Time")
 }
 
+func (ec *executionContext) _Passkey_deletable(ctx context.Context, field graphql.CollectedField, obj *model.Passkey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Passkey_deletable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Deletable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Passkey_deletable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Passkey", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _Player_id(ctx context.Context, field graphql.CollectedField, obj *model.Player) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -53054,7 +53162,7 @@ func (ec *executionContext) _Recording_gaps(ctx context.Context, field graphql.C
 			return ec.fieldContext_Recording_gaps(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Gaps, nil
+			return ec.Resolvers.Recording().Gaps(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.RecordingGap) graphql.Marshaler {
@@ -53068,8 +53176,8 @@ func (ec *executionContext) fieldContext_Recording_gaps(_ context.Context, field
 	fc = &graphql.FieldContext{
 		Object:     "Recording",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_RecordingGap(ctx, field)
 		},
@@ -55092,6 +55200,29 @@ func (ec *executionContext) fieldContext_RecordingGap_to(_ context.Context, fiel
 	return graphql.NewScalarFieldContext("RecordingGap", field, false, false, "Time")
 }
 
+func (ec *executionContext) _RecordingGap_removedSeconds(ctx context.Context, field graphql.CollectedField, obj *model.RecordingGap) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecordingGap_removedSeconds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RemovedSeconds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecordingGap_removedSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecordingGap", field, false, false, "Float")
+}
+
 func (ec *executionContext) _RecordingLiveStats_bitrate(ctx context.Context, field graphql.CollectedField, obj *model.RecordingLiveStats) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -57071,6 +57202,84 @@ func (ec *executionContext) fieldContext_ReservationConflictEntry_trial(_ contex
 	return fc, nil
 }
 
+func (ec *executionContext) _ReservationConflictOvertime_reservation(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictOvertime) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictOvertime_reservation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reservation, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Reservation) graphql.Marshaler {
+			return ec.marshalNReservation2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservation(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictOvertime_reservation(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictOvertime",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictOvertime_startAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictOvertime) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictOvertime_startAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictOvertime_startAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictOvertime", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictOvertime_endAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictOvertime) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictOvertime_endAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictOvertime_endAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictOvertime", field, false, false, "Time")
+}
+
 func (ec *executionContext) _ReservationConflictTuner_index(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -57144,6 +57353,38 @@ func (ec *executionContext) fieldContext_ReservationConflictTuner_blocks(_ conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_ReservationConflictBlock(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictTuner_overtimes(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_overtimes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Overtimes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictOvertime) graphql.Marshaler {
+			return ec.marshalNReservationConflictOvertime2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictOvertimeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_overtimes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictTuner",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictOvertime(ctx, field)
 		},
 	}
 	return fc, nil
@@ -78322,6 +78563,11 @@ func (ec *executionContext) _Passkey(ctx context.Context, sel ast.SelectionSet, 
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "deletable":
+			out.Values[i] = ec._Passkey_deletable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -79975,10 +80221,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "gaps":
-			out.Values[i] = ec._Recording_gaps(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Recording_gaps(ctx, field, obj)
+				})
 		case "cmSections":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -80720,6 +80967,11 @@ func (ec *executionContext) _RecordingGap(ctx context.Context, sel ast.Selection
 			}
 		case "to":
 			out.Values[i] = ec._RecordingGap_to(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removedSeconds":
+			out.Values[i] = ec._RecordingGap_removedSeconds(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -81504,6 +81756,49 @@ func (ec *executionContext) _ReservationConflictEntry(ctx context.Context, sel a
 	return out
 }
 
+var reservationConflictOvertimeImplementors = []string{"ReservationConflictOvertime"}
+
+func (ec *executionContext) _ReservationConflictOvertime(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictOvertime) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictOvertimeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictOvertime")
+		case "reservation":
+			out.Values[i] = ec._ReservationConflictOvertime_reservation(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "startAt":
+			out.Values[i] = ec._ReservationConflictOvertime_startAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endAt":
+			out.Values[i] = ec._ReservationConflictOvertime_endAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var reservationConflictTunerImplementors = []string{"ReservationConflictTuner"}
 
 func (ec *executionContext) _ReservationConflictTuner(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictTuner) graphql.Marshaler {
@@ -81527,6 +81822,11 @@ func (ec *executionContext) _ReservationConflictTuner(ctx context.Context, sel a
 			}
 		case "blocks":
 			out.Values[i] = ec._ReservationConflictTuner_blocks(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "overtimes":
+			out.Values[i] = ec._ReservationConflictTuner_overtimes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -89134,6 +89434,30 @@ func (ec *executionContext) marshalNReservationConflictEntry2ᚖgithubᚗcomᚋS
 		return graphql.Null
 	}
 	return ec._ReservationConflictEntry(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNReservationConflictOvertime2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictOvertimeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictOvertime) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictOvertime2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictOvertime(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictOvertime2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictOvertime(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictOvertime) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictOvertime!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictOvertime(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNReservationConflictTuner2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTunerᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictTuner) graphql.Marshaler {

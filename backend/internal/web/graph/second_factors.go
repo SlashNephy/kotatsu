@@ -56,7 +56,7 @@ func secondFactorError(err error) error {
 	case errors.Is(err, auth.ErrInvalidPasskeyName):
 		return NewError(CodeBadUserInput, "the name must be 1 to 64 characters")
 	case errors.Is(err, auth.ErrLastPasskey):
-		return NewError(CodeBadUserInput, "the last passkey of a user without a password cannot be deleted")
+		return &Error{Code: CodeConflict, Message: "the last passkey of a user without a password cannot be deleted", Reason: reasonLastPasskey}
 	default:
 		return err
 	}

@@ -69,9 +69,11 @@ WHERE reservations.id = @id;
 
 -- name: HasConflictNotificationSince :one
 -- 予約の競合を、since 以降に通知したかどうか。同じ予約の競合を繰り返し通知しないために使う (#430)。
+-- partial が false なら、一部を録れない見込みになった通知 (#3305) は数えない。すべて録れない見込みになったら、改めて通知するためである。
 SELECT EXISTS (
   SELECT 1 FROM notification_events
   WHERE kind = 'reservation_conflict' AND payload->>'reservationId' = @reservation_id::text AND occurred_at >= @since
+    AND (@partial::boolean OR NOT coalesce((payload->>'partial')::boolean, false))
 );
 
 -- name: GetNotificationEvent :one

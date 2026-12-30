@@ -96,7 +96,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	return notify.Loop(ctx, r.pool, r.logger, &notify.LoopOptions{
 		// 予約中の番組の EPG が変わると、ルールの照合 (#19) と番組の変更への追従 (#21) が予約を書き換えるので、
 		// 予約の通知で計算し直せる。EPG の通知も見るのは、取りこぼしに備えるためである。
-		Channels: []string{reserve.NotifyChannel, epg.NotifyChannel, tunerstate.NotifyChannel},
+		// 録画の通知は、延長した録画が終わったとき、チューナーを待っている予約をすぐに始められるようにするために見る (#3305)。
+		Channels: []string{reserve.NotifyChannel, epg.NotifyChannel, tunerstate.NotifyChannel, notify.RecordingsChannel},
 		Debounce: r.opts.Debounce,
 		Interval: r.opts.Interval,
 		Watcher:  notify.WatcherOptions{UseListen: !r.opts.PollOnly, PollInterval: r.opts.PollInterval},
@@ -121,12 +122,14 @@ type Result struct {
 	Changed int
 	// NewConflicts は、新たに競合になった予約。
 	NewConflicts []uuid.UUID
+	// NewShortened は、延長した録画のために、新たに一部のみになった予約 (#3305)。
+	NewShortened []uuid.UUID
 }
 
 // RunOnce は、割り当てを 1 回計算し直し、変わった結果を DB に書く。
 // 新たに競合になった予約があれば、ConflictChannel で通知する。
 func (r *Runner) RunOnce(ctx context.Context) (*Result, error) {
-	result := &Result{Changed: 0, NewConflicts: []uuid.UUID{}}
+	result := &Result{Changed: 0, NewConflicts: []uuid.UUID{}, NewShortened: []uuid.UUID{}}
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		if err := r.guard(ctx, tx); err != nil {
 			return err
@@ -141,6 +144,7 @@ func (r *Runner) RunOnce(ctx context.Context) (*Result, error) {
 		assignments := Assign(reservations, tuners)
 		r.logViolations(ctx, Violations(reservations, tuners, assignments))
 		peers := Peers(reservations, tuners, assignments)
+		shortened := shortenedByOvertime(reservations, tuners, assignments)
 		for i, a := range assignments {
 			changed, conflicted, err := update(ctx, q, &rows[i], a, peers[i])
 			if err != nil {
@@ -152,8 +156,14 @@ func (r *Runner) RunOnce(ctx context.Context) (*Result, error) {
 			if conflicted {
 				result.NewConflicts = append(result.NewConflicts, a.ReservationID)
 			}
+			if shortened[a.ReservationID] && rows[i].AssignmentState != domain.AssignmentStatePartial {
+				result.NewShortened = append(result.NewShortened, a.ReservationID)
+			}
 		}
-		if err := r.emitConflicts(ctx, tx, result.NewConflicts); err != nil {
+		if err := r.emitConflicts(ctx, tx, result.NewConflicts, false); err != nil {
+			return err
+		}
+		if err := r.emitConflicts(ctx, tx, result.NewShortened, true); err != nil {
 			return err
 		}
 		cleared, err := q.ClearDisabledAssignments(ctx)
@@ -187,7 +197,8 @@ func (r *Runner) logViolations(ctx context.Context, violations []*Violation) {
 const conflictRenotifyAfter = 24 * time.Hour
 
 // emitConflicts は、新たに競合になった予約を、通知するイベントとして記録する (設計書 6.2)。
-func (r *Runner) emitConflicts(ctx context.Context, tx pgx.Tx, conflicts []uuid.UUID) error {
+// partial は、延長した録画のために、一部を録れない見込みになった予約かどうか (#3305)。
+func (r *Runner) emitConflicts(ctx context.Context, tx pgx.Tx, conflicts []uuid.UUID, partial bool) error {
 	q := sqlc.New(tx)
 	for _, reservationID := range conflicts {
 		reservation, err := q.GetReservationForNotification(ctx, reservationID)
@@ -201,7 +212,7 @@ func (r *Runner) emitConflicts(ctx context.Context, tx pgx.Tx, conflicts []uuid.
 			since = reservation.UpdatedAt
 		}
 		notified, err := q.HasConflictNotificationSince(ctx, sqlc.HasConflictNotificationSinceParams{
-			ReservationID: reservation.ID.String(), Since: since,
+			ReservationID: reservation.ID.String(), Since: since, Partial: partial,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to check the conflict notifications: %w", err)
@@ -219,6 +230,9 @@ func (r *Runner) emitConflicts(ctx context.Context, tx pgx.Tx, conflicts []uuid.
 			"serviceName":   reservation.ServiceName,
 			"startAt":       reservation.StartAt,
 			"endAt":         reservation.EndAt,
+		}
+		if partial {
+			payload["partial"] = true
 		}
 		target.AddTo(payload)
 		err = notification.EmitTo(ctx, tx, r.clock, domain.NotificationKindReservationConflict, payload, target.Audience)

@@ -1199,7 +1199,7 @@ type GoogleDriveConnection struct {
 	// 接続した Google のアカウント (メールアドレス)。
 	AccountName string    `json:"accountName"`
 	ConnectedAt time.Time `json:"connectedAt"`
-	// リフレッシュトークンが使えなくなった (取り消された、同意の画面が「テスト中」で期限が切れたなど) と分かった日時。
+	// Google に接続を拒否された (取り消された、同意の画面が「テスト中」で期限が切れた、クライアント ID とシークレットが合わないなど) と分かった日時。
 	// 使えていれば null。接続し直すまで、Drive を読まない。
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 }
@@ -1874,6 +1874,8 @@ type Passkey struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// 最後にログインに使った日時。使っていなければ null。
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	// 消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。
+	Deletable bool `json:"deletable"`
 }
 
 // プレイヤーが実際に再生した、放送の時刻の区間 [from, to)。一時停止とシークの分は含めない。
@@ -2163,7 +2165,7 @@ type RecordingCMDetection struct {
 
 // CM とみなした区間 (#479)。録画を終えた後に、nekonote が見分ける。
 type RecordingCMSection struct {
-	// 区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分を詰める。
+	// 区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分 (removedSeconds) を詰める。
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
 }
@@ -2275,6 +2277,9 @@ type RecordingFilter struct {
 type RecordingGap struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
+	// 配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
+	// タイムシフトのバッファでは、いつも区間の長さを返す。
+	RemovedSeconds float64 `json:"removedSeconds"`
 }
 
 // 録画中の録画の、書いているセグメントの様子 (#829)。
@@ -2440,6 +2445,15 @@ type ReservationConflictEntry struct {
 	Trial *ReservationConflictAssignment `json:"trial,omitempty"`
 }
 
+// 番組が延長し、予定の終わりを過ぎても続いている録画。優先度を変えてもチューナーを譲らないので、一群の予約には含めない。
+type ReservationConflictOvertime struct {
+	Reservation *Reservation `json:"reservation"`
+	// 録画の予定の終わり。ここから、延長した分としてチューナーを使う。
+	StartAt time.Time `json:"startAt"`
+	// チューナーを使う見込みの終わり。延長が続くと後ろへ動く。
+	EndAt time.Time `json:"endAt"`
+}
+
 // 割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
 type ReservationConflictTuner struct {
 	Index int `json:"index"`
@@ -2447,6 +2461,8 @@ type ReservationConflictTuner struct {
 	Types []string `json:"types"`
 	// Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。
 	Blocks []*ReservationConflictBlock `json:"blocks"`
+	// 番組が延長し、予定の終わりを過ぎても続いている録画のうち、チューナーを使う時間帯が一群の区間に重なるもの (#3305)。
+	Overtimes []*ReservationConflictOvertime `json:"overtimes"`
 }
 
 type ReservationConnection struct {

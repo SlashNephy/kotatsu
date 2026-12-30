@@ -300,7 +300,7 @@ func (s *Scheduler) tuners(ctx context.Context, q *sqlc.Queries, now time.Time) 
 
 			continue
 		}
-		planned.usable = append(planned.usable, &assign.Tuner{Index: int(row.TunerIndex), Types: row.Types, Blocks: []assign.Block{}})
+		planned.usable = append(planned.usable, &assign.Tuner{Index: int(row.TunerIndex), Types: row.Types, Blocks: []assign.Block{}, Overtimes: []*assign.Overtime{}})
 		planned.names[int(row.TunerIndex)] = row.Name
 	}
 

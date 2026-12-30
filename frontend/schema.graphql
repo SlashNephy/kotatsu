@@ -2202,7 +2202,7 @@ type GoogleDriveConnection {
   accountName: String!
   connectedAt: Time!
   """
-  リフレッシュトークンが使えなくなった (取り消された、同意の画面が「テスト中」で期限が切れたなど) と分かった日時。
+  Google に接続を拒否された (取り消された、同意の画面が「テスト中」で期限が切れた、クライアント ID とシークレットが合わないなど) と分かった日時。
   使えていれば null。接続し直すまで、Drive を読まない。
   """
   revokedAt: Time
@@ -3489,7 +3489,7 @@ type Mutation {
   renamePasskey(id: ID!, name: String!): Passkey!
   """
   パスキーを消し、消したパスキーの ID を返す。直近 10 分以内の認証が要る。
-  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (BAD_USER_INPUT)。
+  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (CONFLICT。extensions.reason は last_passkey)。
   """
   deletePasskey(id: ID!): ID!
   """
@@ -4194,6 +4194,10 @@ type Passkey {
   最後にログインに使った日時。使っていなければ null。
   """
   lastUsedAt: Time
+  """
+  消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。
+  """
+  deletable: Boolean!
 }
 """
 プレイヤーが実際に再生した、放送の時刻の区間 [from, to)。一時停止とシークの分は含めない。
@@ -5513,7 +5517,7 @@ CM とみなした区間 (#479)。録画を終えた後に、nekonote が見分�
 """
 type RecordingCMSection {
   """
-  区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分を詰める。
+  区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分 (removedSeconds) を詰める。
   """
   from: Time!
   to: Time!
@@ -5741,6 +5745,11 @@ input RecordingFilter {
 type RecordingGap {
   from: Time!
   to: Time!
+  """
+  配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
+  タイムシフトのバッファでは、いつも区間の長さを返す。
+  """
+  removedSeconds: Float!
 }
 """
 録画中の録画の、書いているセグメントの様子 (#829)。
@@ -6111,6 +6120,20 @@ type ReservationConflictEntry {
   trial: ReservationConflictAssignment
 }
 """
+番組が延長し、予定の終わりを過ぎても続いている録画。優先度を変えてもチューナーを譲らないので、一群の予約には含めない。
+"""
+type ReservationConflictOvertime {
+  reservation: Reservation!
+  """
+  録画の予定の終わり。ここから、延長した分としてチューナーを使う。
+  """
+  startAt: Time!
+  """
+  チューナーを使う見込みの終わり。延長が続くと後ろへ動く。
+  """
+  endAt: Time!
+}
+"""
 割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
 """
 type ReservationConflictTuner {
@@ -6123,6 +6146,10 @@ type ReservationConflictTuner {
   Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。
   """
   blocks: [ReservationConflictBlock!]!
+  """
+  番組が延長し、予定の終わりを過ぎても続いている録画のうち、チューナーを使う時間帯が一群の区間に重なるもの (#3305)。
+  """
+  overtimes: [ReservationConflictOvertime!]!
 }
 type ReservationConnection {
   edges: [ReservationEdge!]!

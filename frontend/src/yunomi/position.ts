@@ -62,17 +62,28 @@ export function formatDuration(seconds: number): string {
 }
 
 // Gap は、録画の途切れた区間。区間の間は、ファイルに何も書いていない。
-export type Gap = { from: string; to: string };
+// removedSeconds は、配信が、この区間のうち再生の時間から除いた秒数。短い途切れは再生の時間に残るので 0 になる (#3286)。
+// なければ (前に保存したオフラインの録画や、タイムシフトなど)、すべて除いたとみなす。
+export type Gap = { from: string; to: string; removedSeconds?: number };
+
+// keptMs は、途切れた区間 gap のうち、再生の時間に残っている長さ (ミリ秒) を返す。
+function keptMs(gap: Gap): number {
+  if (gap.removedSeconds === undefined) {
+    return 0;
+  }
+
+  return Math.max(Date.parse(gap.to) - Date.parse(gap.from) - gap.removedSeconds * 1000, 0);
+}
 
 // broadcastTime は、録画の始まりからの再生位置 (秒) に当たる放送時刻 (Unix ミリ秒) を返す。
-// ファイルには途切れた区間の分の映像がないので、その位置より前に始まった区間の長さを足す。
+// 配信は途切れた区間を再生の時間から除くので、その位置より前に始まった区間の、除いた長さを足す。
 // recordedFrom より前の部分 (遅れて録り始めたときの、冒頭の欠け) は、位置の基準の前なので足さない。recordingPosition とそろえる (#1427)。
 export function broadcastTime(recordedFrom: string, gaps: readonly Gap[], seconds: number): number {
   const start = Date.parse(recordedFrom);
   let at = start + Math.max(seconds, 0) * 1000;
   const sorted = [...gaps].sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
   for (const gap of sorted) {
-    const from = Math.max(Date.parse(gap.from), start);
+    const from = Math.max(Date.parse(gap.from), start) + keptMs(gap);
     if (from > at) {
       break;
     }
@@ -83,13 +94,14 @@ export function broadcastTime(recordedFrom: string, gaps: readonly Gap[], second
 }
 
 // recordingPosition は、放送時刻 at (Unix ミリ秒) に当たる、録画の始まりからの再生位置 (秒) を返す。broadcastTime の逆。
-// 途切れた区間の分の映像はファイルにないので、それより前に終わった区間の長さを差し引く。区間の中の時刻は、区間の始まりの位置にする。
+// 配信は途切れた区間を再生の時間から除くので、それより前に終わった区間の、除いた長さを差し引く。
+// 区間の中の時刻は、再生の時間に残っている分を過ぎたら、その終わりの位置にする。
 // recordedFrom より前の区間 (遅れて録り始めたときの、冒頭の欠け) は、位置の基準の前なので引かない。
 export function recordingPosition(recordedFrom: string, gaps: readonly Gap[], at: number): number {
   const start = Date.parse(recordedFrom);
   let missing = 0;
   for (const gap of gaps) {
-    const from = Math.max(Date.parse(gap.from), start);
+    const from = Math.max(Date.parse(gap.from), start) + keptMs(gap);
     const to = Date.parse(gap.to);
     if (from < at) {
       missing += Math.max(Math.min(to, at) - from, 0);

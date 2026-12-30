@@ -113,12 +113,31 @@ export const Failed: Story = {
 };
 
 const passkeys = [
-  { id: 'Passkey:1', name: 'ノートパソコン', createdAt: at(1), lastUsedAt: at(21) },
-  { id: 'Passkey:2', name: 'スマートフォン', createdAt: at(5), lastUsedAt: null },
+  {
+    id: 'Passkey:1',
+    name: 'ノートパソコン',
+    createdAt: at(1),
+    lastUsedAt: at(21),
+    deletable: true,
+  },
+  { id: 'Passkey:2', name: 'スマートフォン', createdAt: at(5), lastUsedAt: null, deletable: true },
 ];
 
 // パスキーを登録しているとき。
 export const Passkeys: Story = { args: { overrides: { ...base, passkeys: () => passkeys } } };
+
+// パスワードのないユーザーの、最後のパスキーのとき。メニューの「削除」は押せない (#3335)。
+export const LastPasskey: Story = {
+  args: {
+    overrides: {
+      ...base,
+      passkeys: () => passkeys.slice(0, 1).map((passkey) => ({ ...passkey, deletable: false })),
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /の操作$/ }));
+  },
+};
 
 // パスキーの名前を変えているとき。
 export const PasskeyRenaming: Story = {

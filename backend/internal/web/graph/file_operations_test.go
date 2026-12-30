@@ -65,3 +65,25 @@ func TestFileOperationsDoNotRequireRecentAuthentication(t *testing.T) {
 		})
 	}
 }
+
+// TestRenameRecordingFilesSchedulesCheck は、名前を付け直すと、記録とファイルの食い違いを確認するジョブを、後の時刻に予約することを確認する (#3035)。
+func TestRenameRecordingFilesSchedulesCheck(t *testing.T) {
+	t.Parallel()
+
+	f, dir := newRecordingFixture(t)
+	admin := f.as(t, adminName, domain.RoleAdmin)
+	recordingID := f.addRecording(t, dir, missingRecordingName, "completed", 2*time.Hour)
+
+	var got struct {
+		RenameRecordingFiles struct {
+			Renamed int `json:"renamed"`
+		} `json:"renameRecordingFiles"`
+	}
+	require.Empty(t, admin.query(t, renameRecordingsMutation, map[string]any{varIDs: []string{recordingID}}, &got))
+	require.Equal(t, 1, got.RenameRecordingFiles.Renamed)
+
+	var scheduledAt time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(),
+		"SELECT scheduled_at FROM river_job WHERE kind = 'recording_rename_check'").Scan(&scheduledAt))
+	assert.WithinDuration(t, f.clock.Now().Add(5*time.Minute), scheduledAt, time.Second)
+}

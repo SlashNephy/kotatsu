@@ -35,21 +35,21 @@ var ErrBusy = errors.New("the recording files are being joined")
 
 // RenameFile は、付け直すセグメントのファイルか、変換した MP4。
 type RenameFile struct {
-	FileID uuid.UUID
-	PoolID string
-	From   string
+	FileID uuid.UUID `json:"fileId"`
+	PoolID string    `json:"poolId"`
+	From   string    `json:"from"`
 	// To は、付け直した後のプール内の相対パス。Dir、Name、Sequence を合わせたもの。
-	To string
+	To string `json:"to"`
 	// Dir と Name は、移す先のディレクトリと、連番を付ける前のファイル名。Sequence は、付ける連番 (1 なら連番なし)。
 	// 移す先がふさがっていれば、Sequence の次から試す。
-	Dir      string
-	Name     string
-	Sequence int
+	Dir      string `json:"dir"`
+	Name     string `json:"name"`
+	Sequence int    `json:"sequence"`
 	// Preset は、変換した MP4 (#1253) のときの画質。セグメントでは空。
 	// 変換した MP4 は、最初のセグメントの名前から作った名前で探すので、最初のセグメント (Segment) を移した先に合わせて移す (#1720)。
 	// 連番は付けず、移す先がふさがっていれば移さない。
-	Preset  string
-	Segment uuid.UUID
+	Preset  string    `json:"preset"`
+	Segment uuid.UUID `json:"segment"`
 }
 
 // RenamePlan は、録画ファイルの名前の付け直し。名前が変わるセグメントと、それに合わせて移す変換した MP4 だけを持つ。

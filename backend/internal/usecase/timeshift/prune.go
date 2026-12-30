@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"regexp"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,6 +30,15 @@ const prunedRetention = 24 * time.Hour
 // 担当の行が消えたことに気づいた mikan が自分で閉じる間と、次に録り始めた mikan が書いている間は、触らないようにする。
 const abandonedAfter = 2 * time.Minute
 
+// unrecordedAfter は、DB に記録のないチャンクのファイルを消すまでの、最後に書いてからの時間 (付録 A)。
+// DB に届かない間のチャンクは、mikan が記録を保持していて、DB に届くようになってから書く (#1073)。
+// 保持時間の上限より長く待てば、後から記録されても、保持時間を過ぎているので、消して困るチャンクはない。
+const unrecordedAfter = MaxRetention
+
+// chunkFile は、チャンクのファイルの、タイムシフト用のディレクトリからの相対パスの形。サービスのディレクトリの中の、チャンクの開始の UTC の名前。
+// 同じ名前のファイルがあったときの連番 (kago.SequencedName) も含める。
+var chunkFile = regexp.MustCompile(`^[0-9]+/[0-9]{8}T[0-9]{6}Z( \([0-9]+\))?\.m2ts$`)
+
 // PruneArgs は、保持時間を過ぎたチャンクを破棄するジョブの引数。
 type PruneArgs struct{}
 
@@ -36,6 +48,7 @@ func (PruneArgs) Kind() string { return "timeshift_prune" }
 
 // PruneWorker は、保持時間を過ぎたチャンクを破棄するジョブを実行する。
 // チャンクのファイル、インデックス、DB の行の順に消し、再生できる範囲の外になった番組の行も消す。
+// DB に記録のないチャンクのファイルも、最後に書いてから unrecordedAfter を過ぎたら消す。
 // 担当の行のないサービスに、abandonedAfter の間書き込みのない書きかけのチャンクや放送中のままの番組が残っていれば、先に閉じる。
 type PruneWorker struct {
 	river.WorkerDefaults[PruneArgs]
@@ -110,6 +123,9 @@ func (w *PruneWorker) RunOnce(ctx context.Context) (int, error) {
 	if _, err := q.DeleteStalePrunedTimeshiftChunks(ctx, sqlc.DeleteStalePrunedTimeshiftChunksParams{Now: now, KeptSeconds: int64(prunedRetention.Seconds())}); err != nil {
 		errs = append(errs, fmt.Errorf("failed to delete the old records of pruned timeshift chunks: %w", err))
 	}
+	if err := w.removeUnrecorded(ctx, q, now.Add(-unrecordedAfter)); err != nil {
+		errs = append(errs, fmt.Errorf("failed to remove the unrecorded timeshift chunks: %w", err))
+	}
 	if pruned > 0 {
 		w.logger.InfoContext(ctx, "pruned timeshift chunks", slog.Int("count", pruned))
 	}
@@ -150,6 +166,55 @@ func (w *PruneWorker) prune(ctx context.Context, chunk *sqlc.ListExpiredTimeshif
 	})
 
 	return removed, err
+}
+
+// removeUnrecorded は、before より前に書き終えた、DB に記録のないチャンクのファイルを消す (#3299)。
+// mikan が記録を書く前に落ちたときに残る。タイムシフト用のディレクトリは DB にないファイルの探索も見ないので、残すと誰にも消されない。
+// 名前がチャンクの形でないファイルは、Kotatsu が書いたものではないかもしれないので残す。
+func (w *PruneWorker) removeUnrecorded(ctx context.Context, q *sqlc.Queries, before time.Time) error {
+	result, err := w.store.ScanOwn(kago.TimeshiftPoolID)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to scan the timeshift directory: %w", err)
+	}
+	// 読む権限のないディレクトリのチャンクは消せないので、ログに残す。ほかのディレクトリのチャンクは消す。
+	for _, dir := range result.Unreadable {
+		w.logger.WarnContext(ctx, "cannot read a timeshift directory; the unrecorded chunks in it are not removed",
+			slog.String("path", dir.Path), slog.Any("error", dir.Err))
+	}
+	old := []string{}
+	for _, entry := range result.Entries {
+		if entry.ModifiedAt.Before(before) && chunkFile.MatchString(entry.Path) {
+			old = append(old, entry.Path)
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	paths, err := q.ListRecordedTimeshiftChunkPaths(ctx, old)
+	if err != nil {
+		return fmt.Errorf("failed to list the recorded chunks: %w", err)
+	}
+	recorded := make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		recorded[path] = struct{}{}
+	}
+	errs := []error{}
+	for _, path := range old {
+		if _, ok := recorded[path]; ok {
+			continue
+		}
+		if err := w.store.Remove(kago.TimeshiftPoolID, path, uuid.Nil()); err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+		w.logger.InfoContext(ctx, "removed an unrecorded timeshift chunk", slog.String("path", path))
+	}
+
+	return errors.Join(errs...)
 }
 
 // PrunePeriodicJob は、保持時間を過ぎたチャンクを PruneInterval ごとに破棄する定期ジョブを返す。

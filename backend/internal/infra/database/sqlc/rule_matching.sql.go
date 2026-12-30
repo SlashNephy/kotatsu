@@ -27,6 +27,22 @@ func (q *Queries) DeleteReservationRule(ctx context.Context, arg DeleteReservati
 	return err
 }
 
+const inheritReservationSettings = `-- name: InheritReservationSettings :exec
+UPDATE reservations SET settings = $1, updated_at = $2 WHERE id = $3 AND kind = 'rule' AND settings = '{}'
+`
+
+type InheritReservationSettingsParams struct {
+	Settings []byte
+	Now      time.Time
+	ID       uuid.UUID
+}
+
+// 差し替え先の番組のルール予約に、前の予約の設定を引き継ぐ (#3318)。人が先に設定を付けた予約と、手動の予約は変えない。
+func (q *Queries) InheritReservationSettings(ctx context.Context, arg InheritReservationSettingsParams) error {
+	_, err := q.db.Exec(ctx, inheritReservationSettings, arg.Settings, arg.Now, arg.ID)
+	return err
+}
+
 const insertReservationRule = `-- name: InsertReservationRule :exec
 INSERT INTO reservation_rules (reservation_id, rule_id) VALUES ($1, $2)
 ON CONFLICT DO NOTHING
@@ -123,7 +139,7 @@ func (q *Queries) ListConflictingReservedPrograms(ctx context.Context, now time.
 
 const listFutureProgramReservations = `-- name: ListFutureProgramReservations :many
 SELECT r.id, r.kind, r.service_id, r.event_id, r.start_at, r.end_at, r.enabled, r.follow_event_relay,
-  r.name, r.description, r.extended, r.genres, s.channel_type,
+  r.name, r.description, r.extended, r.genres, r.settings, s.channel_type, s.channel,
   EXISTS (SELECT 1 FROM recordings rec WHERE rec.reservation_id = r.id AND rec.state = 'recording') AS recording,
   EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id) AS listed,
   EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND NOT p.end_undecided) AS decided
@@ -147,7 +163,9 @@ type ListFutureProgramReservationsRow struct {
 	Description      string
 	Extended         []byte
 	Genres           []byte
+	Settings         []byte
 	ChannelType      string
+	Channel          string
 	Recording        bool
 	Listed           bool
 	Decided          bool
@@ -159,6 +177,7 @@ type ListFutureProgramReservationsRow struct {
 // ルールに一致しなくなったとはみなさない (#518)。
 // 番組が EPG にあるか (listed) も返す。EPG から消えた番組の予約は、同じ枠にルールに一致する別の番組が出ていれば、差し替えられたとみなして消す (#1875)。
 // そうでなければ、予約に残した番組の情報 (番組名、概要、詳細、ジャンル) とサービスのチャンネル種別で、ルールに照合し直す。
+// 差し替え先の予約に引き継ぐ、予約ごとの設定 (settings) と物理チャンネル (channel) も返す (#3318)。
 // 番組の放送が始まった予約は、予約の開始が今より後でも返さない。番組の開始が今より前に繰り上がると、予約の追従が予約の開始を
 // 書き換えるまで、照合の対象の番組からは外れるのに予約は残り、一致しなくなったとして消したり、ルールとの関係を外したりする (#2301)。
 func (q *Queries) ListFutureProgramReservations(ctx context.Context, now time.Time) ([]ListFutureProgramReservationsRow, error) {
@@ -183,7 +202,9 @@ func (q *Queries) ListFutureProgramReservations(ctx context.Context, now time.Ti
 			&i.Description,
 			&i.Extended,
 			&i.Genres,
+			&i.Settings,
 			&i.ChannelType,
+			&i.Channel,
 			&i.Recording,
 			&i.Listed,
 			&i.Decided,

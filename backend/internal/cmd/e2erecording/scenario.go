@@ -38,6 +38,8 @@ func allScenarios() []*scenario {
 		{name: "relay-overtime", run: relayOvertime},
 		{name: "daily-program", run: dailyProgram},
 		{name: "delayed-after-start", run: delayedAfterStart},
+		{name: "moved-next-day", run: movedNextDay},
+		{name: "overtime-conflict", run: overtimeConflict},
 	}
 }
 

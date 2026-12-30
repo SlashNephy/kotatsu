@@ -261,7 +261,7 @@ export function createScheduler(options: {
       entries,
       worsened: [],
       tuners: conflicted
-        ? (tuners[type] ?? []).map((index) => ({ index, types: [type], blocks: [] }))
+        ? (tuners[type] ?? []).map((index) => ({ index, types: [type], blocks: [], overtimes: [] }))
         : [],
     };
   };

@@ -74,8 +74,8 @@ export function gridHeight(window: GuideWindow): number {
   return timeToY(window, window.to);
 }
 
-// timeScale は、短い番組がある時間だけ 1 分の高さを増やした目盛りを返す。短い番組 (一定の目盛りで minProgramHeight に
-// 満たないもの) がかかる分は、その番組が minProgramHeight に届くまで高くする。目盛りは、渡したすべてのカラムで共通にするので、
+// timeScale は、短い番組がある時間だけ 1 分の高さを増やした目盛りを返す。短い番組 (一定の目盛りで、枠に要る高さ
+// (ColumnLayout の minHeights) に満たないもの) がかかる分は、その番組が要る高さに届くまで高くする。目盛りは、渡したすべてのカラムで共通にするので、
 // 正時の線や、同じ時刻に始まる番組の位置は、カラムをまたいでも揃う。
 export function timeScale(
   window: GuideWindow,
@@ -89,10 +89,11 @@ export function timeScale(
       const start = Math.max(program.startAt, window.from);
       const end = Math.min(layout.ends[i]!, window.to);
       const minutes = (end - start) / minute;
-      if (minutes <= 0 || minutes * minuteHeight >= minProgramHeight) {
+      const minHeight = layout.minHeights[i]!;
+      if (minutes <= 0 || minutes * minuteHeight >= minHeight) {
         return;
       }
-      const perMinute = minProgramHeight / minutes;
+      const perMinute = minHeight / minutes;
       const first = Math.floor((start - window.from) / minute);
       const last = Math.min(Math.ceil((end - window.from) / minute), count);
       for (let m = first; m < last; m++) {
@@ -138,12 +139,18 @@ export type ColumnLayout = {
   lanes: number[];
   // laneCounts は、その番組と重なり合う番組の集まりの、横に並べる数。
   laneCounts: number[];
+  // minHeights は、枠に要る高さ (px)。
+  minHeights: number[];
 };
 
 // layoutColumn は、カラムの番組 (開始時刻の順) の配置を計算する。
 // 同じサービスの番組は、ふつうは重ならない。ただし、スポーツ中継と、中止のときに放送する番組のように、
 // 放送局が重なる番組を送ることがあるので、重なる番組は横に並べる。
-export function layoutColumn(programs: readonly ProgramTime[]): ColumnLayout {
+// minHeight は、番組の枠に要る高さを、番組の添字と、横に並べる数から返す。省くと、minProgramHeight にする。
+export function layoutColumn(
+  programs: readonly ProgramTime[],
+  minHeight: (index: number, laneCount: number) => number = () => minProgramHeight,
+): ColumnLayout {
   const ends: number[] = [];
   const maxEnds: number[] = [];
   const lanes: number[] = [];
@@ -182,11 +189,12 @@ export function layoutColumn(programs: readonly ProgramTime[]): ColumnLayout {
     clusterEnd = Math.max(clusterEnd, end);
   });
   closeCluster(programs.length);
+  const minHeights = laneCounts.map((laneCount, i) => minHeight(i, laneCount));
 
-  return { ends, maxEnds, lanes, laneCounts };
+  return { ends, maxEnds, lanes, laneCounts, minHeights };
 }
 
-// stackedBoxes は、カラムの番組ごとの枠を返す。短い番組は、名前が読めるよう最小の高さまで伸ばす。
+// stackedBoxes は、カラムの番組ごとの枠を返す。短い番組は、名前が読めるよう、要る高さ (minHeights) まで伸ばす。
 // 伸ばすときは、終わりの位置を保って上へ伸ばし、その分、同じレーンの前の番組の終わりを削る。正時の直前の短い番組
 // (気象情報など) が、正時の線をまたがないようにするため。番組表の上端で上へ伸ばせないときだけ、後ろの番組を下げる。
 // 1 分の番組が続くところでも、どの番組も読めて押せるようにする。
@@ -205,7 +213,7 @@ export function stackedBoxes(
   for (let i = programs.length - 1; i >= 0; i--) {
     const lane = layout.lanes[i]!;
     const bottom = Math.min(natural[i]!.bottom, nextTop.get(lane) ?? Infinity);
-    const top = Math.min(natural[i]!.top, bottom - minProgramHeight);
+    const top = Math.min(natural[i]!.top, bottom - layout.minHeights[i]!);
     raised[i] = { top, bottom };
     nextTop.set(lane, top);
   }
@@ -215,7 +223,7 @@ export function stackedBoxes(
   return raised.map((box, i) => {
     const lane = layout.lanes[i]!;
     const top = Math.max(box.top, previousBottom.get(lane) ?? 0);
-    const bottom = Math.max(box.bottom, top + minProgramHeight);
+    const bottom = Math.max(box.bottom, top + layout.minHeights[i]!);
     previousBottom.set(lane, bottom);
 
     return { top, height: bottom - top };

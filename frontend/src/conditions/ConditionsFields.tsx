@@ -343,7 +343,7 @@ function MarkChips({
                       size="xs"
                       checked={excluded || marks.includes(mark)}
                       onChange={() => cycle(mark)}
-                      color={excluded ? 'red' : undefined}
+                      color={excluded ? 'gray' : undefined}
                       icon={
                         excluded ? (
                           <Minus size={12} strokeWidth={3} aria-hidden />

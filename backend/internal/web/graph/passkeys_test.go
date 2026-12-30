@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	listKeysQuery     = `{ passkeys { id name rpId lastUsedAt } }`
+	listKeysQuery     = `{ passkeys { id name rpId lastUsedAt deletable } }`
 	renameKeyMutation = `mutation($id: ID!, $name: String!) { renamePasskey(id: $id, name: $name) { id name } }`
 	deleteKeyMutation = `mutation($id: ID!) { deletePasskey(id: $id) }`
 	rpHost            = "kotatsu.example"
@@ -35,6 +35,7 @@ type passkey struct {
 	Name       string     `json:"name"`
 	RPID       string     `json:"rpId"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Deletable  bool       `json:"deletable"`
 }
 
 // registerPasskey は、ログイン中のユーザーに、ソフトウェアのオーセンティケーターのパスキーを登録する。
@@ -73,7 +74,7 @@ func TestManagePasskeys(t *testing.T) {
 	f.registerPasskey(t)
 	listed := f.listPasskeys(t)
 	require.Len(t, listed, 2)
-	assert.Equal(t, passkey{ID: listed[0].ID, Name: deviceName, RPID: rpHost, LastUsedAt: nil}, listed[0])
+	assert.Equal(t, passkey{ID: listed[0].ID, Name: deviceName, RPID: rpHost, LastUsedAt: nil, Deletable: true}, listed[0])
 
 	var renamed struct {
 		RenamePasskey passkey `json:"renamePasskey"`
@@ -86,6 +87,8 @@ func TestManagePasskeys(t *testing.T) {
 	}
 	require.Empty(t, f.query(t, deleteKeyMutation, map[string]any{varID: listed[0].ID}, &deleted))
 	assert.Equal(t, listed[0].ID, deleted.DeletePasskey)
+	// fixture のユーザーはパスワードを持たないので、残った最後の 1 つは消せない (#3335)。
+	listed[1].Deletable = false
 	assert.Equal(t, []passkey{listed[1]}, f.listPasskeys(t))
 }
 
@@ -156,7 +159,7 @@ func TestManagePasskeysRejects(t *testing.T) {
 		},
 		{
 			// fixture のユーザーは、パスワードを持たない。
-			name: "delete the last passkey of a user without a password", wantCode: codeBadUserInput,
+			name: "delete the last passkey of a user without a password", wantCode: "CONFLICT:last_passkey",
 			prepare: func(_ *testing.T, f *fixture, id string) (*fixture, string, map[string]any) {
 				return f, deleteKeyMutation, map[string]any{varID: id}
 			},

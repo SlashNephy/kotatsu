@@ -22,6 +22,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/fileimport"
+	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 )
 
 const (
@@ -257,6 +258,33 @@ func TestApplyRecording(t *testing.T) {
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT action, actor_user_id FROM audit_events WHERE target_id = $1", recordingID.String()).Scan(&action, &actorUserID))
 	assert.Equal(t, "recording.imported", action)
 	assert.Equal(t, f.userID, actorUserID)
+}
+
+// TestApplyAfterCleanUp は、ファイルが見つからない録画として片付けた後に、ファイルが元の場所に戻ったら、インポートし直せることを確認する (#3302)。
+func TestApplyAfterCleanUp(t *testing.T) {
+	t.Parallel()
+
+	f := newApplyFixture(t, knownServiceID)
+	f.write(t, fileA, loadTestTS(t), time.Hour)
+	// プールが空だと、ディスクが外れているかもしれないので、見つからないとはみなさない。
+	f.write(t, "other/c.ts", []byte("ts"), time.Hour)
+	require.Len(t, f.apply(t, false).Imported, 1)
+	var recordingID uuid.UUID
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT id FROM recordings").Scan(&recordingID))
+
+	original, away := filepath.Join(f.dir, filepath.FromSlash(fileA)), filepath.Join(t.TempDir(), "a.ts")
+	require.NoError(t, os.Rename(original, away))
+	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	lib := library.New(f.clock, audit.NewRecorder(f.clock), kago.New(map[string]string{poolID: f.dir}, nil).WithDataDir(t.TempDir()), slog.New(slog.DiscardHandler))
+	cleaned, err := lib.CleanUpMissing(t.Context(), f.pool, inserter, audit.User(f.userID), recordingID)
+	require.NoError(t, err)
+	require.True(t, cleaned.Deleted)
+	assert.Empty(t, f.apply(t, false).Imported)
+
+	require.NoError(t, os.Rename(away, original))
+	assert.Len(t, f.apply(t, false).Imported, 1)
+	assert.Equal(t, 1, f.count(t, countRecordings))
 }
 
 // TestApplyIdempotent は、同じファイルを二重にインポートせず、Kotatsu が録った録画ファイルもインポートしないことを確認する (#1734)。

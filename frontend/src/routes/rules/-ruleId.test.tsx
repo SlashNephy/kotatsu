@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
@@ -8,6 +9,30 @@ import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
 import { createDemoEnvironment, createFailingEnvironment, renderRoute } from '../../test/route';
 import { Route } from './$ruleId';
+
+// ruleChanges は、ほかの端末でルールが変わった通知の代わり。bump を呼ぶと、画面が読み直す。
+const ruleChanges = vi.hoisted(() => {
+  let count = 0;
+  const listeners = new Set<() => void>();
+
+  return {
+    bump: () => {
+      count += 1;
+      listeners.forEach((listener) => listener());
+    },
+    get: () => count,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+  };
+});
+
+vi.mock('../../changes/DataChanges', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../changes/DataChanges')>()),
+  useDataChanges: () => useSyncExternalStore(ruleChanges.subscribe, ruleChanges.get),
+}));
 
 afterEach(() => {
   cleanup();
@@ -164,7 +189,20 @@ describe('RulePage', () => {
     );
     await screen.findByLabelText('有効期間の開始');
 
-    return { router, release };
+    // deleteRule は、ほかの端末でルールを消す。画面が読み直すのは、ruleChanges.bump を呼んだとき。
+    const deleteRule = async () => {
+      const { errors } = await executor.execute(
+        'mutation ($ids: [ID!]!) { deleteRules(ids: $ids) { __typename } }',
+        { ids: [target.id] },
+      );
+      expect(errors).toBeUndefined();
+    };
+    const ruleNames = async () =>
+      (
+        (await executor.execute('{ rules { name } }', {})).data as { rules: { name: string }[] }
+      ).rules.map((rule) => rule.name);
+
+    return { router, release, deleteRule, ruleNames, id: target.id };
   };
   const saved = /^保存しました/;
   const outdated = /編集を始めた後に変更されました/;
@@ -217,5 +255,55 @@ describe('RulePage', () => {
     expect(name.value).toBe('こたつ探偵23');
     expect(screen.queryByText(saved)).toBeNull();
     expect(screen.queryByText(outdated)).toBeNull();
+  });
+
+  test('編集を始めた後にルールが消えても、入力を残し、新しいルールとして保存できる (#3298)', async () => {
+    const { router, deleteRule, ruleNames, id } = await editRule();
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'タイトル' });
+    fireEvent.change(name, { target: { value: 'こたつ探偵（書きかけ）' } });
+    await deleteRule();
+    await act(async () => ruleChanges.bump());
+
+    expect(await screen.findByText(/このルールは削除されました/)).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'タイトル' }).value).toBe(
+      'こたつ探偵（書きかけ）',
+    );
+    expect(screen.queryByText('ルールが見つかりませんでした')).toBeNull();
+    const before = await ruleNames();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '新しいルールとして保存' })),
+    );
+
+    await waitFor(async () =>
+      expect(await ruleNames()).toEqual([...before, 'こたつ探偵（書きかけ）']),
+    );
+    // 作ったルールの編集に移る。確認は出さない。
+    await waitFor(() => expect(router.state.location.pathname).not.toContain(id));
+    expect(await screen.findByRole('button', { name: '保存' })).toBeTruthy();
+    expect(screen.queryByText(/このルールは削除されました/)).toBeNull();
+  });
+
+  test('開く前に消えていたルールは、前に読んだ内容が残っていても、見つからないことだけを出す (#3298)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { router, deleteRule, id } = await editRule();
+    await act(() => router.navigate({ to: '/' }));
+    await deleteRule();
+    await act(() => router.navigate({ to: '/rules/$ruleId', params: { ruleId: id } }));
+
+    expect(await screen.findByText('ルールが見つかりませんでした')).toBeTruthy();
+    expect(screen.queryByText(/このルールは削除されました/)).toBeNull();
+  });
+
+  test('保存した後にルールが消えたら、保存したことを出したままにしない (#3298)', async () => {
+    const { release, deleteRule } = await editRule();
+    fireEvent.change(screen.getByLabelText('有効期間の開始'), { target: { value: '2027-01-10' } });
+    release();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '保存' })));
+    expect(await screen.findByText(saved)).toBeTruthy();
+    await deleteRule();
+    await act(async () => ruleChanges.bump());
+
+    expect(await screen.findByText(/このルールは削除されました/)).toBeTruthy();
+    expect(screen.queryByText(saved)).toBeNull();
   });
 });

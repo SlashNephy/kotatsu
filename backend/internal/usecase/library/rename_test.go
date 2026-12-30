@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,11 +16,14 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -780,4 +784,174 @@ func TestRenameRecordsUnrestoredPath(t *testing.T) {
 	require.Len(t, paths, 1)
 	assert.NotEqual(t, oldName, paths[0])
 	assert.DirExists(t, filepath.Join(f.dir, paths[0]))
+}
+
+// recordOther は、録画 recordingID の変換した MP4 などを記録する。大きさは 3 とする。
+func (f *fixture) recordOther(t *testing.T, recordingID uuid.UUID, path string) {
+	t.Helper()
+
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'other', $3, $4, 3, $5, $5, $5)`, id.New(), recordingID, poolID, path, f.clock.Now())
+	require.NoError(t, err)
+}
+
+// TestRenameCheck は、名前を変えた後、記録を書き換える前に付け直しが止まった録画で、記録を移した先のファイルに合わせることと、
+// ほかの録画のファイルや、大きさの違うファイルには合わせないことを確認する (#3035)。
+func TestRenameCheck(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first      = "2026-10-10 1100 こたつテスト1 録画.m2ts"
+		second     = "2026-10-10 1100 こたつテスト1 録画 (2).m2ts"
+		firstMP4   = "2026-10-10 1100 こたつテスト1 録画.720p.mp4"
+		secondMP4  = "2026-10-10 1100 こたつテスト1 録画 (2).720p.mp4"
+		transcoded = "古い名前.720p.mp4"
+		mp4        = "mp4"
+	)
+	tests := []struct {
+		name string
+		// files は、付け直しが止まった後に、プールにあるファイルと内容。
+		files map[string]string
+		// owned は、ほかの録画が使っているファイル。
+		owned string
+		// want は、確認した後の記録のパス。
+		want []string
+	}{
+		{name: "移した先のセグメントと変換した MP4 に合わせる", files: map[string]string{first: "ts", firstMP4: mp4}, owned: "", want: []string{first, firstMP4}},
+		{
+			name: "連番の付いた名前に移していても合わせる", files: map[string]string{first: "ts", second: "ts", secondMP4: mp4}, owned: first,
+			want: []string{second, secondMP4},
+		},
+		{
+			name: "記録のパスにファイルがあれば変えない", files: map[string]string{oldName: "ts", transcoded: mp4, first: "ts"}, owned: "",
+			want: []string{oldName, transcoded},
+		},
+		{name: "ほかの録画のファイルには合わせない", files: map[string]string{first: "ts"}, owned: first, want: []string{oldName, transcoded}},
+		{name: "大きさの違うファイルには合わせない", files: map[string]string{first: "tsts"}, owned: "", want: []string{oldName, transcoded}},
+		{name: "どこにもなければ変えない", files: map[string]string{}, owned: "", want: []string{oldName, transcoded}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.segmentedAt(t, oldName)
+			f.recordOther(t, recordingID, transcoded)
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, []uuid.UUID{recordingID}, time.UTC)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+			require.NoError(t, os.Remove(filepath.Join(f.dir, oldName)))
+			for file, content := range tt.files {
+				require.NoError(t, os.WriteFile(filepath.Join(f.dir, file), []byte(content), 0o600))
+			}
+			if tt.owned != "" {
+				f.segmented(t, time.Hour, false, segment{pool: poolID, path: tt.owned, exists: false})
+			}
+			before := f.poolFiles(t)
+
+			require.NoError(t, f.checkRename(t, plans[0]))
+
+			assert.Equal(t, tt.want, f.recordedPaths(t, recordingID))
+			assert.Equal(t, before, f.poolFiles(t), "no file is moved")
+		})
+	}
+}
+
+// TestRenameCheckAfterRename は、付け直しが成功した録画と、その後で消した録画では、確認するジョブが何も変えないことを確認する。
+func TestRenameCheckAfterRename(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.segmentedAt(t, oldName)
+	plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	require.NoError(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]))
+	renamed := f.recordedPaths(t, recordingID)
+
+	require.NoError(t, f.checkRename(t, plans[0]))
+	assert.Equal(t, renamed, f.recordedPaths(t, recordingID))
+
+	require.NoError(t, f.library.Delete(t.Context(), f.pool, audit.User(f.userID), recordingID, "test"))
+	require.NoError(t, f.checkRename(t, plans[0]))
+}
+
+// TestRenameCheckAdoptsTranscodedAfterSegment は、セグメントの記録だけが先に移した先になっていても、変換した MP4 の記録を合わせ、
+// 付け直したことを通知することを確認する。元に戻せなかったファイルは 1 つずつ記録するので、途中で止まるとこの状態になる (#3035)。
+func TestRenameCheckAdoptsTranscodedAfterSegment(t *testing.T) {
+	t.Parallel()
+
+	const (
+		renamed    = "2026-10-10 1100 こたつテスト1 録画.m2ts"
+		renamedMP4 = "2026-10-10 1100 こたつテスト1 録画.720p.mp4"
+		transcoded = "古い名前.720p.mp4"
+	)
+	f := newFixture(t)
+	recordingID := f.segmentedAt(t, oldName)
+	f.recordOther(t, recordingID, transcoded)
+	plans, err := f.library.PlanRenames(t.Context(), f.pool, []uuid.UUID{recordingID}, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	require.NoError(t, os.Rename(filepath.Join(f.dir, oldName), filepath.Join(f.dir, renamed)))
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, renamedMP4), []byte("mp4"), 0o600))
+	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $1 WHERE path = $2", renamed, oldName)
+	require.NoError(t, err)
+
+	hook := new(countHook)
+	require.NoError(t, f.checkRename(t, plans[0], hook))
+	assert.Equal(t, []string{renamed, renamedMP4}, f.recordedPaths(t, recordingID))
+	assert.Equal(t, 1, hook.calls)
+
+	require.NoError(t, f.checkRename(t, plans[0], hook))
+	assert.Equal(t, 1, hook.calls, "nothing is left to match")
+}
+
+// countHook は、付け直したことを受け取った回数を数える。
+type countHook struct{ calls int }
+
+func (h *countHook) OnRenamed(context.Context, pgx.Tx, uuid.UUID) error {
+	h.calls++
+
+	return nil
+}
+
+// TestRenameCheckWaitsForMount は、プールのディレクトリが見えない間は、確認を終わらせずに待つことを確認する。
+func TestRenameCheckWaitsForMount(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.segmentedAt(t, oldName)
+	plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	require.NoError(t, os.RemoveAll(f.dir))
+
+	var snooze *rivertype.JobSnoozeError
+	require.ErrorAs(t, f.checkRename(t, plans[0]), &snooze)
+	assert.Equal(t, []string{oldName}, f.recordedPaths(t, recordingID))
+}
+
+// checkRename は、計画 plan の付け直しを確認するジョブを 1 回動かす。引数は、DB に保存したときと同じく JSON を通す。
+func (f *fixture) checkRename(t *testing.T, plan *library.RenamePlan, hooks ...library.RenamedHook) error {
+	t.Helper()
+
+	encoded, err := json.Marshal(library.RenameCheckArgs{RecordingID: plan.RecordingID, Files: plan.Files})
+	require.NoError(t, err)
+	args := library.RenameCheckArgs{RecordingID: uuid.Nil(), Files: []*library.RenameFile{}}
+	require.NoError(t, json.Unmarshal(encoded, &args))
+	worker := library.NewRenameCheckWorker(f.pool, kago.New(map[string]string{poolID: f.dir}, nil), slog.New(slog.DiscardHandler), hooks...)
+
+	return worker.Work(t.Context(), &river.Job[library.RenameCheckArgs]{JobRow: new(rivertype.JobRow), Args: args})
+}
+
+// recordedPaths は、録画 recordingID のファイルの記録のパスを、セグメント、その他のファイルの順に返す。
+func (f *fixture) recordedPaths(t *testing.T, recordingID uuid.UUID) []string {
+	t.Helper()
+
+	rows, err := f.pool.Query(t.Context(), "SELECT path FROM recording_files WHERE recording_id = $1 ORDER BY kind DESC", recordingID)
+	require.NoError(t, err)
+	paths, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+
+	return paths
 }

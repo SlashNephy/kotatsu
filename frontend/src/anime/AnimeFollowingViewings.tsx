@@ -30,7 +30,7 @@ const statusStyles: Record<FollowingStatus, { icon: LucideIcon; color: string }>
   WATCHING: { icon: Play, color: 'mikan' },
   REPEATING: { icon: Repeat, color: 'mikan' },
   ON_HOLD: { icon: Pause, color: 'yellow' },
-  STOP_WATCHING: { icon: Square, color: 'red' },
+  STOP_WATCHING: { icon: Square, color: 'gray' },
   WANNA_WATCH: { icon: Circle, color: 'gray' },
 };
 

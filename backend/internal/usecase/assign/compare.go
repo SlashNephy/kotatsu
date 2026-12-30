@@ -82,9 +82,17 @@ func Compare(reservations []*Reservation, tuners []*Tuner, target uuid.UUID, cha
 
 // connected は、相手の関係を向きのない辺として、target とつながる予約の ID を返す。
 func connected(reservations []*Reservation, peers [][]uuid.UUID, target uuid.UUID) []uuid.UUID {
+	assignable := make(map[uuid.UUID]bool, len(reservations))
+	for _, r := range reservations {
+		assignable[r.ID] = true
+	}
 	edges := map[uuid.UUID][]uuid.UUID{}
 	for i, r := range reservations {
 		for _, peer := range peers[i] {
+			// 延長した録画は割り当ての対象ではなく、優先度を変えても譲らないので、一群に入れない (#3305)。
+			if !assignable[peer] {
+				continue
+			}
 			edges[r.ID] = append(edges[r.ID], peer)
 			edges[peer] = append(edges[peer], r.ID)
 		}

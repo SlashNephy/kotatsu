@@ -53,6 +53,8 @@ const joinDefault = 'default';
 type Props = {
   // ruleId は、編集するルールの ID。新しいルールなら undefined。
   ruleId: string | undefined;
+  // deleted は、開いた後にルールが消えたかどうか。入力した内容を残し、新しいルールとして保存させる (#3298)。ruleId は undefined にする。
+  deleted?: boolean;
   initial: RuleForm;
   channelTypes: readonly {
     type: string;
@@ -183,6 +185,7 @@ function sameRule(a: RuleForm, b: RuleForm) {
 // RuleEditor は、ルールを編集するフォームと、条件に一致する番組のプレビュー (設計書 4.3)。
 export function RuleEditor({
   ruleId,
+  deleted = false,
   initial,
   channelTypes,
   services,
@@ -315,6 +318,11 @@ export function RuleEditor({
         <form onSubmit={submit}>
           <Fieldset disabled={readOnly} variant="unstyled">
             <Stack>
+              {deleted && (
+                <Alert color="amber" role="status">
+                  {t('rules.deletedWhileEditing')}
+                </Alert>
+              )}
               <Card withBorder>
                 <Stack gap="sm">
                   <CardTitle icon={SlidersHorizontal}>{t('rules.section.basic')}</CardTitle>
@@ -596,7 +604,7 @@ export function RuleEditor({
                 </Stack>
               </Card>
               {!conditionsGiven && <Alert color="amber">{t('rules.noTargets')}</Alert>}
-              {outdated && (
+              {outdated && !deleted && (
                 <Alert color="amber" role="status">
                   <Group justify="space-between" gap="xs">
                     <Text size="sm">{t('rules.outdated')}</Text>
@@ -614,7 +622,7 @@ export function RuleEditor({
                 </Alert>
               )}
               {/* 応答を待つ間に入力を続けたら、続きは保存していないので、保存したとは伝えない。 */}
-              {result === 'saved' && !dirty && (
+              {result === 'saved' && !dirty && !deleted && (
                 <Alert color="teal" role="status">
                   {t('rules.saved')}
                 </Alert>
@@ -631,7 +639,7 @@ export function RuleEditor({
                     loading={creating || updating}
                     disabled={input.name === '' || !conditionsGiven || invalid || namingGroup}
                   >
-                    {t('rules.save')}
+                    {deleted ? t('rules.saveAsNew') : t('rules.save')}
                   </Button>
                   {ruleId !== undefined && (
                     <MoreMenu name={input.name}>

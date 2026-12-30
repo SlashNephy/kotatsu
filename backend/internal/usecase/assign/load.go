@@ -51,7 +51,18 @@ func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Tim
 		return nil, err
 	}
 
-	return &Inputs{Rows: rows, Reservations: reservations, Tuners: tuners}, nil
+	in := &Inputs{Rows: rows, Reservations: reservations, Tuners: tuners}
+	// EDCB では、競合した予約を録りに行かない。延長が短くても試みなくなるので、延長した録画を数えない (#3305)。
+	if shareByService {
+		return in, nil
+	}
+	overtimes, err := q.ListOvertimeRecordings(ctx, sqlc.ListOvertimeRecordingsParams{HeldAfter: now.Add(-holdGrace), Now: now})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list overtime recordings: %w", err)
+	}
+	in.addOvertimes(overtimes, now)
+
+	return in, nil
 }
 
 // inputs は、DB の予約を割り当ての入力にする。録画設定は、全体の既定値に、ルール予約ならルールの上書き、
@@ -101,7 +112,7 @@ func inputs(
 		}
 		startMargin := time.Duration(settings.StartMarginSeconds) * time.Second
 		progress := progressOf(&row, startMargin, now)
-		reservations = append(reservations, &Reservation{
+		reservation := &Reservation{
 			ID:          row.ID,
 			ChannelType: row.ChannelType,
 			Channel:     row.Channel,
@@ -115,10 +126,30 @@ func inputs(
 			Tuner:       progress.tuner,
 			PlannedEnd:  progress.plannedEnd,
 			HeldSince:   progress.heldSince,
-		})
+			CutOff:      false,
+		}
+		if progress.recording && row.HeldSince != nil && row.HeldLimitAt != nil {
+			reservation.cutOffAt(row.HeldSince.UTC(), row.HeldLimitAt.UTC())
+		}
+		reservations = append(reservations, reservation)
 	}
 
 	return reservations, nil
+}
+
+// cutOffAt は、since に始めた録画がチューナーを使う時間を、延長の上限 limit までにする (#3317)。
+// 番組の終わりが上限より前なら、本編は変えず、終了マージンだけを上限までにする。録画は上限で終わるので、上限より後ろへ動いた番組は録れない。
+// 番組がすべて上限より後ろへ動いたら、本編の代わりに、録画を始めてから上限までの時間帯を使うものとする。
+func (r *Reservation) cutOffAt(since, limit time.Time) {
+	if !r.fullEnd().After(limit) {
+		return
+	}
+	r.CutOff = r.EndAt.After(limit)
+	if !r.StartAt.Before(limit) {
+		r.StartAt, r.StartMargin, r.HeldSince = since, 0, time.Time{}
+	}
+	r.EndAt = earlier(r.EndAt, limit)
+	r.EndMargin = min(r.EndMargin, limit.Sub(r.EndAt))
 }
 
 // progress は、予約の録画がどこまで進んでいるか。始まっていなければゼロ値。項目の意味は、Reservation の同じ名前の項目と同じ。
@@ -134,14 +165,16 @@ func progressOf(row *sqlc.ListAssignableReservationsRow, startMargin time.Durati
 	if row.AssignedTuner == nil || row.AssignmentState == domain.AssignmentStateConflict {
 		return progress{recording: false, tuner: 0, plannedEnd: time.Time{}, heldSince: time.Time{}}
 	}
+	start := row.StartAt.Add(-startMargin)
 	p := progress{
-		recording: row.PlannedStartAt != nil && !row.PlannedStartAt.After(now), tuner: int(*row.AssignedTuner), plannedEnd: time.Time{}, heldSince: time.Time{},
+		// 上限まで録る予定だった録画の続きを録る mikan がいなければ、予定の始まりが過ぎていても、動いた先の番組はまだ始まっていない (#3317)。
+		recording: row.PlannedStartAt != nil && !row.PlannedStartAt.After(now) && (row.HeldSince != nil || !start.After(now)),
+		tuner:     int(*row.AssignedTuner), plannedEnd: time.Time{}, heldSince: time.Time{},
 	}
 	if row.PlannedEndAt != nil {
 		p.plannedEnd = row.PlannedEndAt.UTC()
 	}
 	if row.HeldSince != nil {
-		start := row.StartAt.Add(-startMargin)
 		switch {
 		case row.HeldSince.Before(start.Add(-delayTolerance)):
 			p.recording, p.heldSince = true, row.HeldSince.UTC()
@@ -178,7 +211,7 @@ func usableTuners(ctx context.Context, q *sqlc.Queries) ([]*Tuner, error) {
 	}
 	tuners := make([]*Tuner, 0, len(rows))
 	for _, row := range rows {
-		tuners = append(tuners, &Tuner{Index: int(row.TunerIndex), Types: row.Types, Blocks: append([]Block{}, blocks[row.TunerIndex]...)})
+		tuners = append(tuners, &Tuner{Index: int(row.TunerIndex), Types: row.Types, Blocks: append([]Block{}, blocks[row.TunerIndex]...), Overtimes: []*Overtime{}})
 	}
 
 	return tuners, nil
