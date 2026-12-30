@@ -79,7 +79,7 @@ uniform int uInterlaced;
 uniform int uHasPrev;
 uniform int uHasNext;
 uniform int uReference;
-uniform float uSideWeight;
+uniform int uSteady;
 uniform vec2 uSource;
 uniform vec2 uOutput;
 uniform mat3 uMatrix;
@@ -122,14 +122,26 @@ float keepAt(int row) {
   float inside = 1.0 - ramp(4.0, 24.0, max(0.0, max(o - max(a, b), min(a, b) - o)));
   if (uReference == 0) return inside;
   float sides = 0.0;
+  float before = o;
+  float after = o;
   if (uHasPrev == 1) {
+    before = at(uPrevY, row, 0.0);
     sides = max(abs(a - at(uPrevY, row - 1, 0.0)), abs(b - at(uPrevY, row + 1, 0.0)));
   }
   if (uHasNext == 1) {
+    after = at(uNextY, row, 0.0);
     sides = max(sides, max(abs(a - at(uNextY, row - 1, 0.0)), abs(b - at(uNextY, row + 1, 0.0))));
   }
-  float other = uReference == 1 ? at(uPrevY, row, 0.0) : at(uNextY, row, 0.0);
-  float motion = max(abs(o - other), uSideWeight * sides);
+  float motion = abs(o - (uReference == 1 ? before : after));
+  // 横に隣り合う画素も比較する。細かい模様が動くと、違う模様の画素がたまたま同じ値になり、止まって見えることがあるためである。
+  for (float dx = -1.0; dx <= 1.0; dx += 2.0) {
+    float other = uReference == 1 ? at(uPrevY, row, dx) : at(uNextY, row, dx);
+    motion = max(motion, abs(at(uY, row, dx) - other));
+  }
+  // 前後のどちらのフレームとも同じ値なら、上下の行の動きは弱めて数える。動く背景の上で止まっている細い線まで、動いていると
+  // みなさないためである。片方とだけ同じなら、動いた画素がたまたま同じ値に戻ったことがあるので、弱めない。
+  float weight = uSteady == 1 ? mix(0.25, 1.0, ramp(3.0, 16.0, max(abs(o - before), abs(o - after)))) : 1.0;
+  motion = max(motion, weight * sides);
   return max(1.0 - ramp(3.0, 16.0, motion), 0.5 * inside * (1.0 - ramp(60.0, 160.0, motion)));
 }
 
@@ -192,7 +204,9 @@ void main() {
     // 度合いは、p と同じ 2 行の組の中で、このフィールドにない輝度の行で決める。p がその行なら p 自身。
     // 色差の行は 2 行の輝度の組に 1 行で、輝度の行がこのフィールドにあっても、色差の行は抜けていることがある。
     // そのときも、組の中の抜けた輝度の行で、動いているかを計測する。
-    float keep = keepAt((p.y & ~1) | (1 - uField));
+    // どちらの行もこのフィールドにあれば、度合いは要らない。
+    bool complete = (p.y & 1) == uField && (q.y & 1) == uField;
+    float keep = complete ? 1.0 : keepAt((p.y & ~1) | (1 - uField));
     if ((p.y & 1) == uField) {
       luma = y(p);
     } else {
@@ -237,7 +251,7 @@ const uniformNames = [
   'uHasPrev',
   'uHasNext',
   'uReference',
-  'uSideWeight',
+  'uSteady',
   'uSource',
   'uOutput',
   'uMatrix',
@@ -646,9 +660,12 @@ export class PictureRenderer {
       uniforms.uReference,
       reference === null || compared === null ? 0 : reference.side === 'previous' ? 1 : 2,
     );
-    // 上下の行の動きは、弱めて数える。動く背景の上で止まっている細い線まで、動いているとみなさないためである。
-    // 比較する時刻の間が空いていれば、動いた画素がたまたま同じ値に戻ることが増えるので、弱めない。
-    gl.uniform1f(uniforms.uSideWeight, reference?.adjacent === true ? 0.25 : 1);
+    // uSteady は、前後のどちらのフレームとも同じ値の画素を、止まっているとみなしやすくするか。前後のどちらかがないか、
+    // 比較する時刻の間が空いていれば、動いた画素がたまたま同じ値に戻ることが増えるので、しない。
+    gl.uniform1i(
+      uniforms.uSteady,
+      previous !== null && next !== null && reference?.adjacent === true ? 1 : 0,
+    );
     // 組み直したフレームでなければ、使わない口にも同じフレームを当てておく。
     const bottom =
       request.bottom !== null &&
