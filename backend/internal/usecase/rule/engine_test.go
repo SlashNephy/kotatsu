@@ -1429,7 +1429,7 @@ func TestEngineInheritsSettingsOfReissuedPrograms(t *testing.T) {
 }
 
 // TestEngineInheritsSettingsOnlyWithinTheBroadcast は、消えた番組の予約の設定を、手動の予約と、物理チャンネルの違う番組の予約には
-// 引き継がないことを確認する (#3318、設計書 4.3)。
+// 引き継がないことを確認する。番組が EPG に残っていて、ルールに一致しなくなっただけのときも引き継がない (#3318、設計書 4.3)。
 func TestEngineInheritsSettingsOnlyWithinTheBroadcast(t *testing.T) {
 	t.Parallel()
 
@@ -1443,9 +1443,16 @@ func TestEngineInheritsSettingsOnlyWithinTheBroadcast(t *testing.T) {
 		replacement *faketuner.Program
 		// manual は、replacement を人が先に予約しているかどうか。
 		manual bool
+		// sameColumn は、空でなければ、replacement のサービスの値を、古い番組のサービスにそろえる services のカラム。
+		sameColumn string
+		// renamed は、古い番組を EPG から消さず、ルールに一致しない番組名に変えるかどうか。
+		renamed bool
 	}{
 		{name: "人が先に予約していた", replacement: slotProgram(301, name, 0), manual: true},
-		{name: "物理チャンネルが違う", replacement: otherChannel, manual: false},
+		{name: "チャンネル種別も物理チャンネルも違う", replacement: otherChannel},
+		{name: "チャンネル種別は同じで、物理チャンネルが違う", replacement: otherChannel, sameColumn: "channel_type"},
+		{name: "物理チャンネルの番号は同じで、チャンネル種別が違う", replacement: otherChannel, sameColumn: "channel"},
+		{name: "古い番組が EPG に残っている", replacement: slotProgram(301, name, 0), renamed: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1463,9 +1470,18 @@ func TestEngineInheritsSettingsOnlyWithinTheBroadcast(t *testing.T) {
 
 			// 同じ枠にルールに一致する番組が出ると、古い番組の予約は消える (#1875)。
 			f.fake.AddProgram(slotProgram(302, replacedName+" 総集編", 0))
-			require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, 300)))
+			if tt.renamed {
+				f.fake.AddProgram(slotProgram(300, "別の番組", 0))
+			} else {
+				require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, 300)))
+			}
 			_, err := f.reconciler.SyncAll(t.Context())
 			require.NoError(t, err)
+			if tt.sameColumn != "" {
+				column := pgx.Identifier{tt.sameColumn}.Sanitize()
+				_, err := f.pool.Exec(t.Context(), "UPDATE services SET "+column+" = (SELECT "+column+" FROM services WHERE id = $1) WHERE id = $2", serviceID(), target)
+				require.NoError(t, err)
+			}
 			f.run(t)
 
 			require.NotContains(t, f.reserved(t), int64(300))
