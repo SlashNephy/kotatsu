@@ -78,7 +78,7 @@ func TestSchedulerRearmsOnlyUnairedMovedPrograms(t *testing.T) {
 		{name: "録れずに失敗し、放送中になったかも分からない", change: "UPDATE recordings SET not_broadcast = false, waited_for_broadcast = false"},
 		{name: "録画を中止した", change: "UPDATE recordings SET state = 'stopped', failure_reason = NULL"},
 		{name: "まだ録画中", change: "UPDATE recordings SET state = 'recording', failure_reason = NULL, recorded_until = NULL"},
-		{name: "予約を無効にした", change: "UPDATE reservations SET enabled = false"},
+		{name: "予約が無効になっている", change: "UPDATE reservations SET enabled = false"},
 		{name: "番組の始まりが上限より後ろへ動いていない", change: "UPDATE reservations SET start_at = start_at - interval '1 day'"},
 		{name: "動いた先の放送も終わっている", change: "UPDATE reservations r SET start_at = rec.extension_limit_at + interval '10 seconds', end_at = rec.extension_limit_at + interval '30 seconds' FROM recordings rec WHERE rec.reservation_id = r.id"},
 		{name: "上限を記録していない", change: "UPDATE recordings SET extension_limit_at = NULL"},
