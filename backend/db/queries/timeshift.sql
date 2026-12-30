@@ -289,6 +289,10 @@ WHERE c.ended_at IS NOT NULL
   )
 ORDER BY c.started_at, c.id;
 
+-- name: ListRecordedTimeshiftChunkPaths :many
+-- paths のうち、チャンクとして記録されているもの。記録のないファイルを見分けるのに使う (#3299)。
+SELECT path FROM timeshift_chunks WHERE path = ANY(@paths::text[]);
+
 -- name: RecordPrunedTimeshiftChunk :exec
 -- 破棄するチャンクが録っていた範囲を残す。
 INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at)
