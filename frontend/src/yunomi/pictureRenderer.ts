@@ -1,7 +1,7 @@
 // ブラウザ内でデコードする経路 (#1516) の、worker の OffscreenCanvas に WebGL2 でフレームを描く部分。
 // デコードしたフレームの Y、U、V の 3 面を R8 のテクスチャ 3 枚に上げ (JS 側で複製せずに、WASM のメモリから直に)、
-// インタレースのフレームはフィールドごとに描く。描くフィールドの行はそのまま使い、抜けた行は、もう片方のフィールドの値 o が
-// 上下の行 a、b の間からはみ出した量で、織り (o) と bob ((a+b)/2) をなだらかに混ぜる。はみ出しても、前のフレームと比較して
+// インタレースのフレームはフィールドごとに描く。描くフィールドの行はそのまま使い、抜けた行は、もう片方のフィールドの値 o と、
+// 上下の行を縁の向きに沿って補間した値を、動きの度合いで混ぜる。動きは、前後のフレームの同じ行との差で見分ける。
 // 止まっている画素は o を使う (縁取りのある字や細い横線が、フィールドごとに上下に揺れないように)。
 // 色差 (4:2:0) も同じ規則で埋め、止まっている度合いは輝度で決めたものを使う。
 // 画素の縦横比を掛けて横に引き伸ばすときは (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を線形に補間する。縦はそのまま使う。
@@ -16,23 +16,8 @@ import type { PictureScaler } from '@mpeg2toh264/yadif';
 
 import { hdrOutputSupported } from './hdrDrawing';
 import { createInterpolator, type Interpolator } from './interpolator';
+import type { Reference } from './pictureQueue';
 import { maxDimension, type Size } from './pictureUpscaler';
-
-// RendererThresholds は、インタレ解除の閾値 (0〜1 の輝度)。織り < bob、静止 < 動き にする。
-export type RendererThresholds = {
-  weave: number;
-  bob: number;
-  still: number;
-  motion: number;
-};
-
-// defaultRendererThresholds は、合成の映像で見て決めた既定 (#1516 の測定)。
-export const defaultRendererThresholds: RendererThresholds = {
-  weave: 4 / 255,
-  bob: 24 / 255,
-  still: 2 / 255,
-  motion: 12 / 255,
-};
 
 // ColorMatrix は、YUV から RGB への変換の規格。どちらも限定レンジ。
 export type ColorMatrix = 'bt709' | 'bt601';
@@ -49,14 +34,22 @@ export type PictureSlot = {
 // PlanePointer は、WASM のメモリの中の 1 面の位置と、1 行のバイト数。
 export type PlanePointer = { pointer: number; stride: number };
 
+// Neighbors は、映すフレームの前後のフレームと、そのうちどちらと抜けた行を比較するか。フレームは、映すフレームと
+// 同じ大きさのものだけを渡し、なければ null。reference が指すフレームは必ず渡す。
+export type Neighbors = {
+  previous: PictureSlot | null;
+  next: PictureSlot | null;
+  reference: Reference;
+};
+
 // DrawRequest は、描くフレームとフィールド。
 export type DrawRequest = {
   slot: PictureSlot;
   // bottom は、2:3 プルダウンから組み直したフレーム (#2276) で、下のフィールドの行を取るフレーム。上のフィールドの行は slot から取り、
   // 解除せずにそのまま並べる。組み直したフレームでなければ null。
   bottom: PictureSlot | null;
-  // previous は、前に映したフレーム。大きさが違えば比較しない。
-  previous: PictureSlot | null;
+  // neighbors は、インタレ解除で比較する前後のフレーム。比較しなければ null。
+  neighbors: Neighbors | null;
   interlaced: boolean;
   // parity は、描くフィールドが画像の上 (0) か下 (1) か。
   parity: 0 | 1;
@@ -77,6 +70,7 @@ uniform highp sampler2D uY;
 uniform highp sampler2D uU;
 uniform highp sampler2D uV;
 uniform highp sampler2D uPrevY;
+uniform highp sampler2D uNextY;
 uniform highp sampler2D uBottomY;
 uniform highp sampler2D uBottomU;
 uniform highp sampler2D uBottomV;
@@ -84,9 +78,11 @@ uniform int uWeave;
 uniform int uField;
 uniform int uInterlaced;
 uniform int uHasPrev;
+uniform int uHasNext;
+uniform int uReference;
+uniform int uSteady;
 uniform vec2 uSource;
 uniform vec2 uOutput;
-uniform vec4 uThresholds;
 uniform mat3 uMatrix;
 out vec4 fragColor;
 
@@ -97,7 +93,6 @@ out vec4 fragColor;
 float gu;
 float rowOf(int row, float height) { return (float(clamp(row, 0, int(height) - 1)) + 0.5) / height; }
 float y(ivec2 p) { return texture(uY, vec2(gu, rowOf(p.y, uSource.y))).r; }
-float py(ivec2 p) { return texture(uPrevY, vec2(gu, rowOf(p.y, uSource.y))).r; }
 vec2 c(ivec2 p) {
   vec2 at = vec2(gu, rowOf(p.y, floor(uSource.y / 2.0)));
   return vec2(texture(uU, at).r, texture(uV, at).r);
@@ -108,19 +103,89 @@ vec2 bc(ivec2 p) {
   return vec2(texture(uBottomU, at).r, texture(uBottomV, at).r);
 }
 
-// keepAt は、このフィールドにない輝度の行 m で、もう片方のフィールドの値をそのまま使う度合いを返す。
-// 上下の行から飛び出していなければ (くしが出ていなければ) 1、飛び出していて、前のフレームから動いていれば 0 に寄せる。
-float keepAt(ivec2 m) {
-  float a = y(m - ivec2(0, 1));
-  float b = y(m + ivec2(0, 1));
-  float o = y(m);
-  float over = max(0.0, max(o - max(a, b), min(a, b) - o));
-  float keep = 1.0 - smoothstep(uThresholds.x, uThresholds.y, over);
-  if (over > uThresholds.x && uHasPrev == 1) {
-    float motion = max(abs(o - py(m)), max(abs(a - py(m - ivec2(0, 1))), abs(b - py(m + ivec2(0, 1)))));
-    keep = max(keep, 1.0 - smoothstep(uThresholds.z, uThresholds.w, motion));
+// at は、行 row の輝度を、描く画素から横に dx 画素ずらして読む。画面の外の行は、端の行で折り返した行を読む。
+// 端の行に寄せると、違うフィールドの行を読むことがあるためである。折り返せば、同じフィールドの行になる。
+float at(highp sampler2D plane, int row, float dx) {
+  int last = int(uSource.y) - 1;
+  row = last - abs(last - abs(row));
+  return texture(plane, vec2(gu + dx / uSource.x, rowOf(row, uSource.y))).r;
+}
+
+// ramp は、low 以下で 0、high 以上で 1 になる、なだらかな度合い。low と high は 0〜255 の輝度で渡す。
+float ramp(float low, float high, float value) {
+  return smoothstep(low / 255.0, high / 255.0, value);
+}
+
+// keepAt は、このフィールドにない輝度の行 row で、もう片方のフィールドの値をそのまま使う度合いを返す。
+// 止まっていれば 1。動いていても、動きが小さく、上下の行から飛び出していなければ (くしが出ていなければ) 半分まで使う。
+// 比較するフレームがなければ、上下の行から飛び出した量だけで決める。
+float keepAt(int row) {
+  float a = at(uY, row - 1, 0.0);
+  float b = at(uY, row + 1, 0.0);
+  float o = at(uY, row, 0.0);
+  float inside = 1.0 - ramp(4.0, 24.0, max(0.0, max(o - max(a, b), min(a, b) - o)));
+  if (uReference == 0) return inside;
+  float sides = 0.0;
+  float before = o;
+  float after = o;
+  if (uHasPrev == 1) {
+    before = at(uPrevY, row, 0.0);
+    sides = max(abs(a - at(uPrevY, row - 1, 0.0)), abs(b - at(uPrevY, row + 1, 0.0)));
   }
-  return keep;
+  if (uHasNext == 1) {
+    after = at(uNextY, row, 0.0);
+    sides = max(sides, max(abs(a - at(uNextY, row - 1, 0.0)), abs(b - at(uNextY, row + 1, 0.0))));
+  }
+  float motion = abs(o - (uReference == 1 ? before : after));
+  // 横に隣り合う画素も比較する。細かい模様が動くと、違う模様の画素がたまたま同じ値になり、止まって見えることがあるためである。
+  for (float dx = -1.0; dx <= 1.0; dx += 2.0) {
+    float other = uReference == 1 ? at(uPrevY, row, dx) : at(uNextY, row, dx);
+    motion = max(motion, abs(at(uY, row, dx) - other));
+  }
+  // 前後のどちらのフレームとも同じ値なら、上下の行の動きは弱めて数える。動く背景の上で止まっている細い線まで、動いていると
+  // みなさないためである。片方とだけ同じなら、動いた画素がたまたま同じ値に戻ったことがあるので、弱めない。
+  float weight = uSteady == 1 ? mix(0.25, 1.0, ramp(3.0, 16.0, max(abs(o - before), abs(o - after)))) : 1.0;
+  motion = max(motion, weight * sides);
+  return max(1.0 - ramp(3.0, 16.0, motion), 0.5 * inside * (1.0 - ramp(60.0, 160.0, motion)));
+}
+
+// spatialAt は、抜けた行 row の輝度を、上下の行だけから補間する。縦にまっすぐ補間した値より、斜めに向かい合う画素のほうが
+// はっきり似ていれば、その向きに沿って補間する。向きは、縦から 1 画素ずつ傾け、似ている度合いが上がり続ける間だけ探す
+// (離れた所にたまたま似た画素があっても、つながない)。
+float spatialAt(int row) {
+  float a[11];
+  float b[11];
+  for (int i = 4; i <= 6; i++) {
+    a[i] = at(uY, row - 1, float(i - 5));
+    b[i] = at(uY, row + 1, float(i - 5));
+  }
+  float value = (9.0 * (a[5] + b[5]) - at(uY, row - 3, 0.0) - at(uY, row + 3, 0.0)) / 16.0;
+  float vertical = (abs(a[4] - b[4]) + abs(a[5] - b[5]) + abs(a[6] - b[6])) / 3.0;
+  float best = vertical * 0.6 - 2.0 / 255.0;
+  if (best > 0.0) {
+    for (int i = 0; i < 4; i++) {
+      a[i] = at(uY, row - 1, float(i - 5));
+      b[i] = at(uY, row + 1, float(i - 5));
+      a[i + 7] = at(uY, row - 1, float(i + 2));
+      b[i + 7] = at(uY, row + 1, float(i + 2));
+    }
+    for (int side = -1; side <= 1; side += 2) {
+      float last = vertical;
+      for (int d = 1; d <= 4; d++) {
+        int s = side * d;
+        float cost = (abs(a[4 + s] - b[4 - s]) + abs(a[5 + s] - b[5 - s]) + abs(a[6 + s] - b[6 - s])) / 3.0
+          + float(d) / 255.0;
+        if (cost > last) break;
+        last = cost;
+        if (cost < best) {
+          best = cost;
+          value = (a[5 + s] + b[5 - s]) * 0.5;
+        }
+      }
+    }
+  }
+  float room = 8.0 / 255.0;
+  return clamp(value, min(a[5], b[5]) - room, max(a[5], b[5]) + room);
 }
 
 void main() {
@@ -140,15 +205,16 @@ void main() {
     luma = y(p);
     chroma = c(q);
   } else {
-    // m は、p と同じ 2 行の組の中で、このフィールドにない輝度の行。p がその行なら p 自身。
+    // 度合いは、p と同じ 2 行の組の中で、このフィールドにない輝度の行で決める。p がその行なら p 自身。
     // 色差の行は 2 行の輝度の組に 1 行で、輝度の行がこのフィールドにあっても、色差の行は抜けていることがある。
     // そのときも、組の中の抜けた輝度の行で、動いているかを計測する。
-    ivec2 m = ivec2(p.x, (p.y & ~1) | (1 - uField));
-    float keep = keepAt(m);
+    // どちらの行もこのフィールドにあれば、度合いは要らない。
+    bool complete = (p.y & 1) == uField && (q.y & 1) == uField;
+    float keep = complete ? 1.0 : keepAt((p.y & ~1) | (1 - uField));
     if ((p.y & 1) == uField) {
       luma = y(p);
     } else {
-      luma = mix((y(p - ivec2(0, 1)) + y(p + ivec2(0, 1))) * 0.5, y(p), keep);
+      luma = keep >= 1.0 ? y(p) : mix(spatialAt(p.y), y(p), keep);
     }
     // 色差の行も、フィールドごとに交互に並ぶ。抜けた行は、輝度で決めた度合いで、上下の平均ともう片方の値を混ぜる。
     if ((q.y & 1) == uField) {
@@ -179,6 +245,7 @@ const uniformNames = [
   'uU',
   'uV',
   'uPrevY',
+  'uNextY',
   'uBottomY',
   'uBottomU',
   'uBottomV',
@@ -186,9 +253,11 @@ const uniformNames = [
   'uField',
   'uInterlaced',
   'uHasPrev',
+  'uHasNext',
+  'uReference',
+  'uSteady',
   'uSource',
   'uOutput',
-  'uThresholds',
   'uMatrix',
 ] as const;
 
@@ -248,10 +317,7 @@ export class PictureRenderer {
   // spare は、pair が使っていない、前後のフレームを描くテクスチャ。
   private spare: Target[] = [];
 
-  constructor(
-    private readonly canvas: OffscreenCanvas,
-    private readonly thresholds: RendererThresholds = defaultRendererThresholds,
-  ) {
+  constructor(private readonly canvas: OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', {
       // 擬似 HDR (#1656) で描画先の形式を変えるには、alpha のあるコンテキストが要る。どのフレームも不透明に描くので、
       // 見え方は変わらない。WebGL の HDR の出力を持たないブラウザでは、今までどおり alpha なしで作る。
@@ -508,11 +574,11 @@ export class PictureRenderer {
       const from = reuse ? current.to : this.takeSpare(width, height);
       taken.push(from);
       if (!reuse) {
-        this.drawPicture({ ...previous, previous: null }, from.framebuffer, width, height);
+        this.drawPicture({ ...previous, neighbors: null }, from.framebuffer, width, height);
       }
       const to = this.takeSpare(width, height);
       taken.push(to);
-      this.drawPicture({ ...next, previous: null }, to.framebuffer, width, height);
+      this.drawPicture({ ...next, neighbors: null }, to.framebuffer, width, height);
       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
       this.interpolator!.estimate(from.texture, to.texture, width, height);
       this.pair = { previous, next, from, to };
@@ -569,7 +635,7 @@ export class PictureRenderer {
     height: number,
   ): void {
     const { gl, uniforms } = this;
-    const { slot, previous } = request;
+    const { slot, neighbors } = request;
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.viewport(0, 0, width, height);
     gl.useProgram(this.program);
@@ -581,11 +647,22 @@ export class PictureRenderer {
     bind(0, slot.y, uniforms.uY);
     bind(1, slot.u, uniforms.uU);
     bind(2, slot.v, uniforms.uV);
-    // 前のフレームは、大きさが同じときだけ比較する (選局した直後と、大きさが変わった直後は、そのフレームの中だけで決める)。
-    const hasPrevious =
-      previous !== null && previous.width === slot.width && previous.height === slot.height;
-    bind(3, hasPrevious ? previous.y : slot.y, uniforms.uPrevY);
-    // 組み直したフレームでなければ、使わない口にも同じフレームを当てておく (どのテクスチャ単位も、何かを指すようにする)。
+    // 比較しないときも、同じフレームを当てておく (どのテクスチャ単位も、何かを指すようにする)。
+    const previous = neighbors?.previous ?? null;
+    const next = neighbors?.next ?? null;
+    const reference = neighbors?.reference ?? null;
+    bind(3, (previous ?? slot).y, uniforms.uPrevY);
+    bind(7, (next ?? slot).y, uniforms.uNextY);
+    gl.uniform1i(uniforms.uHasPrev, previous === null ? 0 : 1);
+    gl.uniform1i(uniforms.uHasNext, next === null ? 0 : 1);
+    // uReference は、0 なら比較しない、1 なら前、2 なら次のフレームと比較する。
+    gl.uniform1i(
+      uniforms.uReference,
+      reference === null ? 0 : reference.side === 'previous' ? 1 : 2,
+    );
+    // uSteady は、前後のどちらのフレームとも同じ値の画素を、止まっているとみなしやすくするか。
+    gl.uniform1i(uniforms.uSteady, reference?.continuous === true ? 1 : 0);
+    // 組み直したフレームでなければ、使わない口にも同じフレームを当てておく。
     const bottom =
       request.bottom !== null &&
       request.bottom.width === slot.width &&
@@ -598,11 +675,8 @@ export class PictureRenderer {
     gl.uniform1i(uniforms.uWeave, bottom === null ? 0 : 1);
     gl.uniform1i(uniforms.uField, request.parity);
     gl.uniform1i(uniforms.uInterlaced, request.interlaced ? 1 : 0);
-    gl.uniform1i(uniforms.uHasPrev, hasPrevious ? 1 : 0);
     gl.uniform2f(uniforms.uSource, slot.width, slot.height);
     gl.uniform2f(uniforms.uOutput, width, height);
-    const { weave, bob, still, motion } = this.thresholds;
-    gl.uniform4f(uniforms.uThresholds, weave, bob, still, motion);
     gl.uniformMatrix3fv(uniforms.uMatrix, false, matrices[request.matrix]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

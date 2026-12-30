@@ -221,7 +221,7 @@ const sampleStep = 4;
 const combStep = 16;
 
 // combLevel は、下のフィールドの画素が、上のフィールドの上下の行の間からこれ (0〜255 の輝度) を超えてはみ出したら、くしとみなす値。
-// インタレ解除で、もう片方のフィールドを使わなくなる値 (pictureRenderer.ts の bob) と同じにする。
+// インタレ解除で、くしとみなしてもう片方のフィールドを使わなくなる値 (pictureRenderer.ts の keepAt の inside) と同じにする。
 const combLevel = 24;
 
 // maxCombing は、組み直したフレームとして映してよい、くしの割合の上限。録画から取り出したアニメ (2:3 プルダウン) と

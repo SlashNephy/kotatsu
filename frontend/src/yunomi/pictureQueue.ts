@@ -23,6 +23,39 @@ export type FieldChoice<Slot> = {
   parity: 0 | 1;
 };
 
+// Reference は、インタレ解除で、動いているかを見分けるために比較するフレーム。
+export type Reference = {
+  side: 'previous' | 'next';
+  // continuous は、前後のフレームがどちらもあり、間のフレームが欠けていないか。欠けていれば、比較する時刻の間が空き、
+  // 動いた画素がたまたま同じ値に戻ることが増えるので、動きを厳しく見る。
+  continuous: boolean;
+};
+
+// referenceOf は、映すフレーム picture のフィールドを、前後のどちらのフレームと比較するかを返す。どちらもなければ null。
+// 抜けた行の値は、1 枚目のフィールドでは、直後の時刻のものが同じフレームに、直前の時刻のものが前のフレームにある。
+// 2 枚目のフィールドでは、直前の時刻のものが同じフレームに、直後の時刻のものが次のフレームにある。
+// 比較したい側のフレームがなければ反対の側と比較する。duration は 1 フレームの長さ。
+export function referenceOf(
+  picture: { pts: number },
+  second: boolean,
+  { previous, next }: { previous: { pts: number } | null; next: { pts: number } | null },
+  duration: number | null,
+): Reference | null {
+  if (previous === null && next === null) {
+    return null;
+  }
+  const adjacent = (other: { pts: number } | null) =>
+    other !== null &&
+    duration !== null &&
+    Math.abs(Math.abs(other.pts - picture.pts) - duration) < duration / 4;
+  const wantsNext = second ? next !== null : previous === null;
+
+  return {
+    side: wantsNext ? 'next' : 'previous',
+    continuous: adjacent(previous) && adjacent(next),
+  };
+}
+
 // PictureQueue は、デコードしたフレームを PTS の順に持つ。
 export class PictureQueue<Slot> {
   private readonly pictures: QueuedPicture<Slot>[] = [];
@@ -88,7 +121,7 @@ export class PictureQueue<Slot> {
     return { picture, second, parity };
   }
 
-  // following は、今映しているフレームの次に映すフレーム。choose の後に読む。なければ null。フレームの間を補間するのに使う。
+  // following は、今映しているフレームの次に映すフレーム。choose の後に読む。なければ null。フレームの間の補間と、インタレ解除に使う。
   get following(): QueuedPicture<Slot> | null {
     return this.current !== null && this.pictures[0] === this.current
       ? (this.pictures[1] ?? null)

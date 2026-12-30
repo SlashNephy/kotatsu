@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { PictureQueue, type QueuedPicture } from './pictureQueue';
+import { PictureQueue, type QueuedPicture, referenceOf } from './pictureQueue';
 
 // 29.97 fps の 1 フレームは、PTS で 3003。
 const frame = 3003;
@@ -134,5 +134,71 @@ describe('PictureQueue', () => {
 
     expect(released.toSorted()).toEqual(['s0', `s${2 * frame}`].toSorted());
     expect(queue.length).toBe(0);
+  });
+});
+
+describe('referenceOf', () => {
+  const previous = { pts: 0 };
+  const shown = { pts: frame };
+  const next = { pts: 2 * frame };
+
+  test.each([
+    {
+      name: '1 枚目のフィールドは、直前の時刻を持つ前のフレームと比較する',
+      second: false,
+      neighbors: { previous, next },
+      expected: { side: 'previous', continuous: true },
+    },
+    {
+      name: '2 枚目のフィールドは、直後の時刻を持つ次のフレームと比較する',
+      second: true,
+      neighbors: { previous, next },
+      expected: { side: 'next', continuous: true },
+    },
+    {
+      name: '2 枚目のフィールドで次のフレームがなければ、前のフレームと比較し、続いているとはみなさない',
+      second: true,
+      neighbors: { previous, next: null },
+      expected: { side: 'previous', continuous: false },
+    },
+    {
+      name: '1 枚目のフィールドで前のフレームがなければ、次のフレームと比較し、続いているとはみなさない',
+      second: false,
+      neighbors: { previous: null, next },
+      expected: { side: 'next', continuous: false },
+    },
+    {
+      name: '前後のフレームがなければ、比較しない',
+      second: false,
+      neighbors: { previous: null, next: null },
+      expected: null,
+    },
+    {
+      name: '間のフレームが欠けて時刻が離れていれば、続いているとはみなさない',
+      second: true,
+      neighbors: { previous, next: { pts: 3 * frame } },
+      expected: { side: 'next', continuous: false },
+    },
+    {
+      name: '比較しない側のフレームが離れていても、続いているとはみなさない',
+      second: true,
+      neighbors: { previous: { pts: -frame }, next },
+      expected: { side: 'next', continuous: false },
+    },
+    {
+      name: '時刻の丸めで少しずれても、続いているとみなす',
+      second: true,
+      neighbors: { previous, next: { pts: 2 * frame + 1 } },
+      expected: { side: 'next', continuous: true },
+    },
+  ])('$name', ({ second, neighbors, expected }) => {
+    expect(referenceOf(shown, second, neighbors, frame)).toEqual(expected);
+  });
+
+  test('フレームの長さが分からなければ、続いているとはみなさない', () => {
+    expect(referenceOf(shown, false, { previous, next }, null)).toEqual({
+      side: 'previous',
+      continuous: false,
+    });
   });
 });

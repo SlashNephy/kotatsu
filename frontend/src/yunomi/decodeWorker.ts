@@ -27,7 +27,7 @@ import type {
 } from './decodeProtocol';
 import { FieldPacer } from './fieldPacer';
 import { createDrawPacer } from './interpolationTiming';
-import { PictureQueue, type QueuedPicture } from './pictureQueue';
+import { PictureQueue, type QueuedPicture, referenceOf } from './pictureQueue';
 import {
   type ColorMatrix,
   type DrawRequest,
@@ -1257,7 +1257,12 @@ function onVsync(time: number): void {
   // 画面の書き換えの間隔の分だけ遅れて見える。
   recordLag(current, target);
   const request = requestOf(engine, choice.picture, choice.parity);
-  request.previous = engine.queue.previous?.slot.top.slot ?? null;
+  request.neighbors = neighborsOf(
+    engine.queue,
+    choice.picture,
+    choice.second,
+    current.telecine.duration,
+  );
   // 画面の書き換えごとに描き直すので、新しいフィールドかフレームを映したときと、補間したフレームを描いたときだけ数える。
   // 数えた数は、再生の情報のフレームレートになる。
   const fresh = lastDrawn === null || !sameShown(lastDrawn, request);
@@ -1321,16 +1326,50 @@ function sameShown(a: DrawRequest, b: DrawRequest): boolean {
   );
 }
 
-// requestOf は、待ち行列のフレーム picture のフィールド parity を描く求めを返す。前のフレームは比較に使わない。
+// requestOf は、待ち行列のフレーム picture のフィールド parity を描く求めを返す。前後のフレームは比較に使わない。
 function requestOf(target: Engine, picture: QueuedPicture<Shown>, parity: 0 | 1): DrawRequest {
   return {
     slot: picture.slot.top.slot,
     bottom: picture.slot.film ? picture.slot.bottom.slot : null,
-    previous: null,
+    neighbors: null,
     interlaced: picture.interlaced,
     parity,
     matrix: target.matrix,
   };
+}
+
+// neighborsOf は、映すフレーム picture の前後のフレームと、そのうちどちらと比較するかを返す。インタレースでないフレームは比較しない。
+// 次のフレームは、先にデコードしてあるものを使う。表示を遅らせて待つことはしない。
+// 2:3 プルダウンから組み直したフレームは、上下のフィールドを別のテクスチャに持つので、比較に使わない。
+// 大きさの違うフレーム (番組と CM の境目など) も、比較に使わない。
+function neighborsOf(
+  queue: PictureQueue<Shown>,
+  picture: QueuedPicture<Shown>,
+  second: boolean,
+  duration: number | null,
+): DrawRequest['neighbors'] {
+  if (!picture.interlaced) {
+    return null;
+  }
+  const { width, height } = picture.slot.top.slot;
+  const usable = (other: QueuedPicture<Shown> | null) =>
+    other !== null &&
+    !other.slot.film &&
+    other.slot.top.slot.width === width &&
+    other.slot.top.slot.height === height
+      ? other
+      : null;
+  const previous = usable(queue.previous);
+  const next = usable(queue.following);
+  const reference = referenceOf(picture, second, { previous, next }, duration);
+
+  return reference === null
+    ? null
+    : {
+        previous: previous?.slot.top.slot ?? null,
+        next: next?.slot.top.slot ?? null,
+        reference,
+      };
 }
 
 // interpolate は、補間を入れていて、映すフレームと次のフレームがどちらもインタレースでなく (24p か 29.97p)、間が空きすぎていなければ、
@@ -1424,7 +1463,7 @@ function remember(target: Engine, shown: Shown, request: DrawRequest): void {
 }
 
 // clearQueue は、待ち行列を空にする。映していたフレームは、止めている間に描き直せるよう残す。
-// 前のフレームは返すので、描き直すときは比較に使わない。
+// 前後のフレームは返すので、描き直すときは比較に使わない。
 function clearQueue(target: Engine): void {
   const keep = lastShown;
   target.queue.clear(keep);
@@ -1432,12 +1471,12 @@ function clearQueue(target: Engine): void {
     releaseShown(target.renderer, retained);
   }
   retained = keep;
-  lastDrawn = lastDrawn === null ? null : { ...lastDrawn, previous: null };
+  lastDrawn = lastDrawn === null ? null : { ...lastDrawn, neighbors: null };
 }
 
 // applyDisplay は、届いた大きさと拡大の設定を renderer に当て、要れば最後のフレームを描き直す。
 // canvas の大きさが変わると描いたものは消え、鮮鋭化の強さなどは描くときに読むので、止めている間も新しい設定で映す
-// (止めている間は、画面の切り替わりで描き直さないことがある)。前のフレームは、もう返しているかもしれないので、比較に使わない。
+// (止めている間は、画面の切り替わりで描き直さないことがある)。前後のフレームは、もう返しているかもしれないので、比較に使わない。
 function applyDisplay(): void {
   if (engine === null) {
     return;
@@ -1448,7 +1487,7 @@ function applyDisplay(): void {
     display.superResolution,
   );
   if (redraw && lastDrawn !== null && lastShown !== null) {
-    draw(engine, lastShown, { ...lastDrawn, previous: null });
+    draw(engine, lastShown, { ...lastDrawn, neighbors: null });
   }
 }
 
