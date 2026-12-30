@@ -34,8 +34,9 @@ const (
 	// バージョン 7 で、セグメントが分かれた録画にも、録画全体で番組のウィンドウを置くようにした (#1506)。
 	// バージョン 8 で、ロゴを出したままの番宣、CM のあいだの提供、録画の先頭の CM と番組の始まりの規則を足した (#2168)。
 	// バージョン 9 で、録画の途切れた区間 (Input.Gaps) に当たる時刻の飛びを、詰めずに区間の時刻に含めるようにした。
+	// バージョン 10 で、ロゴを使えずに見分け直した結果の割合も、途切れた区間 (Input.Gaps) を引いた長さで割るようにした (#3439)。
 	LogoDetectorName    = "logo"
-	logoDetectorVersion = 9
+	logoDetectorVersion = 10
 	// ffprobeCommand は、PATH から探す ffprobe のコマンドの名前。FFmpeg に付いてくる。
 	ffprobeCommand = "ffprobe"
 	// rawReadBuffer は、FFmpeg が出す生のフレームを読むバッファの大きさ。
@@ -134,9 +135,9 @@ func (d *LogoDetector) DetectWithMaterial(ctx context.Context, input *Input) ([]
 		return nil, nil, nil, err
 	}
 	report := &Report{Note: "", Missing: 0}
-	// 見分け直した結果の割合は、録画の長さで割る。長さは、ロゴで測れたならフレームの時刻から、測れなければ ffprobe から求める。
+	// 見分け直した結果の割合は、録画の長さから途切れた時間を引いた長さで割る。長さは、ロゴで測れたならフレームの時刻から、測れなければ ffprobe から求める。
 	// 映像の欠けは外さない。今の見分け方の区間とは時刻の基準が違い、重なりを求められないためである。
-	duration := video.duration
+	duration := video.duration - totalLength(input.Gaps)
 	if err == nil {
 		var sections []Section
 		sections, duration, err = d.decide(material, input.Program, report)
@@ -156,7 +157,7 @@ func (d *LogoDetector) DetectWithMaterial(ctx context.Context, input *Input) ([]
 	if material != nil && material.bounds != nil && input.Program != nil {
 		sections = programEdges(sections, material.bounds, material.boundsDuration, input.Program, material.offset)
 	}
-	// 長さが分からなければ (ffprobe が長さを返さない TS)、割合を確認できないので、今の見分け方の結果をそのまま使う。
+	// 長さが分からなければ (ffprobe が長さを返さない TS。途切れた時間を除くと負になる)、割合を確認できないので、今の見分け方の結果をそのまま使う。
 	// 今の見分け方を選んだときと同じ結果になる。
 	if duration > 0 {
 		if ratio := cmRatio(sections, []Section{}, duration); ratio >= maxCMRatio {
@@ -256,11 +257,11 @@ func (d *LogoDetector) ProgramWindows(materials []*Material, starts []time.Durat
 }
 
 // decide は、材料からロゴで決める。決められれば、区間を返し、report に映像の欠けの長さを書く。
-// 決められなければ、errLogoUnusable を包んだ理由と、見分け直した結果の割合を割る長さ (フレームの時刻から求めたもの) を返す。
+// 決められなければ、errLogoUnusable を包んだ理由と、見分け直した結果の割合を割る長さ (映像を録れた長さ) を返す。途切れた時間を含めると、割合が小さく出る。
 func (d *LogoDetector) decide(material *Material, program *Program, report *Report) ([]Section, time.Duration, error) {
 	result, err := d.evaluate(material, program)
 	if err != nil {
-		return nil, material.Duration, err
+		return nil, material.recordedLength(), err
 	}
 	report.Missing = totalLength(result.missing) + result.edgeMissing
 	ratio := cmRatio(clipSections(result.sections, result.scope), clipSections(result.missing, result.scope), result.scope.End-result.scope.Start)
@@ -268,8 +269,7 @@ func (d *LogoDetector) decide(material *Material, program *Program, report *Repo
 		return shiftSections(material.recordedSections(result.sections), material.playbackShift()), result.duration, nil
 	}
 
-	// 見分け直した結果の割合は、映像のある長さで割る。途切れた時間を含めると、割合が小さく出る。
-	return nil, result.duration - material.gapLength(), fmt.Errorf("%w: %.0f%% of the recording was detected as CM (%s)", errLogoUnusable, ratio*100, result.detail(d.params))
+	return nil, material.recordedLength(), fmt.Errorf("%w: %.0f%% of the recording was detected as CM (%s)", errLogoUnusable, ratio*100, result.detail(d.params))
 }
 
 // playbackShift は、最初のフレームからの時間に足すと、再生の時間 (録画のインデックスの最初の I フレームを 0 にした時間) になる量 (秒) を返す (#1811)。

@@ -96,6 +96,12 @@ func (m *Material) gapLength() time.Duration {
 	return seconds(total)
 }
 
+// recordedLength は、映像を録れた長さ (フレームの時刻の長さから、途切れた区間に対応する時刻の飛びを除いたもの) を返す。
+// 途切れの間に放送の時刻が戻った録画では、ffprobe の長さが録れた長さと合わないので、フレームの時刻から求める。
+func (m *Material) recordedLength() time.Duration {
+	return seconds(m.Times[len(m.Times)-1]-m.Times[0]+1/m.Fps) - m.gapLength()
+}
+
 // recordedSections は、フレームの時刻 (最初のフレームからの時間) で出した区間を、録画の記録の途切れを含めて数える時刻にする。
 // 画面は、録画の記録の途切れだけを差し引いて再生の位置にするので (設計書 7.2)、時刻の飛びを除いて再生の位置にし、
 // 記録の途切れの始まりより後の時刻にだけ、その長さを足す。記録の途切れは飛びより遅く始まるので、飛びの直後の時刻にも足すと、

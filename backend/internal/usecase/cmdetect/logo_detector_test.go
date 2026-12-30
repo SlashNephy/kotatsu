@@ -24,6 +24,13 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect/logo"
 )
 
+const (
+	// codecCopy は、映像と音声を変換せずに書く、FFmpeg のコーデックの指定。
+	codecCopy = "copy"
+	// flagTSOffset は、書く TS の時刻に足す秒数を渡す、FFmpeg の引数。
+	flagTSOffset = "-output_ts_offset"
+)
+
 // TestComplementSections は、ロゴの出ていた区間の外を、フレームの時刻で CM の区間にすることを確認する。
 func TestComplementSections(t *testing.T) {
 	t.Parallel()
@@ -363,8 +370,8 @@ func TestLogoDetectorGaps(t *testing.T) {
 			}
 			path := filepath.Join(t.TempDir(), "gap.ts")
 			writeTSParts(t, path, [][]string{
-				slices.Concat(inputs, []string{"-t", fmt.Sprint(lostFrom), "-c", "copy"}),
-				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", "copy", "-output_ts_offset", fmt.Sprint(lostTo + delay)}),
+				slices.Concat(inputs, []string{"-t", fmt.Sprint(lostFrom), "-c", codecCopy}),
+				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", codecCopy, flagTSOffset, fmt.Sprint(lostTo + delay)}),
 			})
 
 			got, report, material, err := detector.DetectWithMaterial(t.Context(), &cmdetect.Input{
@@ -401,7 +408,7 @@ func writeAudioTS(t *testing.T, silences ...int) string {
 	parts := [][]string{}
 	part := func(source string, from, to float64) {
 		parts = append(parts, []string{
-			"-f", "lavfi", "-i", source, "-t", fmt.Sprint(to - from), "-c:a", "aac", "-output_ts_offset", fmt.Sprint(from),
+			"-f", "lavfi", "-i", source, "-t", fmt.Sprint(to - from), "-c:a", "aac", flagTSOffset, fmt.Sprint(from),
 		})
 	}
 	from := 0.0
@@ -482,6 +489,114 @@ func TestLogoDetectorRedetectsTooMuchCM(t *testing.T) {
 			} else {
 				assert.NotContains(t, report.Note, "the redetected result was dropped")
 			}
+		})
+	}
+}
+
+// TestLogoDetectorRedetectsWithGaps は、途切れた区間のある録画で局ロゴを使えずに見分け直したとき、CM の割合を、途切れた時間を引いた長さで
+// 割ることを確認する (#3439)。引かないと、割合が小さく出て、破棄する結果が CM の区間として残る。
+func TestLogoDetectorRedetectsWithGaps(t *testing.T) {
+	t.Parallel()
+
+	if _, err := cmdetect.NewLogoDetectorWith(nil); errors.Is(err, cmdetect.ErrFFmpegNotFound) {
+		t.Skip("FFmpeg is not installed")
+	}
+	// 0 秒から 10 秒までと、30 秒から 40 秒までの映像があり、その間の 20 秒は録れていない。
+	const lostFrom, lostTo, end = 10.0, 30.0, 40.0
+	noLogo := filepath.Join(t.TempDir(), "plain.ts")
+	writeTSParts(t, noLogo, [][]string{{
+		"-f", "lavfi", "-i", "color=c=gray:s=640x360:r=30000/1001", "-t", fmt.Sprint(end), "-c:v", "mpeg2video", "-g", "15",
+	}})
+	tests := []struct {
+		name string
+		gaps []cmdetect.Section
+		// cm は、見分け直した CM の長さ (秒)。
+		cm      float64
+		dropped bool
+	}{
+		{name: "録れた 20 秒の 6 割が CM なら、破棄する", gaps: gapsOf([2]float64{lostFrom, lostTo}), cm: 12, dropped: true},
+		{name: "録れた 20 秒の 4 割が CM なら、使う", gaps: gapsOf([2]float64{lostFrom, lostTo}), cm: 8, dropped: false},
+		{name: "途切れがなければ、40 秒の 3 割で、使う", gaps: gapsOf(), cm: 12, dropped: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fallback := NewMockDetector(gomock.NewController(t))
+			detector, err := cmdetect.NewLogoDetectorWith(fallback)
+			require.NoError(t, err)
+			redetected := gapsOf([2]float64{0, tt.cm})
+			fallback.EXPECT().Detect(gomock.Any(), gomock.Any()).Return(redetected, nil)
+			path := noLogo
+			if len(tt.gaps) > 0 {
+				path = filepath.Join(t.TempDir(), "gap.ts")
+				writeTSParts(t, path, [][]string{
+					{"-i", noLogo, "-t", fmt.Sprint(lostFrom), "-c", codecCopy},
+					{"-ss", fmt.Sprint(lostTo), "-i", noLogo, "-c", codecCopy, flagTSOffset, fmt.Sprint(lostTo)},
+				})
+			}
+
+			got, report, err := detector.DetectWithReport(t.Context(), &cmdetect.Input{
+				Path: path, ServiceID: 0, Progress: nil, Program: nil, Open: nil, Duration: 0, Gaps: tt.gaps,
+			})
+			require.NoError(t, err)
+			require.Contains(t, report.Note, "the logo cannot be used")
+			if tt.dropped {
+				assert.Empty(t, got)
+				assert.Contains(t, report.Note, "the redetected result was dropped")
+			} else {
+				assert.Equal(t, redetected, got)
+				assert.NotContains(t, report.Note, "the redetected result was dropped")
+			}
+		})
+	}
+}
+
+// TestRedetectedDurationWithoutLogo は、型を学習できてもロゴの出ていた区間がない録画で、見分け直した結果の割合を、
+// 映像を録れた長さで割ることを確認する (#3439)。
+func TestRedetectedDurationWithoutLogo(t *testing.T) {
+	t.Parallel()
+
+	detector, err := cmdetect.NewLogoDetectorWith(nil)
+	if errors.Is(err, cmdetect.ErrFFmpegNotFound) {
+		t.Skip("FFmpeg is not installed")
+	}
+	require.NoError(t, err)
+	// 1 秒に 1 フレームで、10 秒の映像が 2 つある。どのフレームにもロゴはない。
+	frames := func(second int) []float64 {
+		times := make([]float64, 0, 20)
+		for i := range 10 {
+			times = append(times, float64(i), float64(second+i))
+		}
+		slices.Sort(times)
+
+		return times
+	}
+	tests := []struct {
+		name  string
+		times []float64
+		// probed は、ffprobe で読んだファイルの長さ。
+		probed time.Duration
+		gaps   []cmdetect.Section
+	}{
+		{name: "途切れがない", times: frames(10), probed: 20 * time.Second, gaps: gapsOf()},
+		{name: "途切れが時刻の飛びに残っている", times: frames(30), probed: 40 * time.Second, gaps: gapsOf([2]float64{10, 30})},
+		// 途切れの間に放送の時刻が戻ると、FFmpeg が詰めた時刻になり、ffprobe の長さは録れた長さより短くなる。
+		{name: "途切れで放送の時刻が戻った", times: frames(10), probed: 12 * time.Second, gaps: gapsOf([2]float64{10, 30})},
+		{name: "ffprobe で長さが分からない", times: frames(30), probed: 0, gaps: gapsOf([2]float64{10, 30})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			material := cmdetect.WithGaps(&cmdetect.Material{
+				Fps: 1, Duration: tt.probed, Times: tt.times, Measures: make([]logo.Measure, len(tt.times)),
+			}, tt.gaps)
+
+			got, err := cmdetect.RedetectedDuration(detector, material)
+
+			require.ErrorContains(t, err, "the logo cannot be used")
+			assert.Equal(t, 20*time.Second, got)
 		})
 	}
 }
