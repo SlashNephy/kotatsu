@@ -261,6 +261,19 @@ export const Outdated: Story = {
   },
 };
 
+// 入力を触った後に、ほかの端末でルールが消えたとき (#3298)。入力を残し、新しいルールとして保存できるようにする。
+export const DeletedWhileEditing: Story = {
+  beforeEach: Outdated.beforeEach,
+  args: Outdated.args,
+  play: async ({ canvas }) => {
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'タイトル' }), '（編集中）');
+    for (const root of captured) {
+      call(root, 'deleteRule', { id: 'Rule:1' });
+    }
+    await canvas.findByRole('button', { name: '新しいルールとして保存' }, { timeout: 10_000 });
+  },
+};
+
 // プレビューを読み込んでいるとき。
 export const PreviewLoading: Story = {
   args: { hold: (operation) => operation.name === 'RulePreviewQuery' },
