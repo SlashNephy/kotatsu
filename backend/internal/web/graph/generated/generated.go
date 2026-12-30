@@ -14819,7 +14819,7 @@ type GoogleDriveConnection {
   accountName: String!
   connectedAt: Time!
   """
-  リフレッシュトークンが使えなくなった (取り消された、同意の画面が「テスト中」で期限が切れたなど) と分かった日時。
+  Google に接続を拒否された (取り消された、同意の画面が「テスト中」で期限が切れた、クライアント ID とシークレットが合わないなど) と分かった日時。
   使えていれば null。接続し直すまで、Drive を読まない。
   """
   revokedAt: Time
