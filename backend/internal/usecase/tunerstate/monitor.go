@@ -355,7 +355,7 @@ func (m *Monitor) replaceTuners(ctx context.Context, q *sqlc.Queries, tuners []*
 }
 
 // logFaults は、故障の状態が変わったチューナーを 1 本ごとにログに出す (#3332)。
-// メトリクスは一定の間隔で集めるので、短い間に終わった故障は残らないことがある。どのチューナーだったかを後から調べられるようにする。
+// メトリクスは一定の間隔で集めるので、短い間に終わった故障は残らないことがある。どのチューナーだったかを後から調査できるようにする。
 func (m *Monitor) logFaults(ctx context.Context, current, next []sqlc.ListTunersRow) {
 	for _, tuner := range next {
 		wasFault := slices.ContainsFunc(current, func(c sqlc.ListTunersRow) bool { return sameTuner(c, tuner) && c.IsFault })
