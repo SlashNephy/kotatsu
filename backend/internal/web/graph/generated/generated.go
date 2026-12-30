@@ -57,6 +57,7 @@ type ResolverRoot interface {
 	SiteSearch() SiteSearchResolver
 	Subscription() SubscriptionResolver
 	SystemSettings() SystemSettingsResolver
+	TimeshiftBuffer() TimeshiftBufferResolver
 	TimeshiftChannel() TimeshiftChannelResolver
 	TimeshiftProgram() TimeshiftProgramResolver
 	User() UserResolver
@@ -2649,11 +2650,16 @@ type SubscriptionResolver interface {
 type SystemSettingsResolver interface {
 	WebPushSubject(ctx context.Context, obj *model.SystemSettings) (*string, error)
 }
+type TimeshiftBufferResolver interface {
+	Gaps(ctx context.Context, obj *model.TimeshiftBuffer) ([]*model.RecordingGap, error)
+}
 type TimeshiftChannelResolver interface {
 	Service(ctx context.Context, obj *model.TimeshiftChannel) (*model.Service, error)
 }
 type TimeshiftProgramResolver interface {
 	Service(ctx context.Context, obj *model.TimeshiftProgram) (*model.Service, error)
+
+	Gaps(ctx context.Context, obj *model.TimeshiftProgram) ([]*model.RecordingGap, error)
 }
 type UserResolver interface {
 	AvatarURL(ctx context.Context, obj *model.User) (*string, error)
@@ -16526,7 +16532,6 @@ type RecordingGap {
   to: Time!
   """
   配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
-  タイムシフトのバッファでは、いつも区間の長さを返す。
   """
   removedSeconds: Float!
 }
@@ -64120,7 +64125,7 @@ func (ec *executionContext) _TimeshiftBuffer_gaps(ctx context.Context, field gra
 			return ec.fieldContext_TimeshiftBuffer_gaps(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Gaps, nil
+			return ec.Resolvers.TimeshiftBuffer().Gaps(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.RecordingGap) graphql.Marshaler {
@@ -64134,8 +64139,8 @@ func (ec *executionContext) fieldContext_TimeshiftBuffer_gaps(_ context.Context,
 	fc = &graphql.FieldContext{
 		Object:     "TimeshiftBuffer",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_RecordingGap(ctx, field)
 		},
@@ -64515,7 +64520,7 @@ func (ec *executionContext) _TimeshiftProgram_gaps(ctx context.Context, field gr
 			return ec.fieldContext_TimeshiftProgram_gaps(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Gaps, nil
+			return ec.Resolvers.TimeshiftProgram().Gaps(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.RecordingGap) graphql.Marshaler {
@@ -64529,8 +64534,8 @@ func (ec *executionContext) fieldContext_TimeshiftProgram_gaps(_ context.Context
 	fc = &graphql.FieldContext{
 		Object:     "TimeshiftProgram",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_RecordingGap(ctx, field)
 		},
@@ -85193,22 +85198,23 @@ func (ec *executionContext) _TimeshiftBuffer(ctx context.Context, sel ast.Select
 		case "from":
 			out.Values[i] = ec._TimeshiftBuffer_from(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "gaps":
-			out.Values[i] = ec._TimeshiftBuffer_gaps(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._TimeshiftBuffer_gaps(ctx, field, obj)
+				})
 		case "streamUrl":
 			out.Values[i] = ec._TimeshiftBuffer_streamUrl(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "hlsUrl":
 			out.Values[i] = ec._TimeshiftBuffer_hlsUrl(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -85334,10 +85340,11 @@ func (ec *executionContext) _TimeshiftProgram(ctx context.Context, sel ast.Selec
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "gaps":
-			out.Values[i] = ec._TimeshiftProgram_gaps(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._TimeshiftProgram_gaps(ctx, field, obj)
+				})
 		case "streamUrl":
 			out.Values[i] = ec._TimeshiftProgram_streamUrl(ctx, field, obj)
 			if out.Values[i] == graphql.Null {

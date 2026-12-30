@@ -702,7 +702,7 @@ func (q *Queries) ListAbandonedTimeshiftServices(ctx context.Context) ([]int64, 
 }
 
 const listExpiredTimeshiftChunks = `-- name: ListExpiredTimeshiftChunks :many
-SELECT c.id, c.service_id, c.path
+SELECT c.id, c.service_id, c.path, c.started_at, c.ended_at::timestamptz AS ended_at
 FROM timeshift_chunks c
 LEFT JOIN timeshift_channels t ON t.service_id = c.service_id
 WHERE c.ended_at IS NOT NULL
@@ -719,6 +719,8 @@ type ListExpiredTimeshiftChunksRow struct {
 	ID        uuid.UUID
 	ServiceID int64
 	Path      string
+	StartedAt time.Time
+	EndedAt   time.Time
 }
 
 // 破棄するチャンク。書いている途中のものは除く。チャンネルの設定がなくなったサービスのものは全部、設定があるものは保持時間を過ぎたもの。
@@ -732,7 +734,13 @@ func (q *Queries) ListExpiredTimeshiftChunks(ctx context.Context, now time.Time)
 	items := []ListExpiredTimeshiftChunksRow{}
 	for rows.Next() {
 		var i ListExpiredTimeshiftChunksRow
-		if err := rows.Scan(&i.ID, &i.ServiceID, &i.Path); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.Path,
+			&i.StartedAt,
+			&i.EndedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -778,7 +786,7 @@ func (q *Queries) ListOpenTimeshiftChunks(ctx context.Context, serviceID int64) 
 }
 
 const listPrunedTimeshiftChunks = `-- name: ListPrunedTimeshiftChunks :many
-SELECT started_at, ended_at FROM timeshift_pruned_chunks
+SELECT started_at, ended_at, gap_before_kept, gap_after_kept FROM timeshift_pruned_chunks
 WHERE service_id = $1 AND ended_at > $2::timestamptz AND started_at < $3::timestamptz
 ORDER BY started_at, id
 `
@@ -790,8 +798,10 @@ type ListPrunedTimeshiftChunksParams struct {
 }
 
 type ListPrunedTimeshiftChunksRow struct {
-	StartedAt time.Time
-	EndedAt   time.Time
+	StartedAt     time.Time
+	EndedAt       time.Time
+	GapBeforeKept bool
+	GapAfterKept  bool
 }
 
 // 破棄したチャンクのうち、since より後に終わり、until より前に始まったものが録っていた範囲を、始まりの順に返す。
@@ -804,7 +814,12 @@ func (q *Queries) ListPrunedTimeshiftChunks(ctx context.Context, arg ListPrunedT
 	items := []ListPrunedTimeshiftChunksRow{}
 	for rows.Next() {
 		var i ListPrunedTimeshiftChunksRow
-		if err := rows.Scan(&i.StartedAt, &i.EndedAt); err != nil {
+		if err := rows.Scan(
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.GapBeforeKept,
+			&i.GapAfterKept,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1121,6 +1136,45 @@ func (q *Queries) ListTimeshiftChunkIDs(ctx context.Context) ([]ListTimeshiftChu
 	return items, nil
 }
 
+const listTimeshiftChunksBetween = `-- name: ListTimeshiftChunksBetween :many
+SELECT id, started_at, ended_at FROM timeshift_chunks
+WHERE service_id = $1 AND (ended_at IS NULL OR ended_at > $2::timestamptz) AND started_at < $3::timestamptz
+ORDER BY started_at, id
+`
+
+type ListTimeshiftChunksBetweenParams struct {
+	ServiceID int64
+	FromAt    time.Time
+	ToAt      time.Time
+}
+
+type ListTimeshiftChunksBetweenRow struct {
+	ID        uuid.UUID
+	StartedAt time.Time
+	EndedAt   *time.Time
+}
+
+// from より後まで録り、to より前に始まったチャンク (書いている途中のものを含む) を、始まりの順に返す。破棄するチャンクの前後のチャンクを探すのに使う (#3417)。
+func (q *Queries) ListTimeshiftChunksBetween(ctx context.Context, arg ListTimeshiftChunksBetweenParams) ([]ListTimeshiftChunksBetweenRow, error) {
+	rows, err := q.db.Query(ctx, listTimeshiftChunksBetween, arg.ServiceID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTimeshiftChunksBetweenRow{}
+	for rows.Next() {
+		var i ListTimeshiftChunksBetweenRow
+		if err := rows.Scan(&i.ID, &i.StartedAt, &i.EndedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTimeshiftChunksSince = `-- name: ListTimeshiftChunksSince :many
 SELECT id, path, started_at, ended_at FROM timeshift_chunks
 WHERE service_id = $1 AND (ended_at IS NULL OR ended_at > $2::timestamptz)
@@ -1378,13 +1432,20 @@ func (q *Queries) MarkTimeshiftStreamOpened(ctx context.Context, arg MarkTimeshi
 }
 
 const recordPrunedTimeshiftChunk = `-- name: RecordPrunedTimeshiftChunk :exec
-INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at)
-SELECT c.id, c.service_id, c.started_at, c.ended_at FROM timeshift_chunks c WHERE c.id = $1 AND c.ended_at > c.started_at
+INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at, gap_before_kept, gap_after_kept)
+SELECT c.id, c.service_id, c.started_at, c.ended_at, $1::boolean, $2::boolean
+FROM timeshift_chunks c WHERE c.id = $3 AND c.ended_at > c.started_at
 `
 
-// 破棄するチャンクが録っていた範囲を残す。
-func (q *Queries) RecordPrunedTimeshiftChunk(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, recordPrunedTimeshiftChunk, id)
+type RecordPrunedTimeshiftChunkParams struct {
+	GapBeforeKept bool
+	GapAfterKept  bool
+	ID            uuid.UUID
+}
+
+// 破棄するチャンクが録っていた範囲と、前後のチャンクとの間の途切れを再生の時間に残していたか (gap_before_kept と gap_after_kept) を残す。
+func (q *Queries) RecordPrunedTimeshiftChunk(ctx context.Context, arg RecordPrunedTimeshiftChunkParams) error {
+	_, err := q.db.Exec(ctx, recordPrunedTimeshiftChunk, arg.GapBeforeKept, arg.GapAfterKept, arg.ID)
 	return err
 }
 

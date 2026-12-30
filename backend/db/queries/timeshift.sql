@@ -241,6 +241,12 @@ SELECT id, path, started_at, ended_at FROM timeshift_chunks
 WHERE service_id = @service_id AND (ended_at IS NULL OR ended_at > @since::timestamptz)
 ORDER BY started_at, id;
 
+-- name: ListTimeshiftChunksBetween :many
+-- from より後まで録り、to より前に始まったチャンク (書いている途中のものを含む) を、始まりの順に返す。破棄するチャンクの前後のチャンクを探すのに使う (#3417)。
+SELECT id, started_at, ended_at FROM timeshift_chunks
+WHERE service_id = @service_id AND (ended_at IS NULL OR ended_at > @from_at::timestamptz) AND started_at < @to_at::timestamptz
+ORDER BY started_at, id;
+
 -- name: GetTimeshiftChunkEnd :one
 -- チャンクの終わりの時刻。書いている途中なら NULL。バッファから再生している間に、チャンクを書き終えたかを確認するのに使う。
 SELECT ended_at FROM timeshift_chunks WHERE id = @id;
@@ -284,7 +290,7 @@ LIMIT 1;
 -- name: ListExpiredTimeshiftChunks :many
 -- 破棄するチャンク。書いている途中のものは除く。チャンネルの設定がなくなったサービスのものは全部、設定があるものは保持時間を過ぎたもの。
 -- 設定がなくなったサービスの、録る mikan のいない書きかけのチャンクは、先に閉じてから破棄する (ListAbandonedTimeshiftServices)。
-SELECT c.id, c.service_id, c.path
+SELECT c.id, c.service_id, c.path, c.started_at, c.ended_at::timestamptz AS ended_at
 FROM timeshift_chunks c
 LEFT JOIN timeshift_channels t ON t.service_id = c.service_id
 WHERE c.ended_at IS NOT NULL
@@ -301,13 +307,14 @@ ORDER BY c.started_at, c.id;
 SELECT path FROM timeshift_chunks WHERE path = ANY(@paths::text[]);
 
 -- name: RecordPrunedTimeshiftChunk :exec
--- 破棄するチャンクが録っていた範囲を残す。
-INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at)
-SELECT c.id, c.service_id, c.started_at, c.ended_at FROM timeshift_chunks c WHERE c.id = @id AND c.ended_at > c.started_at;
+-- 破棄するチャンクが録っていた範囲と、前後のチャンクとの間の途切れを再生の時間に残していたか (gap_before_kept と gap_after_kept) を残す。
+INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at, gap_before_kept, gap_after_kept)
+SELECT c.id, c.service_id, c.started_at, c.ended_at, @gap_before_kept::boolean, @gap_after_kept::boolean
+FROM timeshift_chunks c WHERE c.id = @id AND c.ended_at > c.started_at;
 
 -- name: ListPrunedTimeshiftChunks :many
 -- 破棄したチャンクのうち、since より後に終わり、until より前に始まったものが録っていた範囲を、始まりの順に返す。
-SELECT started_at, ended_at FROM timeshift_pruned_chunks
+SELECT started_at, ended_at, gap_before_kept, gap_after_kept FROM timeshift_pruned_chunks
 WHERE service_id = @service_id AND ended_at > @since::timestamptz AND started_at < @until::timestamptz
 ORDER BY started_at, id;
 

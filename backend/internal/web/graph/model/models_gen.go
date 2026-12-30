@@ -2296,7 +2296,6 @@ type RecordingGap struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
 	// 配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
-	// タイムシフトのバッファでは、いつも区間の長さを返す。
 	RemovedSeconds float64 `json:"removedSeconds"`
 }
 

@@ -168,6 +168,14 @@ func seek(pieces []*piece, start time.Duration) (int, int64, time.Duration) {
 	return best, bestOffset, bestAt
 }
 
+// chainedInterval は、PTS が prev の I フレームと next の I フレームの間隔と、つながっているとみなすかどうかを返す。
+// 間隔が ts.MaxKeyframeInterval を超えるか、PTS が戻っていれば、途切れたとみなす。
+func chainedInterval(prev, next int64) (time.Duration, bool) {
+	d := time.Duration(ts.PTSDiff(prev, next)) * time.Second / ts.PTSClock
+
+	return d, d > 0 && d <= ts.MaxKeyframeInterval
+}
+
 // walk は、配信する I フレームを順にたどり、範囲の添え字と、バイト位置と、録画の始まりからの再生の時間と、PTS を fn に渡す。
 // インデックスのないセグメントの始まりは、PTS が分からないので -1 を渡す。
 //
@@ -201,7 +209,7 @@ func walk(pieces []*piece, fn func(i int, offset int64, at time.Duration, pts in
 			}
 			t := next
 			if chained {
-				if d := time.Duration(ts.PTSDiff(prev, entry.PTS)) * time.Second / ts.PTSClock; d > 0 && d <= ts.MaxKeyframeInterval {
+				if d, ok := chainedInterval(prev, entry.PTS); ok {
 					interval, t = d, at+d
 				}
 			}

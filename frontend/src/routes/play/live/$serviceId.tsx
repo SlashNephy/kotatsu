@@ -68,6 +68,7 @@ const liveQuery = graphql`
           gaps {
             from
             to
+            removedSeconds
           }
           streamUrl
           hlsUrl

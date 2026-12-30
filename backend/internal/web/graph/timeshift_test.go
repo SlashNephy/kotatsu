@@ -1,8 +1,11 @@
 package graph_test
 
 import (
+	"bytes"
 	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -12,7 +15,9 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
+	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
@@ -334,6 +339,69 @@ func TestTimeshiftPrograms(t *testing.T) {
 			assert.Equal(t, []string{codeNotFound}, viewer.query(t, one, map[string]any{varServiceID: timeshiftServiceID(), varStartAt: now}, nil))
 		})
 	}
+}
+
+// TestTimeshiftRemovedSeconds は、バッファと番組の途切れた区間ごとに、配信が再生の時間から除いた秒数を返すことを確認する (#3417)。
+// 配信は、I フレームの間隔が 5 秒以下の途切れを、再生の時間に残す (設計書 7.2)。
+func TestTimeshiftRemovedSeconds(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	f := newFixture(t, &graph.Options{TimeshiftDir: t.TempDir(), DataDir: dataDir})
+	f.syncEPG(t)
+	now := f.clock.Now()
+	base := now.Add(-10 * time.Minute)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO timeshift_channels (service_id, retention_seconds, created_at, updated_at) VALUES ($1, 7200, $2, $2)`,
+		timeshiftServiceKey, now)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO timeshift_programs (service_id, started_at, event_id, name, ended_at) VALUES ($1, $2, 100, '番組', $3)`,
+		timeshiftServiceKey, base, base.Add(302*time.Second))
+	require.NoError(t, err)
+	// 60 秒ずつ録り、3 秒、3 秒 (PTS は 13 秒進む)、1 分の順に途切れた。番組は最後のチャンクの途中で終わる。
+	for _, chunk := range []struct{ from, pts int64 }{{0, 0}, {63, 63}, {126, 136}, {246, 256}} {
+		started := base.Add(time.Duration(chunk.from) * time.Second)
+		chunkID := id.New()
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO timeshift_chunks (id, service_id, path, size, started_at, ended_at, created_at) VALUES ($1, $2, $3, 1, $4, $5, $4)`,
+			chunkID, timeshiftServiceKey, chunkID.String(), started, started.Add(time.Minute))
+		require.NoError(t, err)
+		var index bytes.Buffer
+		writer, err := ts.NewIndexWriter(&index)
+		require.NoError(t, err)
+		for i := range int64(60) {
+			require.NoError(t, writer.Append(ts.IndexEntry{Offset: i * 1000, PTS: (chunk.pts + i) * ts.PTSClock}))
+		}
+		path := filepath.Join(dataDir, kago.IndexLocation(chunkID).Path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, index.Bytes(), 0o600))
+	}
+
+	type gaps []struct {
+		RemovedSeconds float64 `json:"removedSeconds"`
+	}
+	var got struct {
+		Node struct {
+			TimeshiftBuffer struct {
+				Gaps gaps `json:"gaps"`
+			} `json:"timeshiftBuffer"`
+			TimeshiftPrograms []struct {
+				Gaps gaps `json:"gaps"`
+			} `json:"timeshiftPrograms"`
+		} `json:"node"`
+	}
+	require.Empty(t, f.as(t, "viewer", domain.RoleViewer).query(t, `query($id: ID!) { node(id: $id) { ... on Service {
+		timeshiftBuffer { gaps { removedSeconds } } timeshiftPrograms { gaps { removedSeconds } } } } }`, map[string]any{varID: timeshiftServiceID()}, &got))
+	removed := func(found gaps) []float64 {
+		seconds := make([]float64, 0, len(found))
+		for _, gap := range found {
+			seconds = append(seconds, gap.RemovedSeconds)
+		}
+
+		return seconds
+	}
+	require.Len(t, got.Node.TimeshiftPrograms, 1)
+	assert.Equal(t, []float64{0, 3, 60}, removed(got.Node.TimeshiftPrograms[0].Gaps))
+	// バッファの最後の途切れは、最後のチャンクの終わりから今まで。
+	assert.Equal(t, []float64{0, 3, 60, 294}, removed(got.Node.TimeshiftBuffer.Gaps))
 }
 
 // TestPromoteTimeshiftProgram は、予約を作れるユーザーが、バッファにある放送の終わった番組を録画に昇格でき、

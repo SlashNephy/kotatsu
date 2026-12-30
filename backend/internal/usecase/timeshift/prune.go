@@ -17,6 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
 // PruneInterval は、保持時間を過ぎたチャンクを破棄する間隔 (付録 A)。
@@ -150,11 +151,19 @@ func (w *PruneWorker) prune(ctx context.Context, chunk *sqlc.ListExpiredTimeshif
 		if promoting {
 			return nil
 		}
+		// 前後の途切れを再生の時間に残していたかは、インデックスを消す前に確認する。インデックスを読めなくても、チャンクは破棄する。
+		// DB から読めなければ、記録を残せないので、ファイルを消さずに次の周期でやり直す。
+		before, after, err := stream.NewTimeshiftSource(tx, w.store, 0).KeepsGapsAround(ctx, chunk.ServiceID, chunk.ID, chunk.StartedAt, chunk.EndedAt)
+		if errors.Is(err, stream.ErrTimeshiftIndex) {
+			w.logger.WarnContext(ctx, "failed to check the gaps around the timeshift chunk", slog.String("chunk_id", chunk.ID.String()), slog.Any("error", err))
+		} else if err != nil {
+			return err
+		}
 		if err := w.store.Remove(kago.TimeshiftPoolID, chunk.Path, chunk.ID); err != nil {
 			return err
 		}
 		// 残ったチャンクの再生の位置がずれないように、録っていた範囲を残す。
-		if err := q.RecordPrunedTimeshiftChunk(ctx, chunk.ID); err != nil {
+		if err := q.RecordPrunedTimeshiftChunk(ctx, sqlc.RecordPrunedTimeshiftChunkParams{GapBeforeKept: before, GapAfterKept: after, ID: chunk.ID}); err != nil {
 			return fmt.Errorf("failed to record the range of the chunk: %w", err)
 		}
 		if _, err := q.DeleteTimeshiftChunk(ctx, chunk.ID); err != nil {
