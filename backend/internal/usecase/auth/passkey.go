@@ -72,6 +72,8 @@ type Passkey struct {
 	RPID       string
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
+	// Deletable は、消せるかどうか。List だけが入れる。パスワードを持たないユーザーの最後のパスキーは消せない (ErrLastPasskey)。
+	Deletable bool
 }
 
 // PasskeyCreation は、パスキーの登録の開始。Options をブラウザーの navigator.credentials.create に渡す。
@@ -214,13 +216,20 @@ func (p *Passkeys) FinishRegistration(
 
 // List は、ユーザーのパスキーを、登録した順に返す。
 func (p *Passkeys) List(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) ([]*Passkey, error) {
-	rows, err := sqlc.New(db).ListUserPasskeys(ctx, userID)
+	q := sqlc.New(db)
+	user, err := q.GetUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the user: %w", err)
+	}
+	rows, err := q.ListUserPasskeys(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list passkeys: %w", err)
 	}
 	passkeys := make([]*Passkey, 0, len(rows))
 	for i := range rows {
-		passkeys = append(passkeys, passkeyOf(&rows[i]))
+		passkey := passkeyOf(&rows[i])
+		passkey.Deletable = passkeyDeletable(&user, len(rows))
+		passkeys = append(passkeys, passkey)
 	}
 
 	return passkeys, nil
@@ -278,7 +287,7 @@ func (p *Passkeys) register(
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode the passkey: %w", err)
 	}
-	passkey := &Passkey{ID: id.New(), Name: name, RPID: session.GetRelyingPartyID(rp.Config.RPID), CreatedAt: now, LastUsedAt: nil}
+	passkey := &Passkey{ID: id.New(), Name: name, RPID: session.GetRelyingPartyID(rp.Config.RPID), CreatedAt: now, LastUsedAt: nil, Deletable: false}
 	err = q.InsertUserPasskey(ctx, sqlc.InsertUserPasskeyParams{
 		ID: passkey.ID, UserID: userID, CredentialID: credential.ID, Credential: encoded, RpID: passkey.RPID, Name: name, Now: now,
 	})
@@ -307,8 +316,14 @@ func (p *Passkeys) record(ctx context.Context, tx pgx.Tx, actor *audit.Actor, ac
 	})
 }
 
+// passkeyDeletable は、パスキーを count 個持つユーザーが、その 1 つを消せるかどうかを返す。
+// パスワードを持たないユーザーが最後の 1 つを消すと、ログインする手段がなくなる。
+func passkeyDeletable(user *sqlc.User, count int) bool {
+	return user.PasswordHash != nil || count > 1
+}
+
 func passkeyOf(row *sqlc.UserPasskey) *Passkey {
-	return &Passkey{ID: row.ID, Name: row.Name, RPID: row.RpID, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt}
+	return &Passkey{ID: row.ID, Name: row.Name, RPID: row.RpID, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt, Deletable: false}
 }
 
 // normalizePasskeyName は、前後の空白を除いた名前を返す。空か、長すぎれば ErrInvalidPasskeyName を返す。
@@ -514,7 +529,7 @@ func (p *Passkeys) rename(ctx context.Context, tx pgx.Tx, actor *audit.Actor, us
 		return ErrPasskeyNotFound
 	}
 
-	return p.record(ctx, tx, actor, "user.passkey_renamed", userID, &Passkey{ID: passkeyID, Name: name, RPID: "", CreatedAt: time.Time{}, LastUsedAt: nil})
+	return p.record(ctx, tx, actor, "user.passkey_renamed", userID, &Passkey{ID: passkeyID, Name: name, RPID: "", CreatedAt: time.Time{}, LastUsedAt: nil, Deletable: false})
 }
 
 func (p *Passkeys) delete(ctx context.Context, tx pgx.Tx, actor *audit.Actor, userID, passkeyID uuid.UUID) error {
@@ -540,7 +555,7 @@ func (p *Passkeys) delete(ctx context.Context, tx pgx.Tx, actor *audit.Actor, us
 	if target == nil {
 		return ErrPasskeyNotFound
 	}
-	if user.PasswordHash == nil && len(rows) == 1 {
+	if !passkeyDeletable(&user, len(rows)) {
 		return ErrLastPasskey
 	}
 	if _, err := q.DeleteUserPasskey(ctx, sqlc.DeleteUserPasskeyParams{ID: passkeyID, UserID: userID}); err != nil {

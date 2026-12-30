@@ -442,8 +442,15 @@ func TestRenameAndDeletePasskey(t *testing.T) {
 				require.NoError(t, err)
 			}
 			actor := audit.User(f.user.ID)
+			// 一覧の Deletable は、消せるかどうかと食い違わない。
+			listed, err := f.passkeys.List(t.Context(), f.db, f.user.ID)
+			require.NoError(t, err)
+			require.Len(t, listed, tt.passkeys)
+			for _, passkey := range listed {
+				assert.Equal(t, tt.wantErr == nil, passkey.Deletable)
+			}
 
-			err := pgx.BeginFunc(t.Context(), f.db, func(tx pgx.Tx) error {
+			err = pgx.BeginFunc(t.Context(), f.db, func(tx pgx.Tx) error {
 				return f.passkeys.Rename(t.Context(), tx, actor, f.user.ID, target.ID, "スマートフォン")
 			})
 			require.NoError(t, err)

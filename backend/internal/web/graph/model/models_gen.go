@@ -1874,6 +1874,8 @@ type Passkey struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// 最後にログインに使った日時。使っていなければ null。
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	// 消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。
+	Deletable bool `json:"deletable"`
 }
 
 // プレイヤーが実際に再生した、放送の時刻の区間 [from, to)。一時停止とシークの分は含めない。

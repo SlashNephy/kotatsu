@@ -3489,7 +3489,7 @@ type Mutation {
   renamePasskey(id: ID!, name: String!): Passkey!
   """
   パスキーを消し、消したパスキーの ID を返す。直近 10 分以内の認証が要る。
-  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (BAD_USER_INPUT)。
+  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (CONFLICT。extensions.reason は last_passkey)。
   """
   deletePasskey(id: ID!): ID!
   """
@@ -4194,6 +4194,10 @@ type Passkey {
   最後にログインに使った日時。使っていなければ null。
   """
   lastUsedAt: Time
+  """
+  消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。
+  """
+  deletable: Boolean!
 }
 """
 プレイヤーが実際に再生した、放送の時刻の区間 [from, to)。一時停止とシークの分は含めない。

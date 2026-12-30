@@ -530,6 +530,7 @@
       "recoveryCodesNote": "These codes are shown only now. Save them somewhere safe in case you cannot use your authenticator app.",
       "passkeys": "Passkeys",
       "noPasskeys": "No passkeys registered",
+      "lastPasskey": "You have no password set, so your last passkey cannot be deleted.",
       "passkeyName": "Passkey name",
       "passkeyTimes": "Registered {{created}} · Last used {{lastUsed}}",
       "newPasskeyName": "New passkey name",

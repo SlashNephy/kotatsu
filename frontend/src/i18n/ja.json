@@ -526,6 +526,7 @@
       "recoveryCodesNote": "このコードは、今だけ表示します。認証アプリを使えないときのために、安全な場所に控えてください",
       "passkeys": "パスキー",
       "noPasskeys": "パスキーを登録していません",
+      "lastPasskey": "パスワードを設定していないので、最後のパスキーは削除できません",
       "passkeyName": "パスキーの名前",
       "passkeyTimes": "登録 {{created}}・最終利用 {{lastUsed}}",
       "newPasskeyName": "新しいパスキーの名前",

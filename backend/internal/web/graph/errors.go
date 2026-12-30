@@ -20,7 +20,7 @@ import (
 const (
 	// extensionCode は、エラーコードを入れる extensions のキー。
 	extensionCode = "code"
-	// extensionReason は、パスワードの規定に当たった理由を入れる extensions のキー。
+	// extensionReason は、画面が理由に合わせた文を出せるよう、拒んだ理由 (パスワードの規定に当たった理由など) を入れる extensions のキー。
 	extensionReason = "reason"
 	// extensionInvalidKeywords は、条件のキーワードの行の誤り (一覧の名前、位置、理由) を入れる extensions のキー (#2545)。
 	// 画面が、誤っている行の下に理由を出すのに使う。
@@ -52,11 +52,13 @@ var _ error = new(Error)
 type Error struct {
 	Code    Code
 	Message string
+	// Reason は、extensions.reason に入れる理由。同じコードのほかのエラーと見分けて、画面が別の文を出すときだけ入れる。
+	Reason string
 }
 
 // NewError はエラーコードを持つエラーを作る。
 func NewError(code Code, message string) *Error {
-	return &Error{Code: code, Message: message}
+	return &Error{Code: code, Message: message, Reason: ""}
 }
 
 func (e *Error) Error() string {
@@ -94,6 +96,9 @@ func errorPresenter(logger *slog.Logger) graphql.ErrorPresenterFunc {
 		if e, ok := errors.AsType[*Error](err); ok || domainError(err, &e) {
 			gqlErr.Message = e.Message
 			gqlErr.Extensions = map[string]any{extensionCode: e.Code}
+			if e.Reason != "" {
+				gqlErr.Extensions[extensionReason] = e.Reason
+			}
 			if keywords := invalidKeywords(err); len(keywords) > 0 {
 				gqlErr.Extensions[extensionInvalidKeywords] = keywords
 			}
