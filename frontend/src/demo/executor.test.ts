@@ -69,13 +69,13 @@ function newExecutor() {
   return { events, executor: createExecutor(createRootValue(events, now)) };
 }
 
-// subscribeChanges は、viewerEvents を購読し、購読を始めたときに届く今のバージョン (データの種類の数と設定の 1 つ) を読み終えて返す。
+// subscribeChanges は、viewerEvents を購読し、購読を始めたときに届く自分のユーザーと今のバージョン (データの種類の数と設定の 1 つ) を読み終えて返す。
 async function subscribeChanges(executor: ReturnType<typeof newExecutor>['executor']) {
   const results = (await executor.subscribe(text(DataChangesSubscription), {}))[
     Symbol.asyncIterator
   ]();
   const current: unknown[] = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 13; i++) {
     current.push((await results.next()).value);
   }
 
@@ -291,9 +291,11 @@ describe('demo viewerEvents', () => {
     const { executor } = newExecutor();
     const { results, current } = await subscribeChanges(executor);
 
+    expect(current[0]).toMatchObject({ data: { viewerEvents: { viewerId: 'User:demo' } } });
     expect(current).toContainEqual({
       data: {
         viewerEvents: {
+          viewerId: null,
           dataChange: { channel: 'RULES', version: 0 },
           viewerSettingsVersion: null,
           unreadNotificationCount: null,
@@ -325,6 +327,7 @@ describe('demo viewerEvents', () => {
     expect(value).toEqual({
       data: {
         viewerEvents: {
+          viewerId: null,
           dataChange: { channel: 'RESERVATIONS', version: 3 },
           viewerSettingsVersion: null,
           unreadNotificationCount: null,

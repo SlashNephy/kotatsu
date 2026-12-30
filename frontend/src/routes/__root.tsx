@@ -12,7 +12,7 @@ import {
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { createRootRoute, Link, Outlet, useMatches, useRouterState } from '@tanstack/react-router';
 import { HardDrive } from 'lucide-react';
-import { Suspense, useId, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import type { Environment } from 'relay-runtime';
@@ -21,6 +21,8 @@ import { PreferencesSync } from '../settings/PreferencesSync';
 import { SettingsLayout } from '../settings/SettingsLayout';
 
 import { UserMenu } from '../auth/UserMenu';
+import { ViewerSwitchGuard } from '../auth/ViewerSwitchGuard';
+import { noticeViewer } from '../auth/viewerSwitch';
 import UserMenuQueryNode from '../auth/__generated__/UserMenuQuery.graphql';
 import {
   DataChangesProvider,
@@ -192,6 +194,7 @@ function RootLayout() {
                 </Group>
                 <Group gap="md" wrap="nowrap" className={classes.headerEnd}>
                   <DataChangesSubscriber />
+                  <ViewerSwitchGuard />
                   {/* 視聴の画面に出た、置き換えられなかった外字を、管理者が登録できるようサーバーへ送る (#2926)。 */}
                   <UnknownDRCSReporter />
                   {/* 端末をまたいで同期する設定を、サーバーと揃える (#1862)。読めなくても、ヘッダーは出す。 */}
@@ -282,6 +285,7 @@ function SignedIn({
 const rootViewerQuery = graphql`
   query RootViewerQuery {
     viewer {
+      id
       username
       role
     }
@@ -297,13 +301,15 @@ function ViewerGate({ children }: { children: ReactNode }) {
   const environment = useRelayEnvironment();
   const sessionChecks = useSessionChecks();
   useState(() => prefetchHeaderQueries(environment));
-  useLazyLoadQuery<RootViewerQuery>(
+  const { viewer } = useLazyLoadQuery<RootViewerQuery>(
     rootViewerQuery,
     {},
     sessionChecks === 0
       ? { fetchPolicy: 'store-or-network' }
       : { fetchPolicy: 'network-only', fetchKey: `session${sessionChecks}` },
   );
+  // 画面を出したときのユーザーを保存する。後で別に読むと、読み終える前にほかのタブで切り替わったことに気づけない (#3326)。
+  useEffect(() => noticeViewer(environment, viewer.id), [environment, viewer.id]);
 
   return children;
 }

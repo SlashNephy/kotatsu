@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<ce3817591cd43db82547d929f50b0965>>
- * @relayHash 8a8da5ed8e5d47185c70aefb0541a728
+ * @generated SignedSource<<07953589fcbc194eaacf7868a9bc6025>>
+ * @relayHash 6c398e556a9e331168d3b3dc34fd3d73
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 00a7bfeb91575da7d523a50218e7fdfdd9747f8e4952b96f54588c1e08b22ff0
+// @relayRequestID 3e4537052a421d8f6366c9f2e6db86ffea5fe57de6143adac9477d8691d02670
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DataChannel = "ADMIN" | "ANIME_FOLLOWING" | "ANIME_WISHLIST" | "ASSIGNMENTS" | "DRAMA_WATCHLIST" | "EPG" | "RECORDINGS" | "RESERVATIONS" | "RESERVATION_CONFLICTS" | "RULES" | "TUNERS" | "%future added value";
@@ -25,6 +25,7 @@ export type DataChangesSubscription$data = {
     } | null | undefined;
     readonly streamsDraining: boolean | null | undefined;
     readonly unreadNotificationCount: number | null | undefined;
+    readonly viewerId: string | null | undefined;
     readonly viewerSettingsVersion: number | null | undefined;
   };
 };
@@ -43,6 +44,13 @@ var v0 = [
     "name": "viewerEvents",
     "plural": false,
     "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "viewerId",
+        "storageKey": null
+      },
       {
         "alias": null,
         "args": null,
@@ -136,7 +144,7 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "id": "00a7bfeb91575da7d523a50218e7fdfdd9747f8e4952b96f54588c1e08b22ff0",
+    "id": "3e4537052a421d8f6366c9f2e6db86ffea5fe57de6143adac9477d8691d02670",
     "metadata": {},
     "name": "DataChangesSubscription",
     "operationKind": "subscription",
@@ -145,6 +153,6 @@ return {
 };
 })();
 
-(node as any).hash = "4228e2725fddd985b91f08d4f7d40ae4";
+(node as any).hash = "4ff515109f665c349241912abb598893";
 
 export default node;
