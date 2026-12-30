@@ -166,7 +166,8 @@ export const TimeshiftMoreActions: Story = {
 // clickControl は、操作バーのボタンを押す。操作バーは、しばらく操作がないと隠れて押せなくなるので、
 // 視聴者と同じく、映像の上でマウスを動かして出してから押す。
 async function clickControl(canvasElement: HTMLElement, button: HTMLElement) {
-  await userEvent.hover(canvasElement.querySelector('video')!);
+  // 映像は、再生の経路によって video か canvas に描く。
+  await userEvent.hover(canvasElement.querySelector('video, canvas')!);
   await waitFor(() => expect(getComputedStyle(button).pointerEvents).not.toBe('none'));
   await userEvent.click(button);
 }

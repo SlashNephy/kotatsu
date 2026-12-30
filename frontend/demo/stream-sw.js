@@ -45,7 +45,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   const live = url.searchParams.has('session');
-  if (servicePath.test(url.pathname)) {
+  if (url.origin === self.location.origin && servicePath.test(url.pathname)) {
     if (live) {
       event.respondWith(liveStream(new URL('demo/stream.m2ts', self.registration.scope).href));
     }
