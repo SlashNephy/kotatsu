@@ -253,30 +253,19 @@ func (l *Logins) recordPasskeyFailure(ctx context.Context, tx pgx.Tx, user *weba
 	})
 }
 
-// rejectUnknownPasskey は、ユーザーが分からないままパスキーでのログインを拒否したことを監査ログに残し、拒否した理由 reason を返す (#3395)。
-// 記録できなければ、そのエラーを返す。
-//
-// パスキーは、署名を総当たりできないので、失敗しても次の試行を待たせない (設計書 9.5)。ただし、ユーザーが分からない失敗は、
-// ログインしていない人が何度でも起こせる。監査ログを増やし続けられないよう、記録だけを、送信元の IP ごとにパスワードの失敗と同じ間隔で抑える。
-// パスワードの回数とは分けて数え、パスワードでのログインを待たせない。
+// rejectUnknownPasskey は、ユーザーが分からないままパスキーでのログインを拒否したことを、操作者を tenban にして監査ログに残し、
+// 拒否した理由 reason を返す (#3395)。記録できなければ、そのエラーを返す。
 func (l *Logins) rejectUnknownPasskey(ctx context.Context, tx pgx.Tx, client *ClientInfo, reason error) error {
-	source := ""
-	if client.SourceIP.IsValid() {
-		source = throttleSource(client.SourceIP)
-	}
-	keys := []throttleKey{{key: "passkey-audit:" + source, freeFailures: ipFreeFailures}}
-	now := l.clock.Now()
-	err := lockThrottleKeys(ctx, tx, keys)
-	if err == nil {
-		err = checkThrottleIn(ctx, tx, keys, now)
-	}
-	if errors.Is(err, ErrThrottled) {
-		return reason
-	}
+	err := l.recorder.Record(ctx, tx, &audit.Event{
+		Actor:      audit.System("tenban"),
+		Action:     actionLoginFailed,
+		TargetType: loginAuditTarget,
+		TargetID:   "",
+		Summary:    map[string]any{summaryUsername: "", summaryMethod: string(SecondFactorPasskey)},
+		SourceIP:   client.SourceIP,
+		UserAgent:  client.UserAgent,
+	})
 	if err != nil {
-		return err
-	}
-	if err := l.recordFailure(ctx, tx, keys, nil, "", client, now, actionLoginFailed, string(SecondFactorPasskey)); err != nil {
 		return err
 	}
 

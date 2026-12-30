@@ -2,9 +2,7 @@ package auth_test
 
 import (
 	"log/slog"
-	"net/netip"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -410,33 +408,23 @@ func TestPasskeyLoginRecordsFailureWithoutUser(t *testing.T) {
 	}
 }
 
-// TestPasskeyLoginLimitsFailureRecords は、ログインしていない人が監査ログを増やし続けられないよう、ユーザーが分からない失敗の記録を
-// 送信元の IP ごとに抑えることを確認する (#3395)。記録しない間も、パスキーでのログインは待たせない。
-func TestPasskeyLoginLimitsFailureRecords(t *testing.T) {
+// TestPasskeyLoginRecordsEveryFailure は、ユーザーが分からない失敗が続いても、間引かずにすべて監査ログに残し、
+// パスキーでのログインを待たせないことを確認する (#3395)。
+func TestPasskeyLoginRecordsEveryFailure(t *testing.T) {
 	t.Parallel()
 
 	f := newPasskeyFixture(t)
 	a := newAuthenticator(t)
 	f.register(t, a)
-	const recorded = "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed'"
 
-	// 20 回までは、どれも残す。21 回目を残した後は、1 秒待つまで残さない。
+	// パスワードの失敗を IP 単位で待たせ始める回数 (20 回) を超えるまで、同じ時刻に続ける。
 	for range 25 {
 		require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
 	}
-	assert.Equal(t, 21, f.count(t, recorded))
+	assert.Equal(t, 25, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed'"))
 
 	_, err := f.loginWithPasskey(t, a)
 	require.NoError(t, err, "the passkey login is not throttled")
-
-	f.clock.Advance(time.Second)
-	require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
-	assert.Equal(t, 22, f.count(t, recorded))
-
-	// ほかの IP の失敗は、別に数える。
-	f.client.SourceIP = netip.MustParseAddr("203.0.113.99")
-	require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
-	assert.Equal(t, 23, f.count(t, recorded))
 }
 
 // TestPasskeyAsSecondFactor は、パスワードの後の第二要素として、パスキーを使えることを確認する。
