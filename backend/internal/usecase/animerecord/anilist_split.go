@@ -91,11 +91,8 @@ func splitAniListEpisode(works []*aniListMedia, episode *Episode) (*aniListMedia
 		return nil, 0, fmt.Errorf("%w: the episode number is unknown", ErrPermanent)
 	}
 	candidates := slices.DeleteFunc(slices.Clone(works), func(media *aniListMedia) bool { return media.Episodes != nil && *media.Episodes == 1 })
-	switch len(candidates) {
-	case 0:
+	if len(candidates) == 0 {
 		candidates = slices.Clone(works)
-	case 1:
-		return candidates[0], *episode.Number, nil
 	}
 	if err := sortAniListByStart(candidates); err != nil {
 		return nil, 0, err
