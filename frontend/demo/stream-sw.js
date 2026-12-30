@@ -11,6 +11,8 @@ const period = 1920 * 3003;
 // hlsPath は、4K の局の映像の HLS の URL。kyusu の URL (設計書 7.3) と同じく、TS の URL の後ろに、画質と音声を付ける。
 const hlsPath =
   /^(.*\/demo\/stream-uhd\.m2ts)\/hls\/source\/[12]\/(playlist\.m3u8|hold|segment(\d+)\.ts)$/;
+// servicePath は、tenban のライブ視聴の配信の URL。Storybook の、データ放送を出す Story が使う (#3217)。データ放送の配信は受け持たない。
+const servicePath = /^\/internal\/streams\/services\/\d+$/;
 // leadSeconds は、ライブ視聴で、初めに一気に渡す分。プレイヤーが再生を始めるのに足りるだけ先に渡す。
 const leadSeconds = 2;
 // chunkPackets は、1 回に渡すパケットの数。
@@ -42,10 +44,17 @@ self.addEventListener('fetch', (event) => {
 
     return;
   }
+  const live = url.searchParams.has('session');
+  if (url.origin === self.location.origin && servicePath.test(url.pathname)) {
+    if (live) {
+      event.respondWith(liveStream(new URL('demo/stream.m2ts', self.registration.scope).href));
+    }
+
+    return;
+  }
   if (!/\/demo\/stream(-uhd)?\.m2ts$/.test(url.pathname)) {
     return;
   }
-  const live = url.searchParams.has('session');
   const start = parameter(url.search, 'start');
   if (!live && start === null) {
     return;

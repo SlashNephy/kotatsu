@@ -141,7 +141,7 @@ mise run e2e:recording -shard 1/4
 
 ## Storybookの表示の検査
 
-ビルドしたStorybookをPlaywrightで開いて検査します（`frontend/e2e/storybook`、`mise run //frontend:storybook:layout`）。検査は長い文字列での崩れと`play`の関数の2つです。
+ビルドしたStorybookをPlaywrightで開いて検査します（`frontend/e2e/storybook`、`mise run //frontend:storybook:layout`）。検査は長い文字列での崩れ、`play`の関数、再生のStoryの3つです。
 
 ### 長い文字列での崩れ
 
@@ -176,6 +176,11 @@ mise run e2e:recording -shard 1/4
 
 検査するのは、エラーなしで`play`を最後まで実行できることだけです。Storyが見せたい表示になっているかまで確認するには、`play`の最後でその表示を`findByRole`などで待ちます。
 要素が見つからないときに何もせずに終わる`play`を書くと、画面が変わっても検査を通ります。
+
+### 再生のStory
+
+ライブ視聴、タイムシフト、録画、ライブラリの再生のStoryを開き、デモの映像がデコードされて出ることを検査します（`playback.spec.ts`、#3217）。
+Storybookはデモと同じ`demo`のモードでビルドします。ほかのモードでは、プレイヤーがデモの映像のURLを受け付けず、エラーの表示になります。
 
 ## CI
 
