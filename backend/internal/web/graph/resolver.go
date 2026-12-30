@@ -36,6 +36,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
+	"github.com/SlashNephy/kotatsu/internal/usecase/tunerstate"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webhook"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webpush"
 )
@@ -74,6 +75,8 @@ type Resolver struct {
 	recorder  audit.Recorder
 	settings  *settings.Store
 	timeshift *timeshift.Channels
+	// downtimes は、チューナーサーバーを止める予定 (#3333)。
+	downtimes *tunerstate.Downtimes
 	// animeChannels は、サービスとしょぼいカレンダー、Annict のチャンネルの対応の上書きを変える (設計書 3.8)。
 	animeChannels *anime.Channels
 	// animeRecords は、見たアニメを Annict と AniList に記録する (#927)。nil なら、記録を扱わない。

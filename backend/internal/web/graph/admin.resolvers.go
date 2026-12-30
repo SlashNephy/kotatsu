@@ -2,14 +2,30 @@ package graph
 
 import (
 	"context"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
+// AddTunerServerDowntime is the resolver for the addTunerServerDowntime field.
+func (r *mutationResolver) AddTunerServerDowntime(ctx context.Context, startAt time.Time, endAt time.Time) (*model.TunerServerDowntime, error) {
+	return r.addTunerServerDowntime(ctx, startAt, endAt)
+}
+
+// RemoveTunerServerDowntime is the resolver for the removeTunerServerDowntime field.
+func (r *mutationResolver) RemoveTunerServerDowntime(ctx context.Context, id string) (string, error) {
+	return r.removeTunerServerDowntime(ctx, id)
+}
+
 // ResetRecordingFailureCounts is the resolver for the resetRecordingFailureCounts field.
 func (r *mutationResolver) ResetRecordingFailureCounts(ctx context.Context, reasons []domain.RecordingFailureReason) ([]*model.RecordingFailureCount, error) {
 	return r.resetRecordingFailureCounts(ctx, reasons)
+}
+
+// TunerServerDowntimes is the resolver for the tunerServerDowntimes field.
+func (r *queryResolver) TunerServerDowntimes(ctx context.Context) ([]*model.TunerServerDowntime, error) {
+	return r.tunerServerDowntimes(ctx)
 }
 
 // AuditEvents is the resolver for the auditEvents field.

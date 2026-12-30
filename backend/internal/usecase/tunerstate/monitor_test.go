@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -476,5 +477,45 @@ func TestCheckRecordsTunerOccupancies(t *testing.T) {
 		require.NoError(t, monitor.Check(t.Context()), tt.name)
 		assert.Equal(t, tt.want, stored(t), tt.name)
 		assert.Equal(t, tt.notified, f.version(t) > before, tt.name)
+	}
+}
+
+// TestCheckDuringDowntime は、登録した止める予定の間に接続できなくなっても通知せず、予定が過ぎても続いていたら 1 回だけ通知することを
+// 確認する (設計書 3.7、#3333)。
+func TestCheckDuringDowntime(t *testing.T) {
+	t.Parallel()
+
+	const minute = time.Minute
+	tests := []struct {
+		name       string
+		start, end time.Duration // 接続できなくなった時刻からの、予定の始まりと終わり
+		checks     []time.Duration
+		want       []int
+	}{
+		{name: "within the downtime", start: -minute, end: 10 * minute, checks: []time.Duration{0, 9 * minute}, want: []int{0, 0}},
+		{name: "still down after the downtime", start: -minute, end: 10 * minute, checks: []time.Duration{0, 10 * minute, 11 * minute}, want: []int{0, 1, 1}},
+		{name: "starting exactly at the downtime", start: 0, end: 10 * minute, checks: []time.Duration{0}, want: []int{0}},
+		{name: "already ended", start: -10 * minute, end: 0, checks: []time.Duration{0}, want: []int{1}},
+		{name: "not started yet", start: minute, end: 10 * minute, checks: []time.Duration{0, 5 * minute, 11 * minute}, want: []int{1, 1, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, 0)
+			_, err := f.pool.Exec(t.Context(), "INSERT INTO tuner_server_downtimes (id, start_at, end_at, created_at) VALUES ($1, $2, $3, $2)",
+				uuid.New(), testNow().Add(tt.start), testNow().Add(tt.end))
+			require.NoError(t, err)
+			f.server.Close()
+			elapsed := time.Duration(0)
+			for i, at := range tt.checks {
+				f.clock.Advance(at - elapsed)
+				elapsed = at
+				require.NoError(t, f.monitor.Check(t.Context()))
+				var notified int
+				require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM notification_events WHERE kind = 'tuner_server_unreachable'").Scan(&notified))
+				assert.Equal(t, tt.want[i], notified, "%s after the outage", at)
+			}
+		})
 	}
 }

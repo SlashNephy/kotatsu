@@ -922,7 +922,17 @@ CREATE TABLE tuner_server_status (
   -- チューナーサーバーの種類 (tunerserver.Kind) と、名乗ったバージョン (#1538)。まだ分からなければ NULL。
   -- 接続できない間や判定に失敗したときは、最後に分かったものを残す。
   server_kind text,
-  server_version text
+  server_version text,
+  -- 今の縮退を通知したかどうか (#3333)。登録した停止の予定の間に縮退し始めたら通知せず、予定が過ぎても続いていれば通知する。縮退中でなければ false。
+  outage_notified boolean NOT NULL DEFAULT false
+);
+
+-- 管理者が登録した、チューナーサーバーを止める予定 (設計書 3.7、#3333)。この間は、接続できなくなっても通知しない。
+CREATE TABLE tuner_server_downtimes (
+  id uuid PRIMARY KEY,
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL CHECK (end_at > start_at),
+  created_at timestamptz NOT NULL
 );
 
 -- ルールのグループ (設計書 4.2、#1493)。ルールの一覧を分けて並べるための名前だけのもので、照合には関わらない。

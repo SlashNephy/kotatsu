@@ -2300,6 +2300,24 @@
       "summary": "Check the status of the tuner server, tuners, instances, and leases",
       "refresh": "Reload",
       "refreshFailed": "Couldn't reload. The values shown are from the last successful load",
+      "downtimes": {
+        "title": "Tuner server maintenance",
+        "description": "Add a time range in which you stop the tuner server, and Kotatsu does not notify you when it cannot connect during that time. If it still cannot connect after the end, it notifies you.",
+        "span": "{{start}} to {{end}}",
+        "startAt": "Start",
+        "endAt": "End",
+        "zone": "Enter times in {{zone}}. The length can be up to 24 hours.",
+        "add": "Add",
+        "remove": "Remove",
+        "removeLabel": "Remove the maintenance from {{start}} to {{end}}",
+        "addError": "Could not add the maintenance. Please try again later.",
+        "removeError": "Could not remove the maintenance. Please try again later.",
+        "error": {
+          "order": "The end is not after the start. Enter a time after the start",
+          "tooLong": "The length is over 24 hours. Make it 24 hours or less",
+          "past": "The end is in the past. Enter a time after now"
+        }
+      },
       "tunerServer": "Tuner server",
       "tunerServerUnchecked": "Not checked yet",
       "degraded": "Degraded",

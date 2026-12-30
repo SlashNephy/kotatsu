@@ -1018,6 +1018,7 @@ type ComplexityRoot struct {
 	Mutation struct {
 		AddBackupRecipient               func(childComplexity int, recipient string) int
 		AddGoogleDriveFolder             func(childComplexity int, id string, libraryName string) int
+		AddTunerServerDowntime           func(childComplexity int, startAt time.Time, endAt time.Time) int
 		ApproveOAuthAuthorization        func(childComplexity int, query string, scopes []string) int
 		BeginAnimeRecordConnection       func(childComplexity int, destination model.AnimeRecordDestination) int
 		BeginDramaRecordConnection       func(childComplexity int, destination model.DramaRecordDestination) int
@@ -1095,6 +1096,7 @@ type ComplexityRoot struct {
 		RemoveBackupRecipient            func(childComplexity int, recipient string) int
 		RemoveGoogleDriveFolder          func(childComplexity int, id string) int
 		RemoveTimeshiftChannel           func(childComplexity int, serviceID string) int
+		RemoveTunerServerDowntime        func(childComplexity int, id string) int
 		RenameGoogleDriveFolder          func(childComplexity int, id string, libraryName string) int
 		RenamePasskey                    func(childComplexity int, id string, name string) int
 		RenameRecordingFiles             func(childComplexity int, ids []string) int
@@ -1481,6 +1483,7 @@ type ComplexityRoot struct {
 		TimeshiftStreamRates              func(childComplexity int, service string, at time.Time) int
 		TranscodePresets                  func(childComplexity int) int
 		Transcoding                       func(childComplexity int) int
+		TunerServerDowntimes              func(childComplexity int) int
 		TunerServerHealth                 func(childComplexity int) int
 		UnknownDrcs                       func(childComplexity int) int
 		UnreadNotificationCount           func(childComplexity int) int
@@ -2192,6 +2195,12 @@ type ComplexityRoot struct {
 		Types     func(childComplexity int) int
 	}
 
+	TunerServerDowntime struct {
+		EndAt   func(childComplexity int) int
+		ID      func(childComplexity int) int
+		StartAt func(childComplexity int) int
+	}
+
 	TunerServerHealth struct {
 		BroadcastClockSkewMs func(childComplexity int) int
 		BroadcastClockSkewed func(childComplexity int) int
@@ -2309,6 +2318,8 @@ type MutationResolver interface {
 	CreateGuideView(ctx context.Context, input model.GuideViewInput) (*model.GuideView, error)
 	UpdateGuideView(ctx context.Context, id string, input model.GuideViewInput) (*model.GuideView, error)
 	DeleteGuideView(ctx context.Context, id string) (string, error)
+	AddTunerServerDowntime(ctx context.Context, startAt time.Time, endAt time.Time) (*model.TunerServerDowntime, error)
+	RemoveTunerServerDowntime(ctx context.Context, id string) (string, error)
 	ResetRecordingFailureCounts(ctx context.Context, reasons []domain.RecordingFailureReason) ([]*model.RecordingFailureCount, error)
 	UpdateAnimeChannel(ctx context.Context, serviceID string, input model.AnimeChannelInput) (*model.AnimeChannel, error)
 	UpdateAnimeImportToken(ctx context.Context, annictToken string) (*model.AnimeImportToken, error)
@@ -2468,6 +2479,7 @@ type QueryResolver interface {
 	Viewer(ctx context.Context) (*model.User, error)
 	Version(ctx context.Context) (*model.AppVersion, error)
 	TimeZone(ctx context.Context) (string, error)
+	TunerServerDowntimes(ctx context.Context) ([]*model.TunerServerDowntime, error)
 	AuditEvents(ctx context.Context, first int, after *string, filter *model.AuditEventFilter) (*model.AuditEventConnection, error)
 	SystemStatus(ctx context.Context) (*model.SystemStatus, error)
 	TunerServerHealth(ctx context.Context) (*model.TunerServerHealth, error)
@@ -6223,6 +6235,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.AddGoogleDriveFolder(childComplexity, args["id"].(string), args["libraryName"].(string)), true
+	case "Mutation.addTunerServerDowntime":
+		if e.ComplexityRoot.Mutation.AddTunerServerDowntime == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_addTunerServerDowntime_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.AddTunerServerDowntime(childComplexity, args["startAt"].(time.Time), args["endAt"].(time.Time)), true
 	case "Mutation.approveOAuthAuthorization":
 		if e.ComplexityRoot.Mutation.ApproveOAuthAuthorization == nil {
 			break
@@ -7000,6 +7023,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RemoveTimeshiftChannel(childComplexity, args["serviceId"].(string)), true
+	case "Mutation.removeTunerServerDowntime":
+		if e.ComplexityRoot.Mutation.RemoveTunerServerDowntime == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeTunerServerDowntime_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveTunerServerDowntime(childComplexity, args["id"].(string)), true
 	case "Mutation.renameGoogleDriveFolder":
 		if e.ComplexityRoot.Mutation.RenameGoogleDriveFolder == nil {
 			break
@@ -9256,6 +9290,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Transcoding(childComplexity), true
+	case "Query.tunerServerDowntimes":
+		if e.ComplexityRoot.Query.TunerServerDowntimes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.TunerServerDowntimes(childComplexity), true
 	case "Query.tunerServerHealth":
 		if e.ComplexityRoot.Query.TunerServerHealth == nil {
 			break
@@ -12179,6 +12219,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Tuner.Types(childComplexity), true
 
+	case "TunerServerDowntime.endAt":
+		if e.ComplexityRoot.TunerServerDowntime.EndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TunerServerDowntime.EndAt(childComplexity), true
+	case "TunerServerDowntime.id":
+		if e.ComplexityRoot.TunerServerDowntime.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TunerServerDowntime.ID(childComplexity), true
+	case "TunerServerDowntime.startAt":
+		if e.ComplexityRoot.TunerServerDowntime.StartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TunerServerDowntime.StartAt(childComplexity), true
+
 	case "TunerServerHealth.broadcastClockSkewMs":
 		if e.ComplexityRoot.TunerServerHealth.BroadcastClockSkewMs == nil {
 			break
@@ -12901,6 +12960,31 @@ type SystemStatus {
   pools: [StoragePool!]!
   "理由ごとの、録画の失敗の累計。"
   recordingFailures: [RecordingFailureCount!]!
+}
+
+"""
+チューナーサーバーを止める予定 (設計書 3.7、#3333)。この間は、チューナーサーバーに接続できなくなっても通知しない。
+"""
+type TunerServerDowntime {
+  id: ID!
+  startAt: Time!
+  "終わり。この時刻は含まない。過ぎても接続できないままなら、通知する。"
+  endAt: Time!
+}
+
+extend type Query {
+  "まだ終わっていない、チューナーサーバーを止める予定を、始まる順に返す。管理者だけが使える (設計書 9.7)。"
+  tunerServerDowntimes: [TunerServerDowntime!]!
+}
+
+extend type Mutation {
+  """
+  チューナーサーバーを止める予定を登録する (設計書 3.7、#3333)。終わりは今より後で、長さは 24 時間まで。監査ログに残す。
+  管理者だけが使える (設計書 9.7)。
+  """
+  addTunerServerDowntime(startAt: Time!, endAt: Time!): TunerServerDowntime!
+  "チューナーサーバーを止める予定を消し、消した予定の ID を返す。監査ログに残す。管理者だけが使える (設計書 9.7)。"
+  removeTunerServerDowntime(id: ID!): ID!
 }
 
 extend type Mutation {
@@ -22760,6 +22844,18 @@ func (ec *executionContext) childFields_Tuner(ctx context.Context, field graphql
 	return nil, fmt.Errorf("no field named %q was found under type Tuner", field.Name)
 }
 
+func (ec *executionContext) childFields_TunerServerDowntime(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_TunerServerDowntime_id(ctx, field)
+	case "startAt":
+		return ec.fieldContext_TunerServerDowntime_startAt(ctx, field)
+	case "endAt":
+		return ec.fieldContext_TunerServerDowntime_endAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TunerServerDowntime", field.Name)
+}
+
 func (ec *executionContext) childFields_TunerServerHealth(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "degraded":
@@ -23095,6 +23191,28 @@ func (ec *executionContext) field_Mutation_addGoogleDriveFolder_args(ctx context
 		return nil, err
 	}
 	args["libraryName"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_addTunerServerDowntime_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "startAt",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["startAt"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "endAt",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["endAt"] = arg1
 	return args, nil
 }
 
@@ -24009,6 +24127,20 @@ func (ec *executionContext) field_Mutation_removeTimeshiftChannel_args(ctx conte
 		return nil, err
 	}
 	args["serviceId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeTunerServerDowntime_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -40106,6 +40238,94 @@ func (ec *executionContext) fieldContext_Mutation_deleteGuideView(ctx context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_addTunerServerDowntime(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_addTunerServerDowntime(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().AddTunerServerDowntime(ctx, fc.Args["startAt"].(time.Time), fc.Args["endAt"].(time.Time))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TunerServerDowntime) graphql.Marshaler {
+			return ec.marshalNTunerServerDowntime2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTunerServerDowntime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_addTunerServerDowntime(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TunerServerDowntime(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_addTunerServerDowntime_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeTunerServerDowntime(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeTunerServerDowntime(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveTunerServerDowntime(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeTunerServerDowntime(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeTunerServerDowntime_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_resetRecordingFailureCounts(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -49768,6 +49988,38 @@ func (ec *executionContext) _Query_timeZone(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_Query_timeZone(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Query", field, true, true, "String")
+}
+
+func (ec *executionContext) _Query_tunerServerDowntimes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_tunerServerDowntimes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().TunerServerDowntimes(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.TunerServerDowntime) graphql.Marshaler {
+			return ec.marshalNTunerServerDowntime2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTunerServerDowntimeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_tunerServerDowntimes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TunerServerDowntime(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Query_auditEvents(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -64727,6 +64979,75 @@ func (ec *executionContext) fieldContext_Tuner_fault(_ context.Context, field gr
 	return graphql.NewScalarFieldContext("Tuner", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _TunerServerDowntime_id(ctx context.Context, field graphql.CollectedField, obj *model.TunerServerDowntime) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TunerServerDowntime_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TunerServerDowntime_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TunerServerDowntime", field, false, false, "ID")
+}
+
+func (ec *executionContext) _TunerServerDowntime_startAt(ctx context.Context, field graphql.CollectedField, obj *model.TunerServerDowntime) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TunerServerDowntime_startAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TunerServerDowntime_startAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TunerServerDowntime", field, false, false, "Time")
+}
+
+func (ec *executionContext) _TunerServerDowntime_endAt(ctx context.Context, field graphql.CollectedField, obj *model.TunerServerDowntime) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TunerServerDowntime_endAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TunerServerDowntime_endAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TunerServerDowntime", field, false, false, "Time")
+}
+
 func (ec *executionContext) _TunerServerHealth_degraded(ctx context.Context, field graphql.CollectedField, obj *model.TunerServerHealth) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -77519,6 +77840,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "addTunerServerDowntime":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_addTunerServerDowntime(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeTunerServerDowntime":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeTunerServerDowntime(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "resetRecordingFailureCounts":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_resetRecordingFailureCounts(ctx, field)
@@ -80073,6 +80408,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_timeZone(ctx, field)
+				})
+		case "tunerServerDowntimes":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_tunerServerDowntimes(ctx, field)
 				})
 		case "auditEvents":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -85196,6 +85537,49 @@ func (ec *executionContext) _Tuner(ctx context.Context, sel ast.SelectionSet, ob
 			}
 		case "fault":
 			out.Values[i] = ec._Tuner_fault(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var tunerServerDowntimeImplementors = []string{"TunerServerDowntime"}
+
+func (ec *executionContext) _TunerServerDowntime(ctx context.Context, sel ast.SelectionSet, obj *model.TunerServerDowntime) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tunerServerDowntimeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TunerServerDowntime")
+		case "id":
+			out.Values[i] = ec._TunerServerDowntime_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "startAt":
+			out.Values[i] = ec._TunerServerDowntime_startAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endAt":
+			out.Values[i] = ec._TunerServerDowntime_endAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -91095,6 +91479,30 @@ func (ec *executionContext) marshalNTuner2ᚖgithubᚗcomᚋSlashNephyᚋkotatsu
 		return graphql.Null
 	}
 	return ec._Tuner(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTunerServerDowntime2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTunerServerDowntimeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TunerServerDowntime) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTunerServerDowntime2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTunerServerDowntime(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTunerServerDowntime2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTunerServerDowntime(ctx context.Context, sel ast.SelectionSet, v *model.TunerServerDowntime) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TunerServerDowntime!")
+		return graphql.Null
+	}
+	return ec._TunerServerDowntime(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNTunerServerHealth2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTunerServerHealth(ctx context.Context, sel ast.SelectionSet, v *model.TunerServerHealth) graphql.Marshaler {

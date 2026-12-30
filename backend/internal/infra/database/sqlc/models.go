@@ -1370,6 +1370,13 @@ type TunerOccupancy struct {
 	EndAt      time.Time
 }
 
+type TunerServerDowntime struct {
+	ID        uuid.UUID
+	StartAt   time.Time
+	EndAt     time.Time
+	CreatedAt time.Time
+}
+
 type TunerServerStatus struct {
 	ID                      bool
 	DegradedSince           *time.Time
@@ -1380,6 +1387,7 @@ type TunerServerStatus struct {
 	BroadcastClockCheckedAt *time.Time
 	ServerKind              *string
 	ServerVersion           *string
+	OutageNotified          bool
 }
 
 type UnknownDrc struct {

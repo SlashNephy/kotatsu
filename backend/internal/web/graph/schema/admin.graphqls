@@ -181,6 +181,31 @@ type SystemStatus {
   recordingFailures: [RecordingFailureCount!]!
 }
 
+"""
+チューナーサーバーを止める予定 (設計書 3.7、#3333)。この間は、チューナーサーバーに接続できなくなっても通知しない。
+"""
+type TunerServerDowntime {
+  id: ID!
+  startAt: Time!
+  "終わり。この時刻は含まない。過ぎても接続できないままなら、通知する。"
+  endAt: Time!
+}
+
+extend type Query {
+  "まだ終わっていない、チューナーサーバーを止める予定を、始まる順に返す。管理者だけが使える (設計書 9.7)。"
+  tunerServerDowntimes: [TunerServerDowntime!]!
+}
+
+extend type Mutation {
+  """
+  チューナーサーバーを止める予定を登録する (設計書 3.7、#3333)。終わりは今より後で、長さは 24 時間まで。監査ログに残す。
+  管理者だけが使える (設計書 9.7)。
+  """
+  addTunerServerDowntime(startAt: Time!, endAt: Time!): TunerServerDowntime!
+  "チューナーサーバーを止める予定を消し、消した予定の ID を返す。監査ログに残す。管理者だけが使える (設計書 9.7)。"
+  removeTunerServerDowntime(id: ID!): ID!
+}
+
 extend type Mutation {
   """
   理由 reasons の、録画の失敗の累計を 0 に、最後に失敗した日時を空に戻し、戻した後の累計を返す (#1035)。
