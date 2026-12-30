@@ -158,7 +158,7 @@ func (r *Resolver) timeshiftBuffer(ctx context.Context, serviceID int64) (*model
 	}
 	gaps := make([]*model.RecordingGap, 0, len(found.Gaps))
 	for _, gap := range found.Gaps {
-		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To})
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: gap.To.Sub(gap.From).Seconds()})
 	}
 
 	return &model.TimeshiftBuffer{From: found.From, Gaps: gaps, ServiceKey: serviceID}, true, nil
@@ -187,7 +187,7 @@ func (r *Resolver) timeshiftProgram(ctx context.Context, serviceGlobalID string,
 func toTimeshiftProgram(serviceID int64, program *timeshift.PlayableProgram) *model.TimeshiftProgram {
 	gaps := make([]*model.RecordingGap, 0, len(program.Gaps))
 	for _, gap := range program.Gaps {
-		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To})
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: gap.To.Sub(gap.From).Seconds()})
 	}
 
 	return &model.TimeshiftProgram{

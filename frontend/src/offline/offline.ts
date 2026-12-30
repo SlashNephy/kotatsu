@@ -64,7 +64,8 @@ export function parseMeta(text: string): OfflineMeta | null {
         typeof gap === 'object' &&
         gap !== null &&
         isString((gap as Gap).from) &&
-        isString((gap as Gap).to),
+        isString((gap as Gap).to) &&
+        ['undefined', 'number'].includes(typeof (gap as Gap).removedSeconds),
     )
   ) {
     return null;

@@ -156,6 +156,7 @@ const playQuery = graphql`
         gaps {
           from
           to
+          removedSeconds
         }
         cmSections {
           from

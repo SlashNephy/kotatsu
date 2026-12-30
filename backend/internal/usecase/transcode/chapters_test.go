@@ -17,7 +17,8 @@ func TestPlaybackPosition(t *testing.T) {
 
 	from := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
 	at := func(h, m, s int) time.Time { return time.Date(2026, 10, 14, h, m, s, 0, time.UTC) }
-	gap := transcode.Gap{From: at(12, 10, 0), To: at(12, 12, 0)}
+	gap := transcode.Gap{From: at(12, 10, 0), To: at(12, 12, 0), Kept: 0}
+	kept := transcode.Gap{From: at(12, 10, 0), To: at(12, 10, 3), Kept: 3 * time.Second}
 	tests := []struct {
 		name string
 		gaps []transcode.Gap
@@ -28,6 +29,9 @@ func TestPlaybackPosition(t *testing.T) {
 		{name: "before the gap", gaps: []transcode.Gap{gap}, at: at(12, 9, 0), want: 9 * time.Minute},
 		{name: "after the gap", gaps: []transcode.Gap{gap}, at: at(12, 13, 0), want: 11 * time.Minute},
 		{name: "inside the gap", gaps: []transcode.Gap{gap}, at: at(12, 11, 0), want: 10 * time.Minute},
+		// 配信が再生の時間に残した途切れは、差し引かない (#3286)。
+		{name: "after a gap kept in the stream", gaps: []transcode.Gap{kept}, at: at(12, 13, 0), want: 13 * time.Minute},
+		{name: "inside a gap kept in the stream", gaps: []transcode.Gap{kept}, at: at(12, 10, 2), want: 10*time.Minute + 2*time.Second},
 		{name: "before the start", gaps: []transcode.Gap{}, at: at(11, 59, 0), want: 0},
 		{
 			// 遅れて録り始めたときの冒頭の欠けは、基準 (書き始めた時刻) より前なので引かない。

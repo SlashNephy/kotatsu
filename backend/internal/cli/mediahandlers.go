@@ -56,8 +56,8 @@ func newThumbnailImageHandler(pool *pgxpool.Pool, store *kago.Store, logger *slo
 }
 
 // newTvtplayChapterHandler は、録画をダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイルを返すハンドラーを作る (#1737)。
-func newTvtplayChapterHandler(pool *pgxpool.Pool, urlGate *settings.URLGate, logger *slog.Logger) *tvtplay.ChapterHandler {
-	return tvtplay.NewChapterHandler(pool, urlGate, logger.With(slog.String("component", "tvtplay")))
+func newTvtplayChapterHandler(pool *pgxpool.Pool, store *kago.Store, urlGate *settings.URLGate, logger *slog.Logger) *tvtplay.ChapterHandler {
+	return tvtplay.NewChapterHandler(pool, store, urlGate, logger.With(slog.String("component", "tvtplay")))
 }
 
 // newDataBroadcastRelay は、データ放送の文書の双方向の通信をプロキシする部品を作る (#501、設計書 7.4)。

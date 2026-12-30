@@ -2,7 +2,6 @@ package transcode
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -193,10 +192,11 @@ func (w *ChaptersWorker) work(ctx context.Context, chapterer Chapterer, recordin
 	if err != nil {
 		return err
 	}
-	tl := &chapterTimeline{recordedFrom: recording.RecordedFrom, gaps: []Gap{}, head: 0, duration: 0}
-	if err := json.Unmarshal(recording.Gaps, &tl.gaps); err != nil {
-		return fmt.Errorf("failed to decode the recording gaps: %w", err)
+	gaps, err := LoadGaps(ctx, w.source, &recording)
+	if err != nil {
+		return err
 	}
+	tl := &chapterTimeline{recordedFrom: recording.RecordedFrom, gaps: gaps, head: 0, duration: 0}
 	var lead time.Duration
 	if len(sections) > 0 {
 		if lead, err = w.headLead(ctx, recordingID, files, tl, fromFirstPES); err != nil {

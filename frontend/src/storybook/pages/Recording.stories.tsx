@@ -117,7 +117,7 @@ export const CompletedWithErrors: Story = {
       drops: 128,
       errors: 12,
       streamQuality: stream(128, 12),
-      gaps: [{ from: minutesAgo(70), to: minutesAgo(68) }],
+      gaps: [{ from: minutesAgo(70), to: minutesAgo(68), removedSeconds: 120 }],
     }),
   },
 };
@@ -130,8 +130,8 @@ export const Partial: Story = {
       ...ended(),
       state: 'PARTIAL',
       gaps: [
-        { from: minutesAgo(70), to: minutesAgo(68) },
-        { from: minutesAgo(50), to: minutesAgo(45) },
+        { from: minutesAgo(70), to: minutesAgo(68), removedSeconds: 120 },
+        { from: minutesAgo(50), to: minutesAgo(45), removedSeconds: 300 },
       ],
     }),
   },
