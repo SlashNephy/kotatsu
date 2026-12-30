@@ -137,28 +137,6 @@ func (q *Queries) CountReservationsByState(ctx context.Context, now time.Time) (
 	return i, err
 }
 
-const countTunersByState = `-- name: CountTunersByState :one
-SELECT
-  count(*) FILTER (WHERE NOT is_fault AND is_available) AS available,
-  count(*) FILTER (WHERE NOT is_fault AND NOT is_available) AS unavailable,
-  count(*) FILTER (WHERE is_fault) AS fault
-FROM tuners
-`
-
-type CountTunersByStateRow struct {
-	Available   int64
-	Unavailable int64
-	Fault       int64
-}
-
-// /metrics に出す、状態ごとのチューナーの数。故障は、使えるかどうかより先に数える。
-func (q *Queries) CountTunersByState(ctx context.Context) (CountTunersByStateRow, error) {
-	row := q.db.QueryRow(ctx, countTunersByState)
-	var i CountTunersByStateRow
-	err := row.Scan(&i.Available, &i.Unavailable, &i.Fault)
-	return i, err
-}
-
 const holdsLease = `-- name: HoldsLease :one
 SELECT EXISTS (SELECT 1 FROM leases WHERE name = $1 AND holder = $2 AND expires_at > $3)
 `

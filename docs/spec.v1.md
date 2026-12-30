@@ -3619,7 +3619,7 @@ EPGStationのように、秘密情報を平文の設定ファイルに書く必�
   | `KotatsuStoragePoolLow` | 保存先プールの空き容量が、プールの閾値を下回っている | 15分 | `warning` |
   | `KotatsuStorageCheckStalled` | 保存先プールの空き容量を最後に計測してから30分を超えた | なし | `warning` |
   | `KotatsuReservationConflict` | 競合している予約がある | なし | `critical` |
-  | `KotatsuTunerFault` | 故障の状態のチューナーがある | なし | `critical` |
+  | `KotatsuTunerFault` | 故障の状態のチューナーがある。チューナーごとに通知する | なし | `critical` |
 
   - 録画の失敗は、累計（`kotatsu_recording_failures_total`）の`increase()`ではなく、最後に失敗した時刻で判定します。失敗を数える前後ですべてのPodが入れ替わると（Podが1つの`all`の構成で、録画中にPodが落ちたときなど）、新しいPodの系列は失敗を数えた後の値から始まり、`increase()`では増加を検出できないためです。理由が`cancelled`の失敗は通知しません。「中止」を足す前のバージョンが、ユーザーの取り消した録画を失敗として数えたものだからです。今は「中止」にするので、新しくは増えません（[5.5](#55-録画の状態)）。
   - EPGの同期は、経った秒数ではなく、最後に照合した時刻のうち最も新しいもので判定します。リーダーでなくなったnekoは古い時刻を残し、起動してから一度も照合していないnekoは経った秒数を出さないためです。
@@ -3637,7 +3637,7 @@ EPGStationのように、秘密情報を平文の設定ファイルに書く必�
   | `kotatsu_recording_active_bitrate_bps` | 録画中の録画の、直近のビットレートの合計（bps。#829）。mikanが10秒ごとに計測した値を足します。30秒より前に書いた値（落ちたmikanの録画）は足しません。書いたバイト数の合計は、録画を終えると減り、`rate()`が実際にはない増加を出すので、出しません |
   | `kotatsu_reservations{state}` | 録画の予定の終わりが来ていない予約の数。`ok`（正常）、`partial`（一部のみ）、`conflict`（競合）、`pending`（まだ割り当てていない）は割り当ての状態（[4.5](#45-チューナーの割り当て)）で、無効な予約は`disabled`として数えます。件数が0の状態も0として出します。視聴予約は数えません。 |
   | `kotatsu_recording_assignments{state}` | 状態ごとの録画の担当の数。担当は予約ごとに1つで、`recording`が、mikanが録画している予約の数です。同じチャンネルの予約は1本のチューナーを共有するので（[4.5](#45-チューナーの割り当て)）、録画に使っているチューナーの数より多いことがあります。 |
-  | `kotatsu_tuners{state}` | 使える、使えない、故障の別のチューナーの数 |
+  | `kotatsu_tuners{index,name,remote,state}` | チューナーごとの状態（#3332）。`state`は`available`（使える）、`unavailable`（使えない）、`fault`（故障）で、今の状態を1、ほかの状態を0として出します。`remote`は、チューナーサーバーが、ほかのチューナーサーバーのチューナーとして返しているかどうかです。同じ名前のチューナーが2本あっても見分けられるよう、番号（`index`）も付けます。状態ごとの本数は、`sum by (state) (max by (index, state) (kotatsu_tuners))`で数えます。 |
   | `kotatsu_storage_pool_bytes{pool,kind}` | 容量の管理（[6.1](#61-後処理のジョブ)）が最後に計測した、保存先プールのファイルシステムの容量（`total`）と、root以外が使える空き容量（`available`）。`total`はrootのために取っておく分も含むので、2つの差は使っている量と一致しません。一度も計測していないプールは出しません。 |
   | `kotatsu_storage_pool_threshold_bytes{pool}` | 保存先プールの容量の閾値。0は、録画を消さないことを表します。 |
   | `kotatsu_storage_pool_last_measured_timestamp_seconds{pool}` | 容量の管理が最後に保存先プールを計測した時刻。今の時刻との差が大きければ、容量の管理が止まっています。 |

@@ -93,7 +93,7 @@ func yieldTuner(ctx context.Context, s *stack) error {
 
 // startSingleTunerStack は、地上波のチューナーを 1 本にして neko と mikan を立て、チャンネルの違う 2 つのサービスの ID を返す。
 func (s *stack) startSingleTunerStack(ctx context.Context) (int64, int64, error) {
-	s.fake.SetTuners([]*faketuner.TunerConfig{{Name: "GR0", Types: []string{"GR"}}})
+	s.fake.SetTuners([]*faketuner.TunerConfig{{Name: "GR0", Types: []string{"GR"}, IsRemote: false, IsFault: false}})
 	if _, err := s.startRecordingStack(ctx); err != nil {
 		return 0, 0, err
 	}

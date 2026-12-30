@@ -55,14 +55,6 @@ WHERE coalesce(planned_end_at, end_at) > @now::timestamptz;
 -- /metrics に出す、状態ごとの録画の担当の数。
 SELECT state, count(*) AS count FROM recording_assignments GROUP BY state ORDER BY state;
 
--- name: CountTunersByState :one
--- /metrics に出す、状態ごとのチューナーの数。故障は、使えるかどうかより先に数える。
-SELECT
-  count(*) FILTER (WHERE NOT is_fault AND is_available) AS available,
-  count(*) FILTER (WHERE NOT is_fault AND NOT is_available) AS unavailable,
-  count(*) FILTER (WHERE is_fault) AS fault
-FROM tuners;
-
 -- name: ListStoragePoolMeasurements :many
 -- /metrics に出す、容量の管理が計測した保存先プールの容量と空き容量、閾値 (#957)。計測していないプールは返さない。
 SELECT id, min_free_bytes, total_bytes::bigint AS total_bytes, free_bytes::bigint AS free_bytes, measured_at::timestamptz AS measured_at
