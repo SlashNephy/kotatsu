@@ -27,6 +27,7 @@ func TestRecordingCutOffAt(t *testing.T) {
 		{name: "上限の前に途切れた", state: domain.RecordingStatePartial, end: limit.Add(time.Hour), limit: &limit, until: new(limit.Add(-time.Second)), want: nil},
 		{name: "番組が上限ちょうどに終わった", state: domain.RecordingStatePartial, end: limit, limit: &limit, until: &limit, want: nil},
 		{name: "上限がない", state: domain.RecordingStatePartial, end: limit.Add(time.Hour), limit: nil, until: &limit, want: nil},
+		{name: "終えた時刻がない", state: domain.RecordingStatePartial, end: limit.Add(time.Hour), limit: &limit, until: nil, want: nil},
 		{name: "録画中", state: domain.RecordingStateRecording, end: limit.Add(time.Hour), limit: &limit, until: nil, want: nil},
 		{name: "ユーザーが中止した", state: domain.RecordingStateStopped, end: limit.Add(time.Hour), limit: &limit, until: &limit, want: nil},
 		{name: "失敗した", state: domain.RecordingStateFailed, end: limit.Add(time.Hour), limit: &limit, until: &limit, want: nil},
