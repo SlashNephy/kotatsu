@@ -156,7 +156,38 @@ func TestApply(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, again.Imported)
 	assert.Equal(t, plan.Imported, again.AlreadyImported)
+	assert.Empty(t, again.Mismatched)
 	assert.Equal(t, 1, f.count(t, "rules"))
+}
+
+// TestApplyFromAnotherInstance は、別の EDCB の、ID が重なり、開始や番組の違うデータを、名前を付けなければ結果に出し、
+// 名前を付ければインポートすることを確認する (#3300)。
+func TestApplyFromAnotherInstance(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	s := snapshot(f.clock.Now())
+	_, err := f.importer.Apply(t.Context(), f.pool, s, &edcbimport.ApplyOptions{UserID: f.userID, DryRun: false})
+	require.NoError(t, err)
+
+	other := snapshot(f.clock.Now())
+	other.Reserves[0].EventID++
+	other.Recorded = other.Recorded[:1]
+	other.Recorded[0].Start = other.Recorded[0].Start.Add(-time.Hour)
+	for _, dryRun := range []bool{true, false} {
+		result, err := f.importer.Apply(t.Context(), f.pool, other, &edcbimport.ApplyOptions{UserID: f.userID, DryRun: dryRun})
+		require.NoError(t, err)
+		assert.Empty(t, result.Imported)
+		assert.Equal(t, []*edcbimport.Mismatched{
+			{Kind: edcbimport.KindRecordedHistory, SourceID: 1}, {Kind: edcbimport.KindReserve, SourceID: 1},
+		}, result.Mismatched)
+	}
+
+	named, err := f.importer.Apply(t.Context(), f.pool, other, &edcbimport.ApplyOptions{UserID: f.userID, DryRun: false, Instance: "living"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{edcbimport.KindRecordedHistory: 1, edcbimport.KindRule: 1}, named.Imported)
+	assert.Empty(t, named.AlreadyImported)
+	assert.Empty(t, named.Mismatched)
 }
 
 // busyReader は、最初の busy 回は忙しいと答える。

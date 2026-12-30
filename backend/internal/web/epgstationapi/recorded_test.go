@@ -301,3 +301,21 @@ func TestWithRecording(t *testing.T) {
 	assert.Equal(t, recordingID.String(), gotID)
 	assert.Equal(t, "thumbnail.jpg", gotFile)
 }
+
+// TestRecordedOfRuleImportedTwice は、2 つの EPGStation から同じ ID のルールをインポートしていたら、先にインポートしたルールの録画に
+// 絞ることを確認する (#3300)。
+func TestRecordedOfRuleImportedTwice(t *testing.T) {
+	t.Parallel()
+
+	h, pool, dataRoot := newHandler(t)
+	first, second := addRule(t, pool, new(int64(7))), addRule(t, pool, nil)
+	exec(t, pool, `INSERT INTO import_sources (source, instance, kind, source_id, target_id, created_at)
+		VALUES ('epgstation', 'living', 'rule', 7, $1, $2)`, second, testNow().Add(time.Hour))
+	firstRecording, firstAPIID := addRecording(t, pool, dataRoot, "こたつ特集", "completed", testNow(), 1, true)
+	secondRecording, _ := addRecording(t, pool, dataRoot, "みかん特集", "completed", testNow().Add(time.Hour), 1, true)
+	exec(t, pool, "UPDATE recordings SET rule_id = $1 WHERE id = $2", first, firstRecording)
+	exec(t, pool, "UPDATE recordings SET rule_id = $1 WHERE id = $2", second, secondRecording)
+
+	assertRecorded(t, h, "?ruleId=7", []int64{firstAPIID}, 1)
+	assertRecorded(t, h, "?ruleId=7&isReverse=true", []int64{firstAPIID}, 1)
+}

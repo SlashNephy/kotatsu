@@ -1,10 +1,20 @@
 -- name: GetImportedTarget :one
 -- インポート元のデータを、既にインポートしたかどうか。インポートしていれば、作った行の ID を返す。
-SELECT target_id FROM import_sources WHERE source = @source AND kind = @kind AND source_id = @source_id;
+SELECT target_id FROM import_sources WHERE source = @source AND instance = @instance AND kind = @kind AND source_id = @source_id;
+
+-- name: ImportedTargetDiffers :one
+-- 前にインポートして作った行が、同じ ID のインポート元のデータと、別のものか (#3300)。番組名は Kotatsu で変えられるので、比較しない。
+-- 録画と録画履歴はサービスと開始で、予約はサービスとイベント ID で比較する。時刻予約どうしは、
+-- イベント ID がどちらも NULL で、開始は Kotatsu で変えられるので、サービスだけで比較する。
+-- 行を消していれば、比較できないので false を返す。
+SELECT (EXISTS (SELECT 1 FROM recordings r WHERE r.id = @target_id AND (r.service_id <> @service_id OR r.start_at <> @start_at))
+  OR EXISTS (SELECT 1 FROM recording_history h WHERE h.id = @target_id AND (h.service_id <> @service_id OR h.start_at <> @start_at))
+  OR EXISTS (SELECT 1 FROM reservations v WHERE v.id = @target_id AND (v.service_id <> @service_id OR v.event_id IS DISTINCT FROM sqlc.narg(event_id)))
+)::boolean AS differs;
 
 -- name: InsertImportSource :exec
-INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
-VALUES (@source, @kind, @source_id, @target_id, @now);
+INSERT INTO import_sources (source, instance, kind, source_id, target_id, created_at)
+VALUES (@source, @instance, @kind, @source_id, @target_id, @now);
 
 -- name: DeleteFileImportSources :execrows
 -- プールにある TS からインポートした録画の、インポートの記録を消す (#3302)。見つからない録画として片付けた後にファイルが戻ったら、

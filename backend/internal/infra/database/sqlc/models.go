@@ -510,6 +510,7 @@ type GuideView struct {
 
 type ImportSource struct {
 	Source    string
+	Instance  string
 	Kind      string
 	SourceID  int64
 	TargetID  uuid.UUID
