@@ -1,4 +1,13 @@
-import { ActionIcon, Anchor, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import {
+  ActionIcon,
+  Anchor,
+  Box,
+  Group,
+  Text,
+  Tooltip,
+  UnstyledButton,
+  VisuallyHidden,
+} from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -14,7 +23,7 @@ import { BellRing, CalendarRange, CircleDot } from 'lucide-react';
 
 import classes from './GuideGrid.module.css';
 import { densities, genreBackground, useGuideAppearance, type GuideAppearance } from './appearance';
-import { clampLines, titleHeight, type CellText } from './cellText';
+import { fitText, titleHeight, type CellText } from './cellText';
 import {
   gridHeight,
   layoutColumn,
@@ -675,9 +684,10 @@ function GuideColumnView({
         const box = boxes[index]!;
         // 重なる番組は、カラムの幅を分けて横に並べる。
         const laneWidth = width / layout.laneCounts[index]!;
-        // 枠に収まらない番組名は、文字の途中で切らずに省略し、後ろのマークは出さない (#3256)。
+        // 枠に収まらない番組名は、文字の途中で切らずに省略し、後ろのマークは読み上げにだけ残す (#3256)。
         const text = cellText(program);
-        const lines = clampLines(text, laneWidth, box.height);
+        const fit = fitText(text, laneWidth, box.height);
+        const hidesMarks = text.marks.length > 0 && !fit.marks;
         // 説明には、終了の時刻と、録画予約してあることを入れる。開始の時刻と番組名は、ボタンの名前 (中の文字) にある。
         // メインチャンネルと同じ番組は、中に文字を描かないので、開始の時刻と「同じ番組」の文言を名前にする。
         const sharedName = program.shared
@@ -734,7 +744,7 @@ function GuideColumnView({
             }}
           >
             {!program.shared && (
-              <Text span inherit lineClamp={lines}>
+              <Text span inherit lineClamp={fit.lines}>
                 {program.watchReserved && (
                   <BellRing
                     size={11}
@@ -762,8 +772,11 @@ function GuideColumnView({
                 <Text span size="xs" fw={700} mr={4}>
                   {guideTime(program.labelAt ?? program.startAt, extendedHours)}
                 </Text>
-                {lines === undefined ? <ProgramTitle name={program.name} /> : text.title}
+                {hidesMarks ? text.title : <ProgramTitle name={program.name} />}
               </Text>
+            )}
+            {!program.shared && hidesMarks && (
+              <VisuallyHidden component="span">{` ${text.marks.join(' ')}`}</VisuallyHidden>
             )}
           </UnstyledButton>
         );

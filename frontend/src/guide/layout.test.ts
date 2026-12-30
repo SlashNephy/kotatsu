@@ -181,6 +181,24 @@ describe('timeScale', () => {
     expect(boxes[3]!.top).toBe(timeToY(scale, dayStart + 60 * minute));
   });
 
+  test('番組ごとに要る高さまで伸ばす。横に並べる数も渡す', () => {
+    // 59 分からの 1 分の番組が 2 つ並ぶ。添字 1 は 54px、添字 2 は 38px 要る。
+    const programs = [program(0, 59), program(59, 60), program(59, 60), program(60, 120)];
+    const laneCounts: number[] = [];
+    const layout = layoutColumn(programs, (i, laneCount) => {
+      laneCounts.push(laneCount);
+
+      return [24, 54, 38, 24][i]!;
+    });
+    const scale = timeScale(window, [{ programs, layout }]);
+
+    expect(laneCounts).toEqual([1, 2, 2, 1]);
+    expect(timeToY(scale, dayStart + 60 * minute) - timeToY(scale, dayStart + 59 * minute)).toBe(
+      54,
+    );
+    expect(stackedBoxes(scale, programs, layout)[1]!.height).toBe(54);
+  });
+
   test('目盛りは列をまたいで共通にする', () => {
     const short = [program(0, 1), program(1, 60)];
     const long = [program(0, 60)];
