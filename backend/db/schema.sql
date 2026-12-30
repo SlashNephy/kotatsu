@@ -1572,6 +1572,7 @@ CREATE INDEX captures_recording_id_idx ON captures (recording_id);
 -- ほかの録画ソフトからインポートしたデータの、インポート元の ID と、インポートで作った行の対応 (設計書 6.3)。
 -- インポートを何度実行しても、同じデータを二重にインポートしないために使う。
 -- インポートした後に Kotatsu で消した行も、インポートし直さないよう、対応は残す。そのため target_id には外部キーを付けない。
+-- プールにある TS からインポートした録画を、見つからない録画として片付けたときだけは、対応も消す (#3302)。
 CREATE TABLE import_sources (
   -- インポート元。epgstation、edcb、files (プールにある TS) のどれか。
   source text NOT NULL,

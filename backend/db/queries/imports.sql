@@ -6,6 +6,11 @@ SELECT target_id FROM import_sources WHERE source = @source AND kind = @kind AND
 INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
 VALUES (@source, @kind, @source_id, @target_id, @now);
 
+-- name: DeleteFileImportSources :execrows
+-- プールにある TS からインポートした録画の、インポートの記録を消す (#3302)。見つからない録画として片付けた後にファイルが戻ったら、
+-- インポートし直せるようにする。ほかの録画ソフトからインポートした録画の記録は残す。
+DELETE FROM import_sources WHERE source = 'files' AND kind = 'recorded' AND target_id = @recording_id;
+
 -- name: IsEPGStationRecording :one
 -- 録画が、EPGStation からインポートしたものか。インポートした録画は、録った範囲に番組の開始と終了を入れているので、
 -- 解析でファイルの中の時刻と比較して、録れていない区間を求める (#2680)。

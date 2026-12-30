@@ -183,6 +183,7 @@ type CleanUpResult struct {
 // 中を確認できないプールのセグメントは、見つからないとはみなさず、記録を残す。
 // 記録を消したセグメントの、データディレクトリの生成ファイル (インデックスや画像) は、記録を消した後に消す。
 // 一部だけを消したら、残ったセグメントから画像を作り直すジョブを、inserter で投入する。
+// 録画ごと消すときは、プールにある TS からインポートした記録も消し、ファイルが戻ったらインポートし直せるようにする (#3302)。
 // 録画中と保護した録画は消さない。監査ログに残す。
 func (l *Library) CleanUpMissing(ctx context.Context, db Database, inserter thumbnail.Inserter, actor *audit.Actor, recordingID uuid.UUID) (*CleanUpResult, error) {
 	result := &CleanUpResult{Deleted: false, PrunedSegments: 0}
@@ -265,6 +266,10 @@ func (l *Library) cleanUpAllMissing(ctx context.Context, tx pgx.Tx, actor *audit
 	if !remains {
 		if _, err := q.DeleteRecording(ctx, recording.ID); err != nil {
 			return fmt.Errorf("failed to delete the recording: %w", err)
+		}
+		// 利用者が消したのではなく、ファイルがなくなったので消した。ファイルが戻ったらインポートし直せるよう、インポートの記録も消す (#3302)。
+		if _, err := q.DeleteFileImportSources(ctx, recording.ID); err != nil {
+			return fmt.Errorf("failed to delete the import source of the recording: %w", err)
 		}
 		result.Deleted = true
 

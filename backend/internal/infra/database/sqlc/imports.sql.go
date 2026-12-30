@@ -13,6 +13,20 @@ import (
 	"uuid"
 )
 
+const deleteFileImportSources = `-- name: DeleteFileImportSources :execrows
+DELETE FROM import_sources WHERE source = 'files' AND kind = 'recorded' AND target_id = $1
+`
+
+// プールにある TS からインポートした録画の、インポートの記録を消す (#3302)。見つからない録画として片付けた後にファイルが戻ったら、
+// インポートし直せるようにする。ほかの録画ソフトからインポートした録画の記録は残す。
+func (q *Queries) DeleteFileImportSources(ctx context.Context, recordingID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFileImportSources, recordingID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getImportedTarget = `-- name: GetImportedTarget :one
 SELECT target_id FROM import_sources WHERE source = $1 AND kind = $2 AND source_id = $3
 `

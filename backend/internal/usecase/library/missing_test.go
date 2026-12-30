@@ -267,6 +267,63 @@ func TestCleanUpMissing(t *testing.T) {
 	}
 }
 
+// TestCleanUpMissingImportSources は、録画ごと消したときだけ、プールにある TS からインポートした記録を消すことを確認する (#3302、設計書 6.5)。
+// ほかの録画ソフトからインポートした記録と、ほかの録画の記録は残す。
+func TestCleanUpMissingImportSources(t *testing.T) {
+	t.Parallel()
+
+	const filesSource = "files"
+	tests := []struct {
+		name     string
+		source   string
+		segments []segment
+		// other なら、録画に、変換した動画も残っている。
+		other bool
+		want  int
+	}{
+		{name: "プールにある TS から", source: filesSource, segments: []segment{{pool: poolID, path: segmentA, exists: false}}, want: 0},
+		{name: "EPGStation から", source: "epgstation", segments: []segment{{pool: poolID, path: segmentA, exists: false}}, want: 1},
+		{
+			name: "録画が残る", source: filesSource,
+			segments: []segment{{pool: poolID, path: segmentA, exists: true}, {pool: poolID, path: segmentB, exists: false}}, want: 1,
+		},
+		{
+			name: "セグメントはすべてなく、変換した動画が残る", source: filesSource,
+			segments: []segment{{pool: poolID, path: segmentA, exists: false}}, other: true, want: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, "ほかの録画.m2ts"), []byte("ts"), 0o600))
+			recordingID, otherID := f.segmented(t, time.Hour, false, tt.segments...), id.New()
+			if tt.other {
+				f.addOther(t, recordingID, segment{pool: poolID, path: "変換.mp4", exists: true})
+			}
+			for i, target := range []uuid.UUID{recordingID, otherID} {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
+					VALUES ($1, 'recorded', $2, $3, $4)`, tt.source, i, target, f.clock.Now())
+				require.NoError(t, err)
+			}
+			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+			require.NoError(t, err)
+			_, err = f.library.CleanUpMissing(t.Context(), f.pool, inserter, audit.User(f.userID), recordingID)
+			require.NoError(t, err)
+
+			count := func(target uuid.UUID) int {
+				var n int
+				require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM import_sources WHERE target_id = $1", target).Scan(&n))
+
+				return n
+			}
+			assert.Equal(t, tt.want, count(recordingID))
+			assert.Equal(t, 1, count(otherID))
+		})
+	}
+}
+
 // addOther は、録画 recordingID に、その他のファイルを足す。exists なら、ファイルも作る。
 func (f *fixture) addOther(t *testing.T, recordingID uuid.UUID, other segment) {
 	t.Helper()
