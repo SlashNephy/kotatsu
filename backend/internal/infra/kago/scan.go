@@ -31,6 +31,9 @@ type Entry struct {
 	// ChangedAt は、書いたか、名前を変えたかで、ファイルを最後に変えた日時。生成ファイルのディレクトリでは、中のものも含めて最も新しいもの。
 	// 名前を変えても更新日時は変わらないので、移したばかりのファイルを見分けるのに使う。
 	ChangedAt time.Time
+	// ForeignFiles は、生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。名前の順に並べる。
+	// 利用者やほかのソフトが置いたものかもしれないので、あればディレクトリごと消さない (#3285)。
+	ForeignFiles []string
 }
 
 // ScanResult は、プールを走査した結果。
@@ -51,7 +54,7 @@ type UnreadableDir struct {
 
 // newEntry は、root の中のファイル rel の Entry を返す。
 func newEntry(root *os.Root, rel string, info fs.FileInfo) *Entry {
-	return &Entry{Path: rel, SegmentDir: false, Size: info.Size(), ModifiedAt: info.ModTime(), ChangedAt: latest(info.ModTime(), changeTime(root, rel, info))}
+	return &Entry{Path: rel, SegmentDir: false, Size: info.Size(), ModifiedAt: info.ModTime(), ChangedAt: latest(info.ModTime(), changeTime(root, rel, info)), ForeignFiles: []string{}}
 }
 
 func latest(a, b time.Time) time.Time {
@@ -373,10 +376,10 @@ func ignoreRemoved(err error, start bool) error {
 	return err
 }
 
-// segmentDirEntry は、生成ファイルのディレクトリ dir の中のファイルの大きさの合計と、最も新しい日時を返す。
+// segmentDirEntry は、生成ファイルのディレクトリ dir の中のファイルの大きさの合計と、最も新しい日時と、Kotatsu が作る名前でないファイルを返す。
 // 中にディレクトリがあれば、生成ファイルのディレクトリではない (removeSegmentDir で消せない) ので、ErrInvalidPath を返す。
 func segmentDirEntry(root *os.Root, dir string) (*Entry, error) {
-	entry := &Entry{Path: dir, SegmentDir: true, Size: 0, ModifiedAt: time.Time{}, ChangedAt: time.Time{}}
+	entry := &Entry{Path: dir, SegmentDir: true, Size: 0, ModifiedAt: time.Time{}, ChangedAt: time.Time{}, ForeignFiles: []string{}}
 	err := fs.WalkDir(scanFS{FS: root.FS()}, dir, func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return ignoreRemoved(err, rel == dir)
@@ -390,6 +393,9 @@ func segmentDirEntry(root *os.Root, dir string) (*Entry, error) {
 		}
 		if d.Type().IsRegular() {
 			entry.Size += info.Size()
+		}
+		if !d.IsDir() && !isSegmentFile(d.Name()) {
+			entry.ForeignFiles = append(entry.ForeignFiles, d.Name())
 		}
 		entry.ModifiedAt = latest(entry.ModifiedAt, info.ModTime())
 		entry.ChangedAt = latest(entry.ChangedAt, latest(info.ModTime(), changeTime(root, rel, info)))
@@ -423,6 +429,7 @@ func SegmentDirOwner(poolID, dir string) (uuid.UUID, error) {
 
 // RemoveEntry は、Scan が返したファイルか生成ファイルのディレクトリを消し、空になったディレクトリをプールの直下まで遡って消す。
 // DB にないファイルの ID は分からないので、ファイルを消すときに、生成ファイルのディレクトリは消さない。
+// 生成ファイルのディレクトリに Kotatsu が作っていないファイルがあれば、何も消さずに ErrInvalidPath を返す。
 func (s *Store) RemoveEntry(poolID, rel string, segmentDir bool) error {
 	if _, err := s.Path(poolID, rel); err != nil {
 		return err
@@ -433,7 +440,8 @@ func (s *Store) RemoveEntry(poolID, rel string, segmentDir bool) error {
 	if !IsSegmentDir(poolID, rel) {
 		return fmt.Errorf("%w: %q is not a segment directory", ErrInvalidPath, rel)
 	}
-	if err := s.removeSegmentDir(poolID, rel); err != nil {
+	// 確認した後に入ったファイルも消さないよう、消す直前にもう一度見分ける (#3285)。
+	if err := s.removeSegmentDir(poolID, rel, isSegmentFile); err != nil {
 		return fmt.Errorf("failed to remove the segment directory in pool %s: %w", poolID, err)
 	}
 	root, err := s.openPool(poolID, rel)

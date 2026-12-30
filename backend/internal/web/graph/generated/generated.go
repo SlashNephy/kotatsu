@@ -1222,11 +1222,12 @@ type ComplexityRoot struct {
 	}
 
 	OrphanFile struct {
-		ModifiedAt func(childComplexity int) int
-		Path       func(childComplexity int) int
-		PoolID     func(childComplexity int) int
-		SegmentDir func(childComplexity int) int
-		Size       func(childComplexity int) int
+		ForeignFiles func(childComplexity int) int
+		ModifiedAt   func(childComplexity int) int
+		Path         func(childComplexity int) int
+		PoolID       func(childComplexity int) int
+		SegmentDir   func(childComplexity int) int
+		Size         func(childComplexity int) int
 	}
 
 	PageInfo struct {
@@ -7854,6 +7855,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.OAuthGrant.Scopes(childComplexity), true
 
+	case "OrphanFile.foreignFiles":
+		if e.ComplexityRoot.OrphanFile.ForeignFiles == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OrphanFile.ForeignFiles(childComplexity), true
 	case "OrphanFile.modifiedAt":
 		if e.ComplexityRoot.OrphanFile.ModifiedAt == nil {
 			break
@@ -15798,6 +15805,11 @@ type OrphanFile {
   size: Int64!
   "最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。"
   modifiedAt: Time!
+  """
+  生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。1 つでもあれば、deleteOrphanFiles はディレクトリを消さない。
+  生成ファイルのディレクトリでないときは空。
+  """
+  foreignFiles: [String!]!
 }
 
 """
@@ -15815,7 +15827,7 @@ DB にないファイルを消した結果。
 type DeleteOrphanFilesPayload {
   "消したファイルとディレクトリの数。"
   deleted: Int!
-  "確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。"
+  "確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。"
   skipped: Int!
 }
 
@@ -20952,6 +20964,8 @@ func (ec *executionContext) childFields_OrphanFile(ctx context.Context, field gr
 		return ec.fieldContext_OrphanFile_size(ctx, field)
 	case "modifiedAt":
 		return ec.fieldContext_OrphanFile_modifiedAt(ctx, field)
+	case "foreignFiles":
+		return ec.fieldContext_OrphanFile_foreignFiles(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type OrphanFile", field.Name)
 }
@@ -46627,6 +46641,29 @@ func (ec *executionContext) _OrphanFile_modifiedAt(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_OrphanFile_modifiedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("OrphanFile", field, false, false, "Time")
+}
+
+func (ec *executionContext) _OrphanFile_foreignFiles(ctx context.Context, field graphql.CollectedField, obj *model.OrphanFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OrphanFile_foreignFiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ForeignFiles, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OrphanFile_foreignFiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OrphanFile", field, false, false, "String")
 }
 
 func (ec *executionContext) _PageInfo_hasNextPage(ctx context.Context, field graphql.CollectedField, obj *model.PageInfo) (ret graphql.Marshaler) {
@@ -78579,6 +78616,11 @@ func (ec *executionContext) _OrphanFile(ctx context.Context, sel ast.SelectionSe
 			}
 		case "modifiedAt":
 			out.Values[i] = ec._OrphanFile_modifiedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "foreignFiles":
+			out.Values[i] = ec._OrphanFile_foreignFiles(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

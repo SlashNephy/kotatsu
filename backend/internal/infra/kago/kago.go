@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
@@ -193,7 +194,7 @@ func (s *Store) WriteFile(poolID, rel string, data []byte) error {
 	}
 	defer root.Close()
 	dir, name := filepath.Split(rel)
-	tmp := dir + domain.FitFileName(name, ".tmp")
+	tmp := dir + domain.FitFileName(name, tempSuffix)
 	// ディレクトリを作ってから書くまでの間に、同じディレクトリの最後のファイルを消すと、Remove が空のディレクトリを消すことがある。
 	// そのときは、ディレクトリを作り直して、もう一度だけ書く。
 	for attempt := 0; ; attempt++ {
@@ -335,6 +336,28 @@ func (s *Store) Select(pools []*Pool, estimated uint64) (*Pool, error) {
 // IndexFileName は、生成ファイルのディレクトリに置く、セグメントのインデックスのファイルの名前 (設計書 5.6)。
 const IndexFileName = "index"
 
+// ThumbnailFileName、PreviewFileName、ManifestFileName は、生成ファイルのディレクトリに置く、代表画像、プレビュー画像、
+// プレビュー画像の説明のファイルの名前 (設計書 5.6)。
+const (
+	ThumbnailFileName = "thumbnail.jpg"
+	PreviewFileName   = "preview.jpg"
+	ManifestFileName  = "preview.json"
+)
+
+// tempSuffix は、生成ファイルを書いている途中の一時ファイルの名前に付ける接尾辞。書いている途中で落ちると残る。
+const tempSuffix = ".tmp"
+
+// isSegmentFile は、name が、Kotatsu が生成ファイルのディレクトリに作るファイルの名前かどうかを返す。
+// 生成ファイルの名前を変えるときも、前の名前を残す。前のバージョンが作ったディレクトリを片付けられなくなるためである (#3285)。
+func isSegmentFile(name string) bool {
+	switch strings.TrimSuffix(name, tempSuffix) {
+	case IndexFileName, ThumbnailFileName, PreviewFileName, ManifestFileName:
+		return true
+	default:
+		return false
+	}
+}
+
 // CreateSegmentDir は、セグメントのファイル fileID の生成ファイル (インデックスやサムネイル) を置くディレクトリを作り、その場所を返す。
 // すでにあれば、そのまま使う。
 func (s *Store) CreateSegmentDir(fileID uuid.UUID) (*Location, error) {
@@ -363,7 +386,8 @@ func (s *Store) CreateSegmentDir(fileID uuid.UUID) (*Location, error) {
 // RemoveSegmentDir は、データディレクトリの、セグメントのファイル fileID のディレクトリと、その中のファイルを消す。なければ何もしない。
 func (s *Store) RemoveSegmentDir(fileID uuid.UUID) error {
 	dir := SegmentDir(fileID)
-	if err := s.removeSegmentDir(dir.PoolID, dir.Path); err != nil {
+	// 録画の削除なので、中のファイルの名前は見分けない。
+	if err := s.removeSegmentDir(dir.PoolID, dir.Path, func(string) bool { return true }); err != nil {
 		return fmt.Errorf("failed to remove the segment directory: %w", err)
 	}
 
@@ -612,7 +636,8 @@ func removeEmptyParents(root *os.Root, rel string) {
 // removeSegmentDir は、生成ファイルのディレクトリ dir (プール内の相対パス) と、その中のファイルを消す。
 // 中にディレクトリがあれば、生成ファイルのディレクトリではない (ほかの録画を置いたディレクトリと重なった) とみなし、内容ごとは消さない。
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない (リンクそのものは消す)。
-func (s *Store) removeSegmentDir(poolID, dir string) error {
+// removable が false を返す名前のファイルがあるときも、どのファイルも消さずに ErrInvalidPath を返す。
+func (s *Store) removeSegmentDir(poolID, dir string, removable func(name string) bool) error {
 	mount, ok := s.mounts[poolID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
@@ -644,6 +669,9 @@ func (s *Store) removeSegmentDir(poolID, dir string) error {
 	for _, entry := range entries {
 		if entry.IsDir() {
 			return fmt.Errorf("%w: %q contains a directory", ErrInvalidPath, dir)
+		}
+		if !removable(entry.Name()) {
+			return fmt.Errorf("%w: %q contains a file that Kotatsu did not create", ErrInvalidPath, dir)
 		}
 	}
 	for _, entry := range entries {

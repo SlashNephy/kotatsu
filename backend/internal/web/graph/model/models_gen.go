@@ -890,7 +890,7 @@ type DataChange struct {
 type DeleteOrphanFilesPayload struct {
 	// 消したファイルとディレクトリの数。
 	Deleted int `json:"deleted"`
-	// 確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。
+	// 確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。
 	Skipped int `json:"skipped"`
 }
 
@@ -1848,6 +1848,9 @@ type OrphanFile struct {
 	Size int64 `json:"size"`
 	// 最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。
 	ModifiedAt time.Time `json:"modifiedAt"`
+	// 生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。1 つでもあれば、deleteOrphanFiles はディレクトリを消さない。
+	// 生成ファイルのディレクトリでないときは空。
+	ForeignFiles []string `json:"foreignFiles"`
 }
 
 // 消す、DB にないファイル。orphanFiles が返した poolId、path、segmentDir をそのまま渡す。

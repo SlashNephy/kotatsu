@@ -20,6 +20,7 @@ const query = graphql`
       segmentDir
       size
       modifiedAt
+      foreignFiles
     }
   }
 `;
@@ -46,6 +47,9 @@ const dateTimeFormat = zonedFormat({
   minute: '2-digit',
   hourCycle: 'h23',
 });
+
+// foreignShown は、ディレクトリを消せない理由に並べる、Kotatsu が作ったものでないファイルの名前の数。残りは件数だけを出す。
+const foreignShown = 3;
 
 // keyOf は、選んだファイルを保持しておくためのキー。プール (データディレクトリなら null) とパスと、生成ファイルのディレクトリかどうかで決まる。
 const keyOf = (orphan: Orphan) => JSON.stringify([orphan.poolId, orphan.path, orphan.segmentDir]);
@@ -98,8 +102,10 @@ export function OrphanFiles() {
     });
 
   const all = found ?? [];
-  const allSelected = all.length > 0 && selected.size === all.length;
-  const toggleAll = (checked: boolean) => setSelected(new Set(checked ? all.map(keyOf) : []));
+  // Kotatsu が作ったものでないファイルが中にあるディレクトリは、人が置いたものを消さないよう、選べない (#3285)。
+  const deletable = all.filter((orphan) => orphan.foreignFiles.length === 0);
+  const allSelected = deletable.length > 0 && selected.size === deletable.length;
+  const toggleAll = (checked: boolean) => setSelected(new Set(checked ? deletable.map(keyOf) : []));
 
   // run は、選んだファイルを、サーバーの上限 (1 回に 500 件) ごとに分けて消す。
   const run = async () => {
@@ -150,61 +156,80 @@ export function OrphanFiles() {
         )}
         {found !== null && found.length > 0 && (
           <>
-            <DataTable fz="sm" verticalSpacing={4}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={40}>
-                    <Checkbox
-                      aria-label={t('admin.orphan.selectAll')}
-                      checked={allSelected}
-                      indeterminate={selected.size > 0 && !allSelected}
-                      onChange={(event) => toggleAll(event.currentTarget.checked)}
-                    />
-                  </Table.Th>
-                  <Table.Th>{t('admin.orphan.path')}</Table.Th>
-                  <Table.Th>{t('admin.orphan.size')}</Table.Th>
-                  <Table.Th>{t('admin.orphan.modifiedAt')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {found.map((orphan) => {
-                  const key = keyOf(orphan);
-                  // データディレクトリはプールではないので、プールの ID の代わりに名前を出す。
-                  const place = orphan.poolId ?? t('admin.orphan.dataDir');
-                  const label = `${place}:${orphan.path}`;
+            <Table.ScrollContainer minWidth={560}>
+              <DataTable fz="sm" verticalSpacing={4}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th w={40}>
+                      <Checkbox
+                        aria-label={t('admin.orphan.selectAll')}
+                        checked={allSelected}
+                        disabled={deletable.length === 0}
+                        indeterminate={selected.size > 0 && !allSelected}
+                        onChange={(event) => toggleAll(event.currentTarget.checked)}
+                      />
+                    </Table.Th>
+                    <Table.Th>{t('admin.orphan.path')}</Table.Th>
+                    <Table.Th>{t('admin.orphan.size')}</Table.Th>
+                    <Table.Th>{t('admin.orphan.modifiedAt')}</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {found.map((orphan) => {
+                    const key = keyOf(orphan);
+                    // データディレクトリはプールではないので、プールの ID の代わりに名前を出す。
+                    const place = orphan.poolId ?? t('admin.orphan.dataDir');
+                    const label = `${place}:${orphan.path}`;
 
-                  return (
-                    <Table.Tr key={key}>
-                      <Table.Td>
-                        <Checkbox
-                          aria-label={t('admin.orphan.select', { name: label })}
-                          checked={selected.has(key)}
-                          onChange={(event) => toggle(key, event.currentTarget.checked)}
-                        />
-                      </Table.Td>
-                      <Table.Td style={{ wordBreak: 'break-all' }}>
-                        <Text span size="xs" c="dimmed">
-                          {place}:
-                        </Text>
-                        {orphan.path}
-                        {orphan.segmentDir && (
+                    return (
+                      <Table.Tr key={key}>
+                        <Table.Td>
+                          <Checkbox
+                            aria-label={t('admin.orphan.select', { name: label })}
+                            checked={selected.has(key)}
+                            disabled={orphan.foreignFiles.length > 0}
+                            onChange={(event) => toggle(key, event.currentTarget.checked)}
+                          />
+                        </Table.Td>
+                        <Table.Td style={{ wordBreak: 'break-all' }}>
                           <Text span size="xs" c="dimmed">
-                            {' '}
-                            {t('admin.orphan.segmentDir')}
+                            {place}:
                           </Text>
-                        )}
-                      </Table.Td>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        {formatBytes(orphan.size)}
-                      </Table.Td>
-                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                        {dateTimeFormat.format(Date.parse(orphan.modifiedAt))}
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </DataTable>
+                          {orphan.path}
+                          {orphan.segmentDir && (
+                            <Text span size="xs" c="dimmed">
+                              {' '}
+                              {t('admin.orphan.segmentDir')}
+                            </Text>
+                          )}
+                          {orphan.foreignFiles.length > 0 && (
+                            <Text size="xs" c="dimmed">
+                              {t(
+                                orphan.foreignFiles.length > foreignShown
+                                  ? 'admin.orphan.foreignFilesMore'
+                                  : 'admin.orphan.foreignFiles',
+                                {
+                                  names: orphan.foreignFiles
+                                    .slice(0, foreignShown)
+                                    .join(t('admin.orphan.foreignSeparator')),
+                                  rest: orphan.foreignFiles.length - foreignShown,
+                                },
+                              )}
+                            </Text>
+                          )}
+                        </Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          {formatBytes(orphan.size)}
+                        </Table.Td>
+                        <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                          {dateTimeFormat.format(Date.parse(orphan.modifiedAt))}
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </DataTable>
+            </Table.ScrollContainer>
             <Group justify="flex-end">
               <Button
                 color="red"

@@ -1644,7 +1644,7 @@ type DeleteOrphanFilesPayload {
   """
   deleted: Int!
   """
-  確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。
+  確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。
   """
   skipped: Int!
 }
@@ -4167,6 +4167,11 @@ type OrphanFile {
   最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。
   """
   modifiedAt: Time!
+  """
+  生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。1 つでもあれば、deleteOrphanFiles はディレクトリを消さない。
+  生成ファイルのディレクトリでないときは空。
+  """
+  foreignFiles: [String!]!
 }
 """
 消す、DB にないファイル。orphanFiles が返した poolId、path、segmentDir をそのまま渡す。

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 )
 
 // programFile は、テストの録画ファイルのプール内のパス。
@@ -185,4 +186,28 @@ func TestInspectThroughSymlink(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.Inspect(poolMain, "リンク/録画.m2ts", false)
 	require.ErrorIs(t, err, kago.ErrInvalidPath)
+}
+
+// TestRemoveEntryKeepsForeignFiles は、確認してから消すまでの間に、Kotatsu が作っていないファイルが生成ファイルのディレクトリに
+// 入っても、消す直前に見分けて、どのファイルも消さないことを確認する (#3285)。
+func TestRemoveEntryKeepsForeignFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	store := kago.New(nil, nil).WithDataDir(root)
+	dir := id.New().String()
+	require.NoError(t, os.Mkdir(filepath.Join(root, dir), 0o755))
+	files := []string{kago.IndexFileName, "notes.txt"}
+	for _, name := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(root, dir, name), []byte("data"), 0o600))
+	}
+
+	require.ErrorIs(t, store.RemoveEntry(kago.DataPoolID, dir, true), kago.ErrInvalidPath)
+	for _, name := range files {
+		assert.FileExists(t, filepath.Join(root, dir, name))
+	}
+
+	require.NoError(t, os.Remove(filepath.Join(root, dir, "notes.txt")))
+	require.NoError(t, store.RemoveEntry(kago.DataPoolID, dir, true))
+	assert.NoDirExists(t, filepath.Join(root, dir))
 }

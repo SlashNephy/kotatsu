@@ -27,6 +27,7 @@ func (r *Resolver) orphanFiles(ctx context.Context) ([]*model.OrphanFile, error)
 		}
 		result = append(result, &model.OrphanFile{
 			PoolID: poolID, Path: orphan.Entry.Path, SegmentDir: orphan.Entry.SegmentDir, Size: orphan.Entry.Size, ModifiedAt: orphan.Entry.ModifiedAt,
+			ForeignFiles: orphan.Entry.ForeignFiles,
 		})
 	}
 
