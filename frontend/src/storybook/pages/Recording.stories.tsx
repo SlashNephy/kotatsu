@@ -137,6 +137,13 @@ export const Partial: Story = {
   },
 };
 
+// 番組の終わりが延長の上限より後ろへ延びて、上限で止めた録画。途切れた区間はない (#3397)。
+export const CutOff: Story = {
+  args: {
+    overrides: recordingsWith({ ...ended(), state: 'PARTIAL', cutOffAt: minutesAgo(20) }),
+  },
+};
+
 // 途中で中止した録画。録れた分は再生できる。
 export const Stopped: Story = {
   args: { overrides: recordingsWith({ ...ended(), state: 'STOPPED' }) },

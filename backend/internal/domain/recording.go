@@ -64,6 +64,19 @@ type Recording struct {
 	UpdatedAt          time.Time
 }
 
+// CutOffAt は、番組の終わりが延長の上限より後ろへ動いたか延びて、上限で止めた録画なら、その上限の時刻を返す (設計書 5.5、#3397)。
+// ほかの録画では nil。録画を終えるときの判定 (GetRecordingCutOff) と同じ条件で、終えた後の記録から決める。
+func (r *Recording) CutOffAt() *time.Time {
+	if r.State != RecordingStatePartial || r.ExtensionLimitAt == nil || r.RecordedUntil == nil {
+		return nil
+	}
+	if !r.EndAt.After(*r.ExtensionLimitAt) || r.RecordedUntil.Before(*r.ExtensionLimitAt) {
+		return nil
+	}
+
+	return r.ExtensionLimitAt
+}
+
 // RecordingLiveStats は、録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。
 type RecordingLiveStats struct {
 	RecordingID uuid.UUID

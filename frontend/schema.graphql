@@ -5374,6 +5374,10 @@ type Recording implements Node {
   """
   replacedProgramName: String
   """
+  番組の終わりが延長の上限より後ろへ動いたか延びたので、上限で止めた録画の、止めた時刻 (#3397)。ほかの録画では null。
+  """
+  cutOffAt: Time
+  """
   録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。録画中でないか、まだ書いていなければ null。
   """
   liveStats: RecordingLiveStats

@@ -1621,6 +1621,7 @@
     "recordingEndsSoon": "Scheduled to end soon",
     "liveBitrate": "Current bitrate {{bitrate}}",
     "gapsTitle": "Parts of the recording are missing ({{duration}} in total)",
+    "cutOff": "The end of the program was delayed by more than 3 hours, so recording stopped at {{time}}. The rest of the broadcast was not recorded",
     "gapsSeconds": "{{seconds}} s",
     "gapsMinutes": "about {{minutes}} min",
     "programLost": "The program disappeared from the guide during recording",
