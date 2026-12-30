@@ -9,6 +9,7 @@ import {
 } from './useLiveTimeshift';
 import { loadLiveResume, saveLiveResume } from './liveResume';
 import { mediaOf } from './playerMedia';
+import type { Gap } from './position';
 
 const origin = Date.parse('2026-10-29T08:00:00Z');
 // buffer は、10 分前から録っているバッファ。途切れた区間はない。
@@ -134,6 +135,68 @@ describe('useLiveTimeshift', () => {
     rerender({ mode: null });
     expect(result.current.behind).toBe(false);
     expect(result.current.available).toBe(false);
+  });
+
+  // 開いたときは途切れのないバッファで、始まりから 120 秒を見ている間に、180 秒の途切れが現れる。
+  const gap = {
+    from: new Date(origin + 60_000).toISOString(),
+    to: new Date(origin + 240_000).toISOString(),
+    removedSeconds: 180,
+  };
+  test.each([
+    { name: '見ている間に途切れが現れても', from: buffer.from, restarted: 670 },
+    // 古いチャンクを破棄しても、起点は動かさない。
+    {
+      name: '途切れが現れた後に、古いチャンクを破棄しても',
+      from: new Date(origin - 540_000).toISOString(),
+      restarted: 610,
+    },
+    {
+      name: '現れた途切れより後ろまで破棄しても',
+      from: new Date(origin + 240_000).toISOString(),
+      restarted: 10,
+    },
+  ])('$name、位置と放送時刻がずれない', ({ from, restarted }) => {
+    const video = document.createElement('video');
+    const { result, rerender } = renderHook(
+      ({ latest }) => useLiveTimeshift(latest, mediaOf(video), 'hls'),
+      { initialProps: { latest: { ...buffer, gaps: [] as Gap[] } } },
+    );
+    act(() => {
+      result.current.seekTo(120);
+    });
+    // 画面の時計は、描き直すたびに次に進める時刻を決めるので、2 回に分けて進める。
+    act(() => {
+      vi.advanceTimersByTime(299_000);
+    });
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    rerender({ latest: { ...buffer, gaps: [gap] } });
+    rerender({
+      latest: {
+        from,
+        gaps: Date.parse(gap.from) < Date.parse(from) ? [] : [gap],
+        streamUrl: '/internal/streams/timeshift/1?from=y',
+        hlsUrl: '/internal/streams/timeshift/1-1',
+      },
+    });
+
+    // 始まりから 900 秒のうち、途切れた 180 秒は再生の時間に含まない。
+    expect(result.current.edge).toBeCloseTo(720, 0);
+    // 途切れの後の、始まりから 850 秒の放送時刻。
+    expect(result.current.clockAt(670)).toBe(origin + 250_000);
+    expect(result.current.positionAt(origin + 250_000)).toBeCloseTo(670, 0);
+    // 再生している配信は読み直さない。
+    expect(result.current.frame?.hlsUrl).toBe(buffer.hlsUrl);
+    expect(result.current.hlsLoads).toBe(1);
+
+    // 途切れの後へシークすると、最新のバッファを起点に、同じ放送時刻から読む。
+    act(() => {
+      result.current.seekTo(670);
+    });
+    expect(result.current.hlsStart).toBeCloseTo(restarted, 0);
+    expect(result.current.clockAt(restarted)).toBe(origin + 250_000);
   });
 });
 
