@@ -2844,7 +2844,7 @@
       "connectedAs": "{{account}} と接続しています（{{date}}）",
       "notConnected": "接続していません",
       "needsClient": "接続するには、先にクライアントIDとシークレットを登録してください",
-      "revoked": "Googleで接続が切れました（{{date}}）。アクセスを取り消したか、期限が切れました。接続し直すまで、ライブラリにGoogle Driveを出しません",
+      "revoked": "Googleに接続を拒否されました（{{date}}）。アクセスを取り消したか、期限が切れたか、クライアントIDとシークレットが正しくない可能性があります。クライアントIDとシークレットを確認して、接続し直してください。接続し直すまで、ライブラリにGoogle Driveを出しません",
       "connected": "Google Driveを接続しました。ライブラリとして見せるフォルダを選んでください",
       "disconnected": "Google Driveの接続を解除しました",
       "callbackErrors": {

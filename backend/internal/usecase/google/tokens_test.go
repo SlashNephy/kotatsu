@@ -771,3 +771,49 @@ func TestDownloadsSurviveFailedRefreshes(t *testing.T) {
 		assert.Equal(t, int32(1), failed.Load(), "only the caller that started the failed refresh fails")
 	}
 }
+
+// TestRefreshErrorNeedsReconnect は、アクセストークンの作り直しで、再試行しても同じエラーが返ったときだけ、接続し直しが必要だと
+// 分かるようにすることを確認する (#3245)。
+func TestRefreshErrorNeedsReconnect(t *testing.T) {
+	t.Parallel()
+
+	refuse := func(code string) func(*testing.T, *fixture) {
+		return func(_ *testing.T, f *fixture) { f.fake.RefreshError = code }
+	}
+	tests := []struct {
+		name      string
+		sabotage  func(t *testing.T, f *fixture)
+		reconnect bool
+	}{
+		{name: "クライアント ID だけを変えた", reconnect: true, sabotage: func(t *testing.T, f *fixture) {
+			t.Helper()
+			require.NoError(t, f.service.UpdateApp(t.Context(), f.pool, audit.User(f.admin.UserID),
+				&google.AppChanges{ClientID: "another-client", ClientSecret: nil}))
+		}},
+		{name: "invalid_grant", reconnect: true, sabotage: refuse("invalid_grant")},
+		{name: "unauthorized_client", reconnect: true, sabotage: refuse("unauthorized_client")},
+		{name: "ほかのエラー", reconnect: false, sabotage: refuse("temporarily_unavailable")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.registerApp(t)
+			_, err := f.complete(t, f.admin, f.authorize(t))
+			require.NoError(t, err)
+			tt.sabotage(t, f)
+
+			tokens := f.service.DriveTokens(f.pool)
+			_, err = tokens.Token(t.Context())
+			require.Error(t, err)
+			assert.Equal(t, tt.reconnect, errors.Is(err, google.ErrNotConnected))
+			connected, err := tokens.Connected(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, !tt.reconnect, connected)
+			drive, err := f.service.Drive(t.Context(), f.pool)
+			require.NoError(t, err)
+			assert.Equal(t, tt.reconnect, drive.RevokedAt != nil)
+		})
+	}
+}

@@ -2943,7 +2943,7 @@
       "connectedAs": "Connected as {{account}} ({{date}})",
       "notConnected": "Not connected",
       "needsClient": "Register the client ID and secret before connecting",
-      "revoked": "Google ended the connection ({{date}}): access was revoked or expired. Google Drive is hidden from the library until you reconnect",
+      "revoked": "Google rejected the connection ({{date}}). Access may have been revoked or expired, or the client ID and secret may be wrong. Check the client ID and secret, then reconnect. Google Drive is hidden from the library until you reconnect",
       "connected": "Connected Google Drive. Choose the folders to show as the library",
       "disconnected": "Disconnected Google Drive",
       "callbackErrors": {

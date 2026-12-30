@@ -143,7 +143,7 @@ describe('GoogleDriveSettings (#1902)', () => {
       ...connected,
       drive: { ...connected.drive!, revokedAt: '2026-11-18T03:00:00Z' },
     });
-    expect(screen.getByRole('alert').textContent).toMatch(/Googleで接続が切れました/);
+    expect(screen.getByRole('alert').textContent).toMatch(/Googleに接続を拒否されました/);
   });
 
   test('戻ってきたときの結果を出す', () => {
