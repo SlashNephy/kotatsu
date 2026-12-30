@@ -111,6 +111,20 @@ export function recordingPosition(recordedFrom: string, gaps: readonly Gap[], at
   return Math.max((at - start - missing) / 1000, 0);
 }
 
+// keepPrunedGaps は、読み直した途切れた区間 latest に、それまでの区間 previous のうち、破棄した範囲にあるものを足して返す (#3448)。
+// タイムシフトのバッファを読み直すと、残っている最初のチャンクの始まり playableFrom より前の区間は返らないが、
+// 配信は、破棄した後もその区間を再生の時間から除いて数えるためである。
+// 残っている範囲の区間は、終わりや除いた長さが後から変わるので、読み直したものを使う。
+export function keepPrunedGaps<T extends Gap>(
+  previous: readonly T[],
+  latest: readonly T[],
+  playableFrom: string,
+): T[] {
+  const from = Date.parse(playableFrom);
+
+  return [...previous.filter((gap) => Date.parse(gap.from) < from), ...latest];
+}
+
 const clockFormat = zonedFormat({
   hour: '2-digit',
   minute: '2-digit',

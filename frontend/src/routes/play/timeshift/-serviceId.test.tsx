@@ -175,6 +175,60 @@ describe('timeshift PlayPage', () => {
     expect(seekMax()).toBeGreaterThanOrEqual(40 * 60);
   });
 
+  test('放送中の読み直しで、途切れより後ろまで破棄しても、破棄した途切れを再生の時間に含めない (#3448)', async () => {
+    const now = Date.parse('2026-11-11T00:40:00+09:00');
+    const pruned = {
+      from: '2026-11-11T00:05:00+09:00',
+      to: '2026-11-11T00:10:00+09:00',
+      removedSeconds: 300,
+    };
+    const remaining = {
+      from: '2026-11-11T00:20:00+09:00',
+      to: '2026-11-11T00:22:00+09:00',
+      removedSeconds: 120,
+    };
+    // 2 回目からは、1 つ目の途切れの後のチャンクまで破棄した後の応答を返す。
+    let loads = 0;
+    const environment = createDemoEnvironment(
+      {
+        timeshiftProgram: () => {
+          loads += 1;
+
+          return {
+            name: '番組',
+            startAt,
+            endAt: null,
+            playableFrom: loads === 1 ? startAt : '2026-11-11T00:15:00+09:00',
+            gaps: loads === 1 ? [pruned, remaining] : [remaining],
+            streamUrl: '/stream',
+            hlsUrl: '/stream.m3u8',
+            service: { id: 'Service:1', name: 'サービス', logoUrl: null, videoFormat: 'HD' },
+          };
+        },
+      },
+      { now },
+    );
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now });
+    await renderRoute(
+      Route,
+      '/play/timeshift/$serviceId',
+      `/play/timeshift/Service:1?program=${encodeURIComponent(startAt)}`,
+      environment,
+    );
+    await screen.findByTestId('video');
+    const seekMax = () =>
+      Number(screen.getByRole('slider', { name: '再生位置' }).getAttribute('aria-valuemax'));
+    // 40 分から、途切れた 5 分と 2 分を除く。
+    expect(Math.abs(seekMax() - 33 * 60)).toBeLessThanOrEqual(2);
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000 + 1_000));
+
+    expect(loads).toBeGreaterThan(1);
+    // 読み直した後も 7 分を除いたままで、伸びるのは過ぎた 31 秒までにとどまる。破棄した 5 分を数えると 38 分になる。
+    expect(seekMax()).toBeGreaterThanOrEqual(33 * 60 - 2);
+    expect(seekMax()).toBeLessThanOrEqual(33 * 60 + 33);
+  });
+
   test('エラーの後に同じサービスの別の番組へ移ると、エラーの表示を消して読み直す (#1453)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     // 1 つ目の番組は読み込みに失敗する。2 つ目の番組は、応答を返さず読み込み中のままにする。
