@@ -558,7 +558,7 @@ func (q *Queries) ListDramaWatchlistImportSimklIDs(ctx context.Context, arg List
 }
 
 const listFailedDramaRecords = `-- name: ListFailedDramaRecords :many
-SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, created_at, updated_at FROM drama_records
+SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, unnotified, created_at, updated_at FROM drama_records
 WHERE user_id = $1 AND destination = $2 AND state = 'failed' AND watched_at >= $3
 ORDER BY watched_at DESC, id LIMIT $4
 `
@@ -599,6 +599,7 @@ func (q *Queries) ListFailedDramaRecords(ctx context.Context, arg ListFailedDram
 			&i.State,
 			&i.URL,
 			&i.Error,
+			&i.Unnotified,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -869,7 +870,7 @@ func (q *Queries) ReleaseDramaRecordTokenRefresh(ctx context.Context, arg Releas
 const retryFailedDramaRecord = `-- name: RetryFailedDramaRecord :one
 UPDATE drama_records SET state = 'pending', url = NULL, error = NULL, updated_at = $1
 WHERE id = $2 AND user_id = $3 AND state = 'failed'
-RETURNING id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, created_at, updated_at
+RETURNING id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, unnotified, created_at, updated_at
 `
 
 type RetryFailedDramaRecordParams struct {
@@ -896,6 +897,7 @@ func (q *Queries) RetryFailedDramaRecord(ctx context.Context, arg RetryFailedDra
 		&i.State,
 		&i.URL,
 		&i.Error,
+		&i.Unnotified,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
