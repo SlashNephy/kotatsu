@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 
 import { useNow } from '../futon';
 import { clearLiveResume, loadLiveResume, saveLiveResume } from './liveResume';
-import { broadcastTime, recordingPosition, type Gap } from './position';
+import { broadcastTime, keepPrunedGaps, recordingPosition, type Gap } from './position';
 import { useHlsStream } from './useHlsStream';
 import { useSeekableStream, type SeekableStream } from './useSeekableStream';
 import { browserStorage } from './volume';
@@ -73,12 +73,22 @@ export function useLiveTimeshift(
   mode: TimeshiftMode,
   service: string | null = null,
 ): LiveTimeshift {
-  // pinned は、バッファを再生している間の、起点にするバッファ。ライブなら null。
-  const [pinned, setPinned] = useState<TimeshiftBuffer | null>(null);
+  // pinned は、バッファを再生している間の、起点にするバッファ frame と、途切れた区間を最後に取り込んだバッファ latest。ライブなら null。
+  const [pinned, setPinned] = useState<{ frame: TimeshiftBuffer; latest: TimeshiftBuffer } | null>(
+    null,
+  );
+  // バッファを再生している間に途切れが現れると、配信はその区間を再生の時間から除くので、読み直したバッファの途切れた区間を取り込む。
+  // 破棄した範囲の区間は、読み直したバッファからなくなっても残す。起点と URL は変えず、配信を読み直さない。
+  if (pinned !== null && buffer !== null && pinned.latest !== buffer) {
+    setPinned({
+      frame: { ...pinned.frame, gaps: keepPrunedGaps(pinned.frame.gaps, buffer.gaps, buffer.from) },
+      latest: buffer,
+    });
+  }
   const available = mode !== null && buffer !== null;
   // 経路を替えてバッファを再生できなくなったら、ライブに戻ったものとして扱う。
   const behind = available && pinned !== null;
-  const frame = behind ? pinned : buffer;
+  const frame = behind ? pinned.frame : buffer;
   // ブラウザの中で変換する経路とデコードする経路は、どちらも TS を位置から読み直してシークする。
   const stream = useSeekableStream(
     frame?.streamUrl ?? '',
@@ -105,7 +115,7 @@ export function useLiveTimeshift(
     // 移る先を選び直したので、保存していた位置への再開を待つのをやめる (#1600)。再開のときは、読み直した後で待ちを立て直す。
     pendingResume.current = null;
     const at = clockAt(seconds);
-    setPinned(buffer);
+    setPinned({ frame: buffer, latest: buffer });
     const start = Math.max(recordingPosition(buffer.from, buffer.gaps, at), 0);
     if (mode === 'hls') {
       hls.restartAt(start);
