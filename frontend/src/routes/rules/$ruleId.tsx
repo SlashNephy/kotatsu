@@ -1,6 +1,6 @@
 import { Stack, Title } from '@mantine/core';
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useFragment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -147,19 +147,31 @@ function Rule({ ruleId }: { ruleId: string }) {
     { fetchKey: changes, fetchPolicy: 'store-and-network' },
   );
   const node = data.node;
-  const rule = useFragment<RuleEditor_rule$key>(
+  const current = useFragment<RuleEditor_rule$key>(
     ruleEditorRuleFragment,
     node?.__typename === 'Rule' ? node.rule : null,
   );
+  // 開いた後にルールが消えても、入力した内容を残せるよう、最後に読めたルールを持つ (#3298)。
+  const [opened, setOpened] = useState(current);
+  if (current != null && current !== opened) {
+    setOpened(current);
+  }
+  const readOnly = data.viewer.role === 'VIEWER';
+  // 開いた直後は、前に読んだ値で描く。その間に読み直してルールがなければ、開く前に消えていたので、見つからないことを出す。
+  const [changesAtOpen] = useState(changes);
+  const deleted =
+    !isNew && current == null && opened != null && changes !== changesAtOpen && !readOnly;
+  const rule = deleted ? opened : current;
   const ruleConditions = useLocation({ select: (location) => location.state.ruleConditions });
   useDocumentTitle([isNew ? t('rules.createTitle') : (rule?.name ?? null)]);
-  if (!isNew && node?.__typename !== 'Rule') {
+  if (!isNew && node?.__typename !== 'Rule' && !deleted) {
     throw new RuleNotFoundError();
   }
 
   return (
     <RuleEditor
       ruleId={node?.__typename === 'Rule' ? node.id : undefined}
+      deleted={deleted}
       initial={
         rule != null
           ? fromRule(rule)
@@ -170,7 +182,7 @@ function Rule({ ruleId }: { ruleId: string }) {
       pools={data.storagePoolNames}
       defaultPoolId={data.systemSettings.recordingDefaults.poolId ?? null}
       groups={data.ruleGroups}
-      readOnly={data.viewer.role === 'VIEWER'}
+      readOnly={readOnly}
       authorship={
         rule != null
           ? {
