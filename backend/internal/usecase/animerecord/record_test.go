@@ -721,6 +721,57 @@ func TestRecord(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{f.alice.UserID}, audience, "only the user who watched is notified")
 }
 
+// TestRecordNotifiesAfterFailedNotification は、通知を書けずにジョブが失敗しても、やり直したジョブが、前に送った結果を 1 件にまとめて
+// 通知することを確認する (#3295)。通知した結果は、もう一度は通知しない。
+func TestRecordNotifiesAfterFailedNotification(t *testing.T) {
+	t.Parallel()
+
+	third, fourth := fakeEpisode{ID: "E3", AnnictID: 103, Number: new(3)}, fakeEpisode{ID: "E4", AnnictID: 104, Number: new(4)}
+	tests := []struct {
+		name string
+		// episodes は、Annict にあるエピソード。
+		episodes []fakeEpisode
+		want     []string
+	}{
+		{name: "すべて送れた", episodes: []fakeEpisode{third, fourth}, want: []string{"anime_recorded:#3、#4:/works/10/episodes/103"}},
+		{name: "送れなかったエピソードがある", episodes: []fakeEpisode{third}, want: []string{"anime_record_failed:#4:the episode is not on Annict", "anime_recorded:#3:/works/10/episodes/103"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			f.annict.mu.Lock()
+			f.annict.works[annictWorkID].Episodes = tt.episodes
+			f.annict.mu.Unlock()
+			job := reportAndTakeJob(t, f)
+			_, err := f.pool.Exec(t.Context(), `ALTER TABLE notification_events ADD CONSTRAINT injected CHECK (false) NOT VALID`)
+			require.NoError(t, err)
+
+			require.Error(t, f.service.Record(t.Context(), f.pool, job, false))
+			_, err = f.pool.Exec(t.Context(), `ALTER TABLE notification_events DROP CONSTRAINT injected`)
+			require.NoError(t, err)
+			assert.Empty(t, recordNotifications(t, f))
+			require.NoError(t, f.service.Record(t.Context(), f.pool, job, false))
+			assert.ElementsMatch(t, tt.want, recordNotifications(t, f))
+			require.NoError(t, f.service.Record(t.Context(), f.pool, job, false))
+			assert.ElementsMatch(t, tt.want, recordNotifications(t, f), "the results are notified only once")
+		})
+	}
+}
+
+// recordNotifications は、記録の結果の通知を「種類:話数:エピソードのページのパスか理由」の形で返す。
+func recordNotifications(t *testing.T, f *recordFixture) []string {
+	t.Helper()
+	rows, err := f.pool.Query(t.Context(), `SELECT kind || ':' || (payload->>'episodes') || ':' || COALESCE(regexp_replace(payload->>'externalUrl', '^https?://[^/]+', ''), payload->>'reason') FROM notification_events ORDER BY kind`)
+	require.NoError(t, err)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+
+	return got
+}
+
 // TestRecordGivesUp は、送り直しても記録できないエピソードと、最後の試行でも送れなかったエピソードを、記録できなかったと通知することを確認する。
 func TestRecordGivesUp(t *testing.T) {
 	t.Parallel()

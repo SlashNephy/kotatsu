@@ -95,8 +95,19 @@ WHERE user_id = @user_id AND service_id = @service_id AND start_at = @start_at A
 ORDER BY tmdb_series_id, season_number, episode_number;
 
 -- name: FinishDramaRecord :exec
-UPDATE drama_records SET state = @state, url = sqlc.narg(url), error = sqlc.narg(error), updated_at = @now
+UPDATE drama_records SET state = @state, url = sqlc.narg(url), error = sqlc.narg(error), unnotified = true, updated_at = @now
 WHERE id = @id AND state = 'pending';
+
+-- name: ListUnnotifiedDramaRecords :many
+-- 結果の決まった記録のうち、まだ通知していないもの (#3295)。通知済みにするまで、ほかのジョブに引かせない。
+SELECT * FROM drama_records
+WHERE user_id = @user_id AND service_id = @service_id AND start_at = @start_at AND destination = @destination
+  AND unnotified AND state <> 'pending'
+ORDER BY tmdb_series_id, season_number, episode_number
+FOR UPDATE;
+
+-- name: MarkDramaRecordsNotified :exec
+UPDATE drama_records SET unnotified = false WHERE id = ANY(@ids::uuid[]);
 
 -- name: ClaimDramaWatchlistImport :one
 -- ウォッチリストを取り込むと決めたら、問い合わせた日時を残す。画面を開くたびにジョブを入れ直さないため。

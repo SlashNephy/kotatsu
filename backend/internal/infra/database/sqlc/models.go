@@ -118,6 +118,7 @@ type AnimeRecord struct {
 	State         string
 	URL           *string
 	Error         *string
+	Unnotified    bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -360,6 +361,7 @@ type DramaRecord struct {
 	State         string
 	URL           *string
 	Error         *string
+	Unnotified    bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }

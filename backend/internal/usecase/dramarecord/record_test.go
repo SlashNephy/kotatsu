@@ -137,6 +137,53 @@ func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
 	}
 }
 
+// TestRecordNotifiesAfterFailedNotification は、通知を書けずにジョブが失敗しても、やり直したジョブが、前に送った結果を 1 件にまとめて
+// 通知することを確認する (#3295)。通知した結果は、もう一度は通知しない。
+func TestRecordNotifiesAfterFailedNotification(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		unknown []string
+		want    []string
+	}{
+		{name: "すべて送れた", unknown: []string{}, want: []string{"drama_recorded:シーズン1 第3話、シーズン1 第4話:"}},
+		{
+			name: "送れなかったエピソードがある", unknown: []string{"S1E4"},
+			want: []string{"drama_record_failed:シーズン1 第4話:Simkl にエピソードが見つかりません", "drama_recorded:シーズン1 第3話:"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.watch(t, f.alice, 0, at(12, 7))
+			jobs := f.inserter.takeRecords()
+			require.Len(t, jobs, 1)
+			// 同じ番組の、もう 1 話。
+			f.exec(t, `INSERT INTO drama_records (id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number,
+				program_name, watched_at, state, created_at, updated_at)
+				SELECT gen_random_uuid(), user_id, service_id, start_at, destination, tmdb_series_id, season_number, 4,
+					program_name, watched_at, state, created_at, updated_at FROM drama_records`)
+			f.simkl.Lock()
+			f.simkl.UnknownEpisodes = tt.unknown
+			f.simkl.Unlock()
+			f.exec(t, `ALTER TABLE notification_events ADD CONSTRAINT injected CHECK (false) NOT VALID`)
+
+			require.Error(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+			f.exec(t, `ALTER TABLE notification_events DROP CONSTRAINT injected`)
+			assert.Empty(t, f.notifications(t))
+			require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+			assert.ElementsMatch(t, tt.want, f.notifications(t))
+			require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+			assert.ElementsMatch(t, tt.want, f.notifications(t), "the results are notified only once")
+		})
+	}
+}
+
 // TestRecordOnce は、同じユーザー、番組、エピソード、記録先の組を 1 回だけ記録することを確認する。見続けても、見直しても、見たエピソードを取り消してから見直しても
 // 送り直さない。連携していないユーザーの番組は、記録しない。
 func TestRecordOnce(t *testing.T) {
