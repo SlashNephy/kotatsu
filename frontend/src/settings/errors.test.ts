@@ -25,6 +25,11 @@ describe('settingsErrorMessage', () => {
       want: '入力した内容を受け付けられませんでした。値を確認してください。',
     },
     {
+      name: '最後のパスキー',
+      error: mutationError('CONFLICT', 'last_passkey'),
+      want: 'パスワードを設定していないので、最後のパスキーは削除できません',
+    },
+    {
       name: '管理者でない',
       error: mutationError('FORBIDDEN'),
       want: 'この操作は管理者だけができます',

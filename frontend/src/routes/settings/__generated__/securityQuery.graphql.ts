@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<509b70ebe04b971abe01ddaf9f5cacb6>>
- * @relayHash d769c91de99e1a136e9b694cb9a19b5b
+ * @generated SignedSource<<a69ccb5651247b1b70d15d8c257ccb4e>>
+ * @relayHash 76463074654b272d80214dfa731348cc
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 3b4b3e4bdd2bcabba92cbbe14e8774a085d1df30c614a5ddef1bec76af8cb06d
+// @relayRequestID fc5cc68cf0cd5aeca0470d459544664f3fa19a613ae0061f4663dd4a8f787a59
 
 import { ConcreteRequest } from 'relay-runtime';
 export type securityQuery$variables = Record<PropertyKey, never>;
@@ -29,6 +29,7 @@ export type securityQuery$data = {
   } | null | undefined;
   readonly passkeys: ReadonlyArray<{
     readonly createdAt: string;
+    readonly deletable: boolean;
     readonly id: string;
     readonly lastUsedAt: string | null | undefined;
     readonly name: string;
@@ -94,28 +95,23 @@ v3 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "createdAt",
+  "name": "name",
   "storageKey": null
 },
 v4 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
+  "name": "createdAt",
+  "storageKey": null
+},
+v5 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
   "name": "lastUsedAt",
   "storageKey": null
 },
-v5 = [
-  (v2/*:: as any*/),
-  {
-    "alias": null,
-    "args": null,
-    "kind": "ScalarField",
-    "name": "name",
-    "storageKey": null
-  },
-  (v3/*:: as any*/),
-  (v4/*:: as any*/)
-],
 v6 = {
   "alias": null,
   "args": null,
@@ -123,12 +119,24 @@ v6 = {
   "kind": "LinkedField",
   "name": "passkeys",
   "plural": true,
-  "selections": (v5/*:: as any*/),
+  "selections": [
+    (v2/*:: as any*/),
+    (v3/*:: as any*/),
+    (v4/*:: as any*/),
+    (v5/*:: as any*/),
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "deletable",
+      "storageKey": null
+    }
+  ],
   "storageKey": null
 },
 v7 = [
-  (v3/*:: as any*/),
-  (v4/*:: as any*/)
+  (v4/*:: as any*/),
+  (v5/*:: as any*/)
 ],
 v8 = {
   "alias": null,
@@ -182,7 +190,12 @@ v11 = {
   "kind": "LinkedField",
   "name": "apiTokens",
   "plural": true,
-  "selections": (v5/*:: as any*/),
+  "selections": [
+    (v2/*:: as any*/),
+    (v3/*:: as any*/),
+    (v4/*:: as any*/),
+    (v5/*:: as any*/)
+  ],
   "storageKey": null
 };
 return {
@@ -242,7 +255,7 @@ return {
     ]
   },
   "params": {
-    "id": "3b4b3e4bdd2bcabba92cbbe14e8774a085d1df30c614a5ddef1bec76af8cb06d",
+    "id": "fc5cc68cf0cd5aeca0470d459544664f3fa19a613ae0061f4663dd4a8f787a59",
     "metadata": {},
     "name": "securityQuery",
     "operationKind": "query",
@@ -251,6 +264,6 @@ return {
 };
 })();
 
-(node as any).hash = "75ce3692603d776c6849c6957c967d3e";
+(node as any).hash = "bd3b7530de673f1fb6bf6f3e1e55b1c5";
 
 export default node;

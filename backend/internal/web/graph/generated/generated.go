@@ -1237,6 +1237,7 @@ type ComplexityRoot struct {
 
 	Passkey struct {
 		CreatedAt  func(childComplexity int) int
+		Deletable  func(childComplexity int) int
 		ID         func(childComplexity int) int
 		LastUsedAt func(childComplexity int) int
 		Name       func(childComplexity int) int
@@ -7892,6 +7893,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Passkey.CreatedAt(childComplexity), true
+	case "Passkey.deletable":
+		if e.ComplexityRoot.Passkey.Deletable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Passkey.Deletable(childComplexity), true
 	case "Passkey.id":
 		if e.ComplexityRoot.Passkey.ID == nil {
 			break
@@ -15776,6 +15783,8 @@ type Passkey {
   createdAt: Time!
   "最後にログインに使った日時。使っていなければ null。"
   lastUsedAt: Time
+  "消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。"
+  deletable: Boolean!
 }
 
 extend type Query {
@@ -15788,7 +15797,7 @@ extend type Mutation {
   renamePasskey(id: ID!, name: String!): Passkey!
   """
   パスキーを消し、消したパスキーの ID を返す。直近 10 分以内の認証が要る。
-  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (BAD_USER_INPUT)。
+  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (CONFLICT。extensions.reason は last_passkey)。
   """
   deletePasskey(id: ID!): ID!
 }
@@ -20885,6 +20894,8 @@ func (ec *executionContext) childFields_Passkey(ctx context.Context, field graph
 		return ec.fieldContext_Passkey_createdAt(ctx, field)
 	case "lastUsedAt":
 		return ec.fieldContext_Passkey_lastUsedAt(ctx, field)
+	case "deletable":
+		return ec.fieldContext_Passkey_deletable(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Passkey", field.Name)
 }
@@ -46659,6 +46670,29 @@ func (ec *executionContext) _Passkey_lastUsedAt(ctx context.Context, field graph
 }
 func (ec *executionContext) fieldContext_Passkey_lastUsedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Passkey", field, false, false, "Time")
+}
+
+func (ec *executionContext) _Passkey_deletable(ctx context.Context, field graphql.CollectedField, obj *model.Passkey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Passkey_deletable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Deletable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Passkey_deletable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Passkey", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _Player_id(ctx context.Context, field graphql.CollectedField, obj *model.Player) (ret graphql.Marshaler) {
@@ -78320,6 +78354,11 @@ func (ec *executionContext) _Passkey(ctx context.Context, sel ast.SelectionSet, 
 		case "lastUsedAt":
 			out.Values[i] = ec._Passkey_lastUsedAt(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "deletable":
+			out.Values[i] = ec._Passkey_deletable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
