@@ -45,6 +45,6 @@
   z-index: 3;
 }
 
-.tile:has([role='dialog'], [role='menu']) > :is(.toolbar, .badge) {
+.tile:has([role='dialog'], [role='menu']) > .toolbar {
   visibility: hidden;
 }
