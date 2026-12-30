@@ -291,7 +291,7 @@ func TestRecorderFollowsTimeReservationPastLimit(t *testing.T) {
 	assert.Equal(t, string(domain.RecordingStateCompleted), got.state)
 }
 
-// TestMovedProgramIsNotRecordedAgain は、番組が翌日へ動いて録画を上限で終えた後、予約は上限までの一部のみのまま残り、
+// TestMovedProgramIsNotRecordedAgain は、番組が放送中になった後に翌日へ動いて録画を上限で終えた後、予約は上限までの一部のみのまま残り、
 // 翌日になっても同じ予約では録り直さず、録り逃したともしないことを確認する (設計書 5.1、#3317)。
 func TestMovedProgramIsNotRecordedAgain(t *testing.T) {
 	t.Parallel()

@@ -118,11 +118,13 @@ type ScheduleResult struct {
 	Missed int
 	// Skipped は、SkipConflicts のときに録りに行かなかった競合した予約を、失敗として記録した録画の数 (#1536)。
 	Skipped int
+	// Rearmed は、番組が放送中にならないまま延長の上限より後ろへ動いたので、動いた先の放送を録り直せるようにした予約の数 (#3396)。
+	Rearmed int
 }
 
 // RunOnce は、担当の行を 1 回見直す。担当の行が変わったら、mikan に通知する。
 func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
-	result := &ScheduleResult{Created: 0, Deleted: 0, Failed: 0, Missed: 0, Skipped: 0}
+	result := &ScheduleResult{Created: 0, Deleted: 0, Failed: 0, Missed: 0, Skipped: 0, Rearmed: 0}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.guard(ctx, tx); err != nil {
 			return err
@@ -149,6 +151,10 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 		}
 		if _, err := q.StopCancelledRecordings(ctx, now); err != nil {
 			return fmt.Errorf("failed to turn cancelled recordings into stopped ones: %w", err)
+		}
+		// 中止した録画を録り直さないよう、中止に直した後で行う。
+		if result.Rearmed, err = s.rearmMoved(ctx, tx, now); err != nil {
+			return err
 		}
 		reprioritized, err := q.UpdateWaitingRecordingPriorities(ctx, sqlc.UpdateWaitingRecordingPrioritiesParams{
 			ConflictPriority: ConflictPriority, Priority: Priority, Now: now,
@@ -222,6 +228,29 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 			audience = target.Audience
 		}
 		if err := notification.EmitTo(ctx, tx, s.clock, kind, payload, audience); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(rows), nil
+}
+
+// rearmMoved は、番組が放送中にならないまま延長の上限より後ろへ動き、録画を失敗で終えた予約を、動いた先の放送を録れる状態に戻す
+// (設計書 5.1、#3396)。割り当ては neko の Runner が、予約の変更の通知を受けて計算し直す。戻した予約の数を返す。
+func (s *Scheduler) rearmMoved(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
+	rows, err := sqlc.New(tx).RearmMovedReservations(ctx, now)
+	if err != nil {
+		return 0, fmt.Errorf("failed to rearm the reservations of moved programs: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	for _, row := range rows {
+		s.logger.InfoContext(ctx, "the program moved past the extension limit without going on the air; recording it again at the new time",
+			slog.String("reservation_id", row.ID.String()), slog.String("recording_id", row.RecordingID.String()), slog.Time("start_at", row.StartAt))
+	}
+	for _, channel := range []string{reserve.NotifyChannel, notify.RecordingsChannel} {
+		if _, err := notify.Publish(ctx, tx, s.clock, channel); err != nil {
 			return 0, err
 		}
 	}
