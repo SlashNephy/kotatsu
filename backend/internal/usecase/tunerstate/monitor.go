@@ -349,8 +349,42 @@ func (m *Monitor) replaceTuners(ctx context.Context, q *sqlc.Queries, tuners []*
 		}
 	}
 	m.logger.InfoContext(ctx, "tuner configuration changed", slog.Int("tuners", len(next)))
+	m.logFaults(ctx, current, next)
 
 	return true, nil
+}
+
+// logFaults は、故障の状態が変わったチューナーを 1 本ごとにログに出す (#3332)。
+// メトリクスは一定の間隔で集めるので、短い間に終わった故障は残らないことがある。どのチューナーだったかを後から調べられるようにする。
+func (m *Monitor) logFaults(ctx context.Context, current, next []sqlc.ListTunersRow) {
+	for _, tuner := range next {
+		wasFault := slices.ContainsFunc(current, func(c sqlc.ListTunersRow) bool { return sameTuner(c, tuner) && c.IsFault })
+		switch {
+		case tuner.IsFault && !wasFault:
+			m.logger.WarnContext(ctx, "tuner became faulty", tunerAttrs(tuner)...)
+		case !tuner.IsFault && wasFault:
+			m.logger.InfoContext(ctx, "tuner recovered from fault", tunerAttrs(tuner)...)
+		}
+	}
+	// 一覧から消えたチューナーは、故障から戻ったのかが分からないので、回復とは分けて出す。
+	for _, tuner := range current {
+		if tuner.IsFault && !slices.ContainsFunc(next, func(n sqlc.ListTunersRow) bool { return sameTuner(n, tuner) }) {
+			m.logger.InfoContext(ctx, "faulty tuner was removed", tunerAttrs(tuner)...)
+		}
+	}
+}
+
+// sameTuner は、a と b が同じチューナーかどうかを返す。同じ名前のチューナーが 2 本あることも、番号が別のチューナーに移ることもあるので、
+// 番号と名前の両方で見分ける。
+func sameTuner(a, b sqlc.ListTunersRow) bool {
+	return a.TunerIndex == b.TunerIndex && a.Name == b.Name
+}
+
+func tunerAttrs(tuner sqlc.ListTunersRow) []any {
+	return []any{
+		slog.Int64("index", tuner.TunerIndex), slog.String("name", tuner.Name),
+		slog.Any("types", tuner.Types), slog.Bool("remote", tuner.IsRemote),
+	}
 }
 
 // truncate は、s を maxBytes バイト以内に、文字の途中で切らずに縮める。

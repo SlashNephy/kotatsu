@@ -89,9 +89,9 @@ func DefaultOptions(now time.Time, ts []byte) *Options {
 		Channels: channels,
 		Programs: programs,
 		Tuners: []*TunerConfig{
-			{Name: "GR0", Types: []string{"GR"}},
-			{Name: "GR1", Types: []string{"GR"}},
-			{Name: "BSCS0", Types: []string{"BS", "CS"}},
+			{Name: "GR0", Types: []string{"GR"}, IsRemote: false, IsFault: false},
+			{Name: "GR1", Types: []string{"GR"}, IsRemote: false, IsFault: false},
+			{Name: "BSCS0", Types: []string{"BS", "CS"}, IsRemote: false, IsFault: false},
 		},
 		TS:    ts,
 		Clock: nil,

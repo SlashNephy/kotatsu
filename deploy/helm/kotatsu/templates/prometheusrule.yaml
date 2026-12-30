@@ -111,7 +111,7 @@ spec:
             description: チューナーが足りず、録画できないおそれのある予約が{{ "{{ $value }}" }}件あります。予約の一覧で、競合している予約を確認してください。
         - alert: KotatsuTunerFault
           expr: |-
-            max by (namespace) (kotatsu_tuners{ {{- $selector }}, state="fault"}) > 0
+            max by (namespace, index, name) (kotatsu_tuners{ {{- $selector }}, state="fault"}) > 0
           {{- with .tunerFault.for }}
           for: {{ . }}
           {{- end }}
@@ -120,6 +120,6 @@ spec:
             release: {{ $.Release.Name }}
           annotations:
             summary: 故障したチューナーがあります
-            description: 故障の状態のチューナーが{{ "{{ $value }}" }}台あります。チューナーサーバーの状態を確認してください。
+            description: チューナー「{{ "{{ $labels.name }}" }}」（番号{{ "{{ $labels.index }}" }}）が故障の状態です。チューナーサーバーの状態を確認してください。
 {{- end }}
 {{- end }}

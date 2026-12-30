@@ -36,6 +36,10 @@ type TunerConfig struct {
 	Name string
 	// Types は、このチューナーが受信できるチャンネル種別。
 	Types []string
+	// IsRemote は、チューナーサーバーが、ほかのチューナーサーバーから借りているチューナーかどうか。
+	IsRemote bool
+	// IsFault は、故障の状態かどうか。
+	IsFault bool
 }
 
 // Options は Server の設定。
@@ -431,10 +435,10 @@ func (s *Server) tunersLocked() []*Tuner {
 			PID:         0,
 			Users:       users,
 			IsAvailable: true,
-			IsRemote:    false,
+			IsRemote:    state.config.IsRemote,
 			IsFree:      !using,
 			IsUsing:     using,
-			IsFault:     false,
+			IsFault:     state.config.IsFault,
 		})
 	}
 

@@ -3,6 +3,7 @@ package tunerstate_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"sync"
@@ -36,6 +37,7 @@ type recordingHandler struct {
 
 	mu       sync.Mutex
 	messages []string
+	records  []slog.Record
 }
 
 func (h *recordingHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -44,8 +46,31 @@ func (h *recordingHandler) Handle(_ context.Context, record slog.Record) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.messages = append(h.messages, record.Message)
+	h.records = append(h.records, record.Clone())
 
 	return nil
+}
+
+// tunerLogs は、チューナーの名前の付いたログを「レベル メッセージ 番号 名前 種別 リモートか」の形で返し、記録を空にする。
+func (h *recordingHandler) tunerLogs() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	logs := []string{}
+	for _, record := range h.records {
+		attrs := map[string]slog.Value{}
+		record.Attrs(func(attr slog.Attr) bool {
+			attrs[attr.Key] = attr.Value
+
+			return true
+		})
+		if name, ok := attrs["name"]; ok {
+			logs = append(logs, fmt.Sprintf("%s %s %s %s %v %s", record.Level, record.Message, attrs["index"], name, attrs["types"], attrs["remote"]))
+		}
+	}
+	h.records = []slog.Record{}
+
+	return logs
 }
 
 func (h *recordingHandler) count(message string) int {
@@ -88,7 +113,7 @@ func newFixture(t *testing.T, serverAhead time.Duration) *fixture {
 	require.NoError(t, err)
 
 	clk := clocktest.NewFake(testNow())
-	logs := &recordingHandler{Handler: slog.DiscardHandler, mu: sync.Mutex{}, messages: []string{}}
+	logs := &recordingHandler{Handler: slog.DiscardHandler, mu: sync.Mutex{}, messages: []string{}, records: []slog.Record{}}
 
 	return &fixture{
 		pool:    pool,
@@ -140,6 +165,71 @@ func TestCheckFollowsTunerConfiguration(t *testing.T) {
 	require.NoError(t, f.monitor.Check(t.Context()))
 	assert.Equal(t, []string{"MLT0:GR+BS+CS"}, f.tuners(t))
 	assert.Greater(t, f.version(t), first)
+}
+
+// TestCheckLogsTunerFaults は、チューナーの故障の状態が変わったときだけ、どのチューナーかをログに出すことを確認する (#3332)。
+func TestCheckLogsTunerFaults(t *testing.T) {
+	t.Parallel()
+
+	ok := &faketuner.TunerConfig{Name: "Local", Types: []string{"GR"}}
+	fault := &faketuner.TunerConfig{Name: "Local", Types: []string{"GR"}, IsFault: true}
+	remote := &faketuner.TunerConfig{Name: "Remote", Types: []string{"GR", "BS"}, IsRemote: true}
+	remoteFault := &faketuner.TunerConfig{Name: "Remote", Types: []string{"GR", "BS"}, IsRemote: true, IsFault: true}
+	tests := []struct {
+		name   string
+		before []*faketuner.TunerConfig
+		after  []*faketuner.TunerConfig
+		want   []string
+	}{
+		{
+			name: "故障の状態になった", before: []*faketuner.TunerConfig{ok, remote}, after: []*faketuner.TunerConfig{ok, remoteFault},
+			want: []string{"WARN tuner became faulty 1 Remote [GR BS] true"},
+		},
+		{
+			name: "初めて取得したときに、もう故障の状態だった", before: nil, after: []*faketuner.TunerConfig{fault, remote},
+			want: []string{"WARN tuner became faulty 0 Local [GR] false"},
+		},
+		{
+			name: "故障の状態が続き、ほかのチューナーが変わった", before: []*faketuner.TunerConfig{fault}, after: []*faketuner.TunerConfig{fault, remote},
+			want: []string{},
+		},
+		{
+			name: "故障の状態から戻った", before: []*faketuner.TunerConfig{fault, remote}, after: []*faketuner.TunerConfig{ok, remote},
+			want: []string{"INFO tuner recovered from fault 0 Local [GR] false"},
+		},
+		{
+			name: "故障の状態のまま一覧から消えた", before: []*faketuner.TunerConfig{remote, fault}, after: []*faketuner.TunerConfig{remote},
+			want: []string{"INFO faulty tuner was removed 1 Local [GR] false"},
+		},
+		{
+			name: "同じ番号が別のチューナーになった", before: []*faketuner.TunerConfig{fault}, after: []*faketuner.TunerConfig{remote},
+			want: []string{"INFO faulty tuner was removed 0 Local [GR] false"},
+		},
+		{
+			name: "故障していないチューナーが消えた", before: []*faketuner.TunerConfig{ok, remote}, after: []*faketuner.TunerConfig{ok},
+			want: []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, 0)
+			if tt.before != nil {
+				f.fake.SetTuners(tt.before)
+				require.NoError(t, f.monitor.Check(t.Context()))
+				f.logs.tunerLogs()
+			}
+
+			f.fake.SetTuners(tt.after)
+			require.NoError(t, f.monitor.Check(t.Context()))
+			assert.Equal(t, tt.want, f.logs.tunerLogs())
+
+			// 状態が変わらなければ、次に取得したときは出さない。
+			require.NoError(t, f.monitor.Check(t.Context()))
+			assert.Empty(t, f.logs.tunerLogs())
+		})
+	}
 }
 
 // TestRunRefreshesOnTrigger は、チューナーのイベントで Trigger されると、定期の取得を待たずに取得し直すことを確認する。
