@@ -14,14 +14,19 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/ffprogress"
 	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 )
 
 // captionsMaxAttempts は、字幕を生成するジョブを試す回数の上限。録画と同じ。
 const captionsMaxAttempts = 3
+
+// captionsProgressTotal は、whisper-cli が出す割合 (0 から 1) を、進み具合の量に換えるときの全体の量。
+const captionsProgressTotal = 1_000_000
 
 // CaptionsArgs は、ライブラリのファイル (#1734) の音声から字幕を自動生成するジョブの引数。画像 (ImagesArgs) と同じく、ライブラリの名前と
 // パスで指し、頼んだときのファイルの ID を添える。
@@ -58,6 +63,7 @@ type CaptionsWorker struct {
 	source         *Source
 	clock          clock.Clock
 	logger         *slog.Logger
+	saver          progressSaver
 	newTranscriber func(ctx context.Context) (autocaption.Transcriber, error)
 	newExtractor   func() (autocaption.ReaderExtractor, error)
 	// workDir は、取り出した WAV を置く一時ディレクトリを作る親。空なら OS の一時ディレクトリ。
@@ -68,12 +74,19 @@ var _ river.Worker[CaptionsArgs] = new(CaptionsWorker)
 
 // NewCaptionsWorker は CaptionsWorker を返す。indexer は、インデックスを作らない (読むだけの) もの。newTranscriber と newExtractor は、ジョブごとに呼ぶ。
 func NewCaptionsWorker(
-	libraries *medialib.Set, indexer *Indexer, clk clock.Clock, logger *slog.Logger,
+	libraries *medialib.Set, indexer *Indexer, db sqlc.DBTX, clk clock.Clock, logger *slog.Logger,
+	newTranscriber func(ctx context.Context) (autocaption.Transcriber, error), newExtractor func() (autocaption.ReaderExtractor, error), workDir string,
+) *CaptionsWorker {
+	return newCaptionsWorker(libraries, indexer, clk, logger, newProgressSaver(db, clk, logger), newTranscriber, newExtractor, workDir)
+}
+
+func newCaptionsWorker(
+	libraries *medialib.Set, indexer *Indexer, clk clock.Clock, logger *slog.Logger, saver progressSaver,
 	newTranscriber func(ctx context.Context) (autocaption.Transcriber, error), newExtractor func() (autocaption.ReaderExtractor, error), workDir string,
 ) *CaptionsWorker {
 	return &CaptionsWorker{
 		WorkerDefaults: river.WorkerDefaults[CaptionsArgs]{}, libraries: libraries, indexer: indexer, source: NewSource(libraries, indexer),
-		clock: clk, logger: logger, newTranscriber: newTranscriber, newExtractor: newExtractor, workDir: workDir,
+		clock: clk, logger: logger, saver: saver, newTranscriber: newTranscriber, newExtractor: newExtractor, workDir: workDir,
 	}
 }
 
@@ -107,7 +120,7 @@ func (w *CaptionsWorker) Work(ctx context.Context, job *river.Job[CaptionsArgs])
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	cues, err := w.transcribe(ctx, library, file, extract, transcriber, filepath.Join(dir, "audio.wav"))
+	cues, err := w.transcribe(ctx, job.JobRow, library, file, extract, transcriber, filepath.Join(dir, "audio.wav"))
 	if err != nil {
 		return err
 	}
@@ -144,7 +157,7 @@ func (w *CaptionsWorker) open(ctx context.Context, ref Ref, fileID string) (medi
 
 // transcribe は、ファイルの音声を wav に取り出して書き起こし、再生の 0 秒からの時間にそろえた字幕を返す。音声がなければ空を返す。
 func (w *CaptionsWorker) transcribe(
-	ctx context.Context, library medialib.Library, file *File, extract autocaption.ReaderExtractor, transcriber autocaption.Transcriber, wav string,
+	ctx context.Context, row *rivertype.JobRow, library medialib.Library, file *File, extract autocaption.ReaderExtractor, transcriber autocaption.Transcriber, wav string,
 ) ([]*CaptionCue, error) {
 	r, err := library.Open(ctx, file.Ref.Path)
 	if err != nil {
@@ -158,10 +171,19 @@ func (w *CaptionsWorker) transcribe(
 	if err != nil {
 		return nil, err
 	}
-	found, err := transcriber.Transcribe(ctx, wav, nil)
+	// 録画と同じく、音声の取り出しの間は数えず、whisper-cli が出す割合を進み具合にする。
+	progress := newFileProgress(captionsProgressTotal, w.clock, w.saver(ctx, row), w.logger)
+	defer progress.reporter.Finish(ctx)
+	block := func(end bool) *ffprogress.Block {
+		return &ffprogress.Block{Frame: -1, TotalSize: -1, DropFrames: -1, Bitrate: "", Speed: "", End: end}
+	}
+	found, err := transcriber.Transcribe(ctx, wav, func(ratio float64) {
+		progress.observe(ctx, block(false), int64(ratio*captionsProgressTotal))
+	})
 	if err != nil {
 		return nil, err
 	}
+	progress.observe(ctx, block(true), captionsProgressTotal)
 	cues := make([]*CaptionCue, 0, len(found))
 	for _, c := range found {
 		start, end := max(offset+c.Start, 0), offset+c.End

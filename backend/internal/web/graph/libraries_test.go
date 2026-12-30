@@ -31,7 +31,7 @@ import (
 const (
 	librariesQuery         = `{ libraries { name kind } }`
 	libraryDirectoryQuery  = `query($library: String!, $path: String!) { libraryDirectory(library: $library, path: $path) { path names library { name } entries { name path directory size playable } } }`
-	libraryFileQuery       = `query($library: String!, $path: String!) { libraryFile(library: $library, path: $path) { id fileId name size videoFormat watchPositionMs streamUrl hlsUrl jikkyoCommentsUrl thumbnailUrl previewUrl cmSections { startSeconds endSeconds } autoCaptions { startSeconds endSeconds text } autoCaptionsStatus { state model count } broadcast { networkId serviceId serviceName service { name } jikkyoChannelId recordedFrom program { eventId name endAt } } quality { drops } index { complete seekableSeconds durationSeconds } } }`
+	libraryFileQuery       = `query($library: String!, $path: String!) { libraryFile(library: $library, path: $path) { id fileId name size videoFormat watchPositionMs streamUrl hlsUrl jikkyoCommentsUrl thumbnailUrl previewUrl cmSections { startSeconds endSeconds } autoCaptions { startSeconds endSeconds text } autoCaptionsStatus { state model count progress { ratio remainingSeconds } } broadcast { networkId serviceId serviceName service { name } jikkyoChannelId recordedFrom program { eventId name endAt } } quality { drops } index { complete seekableSeconds durationSeconds } } }`
 	generateLibraryCaps    = `mutation($id: ID!) { generateLibraryCaptions(id: $id) { id autoCaptionsStatus { state } } }`
 	saveLibraryPosition    = `mutation($id: ID!, $positionMs: Int64!) { saveLibraryWatchPosition(id: $id, positionMs: $positionMs) { id watchPositionMs } }`
 	libraryTestFileContent = "../../../testdata/ts/test.ts"
@@ -69,9 +69,13 @@ type libraryFileResult struct {
 			Text         string  `json:"text"`
 		} `json:"autoCaptions"`
 		AutoCaptionsStatus struct {
-			State string  `json:"state"`
-			Model *string `json:"model"`
-			Count int     `json:"count"`
+			State    string  `json:"state"`
+			Model    *string `json:"model"`
+			Count    int     `json:"count"`
+			Progress *struct {
+				Ratio            float64 `json:"ratio"`
+				RemainingSeconds *int    `json:"remainingSeconds"`
+			} `json:"progress"`
 		} `json:"autoCaptionsStatus"`
 		CMSections []struct {
 			StartSeconds float64 `json:"startSeconds"`
@@ -365,6 +369,22 @@ func TestLibraryFile(t *testing.T) {
 		f.as(t, "captions-viewer", domain.RoleViewer).query(t, generateLibraryCaps, map[string]any{"id": made.LibraryFile.ID}, nil))
 	require.Empty(t, f.query(t, generateLibraryCaps, map[string]any{"id": made.LibraryFile.ID}, nil))
 	assert.Contains(t, images.kinds(), "library_auto_captions")
+	// 生成している間は、今の試行の進み具合を返す。
+	assert.Nil(t, made.LibraryFile.AutoCaptionsStatus.Progress)
+	jobArgs, err := json.Marshal(&filelib.CaptionsArgs{Library: animeLibrary, Path: episodePath, FileID: fileID})
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `WITH job AS (
+		INSERT INTO river_job (args, kind, max_attempts, queue, state, attempt, attempted_at)
+		VALUES ($1, 'library_auto_captions', 3, 'captions', 'running', 1, $2) RETURNING id
+	) INSERT INTO job_progress (job_id, attempt, ratio, remaining_ms, updated_at) SELECT id, 1, 0.25, 74600, $2 FROM job`, jobArgs, testNow())
+	require.NoError(t, err)
+	require.Empty(t, f.query(t, libraryFileQuery, variables, &made))
+	assert.Equal(t, "RUNNING", made.LibraryFile.AutoCaptionsStatus.State)
+	require.NotNil(t, made.LibraryFile.AutoCaptionsStatus.Progress)
+	assert.InDelta(t, 0.25, made.LibraryFile.AutoCaptionsStatus.Progress.Ratio, 1e-9)
+	assert.Equal(t, new(75), made.LibraryFile.AutoCaptionsStatus.Progress.RemainingSeconds)
+	_, err = f.pool.Exec(t.Context(), "DELETE FROM river_job WHERE kind = 'library_auto_captions'")
+	require.NoError(t, err)
 	require.NoError(t, indexer.WriteCaptions(ref, &filelib.CaptionsResult{
 		FileID: fileID, Model: "ggml-model.bin", GeneratedAt: time.Now(),
 		Cues: []*filelib.CaptionCue{{Start: 2 * time.Second, End: 3500 * time.Millisecond, Text: "こんにちは"}},

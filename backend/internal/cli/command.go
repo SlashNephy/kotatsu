@@ -233,7 +233,8 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	}))
 	// CM の区間も、録画と同じ見分け方で見分ける。FFmpeg は、録画の見分けと同じく、最低の優先度で動かす。
 	libraryLowerer := newLowerer(logger)
-	river.AddWorker(workers, filelib.NewCMWorker(libraryParts.libraries, libraryParts.indexer, poolOf(deps), libraryLowerer))
+	river.AddWorker(workers, filelib.NewCMWorker(libraryParts.libraries, libraryParts.indexer, poolOf(deps), deps.Clock,
+		logger.With(slog.String("component", "library_cm")), libraryLowerer))
 	// 字幕の自動生成も、録画と同じ部品で、頼まれたときに生成する。
 	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer, logger))
 	// 管理者が連携を有効にしていれば、アニメの番組と作品を結びつけるための連携先の情報を、1 日ごとに取り込む (設計書 3.8)。
