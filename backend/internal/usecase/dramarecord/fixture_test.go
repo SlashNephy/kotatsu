@@ -68,11 +68,16 @@ type fakeInserter struct {
 	mu         sync.Mutex
 	records    []dramarecord.RecordArgs
 	watchlists []dramarecord.WatchlistArgs
+	// duplicate は、同じ番組の記録を送るジョブがもうあるときの、そのジョブの状態。空なら、もうあるジョブはない。
+	duplicate rivertype.JobState
 }
 
 func (f *fakeInserter) InsertManyTx(_ context.Context, _ pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.duplicate != "" {
+		return []*rivertype.JobInsertResult{{Job: &rivertype.JobRow{State: f.duplicate}, UniqueSkippedAsDuplicate: true}}, nil
+	}
 	for _, param := range params {
 		switch args := param.Args.(type) {
 		case dramarecord.RecordArgs:

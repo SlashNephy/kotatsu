@@ -460,3 +460,43 @@ func TestWriteCaptures(t *testing.T) {
 	assert.Equal(t, 1, result.Manifest.Captures)
 	assert.Equal(t, 1, result.MissingCaptures)
 }
+
+// TestRestorePendingRecords は、送る途中だったアニメとドラマの記録を、戻したときに記録できなかったことにし、
+// 送り終えた記録は変えないことを確認する (#3266)。送るジョブはバックアップに入らないので、送る途中のままでは送られない。
+func TestRestorePendingRecords(t *testing.T) {
+	t.Parallel()
+
+	source := newDB(t)
+	sourceDir := t.TempDir()
+	s := insertSeed(t, source, sourceDir)
+	for i, state := range []string{"pending", "recorded", "failed"} {
+		var reason *string
+		if state == "failed" {
+			reason = new("original")
+		}
+		_, err := source.Exec(t.Context(), `INSERT INTO anime_records (id, user_id, service_id, start_at, destination, syobocal_tid, episode_number,
+is_first, is_last, program_name, state, error, created_at, updated_at)
+VALUES ($1, $2, 3273601024, $3, 'annict', 1, $4, true, false, 'アニメ', $5, $6, $3, $3)`, uuid.New(), s.userID, testNow(), i+1, state, reason)
+		require.NoError(t, err)
+		_, err = source.Exec(t.Context(), `INSERT INTO drama_records (id, user_id, service_id, start_at, destination, tmdb_series_id, season_number,
+episode_number, program_name, watched_at, state, error, created_at, updated_at)
+VALUES ($1, $2, 3273601024, $3, 'simkl', 1, 1, $4, 'ドラマ', $3, $5, $6, $3, $3)`, uuid.New(), s.userID, testNow(), i+1, state, reason)
+		require.NoError(t, err)
+	}
+	identity := newIdentity(t)
+	var buf bytes.Buffer
+	_, err := backup.Write(t.Context(), writeOptions(source, kago.New(nil, nil).WithDataDir(sourceDir)), &buf, []age.Recipient{identity.Recipient()})
+	require.NoError(t, err)
+	target := newEmptyDB(t)
+	_, err = backup.Restore(t.Context(), restoreOptions(target, kago.New(nil, nil).WithDataDir(t.TempDir())), bytes.NewReader(buf.Bytes()), []age.Identity{identity})
+	require.NoError(t, err)
+
+	const lost = "it was restored from a backup, so whether it was recorded is unknown"
+	for _, table := range []string{"anime_records", "drama_records"} {
+		rows, err := target.Query(t.Context(), "SELECT state || ':' || COALESCE(error, '') FROM "+table+" ORDER BY episode_number")
+		require.NoError(t, err)
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		assert.Equal(t, []string{"failed:" + lost, "recorded:", "failed:original"}, got, table)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -132,6 +133,53 @@ func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
 				require.ErrorIs(t, err, context.Canceled)
 			}
 			assert.Equal(t, tt.want, f.records(t, f.alice.UserID))
+		})
+	}
+}
+
+// TestRecordNotifiesAfterFailedNotification は、通知を書けずにジョブが失敗しても、やり直したジョブが、前に送った結果を 1 件にまとめて
+// 通知することを確認する (#3295)。通知した結果は、もう一度は通知しない。
+func TestRecordNotifiesAfterFailedNotification(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		unknown []string
+		want    []string
+	}{
+		{name: "すべて送れた", unknown: []string{}, want: []string{"drama_recorded:シーズン1 第3話、シーズン1 第4話:"}},
+		{
+			name: "送れなかったエピソードがある", unknown: []string{"S1E4"},
+			want: []string{"drama_record_failed:シーズン1 第4話:Simkl にエピソードが見つかりません", "drama_recorded:シーズン1 第3話:"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.watch(t, f.alice, 0, at(12, 7))
+			jobs := f.inserter.takeRecords()
+			require.Len(t, jobs, 1)
+			// 同じ番組の、もう 1 話。
+			f.exec(t, `INSERT INTO drama_records (id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number,
+				program_name, watched_at, state, created_at, updated_at)
+				SELECT gen_random_uuid(), user_id, service_id, start_at, destination, tmdb_series_id, season_number, 4,
+					program_name, watched_at, state, created_at, updated_at FROM drama_records`)
+			f.simkl.Lock()
+			f.simkl.UnknownEpisodes = tt.unknown
+			f.simkl.Unlock()
+			f.exec(t, `ALTER TABLE notification_events ADD CONSTRAINT injected CHECK (false) NOT VALID`)
+
+			require.Error(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+			f.exec(t, `ALTER TABLE notification_events DROP CONSTRAINT injected`)
+			assert.Empty(t, f.notifications(t))
+			require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+			assert.ElementsMatch(t, tt.want, f.notifications(t))
+			require.NoError(t, f.service.Record(t.Context(), f.pool, &jobs[0], false))
+			assert.ElementsMatch(t, tt.want, f.notifications(t), "the results are notified only once")
 		})
 	}
 }
@@ -282,4 +330,125 @@ func TestRecordedSeriesFollowsSimkl(t *testing.T) {
 	f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
 	f.importOnce(t)
 	assert.Empty(t, f.entries(t, f.alice.UserID))
+}
+
+// TestRetryRecord は、記録できなかったエピソードを、画面から送り直せることを確認する (#3266)。
+func TestRetryRecord(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.link(t, 12, 0, series, 3)
+	f.connect(t, f.alice)
+	f.watch(t, f.alice, 0, at(12, 10))
+	require.Len(t, f.inserter.takeRecords(), 1)
+	failed := func() []*dramarecord.FailedRecord {
+		t.Helper()
+		records, err := f.service.FailedRecords(t.Context(), f.pool, f.alice.UserID, dramarecord.DestinationSimkl)
+		require.NoError(t, err)
+
+		return records
+	}
+	assert.Empty(t, failed(), "a pending record is not failed")
+	_, err := f.pool.Exec(t.Context(), `UPDATE drama_records SET state = 'failed', error = 'test'`)
+	require.NoError(t, err)
+
+	listed := failed()
+	require.Len(t, listed, 1)
+	assert.Equal(t, int32(3), listed[0].Number)
+	assert.Equal(t, "test", listed[0].Reason)
+	require.ErrorIs(t, f.service.RetryRecord(t.Context(), f.pool, f.inserter, f.bob.UserID, listed[0].ID), dramarecord.ErrRecordNotFailed,
+		"another user cannot retry the record")
+
+	require.NoError(t, f.service.RetryRecord(t.Context(), f.pool, f.inserter, f.alice.UserID, listed[0].ID))
+	assert.Empty(t, failed())
+	f.runRecords(t)
+	assert.Equal(t, []string{thirdRecorded}, f.records(t, f.alice.UserID))
+	require.ErrorIs(t, f.service.RetryRecord(t.Context(), f.pool, f.inserter, f.alice.UserID, listed[0].ID), dramarecord.ErrRecordNotFailed,
+		"a recorded episode is not sent again")
+	assert.Empty(t, f.inserter.takeRecords())
+}
+
+// TestFailedRecordsPeriod は、30 日より前に見たエピソードを、送り直せるものとして返さないことを確認する (#3266)。
+func TestFailedRecordsPeriod(t *testing.T) {
+	t.Parallel()
+
+	const day = 24 * time.Hour
+	tests := []struct {
+		name string
+		age  time.Duration
+		want int
+	}{
+		{name: "ちょうど 30 日前", age: 30 * day, want: 1},
+		{name: "30 日より前", age: 30*day + time.Second, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.watch(t, f.alice, 0, at(12, 10))
+			_, err := f.pool.Exec(t.Context(), `UPDATE drama_records SET state = 'failed', watched_at = $1`, f.clock.Now().Add(-tt.age))
+			require.NoError(t, err)
+			records, err := f.service.FailedRecords(t.Context(), f.pool, f.alice.UserID, dramarecord.DestinationSimkl)
+			require.NoError(t, err)
+			assert.Len(t, records, tt.want)
+		})
+	}
+}
+
+// TestRetryRecordRefused は、送り直せないときに、記録できなかったまま、理由とともに残すことを確認する (#3266)。
+// 送る前に戻すと、送るジョブのないまま、画面からも消える。
+func TestRetryRecordRefused(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		query     string
+		duplicate rivertype.JobState
+		want      error
+	}{
+		{name: "連携を外した", query: `DELETE FROM drama_record_connections`, duplicate: "", want: dramarecord.ErrNotConnected},
+		{
+			name: "連携し直す必要がある", query: `UPDATE drama_record_connections SET reauthorization_required = true`, duplicate: "",
+			want: dramarecord.ErrReauthorizationRequired,
+		},
+		{name: "同じ番組の記録を送っている", query: "", duplicate: rivertype.JobStateRunning, want: dramarecord.ErrRecordBusy},
+		{name: "同じ番組の記録を送るジョブが始まるのを待っている", query: "", duplicate: rivertype.JobStateRetryable, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.watch(t, f.alice, 0, at(12, 10))
+			f.inserter.takeRecords()
+			_, err := f.pool.Exec(t.Context(), `UPDATE drama_records SET state = 'failed', error = 'test'`)
+			require.NoError(t, err)
+			listed, err := f.service.FailedRecords(t.Context(), f.pool, f.alice.UserID, dramarecord.DestinationSimkl)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			if tt.query != "" {
+				_, err = f.pool.Exec(t.Context(), tt.query)
+				require.NoError(t, err)
+			}
+			f.inserter.duplicate = tt.duplicate
+
+			require.ErrorIs(t, f.service.RetryRecord(t.Context(), f.pool, f.inserter, f.alice.UserID, listed[0].ID), tt.want)
+			assert.Empty(t, f.inserter.takeRecords())
+			var state string
+			var reason *string
+			require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT state, error FROM drama_records`).Scan(&state, &reason))
+			if tt.want == nil {
+				assert.Equal(t, "pending", state)
+
+				return
+			}
+			assert.Equal(t, "failed", state)
+			assert.Equal(t, new("test"), reason)
+		})
+	}
 }

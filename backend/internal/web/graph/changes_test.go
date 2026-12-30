@@ -306,16 +306,18 @@ func TestViewerEvents(t *testing.T) {
 	t.Parallel()
 
 	f := newFixtureWithChanges(t)
-	events := f.subscribe(t, `subscription { viewerEvents { dataChange { channel version } viewerSettingsVersion unreadNotificationCount } }`)
+	events := f.subscribe(t, `subscription { viewerEvents { viewerId dataChange { channel version } viewerSettingsVersion unreadNotificationCount } }`)
 	// 始めに、すべての今の値が届く。3 つの購読から届くので、順は決まらない。
-	initial := make([]string, 0, 12)
-	for range 12 {
+	initial := make([]string, 0, 13)
+	for range 13 {
 		initial = append(initial, string(next(t, events)))
 	}
 	event := func(dataChange, settings, unread string) string {
-		return `{"viewerEvents":{"dataChange":` + dataChange + `,"viewerSettingsVersion":` + settings + `,"unreadNotificationCount":` + unread + `}}`
+		return `{"viewerEvents":{"viewerId":null,"dataChange":` + dataChange + `,"viewerSettingsVersion":` + settings + `,"unreadNotificationCount":` + unread + `}}`
 	}
-	want := make([]string, 0, 12)
+	want := make([]string, 0, 13)
+	// どのユーザーとして購読しているかは、始めに一度だけ届く。
+	want = append(want, `{"viewerEvents":{"viewerId":"`+graph.GlobalID("User", f.userID.String())+`","dataChange":null,"viewerSettingsVersion":null,"unreadNotificationCount":null}}`)
 	want = append(want, event("null", "0", "null"), event("null", "null", "0"))
 	for _, channel := range []string{"EPG", "RULES", "RESERVATIONS", "ASSIGNMENTS", "RESERVATION_CONFLICTS", "TUNERS", "RECORDINGS", "ANIME_FOLLOWING", "ANIME_WISHLIST", "DRAMA_WATCHLIST"} {
 		want = append(want, event(`{"channel":"`+channel+`","version":0}`, "null", "null"))
@@ -353,7 +355,7 @@ func TestViewerEventsStreamsDraining(t *testing.T) {
 	f := newFixtureWith(t, &graph.Options{Drain: drain}, true)
 	events := f.subscribe(t, `subscription { viewerEvents { viewerSettingsVersion unreadNotificationCount streamsDraining } }`)
 	// 始めに、すべての今の値が届く。
-	for range 12 {
+	for range 13 {
 		next(t, events)
 	}
 

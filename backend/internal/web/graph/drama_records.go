@@ -12,6 +12,9 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
+// dramaFailedRecordType は、DramaFailedRecord の ID に付ける型の名前。
+const dramaFailedRecordType = "DramaFailedRecord"
+
 // errNoDramaRecords は、見たドラマの記録を扱う部品を渡していないことを表す。
 var errNoDramaRecords = errors.New("drama records are not configured")
 
@@ -83,6 +86,17 @@ func (r *Resolver) dramaRecordSettings(ctx context.Context, userID uuid.UUID) (*
 			status.Connection = &model.DramaRecordConnection{
 				AccountName: c.AccountName, ConnectedAt: c.ConnectedAt, ReauthorizationRequired: c.ReauthorizationRequired,
 				WatchlistCheckedAt: c.WatchlistCheckedAt, WatchlistImportedAt: c.WatchlistImportedAt, WatchlistError: c.WatchlistError,
+				FailedRecords: []*model.DramaFailedRecord{},
+			}
+			failed, err := service.FailedRecords(ctx, r.db, userID, name)
+			if err != nil {
+				return nil, err
+			}
+			for _, record := range failed {
+				status.Connection.FailedRecords = append(status.Connection.FailedRecords, &model.DramaFailedRecord{
+					ID: GlobalID(dramaFailedRecordType, record.ID.String()), ProgramName: record.ProgramName,
+					SeasonNumber: int(record.Season), EpisodeNumber: int(record.Number), WatchedAt: record.WatchedAt, Reason: record.Reason,
+				})
 			}
 		}
 		destinations = append(destinations, status)
@@ -105,6 +119,12 @@ func dramaRecordError(err error) error {
 		return NewError(CodeConflict, "drama records are not available; ask an administrator to enable them")
 	case errors.Is(err, dramarecord.ErrSessionRequired):
 		return NewError(CodeForbidden, "a browser session is required to connect")
+	case errors.Is(err, dramarecord.ErrRecordNotFailed):
+		return NewError(CodeNotFound, "the failed record was not found")
+	case errors.Is(err, dramarecord.ErrRecordBusy):
+		return NewError(CodeConflict, "the program is being recorded; try again later")
+	case errors.Is(err, dramarecord.ErrReauthorizationRequired):
+		return NewError(CodeConflict, "the destination must be connected again")
 	case errors.Is(err, dramarecord.ErrNotConnected):
 		return NewError(CodeNotFound, "the destination is not connected")
 	case errors.Is(err, secretbox.ErrDecrypt):

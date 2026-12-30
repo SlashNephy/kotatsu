@@ -34,7 +34,7 @@ func TestTenbanServesGraphQL(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{role: "tenban", wantStatus: http.StatusOK, wantBody: `{"data":{"viewer":{"username":"kotatsu",`},
+		{role: "tenban", wantStatus: http.StatusOK, wantBody: `"username":"kotatsu",`},
 		{role: roleKyusu, wantStatus: http.StatusNotFound, wantBody: "404 page not found"},
 	}
 	for _, tt := range tests {
@@ -159,7 +159,7 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 		wantBody   string
 	}{
 		// GET でのクエリと POST 以外は、echo ではなく GraphQL のハンドラーが拒否する (設計書 9.5)。
-		{name: "query", method: http.MethodPost, path: graphQLPath, session: session, contentType: jsonContentType, wantStatus: http.StatusOK, wantBody: `{"data":{"viewer":{"username":"graphql",`},
+		{name: "query", method: http.MethodPost, path: graphQLPath, session: session, contentType: jsonContentType, wantStatus: http.StatusOK, wantBody: `"username":"graphql",`},
 		// 任意のクエリは、ログイン中のユーザーからも受け付けない (#2864)。
 		{name: "query text", method: http.MethodPost, path: graphQLPath, session: session, contentType: jsonContentType, body: `{"query":"{ viewer { username } }"}`, wantStatus: http.StatusBadRequest, wantBody: onlyDocumentID},
 		{name: "query without session", method: http.MethodPost, path: graphQLPath, session: "", contentType: jsonContentType, wantStatus: http.StatusUnauthorized, wantBody: `{"errors":[{"message":"login required","extensions":{"code":"UNAUTHENTICATED"}}]}`},

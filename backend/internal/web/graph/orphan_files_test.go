@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	orphanFilesQuery = `{ orphanFiles { poolId path segmentDir size } }`
+	orphanFilesQuery = `{ orphanFiles { poolId path segmentDir size foreignFiles } }`
 	orphanFileName   = "消し忘れ.m2ts"
 	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、データディレクトリの生成ファイルのディレクトリ。
-	orphanSegmentDir     = "0199f0a0-0000-7000-8000-00000000dead"
+	orphanSegmentDir = "0199f0a0-0000-7000-8000-00000000dead"
+	// foreignSegmentDir は、Kotatsu が作っていないファイルのある、持ち主のないディレクトリ。
+	foreignSegmentDir    = "0199f0a0-0000-7000-8000-00000000feed"
 	deleteOrphanMutation = `mutation($files: [OrphanFileInput!]!) { deleteOrphanFiles(files: $files) { deleted skipped } }`
 	varFiles             = "files"
 )
@@ -31,6 +33,9 @@ func TestOrphanFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, orphanFileName), []byte("orphan"), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(dataRootOf(dir), orphanSegmentDir), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dataRootOf(dir), orphanSegmentDir, "thumbnail.jpg"), []byte("jpeg"), 0o600))
+	// Kotatsu が作っていないファイルのあるディレクトリは、名前を添えて出し、消さない (#3285)。
+	require.NoError(t, os.MkdirAll(filepath.Join(dataRootOf(dir), foreignSegmentDir), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dataRootOf(dir), foreignSegmentDir, "notes.txt"), []byte("notes"), 0o600))
 	// 書くか名前を変えてから時間が経ったファイルだけを、DB にないとみなす。
 	f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
 	admin := f.as(t, adminName, domain.RoleAdmin)
@@ -38,10 +43,11 @@ func TestOrphanFiles(t *testing.T) {
 	member := f.as(t, "orphan-member", domain.RoleMember)
 
 	type orphanFile struct {
-		PoolID     *string `json:"poolId"`
-		Path       string  `json:"path"`
-		SegmentDir bool    `json:"segmentDir"`
-		Size       int64   `json:"size"`
+		PoolID       *string  `json:"poolId"`
+		Path         string   `json:"path"`
+		SegmentDir   bool     `json:"segmentDir"`
+		Size         int64    `json:"size"`
+		ForeignFiles []string `json:"foreignFiles"`
 	}
 	var found struct {
 		OrphanFiles []orphanFile `json:"orphanFiles"`
@@ -49,8 +55,9 @@ func TestOrphanFiles(t *testing.T) {
 	require.Empty(t, admin.query(t, orphanFilesQuery, nil, &found))
 	// データディレクトリはプールではないので、プールの ID を返さない。
 	assert.Equal(t, []orphanFile{
-		{PoolID: new(poolMain), Path: orphanFileName, SegmentDir: false, Size: 6},
-		{PoolID: nil, Path: orphanSegmentDir, SegmentDir: true, Size: 4},
+		{PoolID: new(poolMain), Path: orphanFileName, SegmentDir: false, Size: 6, ForeignFiles: []string{}},
+		{PoolID: nil, Path: orphanSegmentDir, SegmentDir: true, Size: 4, ForeignFiles: []string{}},
+		{PoolID: nil, Path: foreignSegmentDir, SegmentDir: true, Size: 5, ForeignFiles: []string{"notes.txt"}},
 	}, found.OrphanFiles)
 
 	var deleted struct {
@@ -62,11 +69,13 @@ func TestOrphanFiles(t *testing.T) {
 	files := []orphanFileInput{
 		{PoolID: new(poolMain), Path: orphanFileName, SegmentDir: false},
 		{PoolID: nil, Path: orphanSegmentDir, SegmentDir: true},
+		{PoolID: nil, Path: foreignSegmentDir, SegmentDir: true},
 		{PoolID: new(poolMain), Path: remainingRecordingName + ".m2ts", SegmentDir: false},
 	}
 	require.Empty(t, admin.query(t, deleteOrphanMutation, map[string]any{varFiles: files}, &deleted))
 	assert.Equal(t, 2, deleted.DeleteOrphanFiles.Deleted)
-	assert.Equal(t, 1, deleted.DeleteOrphanFiles.Skipped)
+	assert.Equal(t, 2, deleted.DeleteOrphanFiles.Skipped)
+	assert.FileExists(t, filepath.Join(dataRootOf(dir), foreignSegmentDir, "notes.txt"))
 	assert.NoFileExists(t, filepath.Join(dir, orphanFileName))
 	assert.NoDirExists(t, filepath.Join(dataRootOf(dir), orphanSegmentDir))
 	assert.FileExists(t, filepath.Join(dir, remainingRecordingName+".m2ts"))

@@ -109,7 +109,7 @@ FROM (
 
 -- name: RetryFailedAnimeRecord :many
 -- 記録できなかった (failed の) 同じユーザー、番組、エピソード、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
-UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, updated_at = @now
+UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, unnotified = false, updated_at = @now
 WHERE f.user_id = @user_id AND f.service_id = @service_id AND f.start_at = @start_at AND f.destination = @destination
   AND f.syobocal_tid = @syobocal_tid AND f.episode_number IS NOT DISTINCT FROM sqlc.narg(episode_number)::double precision
   AND f.state = 'failed'
@@ -128,8 +128,19 @@ WHERE user_id = @user_id AND service_id = @service_id AND start_at = @start_at A
 ORDER BY syobocal_tid, episode_number NULLS FIRST;
 
 -- name: FinishAnimeRecord :exec
-UPDATE anime_records SET state = @state, url = sqlc.narg(url), error = sqlc.narg(error), updated_at = @now
+UPDATE anime_records SET state = @state, url = sqlc.narg(url), error = sqlc.narg(error), unnotified = @unnotified, updated_at = @now
 WHERE id = @id AND state = 'pending';
+
+-- name: ListUnnotifiedAnimeRecords :many
+-- 結果の決まった記録のうち、まだ通知していないもの (#3295)。通知済みにするまで、ほかのジョブに引かせない。
+SELECT * FROM anime_records
+WHERE user_id = @user_id AND service_id = @service_id AND start_at = @start_at AND destination = @destination
+  AND unnotified AND state <> 'pending'
+ORDER BY syobocal_tid, episode_number NULLS FIRST
+FOR UPDATE;
+
+-- name: MarkAnimeRecordsNotified :exec
+UPDATE anime_records SET unnotified = false WHERE id = ANY(@ids::uuid[]);
 
 -- name: LockManualAnimeRecords :exec
 -- 手で記録するとき (#1232)、同じユーザーの記録を作るのを、トランザクションの終わりまで待ち合わせる。
@@ -139,3 +150,7 @@ SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_manual_record'), hashtext(@
 -- name: ListAnimeRecordAccessTokens :many
 -- ログの報告でマスクするため、全ユーザーの記録先のアクセストークンを返す (#1521)。
 SELECT access_token_encrypted FROM anime_record_connections ORDER BY user_id, destination;
+
+-- name: FailPendingAnimeRecords :execrows
+-- 送る途中 (pending) の記録を、記録できなかったことにする。バックアップから戻すと、送るジョブがなく、pending のまま残るため (#3266)。
+UPDATE anime_records SET state = 'failed', error = @error, updated_at = @now WHERE state = 'pending';

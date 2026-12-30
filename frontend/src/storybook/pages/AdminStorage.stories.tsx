@@ -116,6 +116,7 @@ const missing = {
 };
 
 // orphans は、DB にないファイル。プールのファイルと、データディレクトリの生成ファイルのディレクトリを並べる。
+// 最後のディレクトリは、Kotatsu が作ったものでないファイルがあるので選べない (#3285)。
 const orphans = {
   orphanFiles: () => [
     {
@@ -124,6 +125,7 @@ const orphans = {
       segmentDir: false,
       size: 3.2 * GB,
       modifiedAt: at(5),
+      foreignFiles: [],
     },
     {
       poolId: null,
@@ -131,6 +133,15 @@ const orphans = {
       segmentDir: true,
       size: 12_000_000,
       modifiedAt: at(6),
+      foreignFiles: [],
+    },
+    {
+      poolId: null,
+      path: 'segments/2468ace013579bdf',
+      segmentDir: true,
+      size: 48_000_000,
+      modifiedAt: at(7),
+      foreignFiles: ['メモ.txt', '字幕.ass', '本編.mp4', '予告.mp4', '素材.wav'],
     },
   ],
   deleteOrphanFiles: () => ({ deleted: 2, skipped: 0 }),

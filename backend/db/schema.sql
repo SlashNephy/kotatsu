@@ -2060,6 +2060,8 @@ CREATE TABLE anime_records (
   url text,
   -- 記録できなかった理由。
   error text,
+  -- 結果をまだ通知していないか (#3295)。結果を書いた後に通知を書けなかったら、次の試行で通知する。
+  unnotified boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   UNIQUE NULLS NOT DISTINCT (user_id, service_id, start_at, destination, syobocal_tid, episode_number)
@@ -2469,6 +2471,8 @@ CREATE TABLE drama_records (
   url text,
   -- 記録できなかった理由。
   error text,
+  -- 結果をまだ通知していないか (#3295)。結果を書いた後に通知を書けなかったら、次の試行で通知する。
+  unnotified boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   UNIQUE (user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number)
