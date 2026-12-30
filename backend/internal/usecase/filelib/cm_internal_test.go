@@ -65,7 +65,7 @@ func TestCMWorker(t *testing.T) {
 	detector := &fakeCMDetector{
 		sections: []cmdetect.Section{{Start: 2 * time.Second, End: 3 * time.Second}}, err: nil, input: nil, read: 0,
 	}
-	worker := newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver, func(context.Context) (cmdetect.Detector, error) { return detector, nil })
+	worker := newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver, func(context.Context) (cmdetect.Detector, error) { return detector, nil }, nil)
 	require.NoError(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: testJobRow(), Args: args}))
 	assert.Equal(t, file.Entry.Size, detector.read, "ライブラリの口でファイルを読み通す")
 	require.NotNil(t, detector.input)
@@ -83,7 +83,7 @@ func TestCMWorker(t *testing.T) {
 
 	// 映像のないファイルは、見分けるものがないので、区間のない結果を残し、画面を待たせない。
 	noVideo := &fakeCMDetector{sections: nil, err: cmdetect.ErrNoVideo, input: nil, read: 0}
-	worker = newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver, func(context.Context) (cmdetect.Detector, error) { return noVideo, nil })
+	worker = newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver, func(context.Context) (cmdetect.Detector, error) { return noVideo, nil }, nil)
 	require.NoError(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: testJobRow(), Args: args}))
 	result, ok = f.reader.Indexer().CM(f.ref, file.ID())
 	require.True(t, ok)

@@ -70,6 +70,7 @@ type CMWorker struct {
 	logger      *slog.Logger
 	saver       progressSaver
 	newDetector func(ctx context.Context) (cmdetect.Detector, error)
+	downloader  *downloader
 }
 
 var _ river.Worker[CMArgs] = new(CMWorker)
@@ -80,16 +81,16 @@ func NewCMWorker(
 ) *CMWorker {
 	return newCMWorker(libraries, indexer, clk, logger, newProgressSaver(db, clk, logger), func(ctx context.Context) (cmdetect.Detector, error) {
 		return cmdetect.NewSelectedDetector(ctx, db, lowerer)
-	})
+	}, newDownloader(indexer.dataDir, db, clk, logger))
 }
 
 func newCMWorker(
 	libraries *medialib.Set, indexer *Indexer, clk clock.Clock, logger *slog.Logger, saver progressSaver,
-	newDetector func(ctx context.Context) (cmdetect.Detector, error),
+	newDetector func(ctx context.Context) (cmdetect.Detector, error), downloader *downloader,
 ) *CMWorker {
 	return &CMWorker{
 		WorkerDefaults: river.WorkerDefaults[CMArgs]{}, libraries: libraries, indexer: indexer,
-		source: NewSource(libraries, indexer), clock: clk, logger: logger, saver: saver, newDetector: newDetector,
+		source: NewSource(libraries, indexer), clock: clk, logger: logger, saver: saver, newDetector: newDetector, downloader: downloader,
 	}
 }
 
@@ -133,6 +134,16 @@ func (w *CMWorker) Work(ctx context.Context, job *river.Job[CMArgs]) error {
 	_, duration, _ := file.Timeline()
 	ctx, cancel := context.WithTimeout(ctx, cmdetect.TimeLimit(duration))
 	defer cancel()
+	open := func() (io.ReadSeekCloser, error) { return library.Open(ctx, ref.Path) }
+	// 局ロゴの見分け方は動画を何度も読むので、クラウドストレージの動画は、読むたびにダウンロードしないようにする (#3449)。
+	if library.Kind() == medialib.KindGoogleDrive && detector.Name() == cmdetect.LogoDetectorName {
+		downloaded, remove, err := w.downloader.open(ctx, library, ref.Path, file.Entry.Size)
+		if err != nil {
+			return err
+		}
+		defer remove()
+		open = downloaded
+	}
 	progress := newFileProgress(file.Entry.Size, w.clock, w.saver(ctx, job.JobRow), w.logger)
 	// 失敗しても、止めても、最後に求めた進み具合を残す (録画と同じ)。
 	defer progress.reporter.Finish(ctx)
@@ -140,7 +151,7 @@ func (w *CMWorker) Work(ctx context.Context, job *river.Job[CMArgs]) error {
 		Path: ref.Library + "/" + ref.Path, ServiceID: file.Index.Broadcast.ServiceID,
 		Progress: func(b *ffprogress.Block, read int64) { progress.observe(ctx, b, read) },
 		Program:  cmProgram(file.Index.Broadcast), Duration: duration, Gaps: nil,
-		Open: func() (io.ReadSeekCloser, error) { return library.Open(ctx, ref.Path) },
+		Open: open,
 	}
 	sections, report, err := cmdetect.Detect(ctx, detector, input)
 	if errors.Is(err, cmdetect.ErrNoVideo) {
