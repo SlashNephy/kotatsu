@@ -156,6 +156,22 @@ func (e *env) reserve(t *testing.T, service int) {
 	require.NoError(t, err)
 }
 
+// hold は、ただ 1 つの予約を、mikan が担当を取って録画していることにし、録画の予定を plannedStart から plannedEnd までに動かす。
+func (e *env) hold(t *testing.T, plannedStart, plannedEnd time.Time) {
+	t.Helper()
+
+	now := e.clk.Now()
+	_, err := e.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		SELECT $1, id, service_id, event_id, name, '', start_at, end_at, 'recording', $2, $2, $2 FROM reservations`, id.New(), now)
+	require.NoError(t, err)
+	_, err = e.pool.Exec(t.Context(), `INSERT INTO recording_assignments (id, reservation_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
+		SELECT $1, id, 2, 'recording', 1, $2, $3, $4, $4 FROM reservations`, id.New(), id.New(), now.Add(10*time.Second), now)
+	require.NoError(t, err)
+	tag, err := e.pool.Exec(t.Context(), "UPDATE reservations SET planned_start_at = $1, planned_end_at = $2", plannedStart, plannedEnd)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
+}
+
 type step struct {
 	name        string
 	prepare     func()
@@ -302,6 +318,94 @@ func TestSchedulerIgnoresConflictedReservation(t *testing.T) {
 			want: []int64{grService(0)},
 		},
 	})
+}
+
+// TestSchedulerSkipsTunersOfHeldRecordings は、mikan が担当を持って録画を続けている予約のチューナーを、予定の時間によらず
+// タイムシフトに使わないことを確認する (#3393)。録画が始まった後に番組が繰り下がると、録画は、チューナーを使ったまま新しい開始を待つ。
+// 番組が延長すると、予定の終わりを過ぎても録り続ける。地上波のチューナーは 2 本で、1 本は番組表の取得に残す。
+func TestSchedulerSkipsTunersOfHeldRecordings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// planned は、予約の録画の予定。見直すのは 13:35。
+		plannedStart, plannedEnd time.Time
+	}{
+		{
+			name:         "録画が始まった後に番組が繰り下がり、新しい開始を待っている",
+			plannedStart: time.Date(2026, 10, 10, 14, 30, 0, 0, time.UTC),
+			plannedEnd:   time.Date(2026, 10, 10, 15, 0, 0, 0, time.UTC),
+		},
+		{
+			name:         "番組が延長し、予定の終わりを過ぎても録っている",
+			plannedStart: time.Date(2026, 10, 10, 13, 0, 0, 0, time.UTC),
+			plannedEnd:   time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newEnv(t)
+			// setAssignment は、録画の担当の行の状態を state にし、最後の更新を今から age 前にする。
+			setAssignment := func(state string, age time.Duration) {
+				_, err := e.pool.Exec(t.Context(), "UPDATE recording_assignments SET state = $1, updated_at = $2", state, e.clk.Now().Add(-age))
+				require.NoError(t, err)
+			}
+			runSteps(t, e, []step{
+				{
+					name: "録っている間は、チューナーを使わない",
+					prepare: func() {
+						e.configure(t, 0)
+						e.reserve(t, 2)
+						e.clk.Set(time.Date(2026, 10, 10, 13, 35, 0, 0, time.UTC))
+						e.hold(t, tt.plannedStart, tt.plannedEnd)
+					},
+					wantCreated: 0, wantDeleted: 0, wantChanged: false,
+					want: []int64{},
+				},
+				{
+					name:        "引き継ぎを待つ間も、チューナーを使わない",
+					prepare:     func() { setAssignment("handover", 30*time.Second) },
+					wantCreated: 0, wantDeleted: 0, wantChanged: false,
+					want: []int64{},
+				},
+				{
+					name:        "担当の行の更新が途絶えて 1 分たつと、チューナーを使う",
+					prepare:     func() { setAssignment("recording", time.Minute) },
+					wantCreated: 1, wantDeleted: 0, wantChanged: true,
+					want: []int64{grService(0)},
+				},
+				{
+					name:        "続きを録り始めると、外す",
+					prepare:     func() { setAssignment("recording", 0) },
+					wantCreated: 0, wantDeleted: 1, wantChanged: true,
+					want: []int64{},
+				},
+				{
+					name:        "担当を終えると、チューナーを使う",
+					prepare:     func() { setAssignment("finished", 0) },
+					wantCreated: 1, wantDeleted: 0, wantChanged: true,
+					want: []int64{grService(0)},
+				},
+				{
+					name:        "もう一度担当を持つと、外す",
+					prepare:     func() { setAssignment("recording", 0) },
+					wantCreated: 0, wantDeleted: 1, wantChanged: true,
+					want: []int64{},
+				},
+				{
+					name: "録画が終わると、担当の行が残っていても、チューナーを使う",
+					prepare: func() {
+						_, err := e.pool.Exec(t.Context(), "UPDATE recordings SET state = 'completed'")
+						require.NoError(t, err)
+					},
+					wantCreated: 1, wantDeleted: 0, wantChanged: true,
+					want: []int64{grService(0)},
+				},
+			})
+		})
+	}
 }
 
 // TestSchedulerSkipsOccupiedTuners は、チューナーサーバー自身の予約 (EDCB の予約) が、今から先回りの時間までに使うチューナーを、

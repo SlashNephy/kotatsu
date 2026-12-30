@@ -861,14 +861,22 @@ FROM reservations r
 JOIN services s ON s.id = r.service_id
 WHERE r.enabled
   AND r.assigned_tuner IS NOT NULL
-  AND r.planned_start_at < $1::timestamptz
-  AND r.planned_end_at > $2::timestamptz
+  AND (
+    (r.planned_start_at < $1::timestamptz AND r.planned_end_at > $2::timestamptz)
+    OR r.id IN (
+      SELECT rec.reservation_id
+      FROM recordings rec
+      JOIN recording_assignments a ON a.reservation_id = rec.reservation_id
+      WHERE rec.state = 'recording' AND a.state IN ('recording', 'handover') AND a.updated_at > $3::timestamptz
+    )
+  )
 ORDER BY r.planned_start_at, r.id
 `
 
 type ListReservationsUsingTunersBetweenParams struct {
-	ToAt   time.Time
-	FromAt time.Time
+	ToAt      time.Time
+	FromAt    time.Time
+	HeldAfter time.Time
 }
 
 type ListReservationsUsingTunersBetweenRow struct {
@@ -879,9 +887,12 @@ type ListReservationsUsingTunersBetweenRow struct {
 	Channel       string
 }
 
-// from から to までの間にチューナーを使う予約。有効で、チューナーを割り当て済みで、予定が期間と重なるもの。録画中の予約も含む。
+// from から to までの間にチューナーを使う予約。有効で、チューナーを割り当て済みで、予定が期間と重なるもの。
+// mikan が担当を持って録画を続けている予約は、予定の時間によらず含める (#3393)。録画が始まった後に番組が繰り下がると、
+// チューナーを使ったまま新しい開始を待ち、番組が延長すると、予定の終わりを過ぎても録り続けるため。
+// 録画を続けているかの条件は、割り当て (ListAssignableReservations の held_since) とそろえる。
 func (q *Queries) ListReservationsUsingTunersBetween(ctx context.Context, arg ListReservationsUsingTunersBetweenParams) ([]ListReservationsUsingTunersBetweenRow, error) {
-	rows, err := q.db.Query(ctx, listReservationsUsingTunersBetween, arg.ToAt, arg.FromAt)
+	rows, err := q.db.Query(ctx, listReservationsUsingTunersBetween, arg.ToAt, arg.FromAt, arg.HeldAfter)
 	if err != nil {
 		return nil, err
 	}

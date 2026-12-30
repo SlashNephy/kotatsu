@@ -427,14 +427,24 @@ WHERE p.ended_at IS NOT NULL
   );
 
 -- name: ListReservationsUsingTunersBetween :many
--- from から to までの間にチューナーを使う予約。有効で、チューナーを割り当て済みで、予定が期間と重なるもの。録画中の予約も含む。
+-- from から to までの間にチューナーを使う予約。有効で、チューナーを割り当て済みで、予定が期間と重なるもの。
+-- mikan が担当を持って録画を続けている予約は、予定の時間によらず含める (#3393)。録画が始まった後に番組が繰り下がると、
+-- チューナーを使ったまま新しい開始を待ち、番組が延長すると、予定の終わりを過ぎても録り続けるため。
+-- 録画を続けているかの条件は、割り当て (ListAssignableReservations の held_since) とそろえる。
 SELECT r.id, r.assigned_tuner, r.service_id, s.channel_type, s.channel
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 WHERE r.enabled
   AND r.assigned_tuner IS NOT NULL
-  AND r.planned_start_at < @to_at::timestamptz
-  AND r.planned_end_at > @from_at::timestamptz
+  AND (
+    (r.planned_start_at < @to_at::timestamptz AND r.planned_end_at > @from_at::timestamptz)
+    OR r.id IN (
+      SELECT rec.reservation_id
+      FROM recordings rec
+      JOIN recording_assignments a ON a.reservation_id = rec.reservation_id
+      WHERE rec.state = 'recording' AND a.state IN ('recording', 'handover') AND a.updated_at > @held_after::timestamptz
+    )
+  )
 ORDER BY r.planned_start_at, r.id;
 
 -- name: ListTimeshiftChannelStatuses :many

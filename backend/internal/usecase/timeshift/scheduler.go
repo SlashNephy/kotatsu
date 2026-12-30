@@ -221,7 +221,9 @@ func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, ca
 	if err != nil {
 		return nil, nil, err
 	}
-	busyRows, err := q.ListReservationsUsingTunersBetween(ctx, sqlc.ListReservationsUsingTunersBetweenParams{FromAt: now, ToAt: now.Add(s.opts.Lead)})
+	busyRows, err := q.ListReservationsUsingTunersBetween(ctx, sqlc.ListReservationsUsingTunersBetweenParams{
+		FromAt: now, ToAt: now.Add(s.opts.Lead), HeldAfter: now.Add(-assign.HoldGrace),
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list reservations using tuners: %w", err)
 	}

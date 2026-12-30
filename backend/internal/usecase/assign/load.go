@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	// holdGrace は、担当の行が最後に更新されてから、録画がチューナーを使っているとみなす時間 (付録 A)。mikan が落ちるか担当を手放しても、
+	// HoldGrace は、担当の行が最後に更新されてから、録画がチューナーを使っているとみなす時間 (付録 A)。mikan が落ちるか担当を手放しても、
 	// ほかの mikan か再起動した mikan がすぐに続きを録るので、その間にチューナーをほかの予約に空けない。
 	// リースの期限 (10 秒) と、担当を探す間隔 (5 秒) より長くする。
-	holdGrace = time.Minute
+	HoldGrace = time.Minute
 	// delayTolerance は、録画を始めた時刻が、予定の始まりよりこの時間を超えて早ければ、始めた後に番組が繰り下がったとみなす時間。
 	// mikan は、チューニングのために予定の始まりより 5 秒早く録画を始める。それを繰り下げとみなすと、前の番組の録画の終わりを削ってしまう。
 	delayTolerance = 30 * time.Second
@@ -31,7 +31,7 @@ type Inputs struct {
 // defaults が nil を返せば、録画設定の既定値を使う。shareByService は、相乗りの単位をサービスにするかどうか (EDCB、#1536)。
 func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Time, shareByService bool) (*Inputs, error) {
 	q := sqlc.New(db)
-	rows, err := q.ListAssignableReservations(ctx, sqlc.ListAssignableReservationsParams{HeldAfter: now.Add(-holdGrace), Now: now})
+	rows, err := q.ListAssignableReservations(ctx, sqlc.ListAssignableReservationsParams{HeldAfter: now.Add(-HoldGrace), Now: now})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list reservations: %w", err)
 	}
@@ -56,7 +56,7 @@ func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Tim
 	if shareByService {
 		return in, nil
 	}
-	overtimes, err := q.ListOvertimeRecordings(ctx, sqlc.ListOvertimeRecordingsParams{HeldAfter: now.Add(-holdGrace), Now: now})
+	overtimes, err := q.ListOvertimeRecordings(ctx, sqlc.ListOvertimeRecordingsParams{HeldAfter: now.Add(-HoldGrace), Now: now})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list overtime recordings: %w", err)
 	}
