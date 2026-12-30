@@ -26,8 +26,9 @@ export type FieldChoice<Slot> = {
 // Reference は、インタレ解除で、動いているかを見分けるために比較するフレーム。
 export type Reference = {
   side: 'previous' | 'next';
-  // adjacent は、映すフィールドの時刻のすぐ隣を持つフレームか。違えば、比較する時刻の間が空くので、動きを厳しく見る。
-  adjacent: boolean;
+  // continuous は、前後のフレームがどちらもあり、間のフレームが欠けていないか。欠けていれば、比較する時刻の間が空き、
+  // 動いた画素がたまたま同じ値に戻ることが増えるので、動きを厳しく見る。
+  continuous: boolean;
 };
 
 // referenceOf は、映すフレーム picture のフィールドを、前後のどちらのフレームと比較するかを返す。どちらもなければ null。
@@ -40,19 +41,19 @@ export function referenceOf(
   { previous, next }: { previous: { pts: number } | null; next: { pts: number } | null },
   duration: number | null,
 ): Reference | null {
-  const wanted = second ? next : previous;
-  if (wanted !== null) {
-    return {
-      side: second ? 'next' : 'previous',
-      adjacent:
-        duration !== null && Math.abs(Math.abs(wanted.pts - picture.pts) - duration) < duration / 4,
-    };
-  }
-  if ((second ? previous : next) === null) {
+  if (previous === null && next === null) {
     return null;
   }
+  const adjacent = (other: { pts: number } | null) =>
+    other !== null &&
+    duration !== null &&
+    Math.abs(Math.abs(other.pts - picture.pts) - duration) < duration / 4;
+  const wantsNext = second ? next !== null : previous === null;
 
-  return { side: second ? 'previous' : 'next', adjacent: false };
+  return {
+    side: wantsNext ? 'next' : 'previous',
+    continuous: adjacent(previous) && adjacent(next),
+  };
 }
 
 // PictureQueue は、デコードしたフレームを PTS の順に持つ。

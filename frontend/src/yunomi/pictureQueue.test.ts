@@ -147,25 +147,25 @@ describe('referenceOf', () => {
       name: '1 枚目のフィールドは、直前の時刻を持つ前のフレームと比較する',
       second: false,
       neighbors: { previous, next },
-      expected: { side: 'previous', adjacent: true },
+      expected: { side: 'previous', continuous: true },
     },
     {
       name: '2 枚目のフィールドは、直後の時刻を持つ次のフレームと比較する',
       second: true,
       neighbors: { previous, next },
-      expected: { side: 'next', adjacent: true },
+      expected: { side: 'next', continuous: true },
     },
     {
-      name: '2 枚目のフィールドで次のフレームがなければ、前のフレームと比較し、隣とはみなさない',
+      name: '2 枚目のフィールドで次のフレームがなければ、前のフレームと比較し、続いているとはみなさない',
       second: true,
       neighbors: { previous, next: null },
-      expected: { side: 'previous', adjacent: false },
+      expected: { side: 'previous', continuous: false },
     },
     {
-      name: '1 枚目のフィールドで前のフレームがなければ、次のフレームと比較し、隣とはみなさない',
+      name: '1 枚目のフィールドで前のフレームがなければ、次のフレームと比較し、続いているとはみなさない',
       second: false,
       neighbors: { previous: null, next },
-      expected: { side: 'next', adjacent: false },
+      expected: { side: 'next', continuous: false },
     },
     {
       name: '前後のフレームがなければ、比較しない',
@@ -174,25 +174,31 @@ describe('referenceOf', () => {
       expected: null,
     },
     {
-      name: '間のフレームが欠けて時刻が離れていれば、隣とはみなさない',
+      name: '間のフレームが欠けて時刻が離れていれば、続いているとはみなさない',
       second: true,
       neighbors: { previous, next: { pts: 3 * frame } },
-      expected: { side: 'next', adjacent: false },
+      expected: { side: 'next', continuous: false },
     },
     {
-      name: '時刻の丸めで少しずれても、隣とみなす',
+      name: '比較しない側のフレームが離れていても、続いているとはみなさない',
+      second: true,
+      neighbors: { previous: { pts: -frame }, next },
+      expected: { side: 'next', continuous: false },
+    },
+    {
+      name: '時刻の丸めで少しずれても、続いているとみなす',
       second: true,
       neighbors: { previous, next: { pts: 2 * frame + 1 } },
-      expected: { side: 'next', adjacent: true },
+      expected: { side: 'next', continuous: true },
     },
   ])('$name', ({ second, neighbors, expected }) => {
     expect(referenceOf(shown, second, neighbors, frame)).toEqual(expected);
   });
 
-  test('フレームの長さが分からなければ、隣とはみなさない', () => {
+  test('フレームの長さが分からなければ、続いているとはみなさない', () => {
     expect(referenceOf(shown, false, { previous, next }, null)).toEqual({
       side: 'previous',
-      adjacent: false,
+      continuous: false,
     });
   });
 });

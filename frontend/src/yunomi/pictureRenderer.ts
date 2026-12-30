@@ -660,12 +660,8 @@ export class PictureRenderer {
       uniforms.uReference,
       reference === null ? 0 : reference.side === 'previous' ? 1 : 2,
     );
-    // uSteady は、前後のどちらのフレームとも同じ値の画素を、止まっているとみなしやすくするか。前後のどちらかがないか、
-    // 比較する時刻の間が空いていれば、動いた画素がたまたま同じ値に戻ることが増えるので、しない。
-    gl.uniform1i(
-      uniforms.uSteady,
-      previous !== null && next !== null && reference?.adjacent === true ? 1 : 0,
-    );
+    // uSteady は、前後のどちらのフレームとも同じ値の画素を、止まっているとみなしやすくするか。
+    gl.uniform1i(uniforms.uSteady, reference?.continuous === true ? 1 : 0);
     // 組み直したフレームでなければ、使わない口にも同じフレームを当てておく。
     const bottom =
       request.bottom !== null &&
