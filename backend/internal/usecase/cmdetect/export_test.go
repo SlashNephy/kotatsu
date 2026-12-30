@@ -165,6 +165,13 @@ func TrimMissing(sections, missing []Section) []Section {
 	return trimMissing(sections, missing)
 }
 
+// RedetectedDuration は、ロゴで決められない材料で、見分け直した結果の割合を割る長さを返す。
+func RedetectedDuration(d *LogoDetector, material *Material) (time.Duration, error) {
+	_, duration, err := d.decide(material, nil, &Report{Note: "", Missing: 0})
+
+	return duration, err
+}
+
 // EdgeMissing は edgeMissing。
 func EdgeMissing(times []float64, fps float64, duration time.Duration) time.Duration {
 	return edgeMissing(times, &videoInfo{width: 0, height: 0, fps: fps, duration: duration, firstFrame: -1})
