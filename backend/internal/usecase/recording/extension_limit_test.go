@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 )
@@ -136,6 +137,18 @@ func (o *overtime) assertStoppedAtLimit(t *testing.T, tt *movedCase) {
 	assert.Equal(t, string(tt.want), got.state)
 	assert.Equal(t, tt.wantReason, got.failureReason)
 	assert.WithinDuration(t, extensionLimit(), *o.f.finishedAt(t, o.reservationID), time.Second)
+	// 途切れありにした録画では、画面に理由を出せるよう、終えた後の記録からも、上限で止めたと分かる (#3397)。
+	var recordingID uuid.UUID
+	require.NoError(t, o.f.pool.QueryRow(t.Context(), "SELECT id FROM recordings WHERE reservation_id = $1", o.reservationID).Scan(&recordingID))
+	row, err := sqlc.New(o.f.pool).GetRecording(t.Context(), recordingID)
+	require.NoError(t, err)
+	recorded := domain.Recording(row)
+	if tt.want == domain.RecordingStatePartial {
+		require.NotNil(t, recorded.CutOffAt())
+		assert.WithinDuration(t, extensionLimit(), *recorded.CutOffAt(), 0)
+	} else {
+		assert.Nil(t, recorded.CutOffAt())
+	}
 }
 
 // TestRecorderStopsMovedProgramAtLimit は、録り始めた後に番組が翌日へ動くなどして、終わりが上限を超えたとき、録画を始めたときの

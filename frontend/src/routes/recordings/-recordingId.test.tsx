@@ -7,6 +7,7 @@ import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { documentText } from '../../demo/documents';
 import { createExecutor } from '../../demo/executor';
+import { nodeWith } from '../../storybook/conditions';
 import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../../test/route';
 import { Route } from './$recordingId';
 
@@ -84,6 +85,27 @@ describe('RecordingPage', () => {
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(screen.getByText('CMは見つかりませんでした')).toBeTruthy();
     expect(screen.queryByText('解析しています')).toBeNull();
+  });
+
+  test('延長の上限で止めた録画では、途切れた区間がなくても、止めた時刻と理由を出す (#3397)', async () => {
+    const now = Date.now();
+    const recordingId = await completedRecording(now);
+    await renderRoute(
+      Route,
+      '/recordings/$recordingId',
+      `/recordings/${recordingId}`,
+      createDemoEnvironment(
+        nodeWith(recordingId, { state: 'PARTIAL', gaps: [], cutOffAt: '2026-12-01T16:00:00Z' }),
+        { now },
+      ),
+    );
+
+    expect(
+      await screen.findByText(
+        '番組の終わりが予定より3時間を超えて遅れたため、1:00に録画を止めました。その後の放送は録画していません',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/録画が途切れた区間があります/)).toBeNull();
   });
 
   test('タグの保存の応答を待つ間に足したタグは、応答が届いても残す', async () => {

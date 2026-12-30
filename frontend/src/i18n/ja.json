@@ -1571,6 +1571,7 @@
     "recordingEndsSoon": "まもなく終わる予定です",
     "liveBitrate": "直近のビットレート {{bitrate}}",
     "gapsTitle": "録画が途切れた区間があります（合計{{duration}}）",
+    "cutOff": "番組の終わりが予定より3時間を超えて遅れたため、{{time}}に録画を止めました。その後の放送は録画していません",
     "gapsSeconds": "{{seconds}}秒",
     "gapsMinutes": "約{{minutes}}分",
     "programLost": "録画中に、番組が番組表から消えました",

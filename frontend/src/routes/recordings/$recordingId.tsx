@@ -146,6 +146,8 @@ const timeFormat = zonedFormat({
   second: '2-digit',
   hourCycle: 'h23',
 });
+// cutOffTimeFormat は、延長の上限で録画を止めた時刻を、文の中に書く形にする (#3397)。上限は分の単位で足りるので、秒は出さない。
+const cutOffTimeFormat = zonedFormat({ hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
 // percentFormat は、スクランブルされていたパケットの割合を、整数の百分率で書く (#1517)。
 const percentFormat = new Intl.NumberFormat(undefined, {
   style: 'percent',
@@ -381,6 +383,7 @@ function Recording({ recordingId }: { recordingId: string }) {
             broadcastEndedAt
             notBroadcast
             replacedProgramName
+            cutOffAt
             genres {
               lv1
               lv2
@@ -1132,6 +1135,16 @@ function Recording({ recordingId }: { recordingId: string }) {
                       </Stack>
                     )}
                   </Stack>
+                </Alert>
+              )}
+              {/* 途切れた区間がなくても「途切れあり」になるので、理由を出す (#3397)。 */}
+              {recording.cutOffAt != null && (
+                <Alert color="amber" mt={4}>
+                  <Text size="sm">
+                    {t('recordings.cutOff', {
+                      time: cutOffTimeFormat.format(Date.parse(recording.cutOffAt)),
+                    })}
+                  </Text>
                 </Alert>
               )}
               {/* 途切れた区間はどれだけ欠けたかと一緒に、警告にまとめて出す。冒頭や末尾が録れなかった分も、途切れた区間に入る。 */}

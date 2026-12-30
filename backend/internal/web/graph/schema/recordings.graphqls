@@ -295,6 +295,10 @@ type Recording implements Node {
   予約を作ったときの番組名と、録画の番組名を、囲み文字と書き方の違いを除いて比較する。差し替わっていないか、分からなければ null。
   """
   replacedProgramName: String
+  """
+  番組の終わりが延長の上限より後ろへ動いたか延びたので、上限で止めた録画の、止めた時刻 (#3397)。ほかの録画では null。
+  """
+  cutOffAt: Time
   "録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。録画中でないか、まだ書いていなければ null。"
   liveStats: RecordingLiveStats
   "実際に録画を始めた日時と、終えた日時。録画中なら終えた日時は null。"

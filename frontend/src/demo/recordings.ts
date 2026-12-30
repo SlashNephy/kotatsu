@@ -290,6 +290,7 @@ export function createRecordings(options: {
       broadcastStartedAt: program.startAt,
       broadcastEndedAt: recordedUntil,
       notBroadcast: false,
+      cutOffAt: null,
       recordedFrom: program.startAt,
       recordedUntil,
       tags: recording.tags.map((name) => ({ id: tagId(name), name, recordings: count(name) })),
