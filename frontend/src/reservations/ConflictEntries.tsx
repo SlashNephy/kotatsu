@@ -5,6 +5,7 @@ import {
   CalendarX,
   CircleCheck,
   CircleSlash,
+  Clock,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
@@ -55,11 +56,20 @@ export type ConflictEntry = {
   readonly preferred: boolean;
 };
 
+// ConflictOvertime は、番組が延長し、予定の終わりを過ぎても続いている録画。span は、延長した分としてチューナーを使う見込みの時間帯。
+export type ConflictOvertime = {
+  readonly id: string;
+  readonly name: string;
+  readonly service: string;
+  readonly span: Span;
+};
+
 // ConflictTuner は、一群の予約を受信できるチューナー。blocks は、EDCB の予約が使う時間帯。
 export type ConflictTuner = {
   readonly index: number;
   readonly types: readonly string[];
   readonly blocks: readonly Span[];
+  readonly overtimes: readonly ConflictOvertime[];
 };
 
 // ConflictEntries は、競合している一群の予約を、試算の結果ごとのカードに分けて並べ、優先する予約と無効にする予約を選ばせる
@@ -92,6 +102,10 @@ export function ConflictEntries({
     tuner.blocks
       .filter((block) => position(axis, block).width > 0)
       .map((block) => ({ block, number: i + 1, types: tuner.types.join('/') })),
+  );
+  // 延長した録画は、優先度を変えてもチューナーを譲らないので、操作のボタンを出さず、一群の予約と分けて示す (#3305)。
+  const overtimes = tuners.flatMap((tuner) =>
+    tuner.overtimes.filter((overtime) => position(axis, overtime.span).width > 0),
   );
 
   return (
@@ -138,6 +152,28 @@ export function ConflictEntries({
           </Section>
         );
       })}
+      {overtimes.length > 0 && (
+        <Section icon={Clock} title={t('reservations.conflict.overtime')} axis={axis}>
+          {overtimes.map(({ id, name, service, span }) => (
+            <li key={id} className={classes.row}>
+              <Stack gap={0}>
+                <Text size="sm">
+                  {name === '' ? t('reservations.untitled') : <ProgramTitle name={name} />}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {toHalfWidth(service)}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t('reservations.conflict.overtimeUntil', { end: timeFormat.format(span.end) })}
+                </Text>
+              </Stack>
+              <div>
+                <TimelineLane axis={axis} full={span} planned={span} color="gray" />
+              </div>
+            </li>
+          ))}
+        </Section>
+      )}
       {blocks.length > 0 && (
         <Section icon={CalendarClock} title={t('reservations.conflict.block')} axis={axis}>
           {blocks.map(({ block, number, types }) => (

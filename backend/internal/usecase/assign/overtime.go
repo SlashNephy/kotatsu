@@ -69,9 +69,6 @@ func withoutOvertimes(tuners []*Tuner) []*Tuner {
 // shortenedByOvertime は、一部のみの予約のうち、延長した録画がなければ正常になる予約を返す (#3305)。
 func shortenedByOvertime(reservations []*Reservation, tuners []*Tuner, assignments []*Assignment) map[uuid.UUID]bool {
 	shortened := map[uuid.UUID]bool{}
-	if !slices.ContainsFunc(tuners, func(t *Tuner) bool { return len(t.Overtimes) > 0 }) {
-		return shortened
-	}
 	for i, a := range Assign(reservations, withoutOvertimes(tuners)) {
 		if a.State == domain.AssignmentStateOK && assignments[i].State == domain.AssignmentStatePartial {
 			shortened[a.ReservationID] = true

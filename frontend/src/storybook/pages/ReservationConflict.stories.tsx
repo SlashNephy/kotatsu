@@ -5,7 +5,7 @@ import type { DemoRoot } from '../../demo';
 import { asViewer, call, merge } from '../conditions';
 import { PageStory } from '../PageStory';
 
-// 競合の比較 (/reservations/conflicts/{id}) の画面 (#2568)。競合、一部のみ、EDCB の予約がチューナーを使うとき、
+// 競合の比較 (/reservations/conflicts/{id}) の画面 (#2568)。競合、一部のみ、EDCB の予約がチューナーを使うとき、延長中の録画がチューナーを使うとき、
 // 優先する予約を選んだ後と無効にした後の試算、視聴者ロールを、Story ごとに並べる。
 const meta = {
   title: 'ページ/競合の比較',
@@ -108,6 +108,27 @@ export const Partial: Story = {
       tuners: conflict.tuners.map((tuner, i) =>
         i === 1 ? { ...tuner, blocks: [{ startAt: at(0), endAt: at(30) }] } : tuner,
       ),
+    })),
+  },
+};
+
+export const Overtime: Story = {
+  name: '延長中の録画がチューナーを使っている',
+  args: {
+    overrides: competing((conflict) => ({
+      ...conflict,
+      entries: conflict.entries.slice(-1).map((entry) => ({
+        ...entry,
+        trial: { ...entry.trial, state: 'PARTIAL', tuner: 0, plannedStartAt: at(40) },
+      })),
+      tuners: conflict.tuners.slice(0, 1).map((tuner) => ({
+        ...tuner,
+        overtimes: conflict.entries.slice(0, 1).map(({ reservation }) => ({
+          reservation,
+          startAt: at(25),
+          endAt: at(40),
+        })),
+      })),
     })),
   },
 };

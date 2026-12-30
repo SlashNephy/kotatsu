@@ -3,6 +3,7 @@ package graph_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,7 +21,7 @@ const reservationConflictQuery = `query($id: ID!, $changes: [ReservationConflict
 	reservationConflict(reservation: $id, changes: $changes) {
 		entries { reservation { name } priority enabled recording current { state tuner } trial { state tuner } }
 		worsened { reservation { name } }
-		tuners { index types blocks { startAt endAt } }
+		tuners { index types blocks { startAt endAt } overtimes { reservation { name } startAt endAt } }
 	}
 }`
 
@@ -40,6 +41,14 @@ type conflictEntryResult struct {
 	Trial     *conflictAssignmentResult `json:"trial"`
 }
 
+type conflictOvertimeResult struct {
+	Reservation struct {
+		Name string `json:"name"`
+	} `json:"reservation"`
+	StartAt time.Time `json:"startAt"`
+	EndAt   time.Time `json:"endAt"`
+}
+
 type reservationConflictResult struct {
 	ReservationConflict *struct {
 		Entries  []conflictEntryResult `json:"entries"`
@@ -52,6 +61,8 @@ type reservationConflictResult struct {
 			Index  int      `json:"index"`
 			Types  []string `json:"types"`
 			Blocks []any    `json:"blocks"`
+
+			Overtimes []conflictOvertimeResult `json:"overtimes"`
 		} `json:"tuners"`
 	} `json:"reservationConflict"`
 }
@@ -204,7 +215,7 @@ func TestReservationConflictNotAssignable(t *testing.T) {
 }
 
 // TestReservationConflictWithOvertime は、延長して予定の終わりを過ぎた録画がチューナーを使っている間、後ろの予約の比較に、
-// 後ろの予約だけを一部のみとして返すことを確認する。延長した録画は優先度を変えても譲らないので並べない (設計書 4.5、#3305)。
+// 後ろの予約だけを一部のみとして返し、延長した録画は、チューナーを使う時間帯と一緒に別に返すことを確認する (設計書 4.5、#3305)。
 func TestReservationConflictWithOvertime(t *testing.T) {
 	t.Parallel()
 
@@ -254,4 +265,10 @@ func TestReservationConflictWithOvertime(t *testing.T) {
 	assert.Equal(t, "後ろの予約", entry.Reservation.Name)
 	assert.Equal(t, "PARTIAL", entry.Current.State)
 	assert.Equal(t, entry.Current, *entry.Trial)
+	require.Len(t, got.ReservationConflict.Tuners, 1)
+	require.Len(t, got.ReservationConflict.Tuners[0].Overtimes, 1)
+	overtime := got.ReservationConflict.Tuners[0].Overtimes[0]
+	assert.Equal(t, "延長した録画", overtime.Reservation.Name)
+	assert.Equal(t, now.Add(-2*time.Minute), overtime.StartAt.UTC())
+	assert.Equal(t, now.Add(8*time.Minute), overtime.EndAt.UTC())
 }

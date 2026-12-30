@@ -331,6 +331,31 @@ func TestPeersWithOvertimes(t *testing.T) {
 	}
 }
 
+// TestPeersIgnoresOvertimeBeforeStart は、予約の区間が始まるところで終わる延長した録画を、相手にしないことを確認する (設計書 4.5、#3305)。
+func TestPeersIgnoresOvertimeBeforeStart(t *testing.T) {
+	t.Parallel()
+
+	reservations := []*assign.Reservation{program(1, "27", 0, 30), withPriority(program(2, "25", 0, 30), 10)}
+	start := reservations[0].StartAt.Add(-reservations[0].StartMargin)
+	ended := overtime(3, "26", -10, 0)
+	ended.End = start
+	tuners := grTuners(1)
+	withOvertimes(tuners[0], ended)
+	assert.Equal(t, map[int][]int{1: {2}}, peersByNumber(reservations, tuners))
+}
+
+// TestCompareGroupsBeyondOvertime は、延長した録画が相手にあっても、その後ろに並ぶ相手を一群に入れることを確認する (設計書 4.5、#3305)。
+func TestCompareGroupsBeyondOvertime(t *testing.T) {
+	t.Parallel()
+
+	reservations := []*assign.Reservation{program(1, "27", 0, 30), withPriority(program(2, "25", 0, 30), 10)}
+	tuners := grTuners(2)
+	withOvertimes(tuners[0], overtime(3, "26", -5, 60))
+	comparison := assign.Compare(reservations, tuners, reservationID(1), []assign.Change{})
+	require.NotNil(t, comparison)
+	assert.ElementsMatch(t, []uuid.UUID{reservationID(1), reservationID(2)}, comparison.Group)
+}
+
 // TestViolationsWithOvertime は、延長した録画のチューナーで別のチャンネルを同じ時間に録る割り当てを違反とし、
 // 同じチャンネルは違反としないことを確認する (one-channel-per-tuner、設計書 0.7、4.5、#3305)。
 func TestViolationsWithOvertime(t *testing.T) {
