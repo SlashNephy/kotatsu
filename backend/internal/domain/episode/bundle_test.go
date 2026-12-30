@@ -45,6 +45,7 @@ type outcome struct {
 func TestResolve(t *testing.T) {
 	t.Parallel()
 
+	const arcSummary = "灯台守の少女が、古い地図に描かれた航路をたどり、消えた船の行方を探す。"
 	keep := outcome{recorded: false, instead: -1}
 
 	tests := []struct {
@@ -54,14 +55,24 @@ func TestResolve(t *testing.T) {
 		want       []outcome
 	}{
 		{
-			// 北と南の番組名は、どちらももう片方を含まないが、話数とサブタイトルが一致するので、短い番組名を介してつなぐ。
-			name: "longer series names through the shorter one",
+			// 北と南の番組名は、どちらも短い番組名とは同じエピソードと判定されるが、北と南どうしは違うので、取り違えて録り逃さないよう、どれもまとめない。
+			name: "longer series names are not bundled through the shorter one",
 			broadcasts: []broadcast{
 				{name: "北の" + ep3Subtitle, serviceID: 1, startHour: 0},
 				{name: ep3Subtitle, serviceID: 2, startHour: 24},
 				{name: "南の" + ep3Subtitle, serviceID: 3, startHour: 48},
 			},
-			want: []outcome{keep, {recorded: false, instead: 0}, {recorded: false, instead: 0}},
+			want: []outcome{keep, keep, keep},
+		},
+		{
+			// 概要が一致しても、編を書かない放送を介して、違う編をまとめない。
+			name: "different arcs with the same description",
+			broadcasts: []broadcast{
+				{name: ep3, description: arcSummary, serviceID: 1, startHour: 0},
+				{name: harborEp3, description: arcSummary, serviceID: 2, startHour: 24},
+				{name: work + " 星の丘編 #3", description: arcSummary, serviceID: 3, startHour: 48},
+			},
+			want: []outcome{keep, keep, keep},
 		},
 		{
 			name: "the earliest broadcast across stations",
@@ -463,8 +474,8 @@ func TestResolveRepeatedUnnumbered(t *testing.T) {
 	}
 }
 
-// TestResolveUnnumberedChain は、複数の話数を書いた放送も互いに同じエピソードとみなせない組があれば、どれもまとめないことを確認する。
-func TestResolveUnnumberedChain(t *testing.T) {
+// TestResolveChain は、話数が 1 つの放送も、複数の話数を書いた放送も、互いに同じエピソードとみなせない組があれば、どれもまとめないことを確認する。
+func TestResolveChain(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -496,6 +507,21 @@ func TestResolveUnnumberedChain(t *testing.T) {
 		{
 			name:  "one station leaves out the arc before the same words",
 			names: []string{work + " #1~#3 一挙放送", work + " 霧の港編 #1~#3 一挙放送", work + " 霧の港編 #1~#3 一挙放送"},
+			want:  []int{-1, 0, 0},
+		},
+		{
+			name:  "different arcs of a single episode with the same words after the number",
+			names: []string{work + " #1 一挙放送", work + " 霧の港編 #1 一挙放送", work + " 星の丘編 #1 一挙放送"},
+			want:  []int{-1, -1, -1},
+		},
+		{
+			name:  "different arcs of a single episode with the same subtitle",
+			names: []string{work + " #1「霧笛」", work + " 霧の港編 #1「霧笛」", work + " 星の丘編 #1「霧笛」"},
+			want:  []int{-1, -1, -1},
+		},
+		{
+			name:  "one station leaves out the arc of a single episode",
+			names: []string{work + " #1 一挙放送", work + " 霧の港編 #1 一挙放送", work + " 霧の港編 #1 一挙放送"},
 			want:  []int{-1, 0, 0},
 		},
 		{
