@@ -1476,6 +1476,33 @@ func TestEngineInheritsSettingsOnlyWithinTheBroadcast(t *testing.T) {
 	}
 }
 
+// TestEngineInheritsSettingsOfEachReissuedProgram は、2 つの番組が同時に別のイベント ID で出し直されても、設定を付けたほうの予約だけが、
+// それぞれの差し替え先に設定を引き継ぐことを確認する (#3318、設計書 4.3)。
+func TestEngineInheritsSettingsOfEachReissuedProgram(t *testing.T) {
+	t.Parallel()
+
+	const plain, configured = replacedName + " 第1話", replacedName + " 第2話"
+	custom := &domain.RecordingOverrides{Priority: new(9)}
+	f := newEngineFixture(t, slotProgram(300, plain, 0), slotProgram(301, configured, 2*time.Hour))
+	f.createRule(t, replacedName, nil)
+	f.run(t)
+	f.override(t, 301, custom)
+
+	for eventID, replacement := range map[int]*faketuner.Program{
+		300: slotProgram(310, plain, 0), 301: slotProgram(311, configured, 2*time.Hour),
+	} {
+		require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, eventID)))
+		f.fake.AddProgram(replacement)
+	}
+	_, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	f.run(t)
+
+	require.Equal(t, map[int64]bool{310: true, 311: true}, f.reserved(t))
+	assert.Equal(t, new(domain.RecordingOverrides), f.reservationOf(t, 310).Overrides)
+	assert.Equal(t, custom, f.reservationOf(t, 311).Overrides)
+}
+
 // override は、番組 eventID の予約に、人が設定を付ける。
 func (f *engineFixture) override(t *testing.T, eventID int64, overrides *domain.RecordingOverrides) {
 	t.Helper()
