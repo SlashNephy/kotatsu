@@ -34,7 +34,8 @@ export type PictureSlot = {
 // PlanePointer は、WASM のメモリの中の 1 面の位置と、1 行のバイト数。
 export type PlanePointer = { pointer: number; stride: number };
 
-// Neighbors は、映すフレームの前後のフレームと、そのうちどちらと抜けた行を比較するか。フレームは、なければ null。
+// Neighbors は、映すフレームの前後のフレームと、そのうちどちらと抜けた行を比較するか。フレームは、映すフレームと
+// 同じ大きさのものだけを渡し、なければ null。reference が指すフレームは必ず渡す。
 export type Neighbors = {
   previous: PictureSlot | null;
   next: PictureSlot | null;
@@ -155,7 +156,10 @@ float spatialAt(int row) {
     a[i] = at(uY, row - 1, float(i - 5));
     b[i] = at(uY, row + 1, float(i - 5));
   }
-  float value = (9.0 * (a[5] + b[5]) - at(uY, row - 3, 0.0) - at(uY, row + 3, 0.0)) / 16.0;
+  // 画面の端では、もう 1 行先がないので、隣の行で代える (端の行に寄せると、違うフィールドの行を読む)。
+  float above = row < 3 ? a[5] : at(uY, row - 3, 0.0);
+  float below = row + 3 >= int(uSource.y) ? b[5] : at(uY, row + 3, 0.0);
+  float value = (9.0 * (a[5] + b[5]) - above - below) / 16.0;
   float vertical = (abs(a[4] - b[4]) + abs(a[5] - b[5]) + abs(a[6] - b[6])) / 3.0;
   float best = vertical * 0.6 - 2.0 / 255.0;
   if (best > 0.0) {
@@ -643,14 +647,10 @@ export class PictureRenderer {
     bind(0, slot.y, uniforms.uY);
     bind(1, slot.u, uniforms.uU);
     bind(2, slot.v, uniforms.uV);
-    // 前後のフレームは、大きさが同じときだけ比較する (選局した直後と、大きさが変わった直後は、そのフレームの中だけで決める)。
     // 比較しないときも、同じフレームを当てておく (どのテクスチャ単位も、何かを指すようにする)。
-    const sameSize = (other: PictureSlot | null | undefined) =>
-      other?.width === slot.width && other.height === slot.height ? other : null;
-    const previous = sameSize(neighbors?.previous);
-    const next = sameSize(neighbors?.next);
+    const previous = neighbors?.previous ?? null;
+    const next = neighbors?.next ?? null;
     const reference = neighbors?.reference ?? null;
-    const compared = reference?.side === 'next' ? next : previous;
     bind(3, (previous ?? slot).y, uniforms.uPrevY);
     bind(7, (next ?? slot).y, uniforms.uNextY);
     gl.uniform1i(uniforms.uHasPrev, previous === null ? 0 : 1);
@@ -658,7 +658,7 @@ export class PictureRenderer {
     // uReference は、0 なら比較しない、1 なら前、2 なら次のフレームと比較する。
     gl.uniform1i(
       uniforms.uReference,
-      reference === null || compared === null ? 0 : reference.side === 'previous' ? 1 : 2,
+      reference === null ? 0 : reference.side === 'previous' ? 1 : 2,
     );
     // uSteady は、前後のどちらのフレームとも同じ値の画素を、止まっているとみなしやすくするか。前後のどちらかがないか、
     // 比較する時刻の間が空いていれば、動いた画素がたまたま同じ値に戻ることが増えるので、しない。

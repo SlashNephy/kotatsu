@@ -1341,6 +1341,7 @@ function requestOf(target: Engine, picture: QueuedPicture<Shown>, parity: 0 | 1)
 // neighborsOf は、映すフレーム picture の前後のフレームと、そのうちどちらと比較するかを返す。インタレースでないフレームは比較しない。
 // 次のフレームは、先にデコードしてあるものを使う。表示を遅らせて待つことはしない。
 // 2:3 プルダウンから組み直したフレームは、上下のフィールドを別のテクスチャに持つので、比較に使わない。
+// 大きさの違うフレーム (番組と CM の境目など) も、比較に使わない。
 function neighborsOf(
   queue: PictureQueue<Shown>,
   picture: QueuedPicture<Shown>,
@@ -1350,8 +1351,14 @@ function neighborsOf(
   if (!picture.interlaced) {
     return null;
   }
+  const { width, height } = picture.slot.top.slot;
   const usable = (other: QueuedPicture<Shown> | null) =>
-    other === null || other.slot.film ? null : other;
+    other !== null &&
+    !other.slot.film &&
+    other.slot.top.slot.width === width &&
+    other.slot.top.slot.height === height
+      ? other
+      : null;
   const previous = usable(queue.previous);
   const next = usable(queue.following);
   const reference = referenceOf(picture, second, { previous, next }, duration);
