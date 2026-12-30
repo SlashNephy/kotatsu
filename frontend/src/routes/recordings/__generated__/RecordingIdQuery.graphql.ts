@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<46f8c2c257617525678503027ca61417>>
- * @relayHash 5a134d52b13f5ccb8e96cc1d200b883d
+ * @generated SignedSource<<390bd49b86ace5028fc61551481124cd>>
+ * @relayHash 7bab2093027773fc9cbf05df45dda8f4
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID c35e9d473deb4627af7015f0b78dad1503592daac91f33aa4d39a87827428e11
+// @relayRequestID e719dd421d9d521909aeb9dffa1da60c01c7c55c35ae8b4d393647812c4c8bb2
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaSeriesSource = "OVERRIDE" | "SEARCH" | "%future added value";
@@ -109,6 +109,7 @@ export type RecordingIdQuery$data = {
     }>;
     readonly gaps: ReadonlyArray<{
       readonly from: string;
+      readonly removedSeconds: number;
       readonly to: string;
     }>;
     readonly genres: ReadonlyArray<{
@@ -826,6 +827,13 @@ v34 = {
       "args": null,
       "kind": "ScalarField",
       "name": "to",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "removedSeconds",
       "storageKey": null
     }
   ],
@@ -1678,7 +1686,7 @@ return {
     ]
   },
   "params": {
-    "id": "c35e9d473deb4627af7015f0b78dad1503592daac91f33aa4d39a87827428e11",
+    "id": "e719dd421d9d521909aeb9dffa1da60c01c7c55c35ae8b4d393647812c4c8bb2",
     "metadata": {},
     "name": "RecordingIdQuery",
     "operationKind": "query",
@@ -1687,6 +1695,6 @@ return {
 };
 })();
 
-(node as any).hash = "424fd5b7971ffa8c3f1b08996bd974bc";
+(node as any).hash = "7ea48f68a27a0bb1f28c53300a734d51";
 
 export default node;

@@ -160,6 +160,36 @@ func (f *fixture) recordings(t *testing.T, first int, after *string, filter map[
 	return &page
 }
 
+// TestRecordingRemovedSeconds は、配信が再生の時間から除いた秒数を、途切れた区間ごとに返すことを確認する (#3286)。
+func TestRecordingRemovedSeconds(t *testing.T) {
+	t.Parallel()
+
+	f, dir := newRecordingFixture(t)
+	f.addRecording(t, dir, episode1, "completed", 3*time.Hour)
+	_, err := f.pool.Exec(t.Context(), `UPDATE recordings SET gaps = jsonb_build_array(
+		jsonb_build_object('from', recorded_from + interval '10 minutes', 'to', recorded_from + interval '12 minutes'),
+		jsonb_build_object('from', recorded_from + interval '20 minutes', 'to', recorded_from + interval '20 minutes 3 seconds'))`)
+	require.NoError(t, err)
+
+	var got struct {
+		Recordings struct {
+			Edges []struct {
+				Node struct {
+					Gaps []struct {
+						RemovedSeconds float64 `json:"removedSeconds"`
+					} `json:"gaps"`
+				} `json:"node"`
+			} `json:"edges"`
+		} `json:"recordings"`
+	}
+	require.Empty(t, f.query(t, `{ recordings(first: 1) { edges { node { gaps { removedSeconds } } } } }`, nil, &got))
+	require.Len(t, got.Recordings.Edges, 1)
+	gaps := got.Recordings.Edges[0].Node.Gaps
+	require.Len(t, gaps, 2)
+	assert.InDelta(t, 120, gaps[0].RemovedSeconds, 0)
+	assert.InDelta(t, 0, gaps[1].RemovedSeconds, 0, "the stream keeps the short gap")
+}
+
 // TestRecordings は、録画を新しい順にページを送って読み、タグや条件で絞り込めることを確認する (設計書 9.7)。
 func TestRecordings(t *testing.T) {
 	t.Parallel()

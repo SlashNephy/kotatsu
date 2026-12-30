@@ -27,8 +27,9 @@ const (
 	maxIntervalLength = 24 * time.Hour
 	// maxFutureSkew は、区間の終わりが、今より先にあってよい長さ。端末の時計のずれを見込む。これより先の分は数えない。
 	maxFutureSkew = 5 * time.Minute
-	// maxEpisodesPerRange は、話数の範囲 (#1～#2 など) から記録するエピソードの数の上限。壊れた範囲で記録を作りすぎないため。
-	maxEpisodesPerRange = 13
+	// maxEpisodesPerRange は、話数の範囲 (#1～#2 など) から記録するエピソードの数の上限。誤った範囲で記録を作りすぎないため。
+	// しょぼいカレンダーで見つけた最大は 53 話 (短いアニメの一挙放送) なので、その約 2 倍にする (設計書 3.8、#3392)。
+	maxEpisodesPerRange = 100
 	// maxStoredSpans は、番組ごとに持つ、見た区間の数の上限。細かくばらけた区間をたくさん送られても、行が大きくなりすぎないようにする。
 	maxStoredSpans = 1000
 	// spanUnitMs は、区間の端をそろえる単位 (ミリ秒)。これより短い区間は数えない。

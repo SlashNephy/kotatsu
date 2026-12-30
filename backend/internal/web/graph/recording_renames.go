@@ -80,6 +80,10 @@ func (r *Resolver) renameRecordingFiles(ctx context.Context, globalIDs []string)
 	}
 	payload := &model.RenameRecordingFilesPayload{Renamed: 0, Skipped: len(ids) - len(plans), Failed: 0}
 	for _, plan := range plans {
+		// 付け直しの途中で落ちても記録とファイルを合わせられるよう、確認するジョブを先に予約する (#3035)。
+		if err := library.ScheduleRenameCheck(ctx, r.db, r.jobs, r.clock, plan); err != nil {
+			return nil, err
+		}
 		// TvtPlay のチャプターのファイルは、セグメントの名前で探されるので、付け直した名前で書き直させる (#1737)。
 		err := r.library.Rename(ctx, r.db, actor, plan, tvtplay.NewEnqueuer(r.jobs))
 		switch {

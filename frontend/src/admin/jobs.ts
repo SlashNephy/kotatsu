@@ -44,6 +44,7 @@ const kindKeys = {
   recording_cm_detect: 'admin.jobs.kinds.recording_cm_detect',
   recording_join: 'admin.jobs.kinds.recording_join',
   recording_join_finalize: 'admin.jobs.kinds.recording_join_finalize',
+  recording_rename_check: 'admin.jobs.kinds.recording_rename_check',
   recording_settle: 'admin.jobs.kinds.recording_settle',
   recording_settle_sweep: 'admin.jobs.kinds.recording_settle_sweep',
   recording_transcode: 'admin.jobs.kinds.recording_transcode',

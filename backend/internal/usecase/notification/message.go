@@ -53,6 +53,9 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 		return withName("録画に失敗しました")
 	case domain.NotificationKindReservationConflict:
 		text := "チューナーが足りず、録画できない見込みの予約があります"
+		if partial, _ := payload["partial"].(bool); partial {
+			text = "前の番組の延長で、一部を録画できない見込みの予約があります"
+		}
 		if detail := conflictDetail(name, field("serviceName"), payload, location); detail != "" {
 			return fmt.Sprintf("%s。%s", text, detail)
 		}

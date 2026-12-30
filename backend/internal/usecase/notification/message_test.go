@@ -155,6 +155,11 @@ func TestMessage(t *testing.T) {
 			want: "チューナーが足りず、録画できない見込みの予約があります。10/11（日）00:00 NHK総合「こたつ特集」",
 		},
 		{
+			name: "延長した録画のために一部を録れない予約", kind: domain.NotificationKindReservationConflict, location: tokyo,
+			payload: map[string]any{keyName: programName, "partial": true},
+			want:    "前の番組の延長で、一部を録画できない見込みの予約があります。「こたつ特集」",
+		},
+		{
 			name: "材料のない競合", kind: domain.NotificationKindReservationConflict, payload: map[string]any{}, location: tokyo,
 			want: "チューナーが足りず、録画できない見込みの予約があります",
 		},

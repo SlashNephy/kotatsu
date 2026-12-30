@@ -263,7 +263,7 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 	if !pendingStart {
 		tracker.savedRecordingID.Store(new(recording.ID))
 	}
-	result := &sessionResult{lastFailure: "", lastError: ""}
+	result := &sessionResult{lastFailure: "", lastError: "", stoppedAt: time.Time{}}
 	// wrote は、この mikan が作ったセグメントの数。何も書かないまま消したものは数えない。
 	// 録画を手放すかは、録画のセグメントの数 (created) ではなく、これで決める (#524、#2195)。
 	// 引き継いだ録画には、止まる mikan のセグメントがあるが、この mikan に録れない理由があれば、ほかの mikan に任せたほうがよい。
@@ -699,6 +699,8 @@ type sessionResult struct {
 	lastFailure domain.RecordingFailureReason
 	// lastError は、lastFailure に至ったエラーの本文 (#1467)。録画を失敗にするときに、理由と一緒に残す。
 	lastError string
+	// stoppedAt は、録画を止めた時刻。ストリームが届くのを待っていた時間も含む。上限で止めた録画かどうかを、これで決める (#3317)。
+	stoppedAt time.Time
 }
 
 // failed は、録画できなかった理由と、そのエラーを保存する。err が nil なら、本文は空にする。
@@ -784,6 +786,7 @@ func (r *Recorder) finish(
 	if tracker.leftOver {
 		staleBefore = r.clock.Now()
 	}
+	result.stoppedAt = now
 	if disconnected {
 		now = tracker.stalledEnd(now)
 	}
@@ -867,6 +870,13 @@ func (r *Recorder) bareState(
 		return "", "", "", fmt.Errorf("failed to list the recording files: %w", err)
 	}
 	gaps, recorded := gapsOf(files, nil, now, disconnected)
+	cutOff, neverAired, err := r.cutOff(ctx, recordingID, result.stoppedAt)
+	if err != nil {
+		return "", "", "", err
+	}
+	if cutOff && neverAired {
+		return domain.RecordingStateFailed, domain.RecordingFailureReasonProgramNotFound, "", nil
+	}
 	if !recorded {
 		if result.lastFailure == "" {
 			return domain.RecordingStateFailed, domain.RecordingFailureReasonStreamInterrupted, "", nil
@@ -879,7 +889,7 @@ func (r *Recorder) bareState(
 		return "", "", "", fmt.Errorf("failed to get the drops of the recording: %w", err)
 	}
 
-	return domain.FinishedRecordingState(len(gaps) > 0, drops), "", "", nil
+	return domain.FinishedRecordingState(cutOff || len(gaps) > 0, drops), "", "", nil
 }
 
 // stopRequested は、ユーザーが録画を中止したかどうかを返す。止めた理由 end が中止でなくても、予約を読み直して確認する。
@@ -960,6 +970,16 @@ func (r *Recorder) finishOnce(
 		expectedStart = &plannedStart
 	}
 	gaps, recorded := gapsOf(files, expectedStart, now, disconnected)
+	cutOff, neverAired, err := r.cutOff(ctx, recording.ID, result.stoppedAt)
+	if err != nil {
+		return err
+	}
+	// 番組が上限より後ろへ動き、一度も放送中にならなかった。録った TS は残すが、予約した番組は入っていないので失敗にする (#3317)。
+	if cutOff && neverAired && !stopped {
+		logger.WarnContext(ctx, "the program moved past the extension limit without going on the air")
+
+		return r.fail(ctx, assignment, recording, domain.RecordingFailureReasonProgramNotFound, "", now)
+	}
 	if !recorded && !stopped {
 		reason, detail := result.lastFailure, result.lastError
 		if reason == "" {
@@ -983,7 +1003,7 @@ func (r *Recorder) finishOnce(
 	if err != nil {
 		return fmt.Errorf("failed to get the recording: %w", err)
 	}
-	finalState := domain.FinishedRecordingState(len(gaps) > 0, finished.JudgedDrops)
+	finalState := domain.FinishedRecordingState(cutOff || len(gaps) > 0, finished.JudgedDrops)
 	if stopped {
 		finalState = domain.RecordingStateStopped
 	}
@@ -1147,7 +1167,7 @@ func (r *Recorder) reservationToRecord(ctx context.Context, reservationID uuid.U
 	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
 	defer cancel()
 
-	return sqlc.New(r.pool).GetReservationForRecording(ctx, reservationID)
+	return r.loadReservation(ctx, reservationID)
 }
 
 // segment は、書いている録画ファイルと、そのインデックス。
@@ -1566,7 +1586,7 @@ func newEndTracker(
 ) *endTracker {
 	t := &endTracker{
 		recorder: r, recordingID: recording.ID, reservationID: reservation.ID, serviceID: reservation.ServiceID, eventID: reservation.EventID,
-		extendedUntil: time.Time{}, yields: reservation.YieldsTuner, limit: reservation.PlannedEndAt.Add(MaxExtension), lost: false,
+		extendedUntil: time.Time{}, yields: reservation.YieldsTuner, limit: extensionLimit(recording.ExtensionLimitAt, *reservation.PlannedEndAt), lost: false,
 		broadcast: nil, analyzer: atomic.Pointer[ts.Analyzer]{}, serviceID16: 0,
 		endMargin: endMargin, notBroadcast: false, leftOver: false,
 		expectedOnAir: minTime(recording.RecordedFrom, *reservation.PlannedStartAt).Add(startMargin), startMargin: startMargin, startedBefore: recording.BroadcastStartedAt != nil,
@@ -1654,7 +1674,7 @@ func (t *endTracker) sleep(ctx context.Context, d time.Duration) (endReason, err
 // DB に届かない間は、最後に読めた予約を返し、予定の終わりに止められるようにする (#1073)。
 func (t *endTracker) reload(ctx context.Context) (sqlc.GetReservationForRecordingRow, endReason, bool) {
 	r := t.recorder
-	reservation, err := sqlc.New(r.pool).GetReservationForRecording(ctx, t.reservationID)
+	reservation, err := r.loadReservation(ctx, t.reservationID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		// 録画中に予約が消された。無効にしたときと同じく、中止として終える。
@@ -1673,6 +1693,10 @@ func (t *endTracker) reload(ctx context.Context) (sqlc.GetReservationForRecordin
 	if t.unreachable {
 		r.logger.InfoContext(ctx, "reloaded the reservation again")
 		t.unreachable = false
+	}
+	// 録画をまだ記録できていないか、上限を記録する前に始めた録画でも、上限で止める。
+	if reservation.EventID != nil {
+		limitPlanned(&reservation, &t.limit)
 	}
 	t.last = reservation
 	// DB に届くようになったら、録画が終わるのを待たずに、記録できていない録画とセグメントを記録する。
@@ -2249,7 +2273,7 @@ func (r *Recorder) start(
 			Name: reservation.Name, Description: reservation.Description,
 			NameNormalized: new(domain.Normalize(reservation.Name)), DescriptionNormalized: new(domain.Normalize(reservation.Description)),
 			StartAt: reservation.StartAt, EndAt: reservation.EndAt,
-			RecordedFrom: maxTime(at, *reservation.PlannedStartAt), Now: at,
+			RecordedFrom: maxTime(at, *reservation.PlannedStartAt), Now: at, ExtensionLimitAt: extensionLimitOf(reservation),
 		})
 		if err != nil {
 			return fmt.Errorf("failed to start the recording: %w", err)
@@ -2405,7 +2429,7 @@ func (r *Recorder) finishLeftOver(
 	tracker.resumeOvertime(&recording, overtime)
 	tracker.leftOver = true
 
-	return false, r.finish(ctx, logger, assignment, &recording, end, &sessionResult{lastFailure: "", lastError: ""}, end == endPlanned, *finishedAt, tracker)
+	return false, r.finish(ctx, logger, assignment, &recording, end, &sessionResult{lastFailure: "", lastError: "", stoppedAt: time.Time{}}, end == endPlanned, *finishedAt, tracker)
 }
 
 // startOrDefer は、録画を始めたことを記録し、新しく始めたかどうか (inserted) も返す。DB に届かなければ、仮の録画を返し、

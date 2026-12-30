@@ -87,6 +87,8 @@ type Server struct {
 	AccessTokenTTL time.Duration
 	// OmitRefreshToken は、認可コードの引き換えで、リフレッシュトークンを返さないかどうか。
 	OmitRefreshToken bool
+	// RefreshError は、アクセストークンの作り直しで返すエラーコード。空なら、作り直しを受け付ける。
+	RefreshError string
 	// CutAfter は、FaultCut で本文を切る大きさ。
 	CutAfter int
 	// SearchPageSize は、名前で探すときの 1 ページの件数。0 なら 1 件ずつのページに分ける。
@@ -120,7 +122,7 @@ type grant struct {
 func New(clientID, clientSecret string) *Server {
 	return &Server{
 		ClientID: clientID, ClientSecret: clientSecret, RedirectURIs: []string{}, Account: "admin@example.com",
-		AccessTokenTTL: time.Hour, OmitRefreshToken: false, CutAfter: 1024, SearchPageSize: 0, MaxQueryBytes: 0,
+		AccessTokenTTL: time.Hour, OmitRefreshToken: false, RefreshError: "", CutAfter: 1024, SearchPageSize: 0, MaxQueryBytes: 0,
 		mu: sync.Mutex{}, codes: map[string]*grant{}, refresh: map[string]bool{}, access: map[string]time.Time{},
 		files: map[string]*File{
 			// マイドライブの根元は、本物と同じく、別名 root で引けるフォルダにする。
@@ -303,6 +305,11 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, body)
 	case "refresh_token":
+		if s.RefreshError != "" {
+			oauthError(w, s.RefreshError)
+
+			return
+		}
 		if !s.refresh[r.PostForm.Get("refresh_token")] {
 			oauthError(w, "invalid_grant")
 

@@ -442,6 +442,8 @@ models:
   Recording:
     model: github.com/SlashNephy/kotatsu/internal/web/graph/model.Recording
     fields:
+      gaps:
+        resolver: true
       service:
         resolver: true
       videoFormat:

@@ -17,6 +17,7 @@ async function openRenaming(fails: boolean) {
     name,
     createdAt: '2026-11-05T12:00:00+09:00',
     lastUsedAt: null,
+    deletable: true,
   });
   const environment = createDemoEnvironment({
     passkeys: () => [passkey()],
@@ -65,5 +66,34 @@ describe('パスキーの名前の変更', () => {
     expect(
       within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'パスキーの名前' }).value,
     ).toBe('電話');
+  });
+});
+
+describe('パスキーの削除', () => {
+  test.each([
+    { name: '消せるパスキー', deletable: true },
+    { name: 'パスワードのないユーザーの最後のパスキー', deletable: false },
+  ])('$name', async ({ deletable }) => {
+    const environment = createDemoEnvironment({
+      passkeys: () => [
+        {
+          __typename: 'Passkey',
+          id: 'Passkey:1',
+          name: 'スマートフォン',
+          createdAt: '2026-11-05T12:00:00+09:00',
+          lastUsedAt: null,
+          deletable,
+        },
+      ],
+    });
+    await renderRoute(Route, '/settings/security', '/settings/security', environment);
+    fireEvent.click(await screen.findByRole('button', { name: 'スマートフォンの操作' }));
+
+    const item = await screen.findByRole<HTMLButtonElement>('menuitem', { name: '削除' });
+    expect(item.disabled).toBe(!deletable);
+    const reason = screen.queryByText(
+      'パスワードを設定していないので、最後のパスキーは削除できません',
+    );
+    expect(reason === null).toBe(deletable);
   });
 });

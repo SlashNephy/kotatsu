@@ -587,3 +587,63 @@ func notifyVersion(t *testing.T, e *env, channel string) int64 {
 
 	return version
 }
+
+// TestExtendWatch は、ライブ視聴を一時停止している間、視聴が続いているとみなす期限を延ばして録り続け、配信は流していないとみなすこと、
+// 終わった視聴と、設定が切れているときは延ばさないことを確認する (#3381)。
+func TestExtendWatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// idle は、最後に配信を要求してから、延ばすよう求めるまでの時間。
+		idle    time.Duration
+		enabled bool
+		want    bool
+	}{
+		{name: "just before the lease ends", idle: timeshift.WatchLease - time.Second, enabled: true, want: true},
+		{name: "when the lease ends", idle: timeshift.WatchLease, enabled: true, want: false},
+		{name: "disabled while paused", idle: time.Second, enabled: false, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newEnv(t)
+			e.setWhileWatching(t, true)
+			_, err := e.watch(t, 2)
+			require.NoError(t, err)
+			e.leave(t, tenbanA())
+			e.setWhileWatching(t, tt.enabled)
+			e.clk.Advance(tt.idle)
+			extended, err := timeshift.ExtendWatch(t.Context(), e.pool, e.clk, grService(2))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, extended)
+
+			// 延ばさなければ終わっている時刻でも、延ばしていれば続いている。
+			e.clk.Advance(timeshift.WatchLease - time.Second)
+			rows, err := e.q.ListWatchedTimeshiftChannels(t.Context(), e.clk.Now())
+			require.NoError(t, err)
+			viewed, err := e.q.ListViewedTimeshiftServices(t.Context(), e.clk.Now())
+			require.NoError(t, err)
+			assert.Empty(t, viewed, "一時停止している間は、配信を流しているとみなさない")
+			if tt.want {
+				require.Len(t, rows, 1)
+				assert.Equal(t, grService(2), rows[0].ServiceID)
+
+				return
+			}
+			assert.Empty(t, rows)
+		})
+	}
+}
+
+// TestExtendWatchWithoutViewing は、誰も見ていないサービスを、録り始めさせないことを確認する (#3381)。
+func TestExtendWatchWithoutViewing(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	e.setWhileWatching(t, true)
+	extended, err := timeshift.ExtendWatch(t.Context(), e.pool, e.clk, grService(2))
+	require.NoError(t, err)
+	assert.False(t, extended)
+}

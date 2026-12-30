@@ -177,7 +177,7 @@ func TestRunOnceStoresAssignments(t *testing.T) {
 
 	// 何も変わらなければ書かず、続いている競合は新たな競合として通知しない。
 	conflicts := f.version(t, assign.ConflictChannel)
-	assert.Equal(t, &assign.Result{Changed: 0, NewConflicts: []uuid.UUID{}}, f.runOnce(t))
+	assert.Equal(t, &assign.Result{Changed: 0, NewConflicts: []uuid.UUID{}, NewShortened: []uuid.UUID{}}, f.runOnce(t))
 	assert.Equal(t, conflicts, f.version(t, assign.ConflictChannel))
 	assert.Equal(t, []uuid.UUID{conflicted}, f.notifiedConflicts(t))
 

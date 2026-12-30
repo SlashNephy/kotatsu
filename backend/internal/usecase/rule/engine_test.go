@@ -1364,6 +1364,169 @@ func TestEngineDeletesReservationsOfReplacedPrograms(t *testing.T) {
 	}
 }
 
+// TestEngineInheritsSettingsOfReissuedPrograms は、局が同じ番組を別のイベント ID で出し直しても、人がルールの予約に付けた設定を、
+// 出し直した番組の予約に引き継ぐことを確認する (#3318、設計書 4.3)。同じ放送とみなす条件は、人が無効にした予約 (#1504) とそろえる。
+func TestEngineInheritsSettingsOfReissuedPrograms(t *testing.T) {
+	t.Parallel()
+
+	const name = replacedName + " 第1話"
+	custom := &domain.RecordingOverrides{Priority: new(9), PoolID: new("archive"), EndMarginSeconds: new(120)}
+	none := new(domain.RecordingOverrides)
+
+	tests := []struct {
+		name        string
+		replacement *faketuner.Program
+		// before は、古い番組が EPG から消える前に、差し替え先が出て、ルールの予約ができているかどうか。
+		before bool
+		// own は、nil でなければ、差し替え先の予約に人が先に付けた設定。
+		own  *domain.RecordingOverrides
+		want *domain.RecordingOverrides
+	}{
+		{name: "同じ時刻に出し直した", replacement: slotProgram(301, name, 0), want: custom},
+		{name: "開始が 10 分遅れた", replacement: slotProgram(301, name, 10*time.Minute), want: custom},
+		{name: "開始が 10 分早まった", replacement: slotProgram(301, name, -10*time.Minute), want: custom},
+		{name: "開始が 10 分より遅れた", replacement: slotProgram(301, name, 11*time.Minute), want: none},
+		{name: "番組名も変わった", replacement: slotProgram(301, replacedName+" 総集編", 0), want: none},
+		{name: "消える前に差し替え先が出ていた", replacement: slotProgram(301, name, 0), before: true, want: custom},
+		{
+			name: "差し替え先に人が設定を付けていた", replacement: slotProgram(301, name, 0), before: true,
+			own: &domain.RecordingOverrides{Priority: new(3)}, want: &domain.RecordingOverrides{Priority: new(3)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t, slotProgram(300, name, 0))
+			f.createRule(t, replacedName, nil)
+			f.run(t)
+			f.override(t, 300, custom)
+			sync := func() {
+				_, err := f.reconciler.SyncAll(t.Context())
+				require.NoError(t, err)
+				f.run(t)
+			}
+			if tt.before {
+				f.fake.AddProgram(tt.replacement)
+				sync()
+				if tt.own != nil {
+					f.override(t, 301, tt.own)
+				}
+			}
+
+			require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, 300)))
+			if !tt.before {
+				f.fake.AddProgram(tt.replacement)
+			}
+			sync()
+			require.Equal(t, map[int64]bool{301: true}, f.reserved(t))
+			assert.Equal(t, tt.want, f.reservationOf(t, 301).Overrides)
+			// 照合し直しても、引き継いだ設定は変わらない。
+			f.run(t)
+			assert.Equal(t, tt.want, f.reservationOf(t, 301).Overrides)
+		})
+	}
+}
+
+// TestEngineInheritsSettingsOnlyWithinTheBroadcast は、消えた番組の予約の設定を、手動の予約と、物理チャンネルの違う番組の予約には
+// 引き継がないことを確認する。番組が EPG に残っていて、ルールに一致しなくなっただけのときも引き継がない (#3318、設計書 4.3)。
+func TestEngineInheritsSettingsOnlyWithinTheBroadcast(t *testing.T) {
+	t.Parallel()
+
+	const name = replacedName + " 第1話"
+	otherChannel := slotProgram(301, name, 0)
+	otherChannel.ID, otherChannel.NetworkID, otherChannel.ServiceID = faketuner.ProgramID(bsNetworkID, bsServiceID, 301), bsNetworkID, bsServiceID
+
+	tests := []struct {
+		name string
+		// replacement は、設定を引き継がない予約の番組。
+		replacement *faketuner.Program
+		// manual は、replacement を人が先に予約しているかどうか。
+		manual bool
+		// sameColumn は、空でなければ、replacement のサービスの値を、古い番組のサービスにそろえる services のカラム。
+		sameColumn string
+		// renamed は、古い番組を EPG から消さず、ルールに一致しない番組名に変えるかどうか。
+		renamed bool
+	}{
+		{name: "人が先に予約していた", replacement: slotProgram(301, name, 0), manual: true},
+		{name: "チャンネル種別も物理チャンネルも違う", replacement: otherChannel},
+		{name: "チャンネル種別は同じで、物理チャンネルが違う", replacement: otherChannel, sameColumn: "channel_type"},
+		{name: "物理チャンネルの番号は同じで、チャンネル種別が違う", replacement: otherChannel, sameColumn: "channel"},
+		{name: "古い番組が EPG に残っている", replacement: slotProgram(301, name, 0), renamed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := faketuner.ServiceItemID(tt.replacement.NetworkID, tt.replacement.ServiceID)
+			f := newEngineFixture(t, slotProgram(300, name, 0), tt.replacement)
+			if tt.manual {
+				_, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, &reserve.ProgramInput{ServiceID: target, EventID: 301})
+				require.NoError(t, err)
+			}
+			f.createRule(t, replacedName, func(in *rule.Input) { in.Conditions.ServiceIDs = []int64{serviceID(), target} })
+			f.run(t)
+			f.override(t, 300, &domain.RecordingOverrides{Priority: new(9)})
+
+			// 同じ枠にルールに一致する番組が出ると、古い番組の予約は消える (#1875)。
+			f.fake.AddProgram(slotProgram(302, replacedName+" 総集編", 0))
+			if tt.renamed {
+				f.fake.AddProgram(slotProgram(300, "別の番組", 0))
+			} else {
+				require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, 300)))
+			}
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			if tt.sameColumn != "" {
+				column := pgx.Identifier{tt.sameColumn}.Sanitize()
+				_, err := f.pool.Exec(t.Context(), "UPDATE services SET "+column+" = (SELECT "+column+" FROM services WHERE id = $1) WHERE id = $2", serviceID(), target)
+				require.NoError(t, err)
+			}
+			f.run(t)
+
+			require.NotContains(t, f.reserved(t), int64(300))
+			var settings string
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT settings FROM reservations WHERE service_id = $1 AND event_id = 301", target).Scan(&settings))
+			assert.JSONEq(t, "{}", settings)
+		})
+	}
+}
+
+// TestEngineInheritsSettingsOfEachReissuedProgram は、2 つの番組が同時に別のイベント ID で出し直されても、設定を付けたほうの予約だけが、
+// それぞれの差し替え先に設定を引き継ぐことを確認する (#3318、設計書 4.3)。
+func TestEngineInheritsSettingsOfEachReissuedProgram(t *testing.T) {
+	t.Parallel()
+
+	const plain, configured = replacedName + " 第1話", replacedName + " 第2話"
+	custom := &domain.RecordingOverrides{Priority: new(9)}
+	f := newEngineFixture(t, slotProgram(300, plain, 0), slotProgram(301, configured, 2*time.Hour))
+	f.createRule(t, replacedName, nil)
+	f.run(t)
+	f.override(t, 301, custom)
+
+	for eventID, replacement := range map[int]*faketuner.Program{
+		300: slotProgram(310, plain, 0), 301: slotProgram(311, configured, 2*time.Hour),
+	} {
+		require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, eventID)))
+		f.fake.AddProgram(replacement)
+	}
+	_, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	f.run(t)
+
+	require.Equal(t, map[int64]bool{310: true, 311: true}, f.reserved(t))
+	assert.Equal(t, new(domain.RecordingOverrides), f.reservationOf(t, 310).Overrides)
+	assert.Equal(t, custom, f.reservationOf(t, 311).Overrides)
+}
+
+// override は、番組 eventID の予約に、人が設定を付ける。
+func (f *engineFixture) override(t *testing.T, eventID int64, overrides *domain.RecordingOverrides) {
+	t.Helper()
+
+	_, err := f.reservations.Update(t.Context(), f.pool, f.user, f.reservationOf(t, eventID).ID, &reserve.Update{Overrides: overrides})
+	require.NoError(t, err)
+}
+
 // resized は、番組 p の長さを duration にして返す。
 func resized(p *faketuner.Program, duration time.Duration) *faketuner.Program {
 	p.Duration = duration.Milliseconds()

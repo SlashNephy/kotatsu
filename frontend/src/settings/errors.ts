@@ -17,6 +17,9 @@ export function settingsErrorMessage(t: TFunction, error: unknown): string {
   if (code === 'BAD_USER_INPUT' && isOneOf(passwordReasons, reason)) {
     return t(`password.rejected.${reason}`);
   }
+  if (code === 'CONFLICT' && reason === 'last_passkey') {
+    return t('settings.account.lastPasskey');
+  }
   if (code === 'UNAUTHENTICATED') {
     return t('auth.errors.UNAUTHENTICATED');
   }

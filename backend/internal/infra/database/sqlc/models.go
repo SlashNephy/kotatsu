@@ -846,6 +846,7 @@ type Recording struct {
 	BroadcastStartedAt    *time.Time
 	BroadcastEndedAt      *time.Time
 	OvertimeUntil         *time.Time
+	ExtensionLimitAt      *time.Time
 	WaitedForBroadcast    bool
 	NotBroadcast          bool
 	AiredEventID          *int64

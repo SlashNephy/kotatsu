@@ -310,6 +310,17 @@ function Conflict({
               startAt
               endAt
             }
+            overtimes {
+              reservation {
+                id
+                name
+                service {
+                  name
+                }
+              }
+              startAt
+              endAt
+            }
           }
         }
       }
@@ -478,10 +489,16 @@ function Conflict({
   const entries = conflict.entries.map((entry) =>
     entryOf(entry, withPreferred(drafts, ranked, entry.reservation.id) === drafts),
   );
-  const tuners = conflict.tuners.map(({ index, types, blocks }) => ({
+  const tuners = conflict.tuners.map(({ index, types, blocks, overtimes }) => ({
     index,
     types,
     blocks: blocks.map((block) => spanOf(block.startAt, block.endAt)),
+    overtimes: overtimes.map(({ reservation, startAt, endAt }) => ({
+      id: reservation.id,
+      name: reservation.name,
+      service: reservation.service.name,
+      span: spanOf(startAt, endAt),
+    })),
   }));
 
   return (
