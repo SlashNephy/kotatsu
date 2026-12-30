@@ -349,7 +349,8 @@ function PlayerRemote({ player }: { player: Player }) {
         </Suspense>
 
         <Button
-          variant="default"
+          variant="subtle"
+          color="red"
           leftSection={<Square size={16} aria-hidden />}
           onClick={() => send({ type: 'STOP' })}
         >

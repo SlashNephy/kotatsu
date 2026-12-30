@@ -176,7 +176,9 @@ export function UserMenu() {
             <ColorSchemeToggle />
           </Box>
           <Menu.Divider />
-          <Menu.Item onClick={requestLogout}>{t('auth.logout')}</Menu.Item>
+          <Menu.Item color="red" onClick={requestLogout}>
+            {t('auth.logout')}
+          </Menu.Item>
           <Menu.Divider />
           {latest != null && (
             <Menu.Item

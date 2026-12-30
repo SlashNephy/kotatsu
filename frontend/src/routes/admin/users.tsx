@@ -359,7 +359,7 @@ function UserRow({
               </Badge>
             )}
             {user.disabled && (
-              <Badge size="sm" variant="outline" color="gray">
+              <Badge size="sm" variant="filled" color="gray">
                 {t('admin.users.disabled')}
               </Badge>
             )}
