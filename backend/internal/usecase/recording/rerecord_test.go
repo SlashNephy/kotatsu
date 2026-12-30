@@ -70,7 +70,9 @@ func TestSchedulerRearmsOnlyUnairedMovedPrograms(t *testing.T) {
 		name string
 		// change は、録り直す場面から変えるところ。
 		change string
-		want   int
+		// after は、上限から見直しまでの時間。0 なら 1 分。
+		after time.Duration
+		want  int
 	}{
 		{name: "担当が終わっていない", change: "UPDATE recording_assignments SET state = 'recording'"},
 		{name: "放送中になっていた", change: "UPDATE recordings SET broadcast_started_at = recorded_from"},
@@ -82,7 +84,15 @@ func TestSchedulerRearmsOnlyUnairedMovedPrograms(t *testing.T) {
 		{name: "番組の始まりが上限より後ろへ動いていない", change: "UPDATE reservations SET start_at = start_at - interval '1 day'"},
 		{name: "動いた先の放送も終わっている", change: "UPDATE reservations r SET start_at = rec.extension_limit_at + interval '10 seconds', end_at = rec.extension_limit_at + interval '30 seconds' FROM recordings rec WHERE rec.reservation_id = r.id"},
 		{name: "上限を記録していない", change: "UPDATE recordings SET extension_limit_at = NULL"},
-		{name: "mikan がいなくなり、neko が失敗にした", change: "UPDATE recordings SET failure_reason = 'stream_interrupted'", want: 1},
+		{name: "番組の始まりがちょうど上限", change: "UPDATE reservations r SET start_at = rec.extension_limit_at FROM recordings rec WHERE rec.reservation_id = r.id"},
+		{name: "古い mikan が、中止した録画を失敗として書いた", change: "UPDATE recordings SET failure_reason = 'cancelled'"},
+		{name: "放送されなかったことだけを記録した", change: "UPDATE recordings SET not_broadcast = true, waited_for_broadcast = false", want: 1},
+		{name: "放送を待ったことだけを記録した", change: "UPDATE recordings SET not_broadcast = false, waited_for_broadcast = true", want: 1},
+		{
+			name:   "mikan がいなくなり、neko が同じ見直しで失敗にする",
+			change: "UPDATE recordings SET state = 'recording', failure_reason = NULL, recorded_until = NULL",
+			after:  recording.StuckGrace + time.Minute, want: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,7 +100,7 @@ func TestSchedulerRearmsOnlyUnairedMovedPrograms(t *testing.T) {
 
 			f := newFixture(t)
 			reservationID, _ := stoppedBeforeAir(t, f)
-			f.clock.Advance(time.Minute)
+			f.clock.Advance(max(tt.after, time.Minute))
 			_, err := f.pool.Exec(t.Context(), tt.change)
 			require.NoError(t, err)
 

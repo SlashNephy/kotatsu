@@ -149,11 +149,12 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 		if result.Failed, err = s.failStuck(ctx, tx, now); err != nil {
 			return err
 		}
-		if result.Rearmed, err = s.rearmMoved(ctx, tx, now); err != nil {
-			return err
-		}
 		if _, err := q.StopCancelledRecordings(ctx, now); err != nil {
 			return fmt.Errorf("failed to turn cancelled recordings into stopped ones: %w", err)
+		}
+		// 中止した録画を録り直さないよう、中止に直した後で行う。
+		if result.Rearmed, err = s.rearmMoved(ctx, tx, now); err != nil {
+			return err
 		}
 		reprioritized, err := q.UpdateWaitingRecordingPriorities(ctx, sqlc.UpdateWaitingRecordingPrioritiesParams{
 			ConflictPriority: ConflictPriority, Priority: Priority, Now: now,
