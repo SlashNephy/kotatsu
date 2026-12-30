@@ -2540,6 +2540,7 @@
         "recording_cm_detect": "Commercial sections",
         "recording_join": "Join segments",
         "recording_join_finalize": "Clean up after joining",
+        "recording_rename_check": "Check renamed recording files",
         "recording_settle": "Finalize recording file names",
         "recording_settle_sweep": "Find recording files without a final name",
         "recording_transcode": "Transcode recording",

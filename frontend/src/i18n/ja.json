@@ -2446,6 +2446,7 @@
         "recording_cm_detect": "CMの区間",
         "recording_join": "セグメントをつなぐ",
         "recording_join_finalize": "セグメントをつないだ後の片付け",
+        "recording_rename_check": "付け直した録画ファイルの名前の確認",
         "recording_settle": "録画ファイルの名前の確定",
         "recording_settle_sweep": "名前が確定していない録画ファイルの検出",
         "recording_transcode": "録画の変換",
