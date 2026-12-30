@@ -914,6 +914,12 @@ func (r *Resolver) recordingAutoCaptionsStatus(ctx context.Context, obj *model.R
 	if err != nil {
 		return nil, err
 	}
+
+	return autoCaptionsModel(status), nil
+}
+
+// autoCaptionsModel は、録画とライブラリのファイルの、字幕の自動生成の状態を GraphQL の形にする。
+func autoCaptionsModel(status *autocaption.Status) *model.RecordingAutoCaptions {
 	out := &model.RecordingAutoCaptions{State: status.State, GeneratedAt: status.GeneratedAt, Model: nil, Count: status.Cues, Progress: nil}
 	if status.Model != "" {
 		out.Model = &status.Model
@@ -925,7 +931,7 @@ func (r *Resolver) recordingAutoCaptionsStatus(ctx context.Context, obj *model.R
 		}
 	}
 
-	return out, nil
+	return out
 }
 
 // recordingCMReport は、録画の、最後に見分け終えた CM の見分けの添え書きを、一覧の録画とまとめて引く (#1508)。

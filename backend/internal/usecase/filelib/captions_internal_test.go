@@ -22,18 +22,25 @@ import (
 // fakeTranscriber は、whisper-cli の代わりに、決めた字幕を返す。
 type fakeTranscriber struct {
 	cues []autocaption.Cue
+	// ratios は、書き起こしの間に報告する割合。err は、報告した後に返すエラー。
+	ratios []float64
+	err    error
 }
 
 var _ autocaption.Transcriber = new(fakeTranscriber)
 
 func (*fakeTranscriber) Model() string { return "fake-model" }
 
-func (t *fakeTranscriber) Transcribe(_ context.Context, wav string, _ func(ratio float64)) ([]autocaption.Cue, error) {
+func (t *fakeTranscriber) Transcribe(_ context.Context, wav string, progress func(ratio float64)) ([]autocaption.Cue, error) {
 	if _, err := os.Stat(wav); err != nil {
 		return nil, err
 	}
 
-	return t.cues, nil
+	for _, ratio := range t.ratios {
+		progress(ratio)
+	}
+
+	return t.cues, t.err
 }
 
 // fakeAudio は、FFmpeg の代わりに、読んだ TS の大きさを数え、空の WAV を書き、決めた位置を返す。
@@ -77,17 +84,17 @@ func TestCaptionsWorker(t *testing.T) {
 	transcriber := &fakeTranscriber{cues: []autocaption.Cue{
 		{Start: 0, End: 500 * time.Millisecond, Text: "前の番組"},
 		{Start: 2 * time.Second, End: 3 * time.Second, Text: "こんにちは"},
-	}}
+	}, ratios: []float64{}, err: nil}
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	// 前のジョブが途中で落ちて残した作業ディレクトリ。
 	workDir := t.TempDir()
 	abandoned := filepath.Join(workDir, "kotatsu-captions-1")
 	require.NoError(t, os.Mkdir(abandoned, 0o700))
 	require.NoError(t, os.Chtimes(abandoned, now.Add(-24*time.Hour), now.Add(-24*time.Hour)))
-	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now), slog.New(slog.DiscardHandler),
+	worker := newCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now), slog.New(slog.DiscardHandler), new(fakeProgress).saver,
 		func(context.Context) (autocaption.Transcriber, error) { return transcriber, nil },
 		func() (autocaption.ReaderExtractor, error) { return audio.extract, nil }, workDir)
-	require.NoError(t, worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: nil, Args: args}))
+	require.NoError(t, worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: testJobRow(), Args: args}))
 	entries, err := os.ReadDir(workDir)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "残っていた作業ディレクトリも、自分の作業ディレクトリも残さない")
@@ -102,7 +109,7 @@ func TestCaptionsWorker(t *testing.T) {
 
 	// 音声のないファイルは、字幕のない結果を残す。
 	audio.err = autocaption.ErrNoAudio
-	require.NoError(t, worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: nil, Args: args}))
+	require.NoError(t, worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: testJobRow(), Args: args}))
 	result, ok = f.reader.Indexer().Captions(f.ref, file.ID())
 	require.True(t, ok)
 	assert.Empty(t, result.Cues)
@@ -112,7 +119,7 @@ func TestCaptionsWorker(t *testing.T) {
 	require.NoError(t, os.Chtimes(filepath.Join(f.dir, internalShowTS), later, later))
 	_, ok = f.reader.Indexer().Captions(f.ref, f.open(t).ID())
 	assert.False(t, ok)
-	err = worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: nil, Args: args})
+	err = worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: testJobRow(), Args: args})
 	var cancel *rivertype.JobCancelError
 	require.ErrorAs(t, err, &cancel)
 	assert.ErrorIs(t, err, errFileChanged)
@@ -129,11 +136,11 @@ func TestCaptionsWorkerWriting(t *testing.T) {
 	file := f.open(t)
 	require.True(t, file.Writing)
 	audio := &fakeAudio{offset: 0, err: nil, read: 0, serviceID: 0}
-	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now), slog.New(slog.DiscardHandler),
+	worker := newCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now), slog.New(slog.DiscardHandler), new(fakeProgress).saver,
 		func(context.Context) (autocaption.Transcriber, error) { return &fakeTranscriber{cues: nil}, nil },
 		func() (autocaption.ReaderExtractor, error) { return audio.extract, nil }, t.TempDir())
 	args := CaptionsArgs{Library: internalLibrary, Path: internalShowTS, FileID: file.ID()}
-	err := worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: nil, Args: args})
+	err := worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: testJobRow(), Args: args})
 	var cancel *rivertype.JobCancelError
 	require.ErrorAs(t, err, &cancel)
 	require.ErrorIs(t, err, errFileWriting)
@@ -145,11 +152,11 @@ func TestCaptionsWorkerNotConfigured(t *testing.T) {
 	t.Parallel()
 
 	f := newImagesFixture(t)
-	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler),
+	worker := newCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver,
 		func(context.Context) (autocaption.Transcriber, error) { return nil, autocaption.ErrNotConfigured },
 		func() (autocaption.ReaderExtractor, error) { return nil, errors.New("unused") }, t.TempDir())
 	args := CaptionsArgs{Library: internalLibrary, Path: internalShowTS, FileID: f.open(t).ID()}
-	err := worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: nil, Args: args})
+	err := worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: testJobRow(), Args: args})
 	var cancel *rivertype.JobCancelError
 	require.ErrorAs(t, err, &cancel)
 	assert.ErrorIs(t, err, autocaption.ErrNotConfigured)
