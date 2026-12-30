@@ -553,7 +553,7 @@ func TestLogoDetectorRedetectsWithGaps(t *testing.T) {
 }
 
 // TestRedetectedDurationWithoutLogo は、型を学習できてもロゴの出ていた区間がない録画で、見分け直した結果の割合を、
-// 途切れた時間を引いた長さで割ることを確認する (#3439)。
+// 映像を録れた長さで割ることを確認する (#3439)。
 func TestRedetectedDurationWithoutLogo(t *testing.T) {
 	t.Parallel()
 
@@ -562,20 +562,43 @@ func TestRedetectedDurationWithoutLogo(t *testing.T) {
 		t.Skip("FFmpeg is not installed")
 	}
 	require.NoError(t, err)
-	// 1 秒に 1 フレームで、0 秒から 9 秒までと、30 秒から 39 秒までのフレームがある。どのフレームにもロゴはない。
-	times := make([]float64, 0, 20)
-	for i := range 10 {
-		times = append(times, float64(i), float64(30+i))
-	}
-	slices.Sort(times)
-	material := &cmdetect.Material{
-		Fps: 1, Duration: 40 * time.Second, Times: times, Measures: make([]logo.Measure, len(times)), Gaps: gapsOf([2]float64{10, 30}),
-	}
+	// 1 秒に 1 フレームで、10 秒の映像が 2 つある。どのフレームにもロゴはない。
+	frames := func(second int) []float64 {
+		times := make([]float64, 0, 20)
+		for i := range 10 {
+			times = append(times, float64(i), float64(second+i))
+		}
+		slices.Sort(times)
 
-	got, err := cmdetect.RedetectedDuration(detector, material)
+		return times
+	}
+	tests := []struct {
+		name  string
+		times []float64
+		// probed は、ffprobe で読んだファイルの長さ。
+		probed time.Duration
+		gaps   []cmdetect.Section
+	}{
+		{name: "途切れがない", times: frames(10), probed: 20 * time.Second, gaps: gapsOf()},
+		{name: "途切れが時刻の飛びに残っている", times: frames(30), probed: 40 * time.Second, gaps: gapsOf([2]float64{10, 30})},
+		// 途切れの間に放送の時刻が戻ると、FFmpeg が詰めた時刻になり、ffprobe の長さは録れた長さより短くなる。
+		{name: "途切れで放送の時刻が戻った", times: frames(10), probed: 12 * time.Second, gaps: gapsOf([2]float64{10, 30})},
+		{name: "ffprobe で長さが分からない", times: frames(30), probed: 0, gaps: gapsOf([2]float64{10, 30})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.ErrorContains(t, err, "the logo cannot be used")
-	assert.Equal(t, 20*time.Second, got)
+			material := cmdetect.WithGaps(&cmdetect.Material{
+				Fps: 1, Duration: tt.probed, Times: tt.times, Measures: make([]logo.Measure, len(tt.times)),
+			}, tt.gaps)
+
+			got, err := cmdetect.RedetectedDuration(detector, material)
+
+			require.ErrorContains(t, err, "the logo cannot be used")
+			assert.Equal(t, 20*time.Second, got)
+		})
+	}
 }
 
 // TestLogoDetectorProgressEnd は、全フレームを読み終えたときの終わりのまとまり (progress=end) を、ロゴで決めたときだけ渡すことを確認する。

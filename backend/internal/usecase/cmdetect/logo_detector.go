@@ -257,12 +257,11 @@ func (d *LogoDetector) ProgramWindows(materials []*Material, starts []time.Durat
 }
 
 // decide は、材料からロゴで決める。決められれば、区間を返し、report に映像の欠けの長さを書く。
-// 決められなければ、errLogoUnusable を包んだ理由と、見分け直した結果の割合を割る長さ (録画の長さから途切れた時間を引いたもの) を返す。
+// 決められなければ、errLogoUnusable を包んだ理由と、見分け直した結果の割合を割る長さ (映像を録れた長さ) を返す。途切れた時間を含めると、割合が小さく出る。
 func (d *LogoDetector) decide(material *Material, program *Program, report *Report) ([]Section, time.Duration, error) {
 	result, err := d.evaluate(material, program)
 	if err != nil {
-		// ffprobe の長さは、途切れた時間を含む。
-		return nil, material.Duration - totalLength(material.Gaps), err
+		return nil, material.recordedLength(), err
 	}
 	report.Missing = totalLength(result.missing) + result.edgeMissing
 	ratio := cmRatio(clipSections(result.sections, result.scope), clipSections(result.missing, result.scope), result.scope.End-result.scope.Start)
@@ -270,8 +269,7 @@ func (d *LogoDetector) decide(material *Material, program *Program, report *Repo
 		return shiftSections(material.recordedSections(result.sections), material.playbackShift()), result.duration, nil
 	}
 
-	// 見分け直した結果の割合は、映像のある長さで割る。途切れた時間を含めると、割合が小さく出る。
-	return nil, result.duration - material.gapLength(), fmt.Errorf("%w: %.0f%% of the recording was detected as CM (%s)", errLogoUnusable, ratio*100, result.detail(d.params))
+	return nil, material.recordedLength(), fmt.Errorf("%w: %.0f%% of the recording was detected as CM (%s)", errLogoUnusable, ratio*100, result.detail(d.params))
 }
 
 // playbackShift は、最初のフレームからの時間に足すと、再生の時間 (録画のインデックスの最初の I フレームを 0 にした時間) になる量 (秒) を返す (#1811)。
