@@ -60,7 +60,10 @@ func (r *Resolver) reservationConflict(ctx context.Context, id string, input []*
 	for _, id := range comparison.Group {
 		members = append(members, byID[id])
 	}
-	result.Tuners = conflictTuners(in.Tuners, members)
+	result.Tuners, err = conflictTuners(ctx, in.Tuners, members)
+	if err != nil {
+		return nil, err
+	}
 
 	return result, nil
 }
@@ -130,8 +133,8 @@ func toConflictAssignment(a *assign.Assignment) *model.ReservationConflictAssign
 	return m
 }
 
-// conflictTuners は、予約 members の種別を受けられるチューナーと、予約の区間 (マージン込み) に重なる、チューナーをふさぐ時間帯を返す。
-func conflictTuners(tuners []*assign.Tuner, members []*assign.Reservation) []*model.ReservationConflictTuner {
+// conflictTuners は、予約 members の種別を受けられるチューナーと、予約の区間 (マージン込み) に重なる、チューナーをふさぐ時間帯と延長した録画を返す。
+func conflictTuners(ctx context.Context, tuners []*assign.Tuner, members []*assign.Reservation) ([]*model.ReservationConflictTuner, error) {
 	types := map[string]bool{}
 	var from, to time.Time
 	for i, m := range members {
@@ -156,8 +159,36 @@ func conflictTuners(tuners []*assign.Tuner, members []*assign.Reservation) []*mo
 				blocks = append(blocks, &model.ReservationConflictBlock{StartAt: b.Start, EndAt: b.End})
 			}
 		}
-		out = append(out, &model.ReservationConflictTuner{Index: t.Index, Types: slices.Clone(t.Types), Blocks: blocks})
+		overtimes, err := conflictOvertimes(ctx, t.Overtimes, from, to)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &model.ReservationConflictTuner{Index: t.Index, Types: slices.Clone(t.Types), Blocks: blocks, Overtimes: overtimes})
 	}
 
-	return out
+	return out, nil
+}
+
+// conflictOvertimes は、延長した録画のうち、チューナーを使う時間帯が from から to までに重なるものを返す。割り当てを読んだ後に消えた予約は外す。
+func conflictOvertimes(ctx context.Context, overtimes []*assign.Overtime, from, to time.Time) ([]*model.ReservationConflictOvertime, error) {
+	out := []*model.ReservationConflictOvertime{}
+	for _, o := range overtimes {
+		if !o.Start.Before(to) || !o.End.After(from) {
+			continue
+		}
+		found, err := loadAll(ctx, loadersFrom(ctx).Reservations, []uuid.UUID{o.ReservationID})
+		if err != nil {
+			return nil, err
+		}
+		found = slices.DeleteFunc(found, func(r *domain.Reservation) bool { return r == nil })
+		models, err := toReservations(ctx, found...)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range models {
+			out = append(out, &model.ReservationConflictOvertime{Reservation: m, StartAt: o.Start, EndAt: o.End})
+		}
+	}
+
+	return out, nil
 }

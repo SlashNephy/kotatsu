@@ -1200,6 +1200,8 @@
       "back": "Back to reservations",
       "tuner": "Tuner {{index}} ({{types}})",
       "block": "EDCB reservations",
+      "overtime": "Recordings in overtime",
+      "overtimeUntil": "Expected to use a tuner until {{end}}",
       "worsened": "Reservations at other times are also affected",
       "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
       "calculating": "Previewing your changes. The assignments shown are from before this change.",

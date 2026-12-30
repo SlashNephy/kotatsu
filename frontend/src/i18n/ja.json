@@ -1170,6 +1170,8 @@
       "back": "予約の一覧に戻る",
       "tuner": "チューナー {{index}}（{{types}}）",
       "block": "EDCB の予約",
+      "overtime": "延長中の録画",
+      "overtimeUntil": "{{end}} までチューナーを使う見込み",
       "worsened": "ほかの時間帯の予約にも影響します",
       "worsenedItem": "{{name}}（{{service}}・{{date}}）：{{from}} → {{to}}",
       "calculating": "変更した内容で試算しています。表示中の割り当ては、変更する前の結果です。",

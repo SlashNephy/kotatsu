@@ -16,13 +16,14 @@ import (
 //   - 区間 (マージン込み) が、相手の録画する予定の時刻と重なる。相手が繰り下がった番組を待つ録画なら、待つ時間帯とも比較する (#3306)
 //   - 物理チャンネルが違う。同じチャンネルは 1 本のチューナーを共有するので、諦めても何も空かない
 //
-// 相手は、録画する予定の始まりの早い順に並べ、同じなら予約 ID の順にする。正常な予約と、相手のない予約には空の並びを返す。
+// 相手は、録画する予定の始まりの早い順に並べ、同じなら予約 ID の順にする。延長した録画 (#3305) は、その前に同じ順で並べる。正常な予約と、相手のない予約には空の並びを返す。
 func Peers(reservations []*Reservation, tuners []*Tuner, assignments []*Assignment) [][]uuid.UUID {
 	types := make(map[int][]string, len(tuners))
 	for _, tuner := range tuners {
 		types[tuner.Index] = tuner.Types
 	}
 
+	overtimes := overtimeUses(tuners)
 	peers := make([][]uuid.UUID, 0, len(reservations))
 	for i, r := range reservations {
 		a := assignments[i]
@@ -42,13 +43,20 @@ func Peers(reservations []*Reservation, tuners []*Tuner, assignments []*Assignme
 				found = append(found, j)
 			}
 		}
+		ids := []uuid.UUID{}
+		// 延長した録画は、今チューナーを使っているので、先頭に並べる (#3305)。
+		for _, o := range overtimes {
+			if o.channel != r.channel() && slices.Contains(types[o.assignment.Tuner], r.ChannelType) &&
+				overlap(r.fullStart(), r.fullEnd(), o.assignment.PlannedStart, o.assignment.PlannedEnd) > 0 {
+				ids = append(ids, o.assignment.ReservationID)
+			}
+		}
 		slices.SortFunc(found, func(x, y int) int {
 			return cmp.Or(
 				assignments[x].PlannedStart.Compare(assignments[y].PlannedStart),
 				slices.Compare(reservations[x].ID[:], reservations[y].ID[:]),
 			)
 		})
-		ids := make([]uuid.UUID, 0, len(found))
 		for _, j := range found {
 			ids = append(ids, reservations[j].ID)
 		}
