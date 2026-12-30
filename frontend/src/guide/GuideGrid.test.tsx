@@ -284,3 +284,37 @@ describe('GuideGrid のスクロールの位置', () => {
     expect(scroller().scrollTop).toBeCloseTo(hourTop('22'));
   });
 });
+
+describe('GuideGrid の番組名', () => {
+  // named は、19 時に始まる minutes 分の番組だけがあるカラム。
+  const named = (name: string, minutes: number, shared = false): GuideColumn => {
+    const base = column('局', 0);
+    const first = base.programs[15]!;
+
+    return {
+      ...base,
+      programs: [{ ...first, name, shared, endAt: first.startAt + minutes * 60_000 }],
+    };
+  };
+  const cell = async (target: GuideColumn) => {
+    // jsdom は大きさを計算しないので、カラムと番組が見えている範囲に入る大きさを返す。
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(800);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    await renderGrid({ columns: [target], columnsKey: 'GR', scrollKey: 0 });
+
+    return screen.getByRole('button', { name: /19:00/ });
+  };
+  const height = (element: HTMLElement) => Number.parseFloat(element.style.height);
+
+  test('短い番組でも、番組名の行の数に合わせて枠を高くする', async () => {
+    expect(height(await cell(named('天気予報', 1)))).toBe(24);
+    cleanup();
+    expect(height(await cell(named('ニュースと気象情報 関東・甲信越', 1)))).toBeGreaterThan(24);
+  });
+
+  test('枠に収まらない番組名でも、マークを読み上げに残す', async () => {
+    const button = await cell(named(`${'鍋'.repeat(80)}🈑🈞`, 1));
+
+    expect(button.textContent).toContain('字 再');
+  });
+});
