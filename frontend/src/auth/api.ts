@@ -7,6 +7,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/browser';
+import { noticeSignedOut } from './viewerSwitch';
 
 export type SecondFactor = 'totp' | 'passkey' | 'recovery_code';
 
@@ -154,5 +155,6 @@ export const authApi = {
     post<{ authorizationUrl: string }>('/internal/auth/oidc/link', { returnTo }),
   logout: async () => {
     await fetch('/internal/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    noticeSignedOut();
   },
 };

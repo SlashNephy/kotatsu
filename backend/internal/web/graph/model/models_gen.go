@@ -3198,6 +3198,8 @@ func (User) IsNode() {}
 // ヘッダーで購読する、ログイン中のユーザーへの通知 (設計書 9.1)。1 つの通知には、どれか 1 つだけが入る。
 // dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて送る。
 type ViewerEvent struct {
+	// 購読しているセッションのユーザーの ID。購読を始めたときに一度だけ送る。開いたときと違えば、クライアントは画面を読み直す (設計書 9.5、#3326)。
+	ViewerID                *string     `json:"viewerId,omitempty"`
 	DataChange              *DataChange `json:"dataChange,omitempty"`
 	ViewerSettingsVersion   *int        `json:"viewerSettingsVersion,omitempty"`
 	UnreadNotificationCount *int        `json:"unreadNotificationCount,omitempty"`

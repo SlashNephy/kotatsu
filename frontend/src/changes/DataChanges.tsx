@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useReducer, useState, type ReactNode } from 'react';
-import { graphql, useSubscription } from 'react-relay';
+import { graphql, useRelayEnvironment, useSubscription } from 'react-relay';
 
+import { noticeViewer } from '../auth/viewerSwitch';
 import { isUnauthenticated } from '../relay/environment';
 import type { DataChangesSubscription } from './__generated__/DataChangesSubscription.graphql';
 import {
@@ -117,12 +118,14 @@ export function DataChangesSubscriber() {
 }
 
 function ViewerEventsSubscriber() {
+  const environment = useRelayEnvironment();
   const { dispatch, setUnread, addDrain, setScrambled, addSessionCheck } =
     useContext(DataChangesContext);
   const config = {
     subscription: graphql`
       subscription DataChangesSubscription {
         viewerEvents {
+          viewerId
           dataChange {
             channel
             version
@@ -142,6 +145,10 @@ function ViewerEventsSubscriber() {
       const event = response?.viewerEvents;
       if (!event) {
         return;
+      }
+      // つなぎ直す間に、別のユーザーでログインしていたら、このタブを読み直す (#3326)。
+      if (event.viewerId != null) {
+        noticeViewer(environment, event.viewerId);
       }
       const change = event.dataChange;
       // 新しい種類がサーバーに足されても、知らない種類は無視する。

@@ -2222,6 +2222,7 @@ type ComplexityRoot struct {
 		LiveStreamScrambled     func(childComplexity int) int
 		StreamsDraining         func(childComplexity int) int
 		UnreadNotificationCount func(childComplexity int) int
+		ViewerID                func(childComplexity int) int
 		ViewerSettingsVersion   func(childComplexity int) int
 	}
 
@@ -12283,6 +12284,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ViewerEvent.UnreadNotificationCount(childComplexity), true
+	case "ViewerEvent.viewerId":
+		if e.ComplexityRoot.ViewerEvent.ViewerID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEvent.ViewerID(childComplexity), true
 	case "ViewerEvent.viewerSettingsVersion":
 		if e.ComplexityRoot.ViewerEvent.ViewerSettingsVersion == nil {
 			break
@@ -13960,6 +13967,10 @@ type DataChange {
 dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて送る。
 """
 type ViewerEvent {
+  """
+  購読しているセッションのユーザーの ID。購読を始めたときに一度だけ送る。開いたときと違えば、クライアントは画面を読み直す (設計書 9.5、#3326)。
+  """
+  viewerId: ID
   dataChange: DataChange
   viewerSettingsVersion: Int
   unreadNotificationCount: Int
@@ -22619,6 +22630,8 @@ func (ec *executionContext) childFields_User(ctx context.Context, field graphql.
 
 func (ec *executionContext) childFields_ViewerEvent(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
+	case "viewerId":
+		return ec.fieldContext_ViewerEvent_viewerId(ctx, field)
 	case "dataChange":
 		return ec.fieldContext_ViewerEvent_dataChange(ctx, field)
 	case "viewerSettingsVersion":
@@ -64837,6 +64850,29 @@ func (ec *executionContext) fieldContext_User_captureUsage(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _ViewerEvent_viewerId(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ViewerEvent_viewerId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ViewerID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ViewerEvent_viewerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ViewerEvent", field, false, false, "ID")
+}
+
 func (ec *executionContext) _ViewerEvent_dataChange(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -84648,6 +84684,11 @@ func (ec *executionContext) _ViewerEvent(ctx context.Context, sel ast.SelectionS
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("ViewerEvent")
+		case "viewerId":
+			out.Values[i] = ec._ViewerEvent_viewerId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "dataChange":
 			out.Values[i] = ec._ViewerEvent_dataChange(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {

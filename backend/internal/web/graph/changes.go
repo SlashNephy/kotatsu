@@ -240,6 +240,10 @@ func (r *Resolver) subscribeViewerSettings(ctx context.Context) (<-chan int, err
 // subscribeViewerEvents は、データの変更、設定のバージョン、未読の通知の数を、1 つの購読にまとめて送る。
 // どれかの購読が終わったら、まとめた購読も終え、クライアントにつなぎ直させる。
 func (r *Resolver) subscribeViewerEvents(ctx context.Context) (<-chan *model.ViewerEvent, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	data, err := r.subscribeDataChanges(ctx)
 	if err != nil {
@@ -270,7 +274,12 @@ func (r *Resolver) subscribeViewerEvents(ctx context.Context) (<-chan *model.Vie
 	if r.drain != nil {
 		draining = r.drain.Draining()
 	}
-	out := make(chan *model.ViewerEvent, cap(data)+2)
+	out := make(chan *model.ViewerEvent, cap(data)+3)
+	// ほかのタブで別のユーザーに切り替わった画面が気づけるよう、始めに、購読しているユーザーを送る (#3326)。
+	out <- &model.ViewerEvent{
+		ViewerID: new(GlobalID(userType, principal.UserID.String())), DataChange: nil, ViewerSettingsVersion: nil,
+		UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: nil,
+	}
 	go func() {
 		defer close(out)
 		defer cancel()
@@ -281,27 +290,27 @@ func (r *Resolver) subscribeViewerEvents(ctx context.Context) (<-chan *model.Vie
 				return
 			case <-draining:
 				draining = nil
-				event = &model.ViewerEvent{DataChange: nil, ViewerSettingsVersion: nil, UnreadNotificationCount: nil, StreamsDraining: new(true), LiveStreamScrambled: nil}
+				event = &model.ViewerEvent{ViewerID: nil, DataChange: nil, ViewerSettingsVersion: nil, UnreadNotificationCount: nil, StreamsDraining: new(true), LiveStreamScrambled: nil}
 			case change, ok := <-data:
 				if !ok {
 					return
 				}
-				event = &model.ViewerEvent{DataChange: change, ViewerSettingsVersion: nil, UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: nil}
+				event = &model.ViewerEvent{ViewerID: nil, DataChange: change, ViewerSettingsVersion: nil, UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: nil}
 			case version, ok := <-settings:
 				if !ok {
 					return
 				}
-				event = &model.ViewerEvent{DataChange: nil, ViewerSettingsVersion: &version, UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: nil}
+				event = &model.ViewerEvent{ViewerID: nil, DataChange: nil, ViewerSettingsVersion: &version, UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: nil}
 			case count, ok := <-unread:
 				if !ok {
 					return
 				}
-				event = &model.ViewerEvent{DataChange: nil, ViewerSettingsVersion: nil, UnreadNotificationCount: &count, StreamsDraining: nil, LiveStreamScrambled: nil}
+				event = &model.ViewerEvent{ViewerID: nil, DataChange: nil, ViewerSettingsVersion: nil, UnreadNotificationCount: &count, StreamsDraining: nil, LiveStreamScrambled: nil}
 			case verdict, ok := <-scrambled:
 				if !ok {
 					return
 				}
-				event = &model.ViewerEvent{DataChange: nil, ViewerSettingsVersion: nil, UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: verdict}
+				event = &model.ViewerEvent{ViewerID: nil, DataChange: nil, ViewerSettingsVersion: nil, UnreadNotificationCount: nil, StreamsDraining: nil, LiveStreamScrambled: verdict}
 			}
 			select {
 			case <-ctx.Done():

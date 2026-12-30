@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<f3113822c1514ef140f3dd917ad20ac3>>
- * @relayHash c049c5c10195dbba94e281c6edd12d64
+ * @generated SignedSource<<a98d8bae038d43a1d63152018e9cd7a6>>
+ * @relayHash d26fb0e6204d60a93b7f9ecfc99a4a5d
  * @lightSyntaxTransform
  */
 
@@ -8,13 +8,14 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID d682ccfc61480f71a66f27ca1dd2197a9af7f7865dd888172da559af04cb3edb
+// @relayRequestID 1633550b60e3459f4bdb858e43fbd7d099e576be68f310b228472aeaf9c60891
 
 import { ConcreteRequest } from 'relay-runtime';
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type RootViewerQuery$variables = Record<PropertyKey, never>;
 export type RootViewerQuery$data = {
   readonly viewer: {
+    readonly id: string;
     readonly role: Role;
     readonly username: string;
   };
@@ -25,41 +26,47 @@ export type RootViewerQuery = {
 };
 
 const node: ConcreteRequest = (function(){
-var v0 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "username",
-  "storageKey": null
-},
-v1 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "role",
-  "storageKey": null
-};
+var v0 = [
+  {
+    "alias": null,
+    "args": null,
+    "concreteType": "User",
+    "kind": "LinkedField",
+    "name": "viewer",
+    "plural": false,
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "id",
+        "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "username",
+        "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "role",
+        "storageKey": null
+      }
+    ],
+    "storageKey": null
+  }
+];
 return {
   "fragment": {
     "argumentDefinitions": [],
     "kind": "Fragment",
     "metadata": null,
     "name": "RootViewerQuery",
-    "selections": [
-      {
-        "alias": null,
-        "args": null,
-        "concreteType": "User",
-        "kind": "LinkedField",
-        "name": "viewer",
-        "plural": false,
-        "selections": [
-          (v0/*:: as any*/),
-          (v1/*:: as any*/)
-        ],
-        "storageKey": null
-      }
-    ],
+    "selections": (v0/*:: as any*/),
     "type": "Query",
     "abstractKey": null
   },
@@ -68,31 +75,10 @@ return {
     "argumentDefinitions": [],
     "kind": "Operation",
     "name": "RootViewerQuery",
-    "selections": [
-      {
-        "alias": null,
-        "args": null,
-        "concreteType": "User",
-        "kind": "LinkedField",
-        "name": "viewer",
-        "plural": false,
-        "selections": [
-          (v0/*:: as any*/),
-          (v1/*:: as any*/),
-          {
-            "alias": null,
-            "args": null,
-            "kind": "ScalarField",
-            "name": "id",
-            "storageKey": null
-          }
-        ],
-        "storageKey": null
-      }
-    ]
+    "selections": (v0/*:: as any*/)
   },
   "params": {
-    "id": "d682ccfc61480f71a66f27ca1dd2197a9af7f7865dd888172da559af04cb3edb",
+    "id": "1633550b60e3459f4bdb858e43fbd7d099e576be68f310b228472aeaf9c60891",
     "metadata": {},
     "name": "RootViewerQuery",
     "operationKind": "query",
@@ -101,6 +87,6 @@ return {
 };
 })();
 
-(node as any).hash = "e11f1e95ab4cef4a7d45a5acb0350aec";
+(node as any).hash = "9d4ea3379cefca17ed8c3257af77984a";
 
 export default node;

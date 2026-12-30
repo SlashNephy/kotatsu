@@ -1319,11 +1319,20 @@ export function createRootValue(
       // バージョンを読む前に購読し、読んだ後の変更を取りこぼさないようにする。
       const live = events.listen((event) => ({ viewerEvents: event }));
       const quiet = {
+        viewerId: null,
         unreadNotificationCount: null,
         streamsDraining: null,
         liveStreamScrambled: null,
       };
       const current = [
+        {
+          viewerEvents: {
+            ...quiet,
+            viewerId: demoUser.id,
+            dataChange: null,
+            viewerSettingsVersion: null,
+          },
+        },
         ...demoDataChannels.map((channel) => ({
           viewerEvents: {
             ...quiet,
