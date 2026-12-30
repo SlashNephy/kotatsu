@@ -312,6 +312,15 @@ func TestAniListRecordEpisodeOfSplitWorks(t *testing.T) {
 			works:   []work{{606, new(1), [3]int{2025}}, {605, new(1), [3]int{2024}}},
 			episode: &animerecord.Episode{Number: new(2.0)}, wantSave: map[string]any{keyMediaID: 606.0, keyProgress: 1.0}, wantNumber: 1,
 		},
+		{
+			name: "特番のほかの作品が 1 つなら、総集編の話数は、その前のエピソードの作品にする", works: []work{special, first},
+			episode: &animerecord.Episode{Number: new(12.5)}, wantSave: map[string]any{keyMediaID: 601.0, keyProgress: 12.0}, wantNumber: 12.5,
+		},
+		{
+			name: "特番のほかの作品が 1 つで、全話数が決まっていなければ、残りをすべて受ける", works: []work{special, airing},
+			episode: &animerecord.Episode{Number: new(30.0)}, wantSave: map[string]any{keyMediaID: 603.0, keyProgress: 30.0}, wantNumber: 30,
+		},
+		{name: "特番のほかの作品が 1 つで、全話数を超える話数", works: []work{special, first}, episode: &animerecord.Episode{Number: new(13.0)}},
 		{name: "全話数の合計を超える話数", works: []work{second, first}, episode: &animerecord.Episode{Number: new(25.0)}},
 		{name: "全話数の分からない作品が途中にある", works: []work{second, {601, nil, [3]int{2024}}}, episode: &animerecord.Episode{Number: new(3.0)}},
 		{name: "放送の始まりの分からない作品が 2 つある", works: []work{{602, new(12), [3]int{}}, {601, new(12), [3]int{}}}, episode: &animerecord.Episode{Number: new(3.0)}},
