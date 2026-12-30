@@ -1019,6 +1019,72 @@ func TestRecordPicksUpRowsAddedWhileRunning(t *testing.T) {
 	assert.Equal(t, []string{annictThirdRecorded, annictFourthRecorded, "annict:5:recorded"}, pendingRecords(t, f, f.alice.UserID))
 }
 
+// TestRecordSendsRowsRetriedWhileRunning は、ジョブが記録できなかったエピソードを、同じジョブが動いている間に手で記録し直すと、同じジョブで送り直すことを
+// 確認する (#3423)。動いている間は、同じ番組と記録先のジョブを重ねて入れないので、送らないと送られないまま残る。
+func TestRecordSendsRowsRetriedWhileRunning(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// appears は、手で記録し直す前に、記録先に第 3 話が足されるかどうか。
+		appears bool
+		// failures は、手で記録し直した後に、記録先が一時的なエラーを返す回数。
+		failures    int
+		wantErr     assert.ErrorAssertionFunc
+		wantRecords []string
+		want        []string
+	}{
+		{
+			name: "記録し直すと記録できる", appears: true, failures: 0, wantErr: assert.NoError,
+			wantRecords: []string{"E4", "E3"}, want: []string{annictThirdRecorded, annictFourthRecorded},
+		},
+		{
+			name: "記録し直しても記録できない", appears: false, failures: 0, wantErr: assert.NoError,
+			wantRecords: []string{"E4"}, want: []string{annictThirdFailed, annictFourthRecorded},
+		},
+		{
+			name: "記録し直すと一時的に送れないときは、同じジョブで送り直さず、ジョブの再試行に任せる", appears: true, failures: 1, wantErr: assert.Error,
+			wantRecords: []string{"E4"}, want: []string{annictThirdPending, annictFourthRecorded},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			f.inserter.unique = true
+			job := reportAndTakeJob(t, f)
+			// 第 3 話は記録先にまだないので、記録できない。続けて第 4 話を送っている間に、第 3 話を手で記録し直す。
+			f.annict.mu.Lock()
+			episodes := f.annict.works[annictWorkID].Episodes
+			f.annict.works[annictWorkID].Episodes = []fakeEpisode{{ID: "E4", AnnictID: 104, Number: new(4)}}
+			retried := false
+			f.annict.hooks[opCreateRecord] = func() {
+				if retried {
+					return
+				}
+				retried = true
+				if tt.appears {
+					f.annict.works[annictWorkID].Episodes = episodes
+				}
+				f.annict.failures[opCreateRecord] = tt.failures
+				f.clock.Advance(time.Second)
+				result, err := f.service.RecordManuallyNow(context.Background(), f.pool, f.inserter, f.alice.UserID, noonProgramTarget())
+				if assert.NoError(t, err) && assert.Len(t, result.Destinations, 1) {
+					assert.Equal(t, 1, result.Destinations[0].Queued, "the running job sends the episode")
+				}
+			}
+			f.annict.mu.Unlock()
+
+			tt.wantErr(t, f.service.Record(t.Context(), f.pool, job, false))
+			records, _, _ := f.annict.snapshot()
+			assert.Equal(t, tt.wantRecords, records)
+			assert.Equal(t, tt.want, pendingRecords(t, f, f.alice.UserID))
+		})
+	}
+}
+
 // TestRecordAdvancesWishlist は、エピソードを記録できたら、次に取り込むまで待たずに、見たいリストの進み具合をその話数まで進めることを確認する (#1230)。
 // 進み具合は戻さず、記録したエピソードより前の「次に見るエピソード」は消す。ほかの作品は変えない。
 func TestRecordAdvancesWishlist(t *testing.T) {

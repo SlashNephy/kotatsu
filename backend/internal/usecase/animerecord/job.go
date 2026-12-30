@@ -97,8 +97,8 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 		return river.JobCancel(err)
 	}
 	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: "", shown: false}
-	// attempted は、このジョブで送ろうとした記録。送り直す記録は、River の再試行に任せ、このジョブでは引き直さない。
-	attempted := map[uuid.UUID]bool{}
+	// attempted は、このジョブで送ろうとした記録と、そのときの更新日時。一時的に送れなかった記録は、River の再試行に任せ、このジョブでは送り直さない。
+	attempted := map[uuid.UUID]time.Time{}
 	var retry error
 	for {
 		rows, err := s.untried(ctx, db, args, last, attempted)
@@ -123,8 +123,9 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 
 // untried は、args の番組と記録先の、まだ送っていない記録のうち、このジョブで送ろうとしていないものを返し、送ろうとしたものに足す。
 // 動いている間に増えた記録も送るため、送る記録がなくなるまで引き直す。
+// 送ろうとした後に更新日時が変わった記録は、記録できなかった後に手で記録し直されたものなので、もう一度返す (#3423)。
 // last なら、送れなかったことを残すのに使うので、ジョブの期限が来ていても読む。そうでなければ、次の試行に任せる。
-func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, last bool, attempted map[uuid.UUID]bool) ([]sqlc.AnimeRecord, error) {
+func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, last bool, attempted map[uuid.UUID]time.Time) ([]sqlc.AnimeRecord, error) {
 	if last {
 		var cancel context.CancelFunc
 		ctx, cancel = saveContext(ctx)
@@ -138,10 +139,11 @@ func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, l
 	}
 	untried := []sqlc.AnimeRecord{}
 	for _, row := range rows {
-		if !attempted[row.ID] {
-			attempted[row.ID] = true
-			untried = append(untried, row)
+		if updatedAt, ok := attempted[row.ID]; ok && updatedAt.Equal(row.UpdatedAt) {
+			continue
 		}
+		attempted[row.ID] = row.UpdatedAt
+		untried = append(untried, row)
 	}
 
 	return untried, nil

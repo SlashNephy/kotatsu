@@ -331,6 +331,13 @@ func TestRecordManuallyNow(t *testing.T) {
 	}
 }
 
+// noonProgramTarget は、第 3 話と第 4 話を結びつけた 12:00 からの番組を、手で記録する対象にして返す。
+func noonProgramTarget() *animerecord.ManualTarget {
+	return &animerecord.ManualTarget{
+		Program: &animerecord.ManualProgram{ServiceID: serviceID(), StartAt: at(12, 0), Name: "テスト"}, RecordingID: nil, Work: nil,
+	}
+}
+
 // TestRecordManuallyNowRetriesFailed は、記録できなかったエピソードを手で記録し直すと、もう一度送ることを確認する (#2920)。
 // 送り直すエピソードがなければ、遅らせて入れたジョブを消すので、続けて記録し直しても、残ったジョブに止められない。
 func TestRecordManuallyNowRetriesFailed(t *testing.T) {
@@ -338,9 +345,7 @@ func TestRecordManuallyNowRetriesFailed(t *testing.T) {
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
 	f.inserter.unique = true
-	program := &animerecord.ManualTarget{
-		Program: &animerecord.ManualProgram{ServiceID: serviceID(), StartAt: at(12, 0), Name: "テスト"}, RecordingID: nil, Work: nil,
-	}
+	program := noonProgramTarget()
 	// Annict に第 3 話がまだなく、記録できない。後から第 3 話が足される。
 	episodes := f.annict.works[annictWorkID].Episodes
 	f.annict.works[annictWorkID].Episodes = []fakeEpisode{{ID: "E4", AnnictID: 104, Number: new(4)}}
@@ -380,9 +385,7 @@ func TestRecordManuallyNowHandsOverReported(t *testing.T) {
 		VALUES ('0192f000-0000-7000-8000-0000000000aa', $1, $2, $3, 'annict', 6776, 4, $4, $4, 'テスト', 'pending', now(), now())`,
 		f.alice.UserID, serviceID(), at(12, 0), false)
 	require.NoError(t, err)
-	program := &animerecord.ManualTarget{
-		Program: &animerecord.ManualProgram{ServiceID: serviceID(), StartAt: at(12, 0), Name: "テスト"}, RecordingID: nil, Work: nil,
-	}
+	program := noonProgramTarget()
 	result, err := f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
 	require.NoError(t, err)
 	require.Len(t, result.Destinations, 1)
