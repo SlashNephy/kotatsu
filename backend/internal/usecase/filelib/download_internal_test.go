@@ -286,3 +286,48 @@ func TestDownloadReserve(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint64(50_000_000_000), reserve())
 }
+
+// TestDownloaderReclaimsAbandoned は、残った一時ファイルのせいで空き容量が足りないときも、先にそれを消してから空き容量を確認し、
+// 一時ファイルに保存することを確認する (#3449)。
+func TestDownloaderReclaimsAbandoned(t *testing.T) {
+	t.Parallel()
+
+	f := newImagesFixture(t)
+	library, ok := f.worker.libraries.Get(internalLibrary)
+	require.True(t, ok)
+	size := f.open(t).Entry.Size
+	clk := clocktest.NewFake(time.Now())
+	dataDir := t.TempDir()
+	dirs := func() []string {
+		found, err := filepath.Glob(filepath.Join(dataDir, downloadDirs().Prefix+"*"))
+		require.NoError(t, err)
+
+		return found
+	}
+	d := &downloader{
+		dataDir: dataDir, clock: clk, logger: slog.New(slog.DiscardHandler),
+		// 一時ファイルを 1 つだけ置ける。
+		freeSpace: func(string) (uint64, error) {
+			if len(dirs()) > 0 {
+				return 0, nil
+			}
+
+			return uint64(max(size, 0)), nil
+		},
+		reserve: func(context.Context) (uint64, error) { return 0, nil },
+	}
+	// 後片付けの関数を呼ばず、残ったままにする。
+	_, _, err := d.open(t.Context(), library, internalShowTS, size)
+	require.NoError(t, err)
+	abandoned := dirs()
+	require.Len(t, abandoned, 1)
+
+	clk.Advance(2*cmdetect.MaxTimeLimit + time.Minute)
+	_, remove, err := d.open(t.Context(), library, internalShowTS, size)
+	require.NoError(t, err)
+	defer remove()
+
+	stored := dirs()
+	require.Len(t, stored, 1)
+	assert.NotEqual(t, abandoned, stored)
+}

@@ -71,6 +71,7 @@ func downloadReserve(ctx context.Context, db sqlc.DBTX) (uint64, error) {
 // 開くたびに library から読む。
 func (d *downloader) open(ctx context.Context, library medialib.Library, p string, size int64) (func() (io.ReadSeekCloser, error), func(), error) {
 	direct := func() (io.ReadSeekCloser, error) { return library.Open(ctx, p) }
+	workdir.RemoveAbandoned(ctx, d.dataDir, downloadDirs(), d.clock, d.logger)
 	fits, err := d.fits(ctx, size)
 	if err != nil {
 		return nil, nil, err

@@ -28,15 +28,21 @@ type Kind struct {
 // Make は、kind の作業ディレクトリを parent の下に作り、そのパスを返す。使い終えたら、呼び出し側が消す。
 // プロセスが途中で落ちると消せずに残るので、作る前に、残っているものを片付ける。片付けに失敗しても、警告を残して続ける。
 func Make(ctx context.Context, parent string, kind Kind, clk clock.Clock, logger *slog.Logger) (string, error) {
-	if err := kind.removeAbandoned(parent, clk.Now()); err != nil {
-		logger.WarnContext(ctx, "failed to remove abandoned work directories", logattr.String("directory", parent), logattr.Error(err))
-	}
+	RemoveAbandoned(ctx, parent, kind, clk, logger)
 	dir, err := os.MkdirTemp(parent, kind.Prefix)
 	if err != nil {
 		return "", fmt.Errorf("failed to create a working directory: %w", err)
 	}
 
 	return dir, nil
+}
+
+// RemoveAbandoned は、プロセスが途中で落ちて parent の下に残った、kind の作業ディレクトリを消す。失敗しても、警告を残すだけにする。
+// Make も呼ぶが、残ったものが空き容量を減らしているので、Make の前に空き容量を確認するときは、確認する前に呼ぶ。
+func RemoveAbandoned(ctx context.Context, parent string, kind Kind, clk clock.Clock, logger *slog.Logger) {
+	if err := kind.removeAbandoned(parent, clk.Now()); err != nil {
+		logger.WarnContext(ctx, "failed to remove abandoned work directories", logattr.String("directory", parent), logattr.Error(err))
+	}
 }
 
 // removeAbandoned は、parent の下の作業ディレクトリのうち、最後に書いてから AbandonedAfter を過ぎたものを消す。
@@ -75,10 +81,11 @@ func (k Kind) removeAbandoned(parent string, now time.Time) error {
 }
 
 // owns は、name が、Make の作るディレクトリの名前の形 (Prefix に数字が続く) かを返す。
+// Prefix が空だと、名前が数字だけの、ほかのディレクトリまで消してしまうので、当てはまるものはないとみなす。
 func (k Kind) owns(name string) bool {
 	suffix, ok := strings.CutPrefix(name, k.Prefix)
 
-	return ok && suffix != "" && strings.Trim(suffix, "0123456789") == ""
+	return ok && k.Prefix != "" && suffix != "" && strings.Trim(suffix, "0123456789") == ""
 }
 
 // lastWritten は、作業ディレクトリ dir と、その中のファイルの更新日時のうち、最も新しいものを返す。
