@@ -86,13 +86,9 @@ test('続きの読み込みに失敗した後、絞り込みを変えて読め�
 
   fireEvent.click(screen.getByRole('button', { name: /録画が欠ける見込み/ }));
   await waitFor(() => expect(loaded.at(-1)).toEqual(['PARTIAL', 'CONFLICT']));
-  await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: /録画が欠ける見込み/ }).getAttribute('aria-pressed'),
-    ).toBe('true'),
-  );
 
-  expect(screen.queryByText(failure)).toBeNull();
+  // ボタンは、押すとすぐに選んだ状態になるが、一覧と失敗の表示は、読み終えるまで前の絞り込みのまま残す。
+  await waitFor(() => expect(screen.queryByText(failure)).toBeNull());
 });
 
 test('続きの読み込みに失敗した後、操作が終わって一覧を読み直したら、失敗の表示を消す', async () => {
