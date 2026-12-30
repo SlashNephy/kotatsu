@@ -239,7 +239,10 @@ function Conflict({
   const pending = calculating || reloading;
   const changes = useDataChanges(conflictChannels);
   // ほかの端末で予約が変わったときと、保存した後は、読み直す。読み直す間は、前の結果を出したままにする。
-  const fetchKey = useDeferredValue(`${changes}-${saveCount}`);
+  // 保存の回数は、下書きと同じ transition で変わるので、遅らせない。遅らせると、新しい下書きを前の回数で読む描画が挟まり、
+  // 同じ比較を 2 回送ることがある。先の失敗の後に再試行しても、Relay は送信中のもう 1 回の応答を使うので、また失敗する (#3440)。
+  const deferredChanges = useDeferredValue(changes);
+  const fetchKey = `${deferredChanges}-${saveCount}`;
   const data = useLazyLoadQuery<reservationsConflictsReservationIdQuery>(
     graphql`
       query reservationsConflictsReservationIdQuery(

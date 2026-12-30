@@ -40,7 +40,7 @@ func cutStream(ctx context.Context, s *stack) error {
 		return err
 	}
 	// チューナーの構成を置き換えると、使っている利用者のストリームが切れる。
-	s.fake.SetTuners([]*faketuner.TunerConfig{{Name: "MLT0", Types: []string{"GR", "BS", "CS"}}})
+	s.fake.SetTuners([]*faketuner.TunerConfig{{Name: "MLT0", Types: []string{"GR", "BS", "CS"}, IsRemote: false, IsFault: false}})
 	s.logger.InfoContext(ctx, "cut the stream of the recording")
 	// 開き直すまでの短い間も、途切れた区間として記録する。
 	if err := s.waitForEnd(ctx, rec, []string{statePartial}, 2); err != nil {

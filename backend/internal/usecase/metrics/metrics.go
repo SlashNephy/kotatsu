@@ -81,7 +81,7 @@ func NewDBCollector(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger) *D
 		activeBitrate:    desc("recording_active_bitrate_bps", "Sum of the latest bitrates of the recordings in progress, in bits per second."),
 		reservations:     desc("reservations", "Number of reservations that have not ended, by assignment state, or disabled.", "state"),
 		assignments:      desc("recording_assignments", "Number of recording assignments by state.", "state"),
-		tuners:           desc("tuners", "Number of tuners of the tuner server by state.", "state"),
+		tuners:           desc("tuners", "Whether each tuner of the tuner server is in the state (1) or not (0).", "index", "name", "remote", "state"),
 		poolBytes:        desc("storage_pool_bytes", "Size and available space of the storage pools, as last measured by the capacity check.", "pool", "kind"),
 		poolThreshold:    desc("storage_pool_threshold_bytes", "Free space that the capacity check keeps in the storage pools by deleting old recordings. 0 means it deletes nothing.", "pool"),
 		poolMeasured:     desc("storage_pool_last_measured_timestamp_seconds", "Time when the capacity check last measured the storage pools.", "pool"),
@@ -195,13 +195,30 @@ func (c *DBCollector) collectAssignments(ctx context.Context, ch chan<- promethe
 	return nil
 }
 
+// collectTuners は、チューナーと状態の組ごとに、当てはまれば 1、当てはまらなければ 0 を送る (#3332)。
+// 0 も送るのは、状態が変わっても系列が途切れないようにするため。同じ名前のチューナーが 2 本あってもラベルの組が重ならないよう、番号も付ける。
 func (c *DBCollector) collectTuners(ctx context.Context, ch chan<- prometheus.Metric) error {
-	row, err := sqlc.New(c.pool).CountTunersByState(ctx)
+	tuners, err := sqlc.New(c.pool).ListTuners(ctx)
 	if err != nil {
 		return err
 	}
-	for state, value := range map[string]int64{"available": row.Available, "unavailable": row.Unavailable, "fault": row.Fault} {
-		ch <- prometheus.MustNewConstMetric(c.tuners, prometheus.GaugeValue, float64(value), state)
+	for _, tuner := range tuners {
+		// 故障は、使えるかどうかより先に見る。
+		current := "unavailable"
+		switch {
+		case tuner.IsFault:
+			current = "fault"
+		case tuner.IsAvailable:
+			current = "available"
+		}
+		for _, state := range []string{"available", "unavailable", "fault"} {
+			value := 0.0
+			if state == current {
+				value = 1
+			}
+			ch <- prometheus.MustNewConstMetric(c.tuners, prometheus.GaugeValue, value,
+				strconv.FormatInt(tuner.TunerIndex, 10), tuner.Name, strconv.FormatBool(tuner.IsRemote), state)
+		}
 	}
 
 	return nil

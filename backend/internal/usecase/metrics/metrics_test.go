@@ -76,15 +76,16 @@ func TestDBCollector(t *testing.T) {
 	// 管理者が累計を 0 に戻した理由 (#1035)。
 	resetAt := now.Add(-30 * time.Minute).Truncate(time.Microsecond)
 	exec(`UPDATE recording_failure_counts SET reset_at = $1 WHERE reason = 'storage_full'`, resetAt)
-	tuner := func(index int, available, fault bool) {
+	// 番号の 0 と 1 は、同じ名前のチューナー。
+	tuner := func(index int, name string, available, remote, fault bool) {
 		t.Helper()
 		exec(`INSERT INTO tuners (tuner_index, name, types, is_available, is_remote, is_fault, updated_at)
-			VALUES ($1, 'tuner', '{GR}', $2, false, $3, $4)`, index, available, fault, now)
+			VALUES ($1, $2, '{GR}', $3, $4, $5, $6)`, index, name, available, remote, fault, now)
 	}
-	tuner(0, true, false)
-	tuner(1, true, false)
-	tuner(2, false, false)
-	tuner(3, true, true)
+	tuner(0, "GR", true, false, false)
+	tuner(1, "GR", true, false, false)
+	tuner(2, "BS", false, false, false)
+	tuner(3, "MLT", true, true, true)
 	reservation := id.New()
 	exec(`INSERT INTO reservations (id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
 		enabled, follow_event_relay, settings, created_at, updated_at)
@@ -175,11 +176,20 @@ kotatsu_reservations{state="pending"} 1
 # HELP kotatsu_recording_assignments Number of recording assignments by state.
 # TYPE kotatsu_recording_assignments gauge
 kotatsu_recording_assignments{state="recording"} 1
-# HELP kotatsu_tuners Number of tuners of the tuner server by state.
+# HELP kotatsu_tuners Whether each tuner of the tuner server is in the state (1) or not (0).
 # TYPE kotatsu_tuners gauge
-kotatsu_tuners{state="available"} 2
-kotatsu_tuners{state="fault"} 1
-kotatsu_tuners{state="unavailable"} 1
+kotatsu_tuners{index="0",name="GR",remote="false",state="available"} 1
+kotatsu_tuners{index="0",name="GR",remote="false",state="fault"} 0
+kotatsu_tuners{index="0",name="GR",remote="false",state="unavailable"} 0
+kotatsu_tuners{index="1",name="GR",remote="false",state="available"} 1
+kotatsu_tuners{index="1",name="GR",remote="false",state="fault"} 0
+kotatsu_tuners{index="1",name="GR",remote="false",state="unavailable"} 0
+kotatsu_tuners{index="2",name="BS",remote="false",state="available"} 0
+kotatsu_tuners{index="2",name="BS",remote="false",state="fault"} 0
+kotatsu_tuners{index="2",name="BS",remote="false",state="unavailable"} 1
+kotatsu_tuners{index="3",name="MLT",remote="true",state="available"} 0
+kotatsu_tuners{index="3",name="MLT",remote="true",state="fault"} 1
+kotatsu_tuners{index="3",name="MLT",remote="true",state="unavailable"} 0
 # HELP kotatsu_storage_pool_bytes Size and available space of the storage pools, as last measured by the capacity check.
 # TYPE kotatsu_storage_pool_bytes gauge
 kotatsu_storage_pool_bytes{kind="available",pool="main"} 400

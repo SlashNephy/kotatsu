@@ -26,6 +26,8 @@ const config: StorybookConfig = {
     // ブラウザの中で変換する Worker は、WebAssembly を BASE_URL から読む。Storybook の既定の相対の base (./) では、Worker の
     // assets/ から探して見つからないので、アプリと同じく / に置く。
     base: '/',
+    // プレイヤーがデモの映像の URL を受け付けるのは、静的なデモと同じ demo のモードだけ (src/yunomi/route.ts、#3217)。
+    mode: 'demo',
     // Storybook には、ルーティングの生成と Service Worker の生成が要らない。
     // 画面の Story で、ライブ視聴と録画の再生にデモの映像を流せるよう、静的なデモと同じ Service Worker と映像を配信する。
     plugins: [

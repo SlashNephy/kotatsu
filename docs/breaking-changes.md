@@ -28,6 +28,13 @@ EPGStation互換のAPIの`GET /api/epgstation/api/videos/{id}`は、`isDownload=
 - 2つ以上のKotatsuで同じタイムシフト用のディレクトリを使っていると、ほかのKotatsuのチャンクも消します。更新する前に、Kotatsuごとに別のディレクトリにしてください。
 - 残っているチャンクのファイルを使うときは、更新する前に、タイムシフト用のディレクトリの外へ移してください。
 
+### `kotatsu_tuners`を、チューナーごとに出す
+
+メトリクスの`kotatsu_tuners`に、チューナーの番号（`index`）、名前（`name`）、リモートかどうか（`remote`）のラベルを足し、チューナーと状態の組ごとに0か1を出すようにしました（[設計書 11.3](spec.v1.md#113-監視)、#3332）。これまでは、状態ごとの本数を出していました。
+
+- `kotatsu_tuners`の値を本数として使っているグラフやアラートは、`sum by (state) (max by (index, state) (kotatsu_tuners))`に変えてください。
+- `kotatsu_tuners{state="fault"} > 0`のような条件は、そのままでも通知します。2本が故障すると、通知は2件になります。
+
 ## v2026.12.14
 
 v2026.12.13からの変更です。

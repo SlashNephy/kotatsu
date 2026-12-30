@@ -530,6 +530,58 @@ func (q *Queries) MarkRecordingStreamOpened(ctx context.Context, arg MarkRecordi
 	return err
 }
 
+const rearmMovedReservations = `-- name: RearmMovedReservations :many
+WITH moved AS (
+  SELECT r.id, rec.id AS recording_id
+  FROM reservations r
+  JOIN recordings rec ON rec.reservation_id = r.id
+  WHERE r.enabled AND r.end_at > $1::timestamptz
+    AND rec.state = 'failed' AND rec.broadcast_started_at IS NULL AND (rec.not_broadcast OR rec.waited_for_broadcast)
+    AND r.start_at > rec.extension_limit_at
+    AND NOT EXISTS (SELECT 1 FROM recording_assignments a WHERE a.reservation_id = r.id AND a.state <> 'finished')
+  FOR UPDATE OF r, rec
+), detached AS (
+  UPDATE recordings rec SET reservation_id = NULL, updated_at = $1 FROM moved WHERE rec.id = moved.recording_id
+), deleted AS (
+  DELETE FROM recording_assignments a USING moved WHERE a.reservation_id = moved.id
+)
+UPDATE reservations r SET assignment_state = 'pending', assigned_tuner = NULL, planned_start_at = NULL, planned_end_at = NULL,
+  assignment_peers = '{}'
+FROM moved WHERE r.id = moved.id
+RETURNING r.id, moved.recording_id, r.start_at
+`
+
+type RearmMovedReservationsRow struct {
+	ID          uuid.UUID
+	RecordingID uuid.UUID
+	StartAt     time.Time
+}
+
+// 番組が一度も放送中にならないまま、番組の始まりが延長の上限より後ろへ動き、録画を失敗で終えた予約を、動いた先の放送を録れる状態に戻す
+// (設計書 5.1、#3396)。予約と録画、予約と担当の行はどちらも 1 対 1 なので、録画を予約から切り離し、終わった担当の行を消す。
+// 割り当ても消す。録画の予定の終わりが過ぎたままだと、割り当てと番組の変更への追従の対象から外れる。
+// 放送中にならなかったかどうかは、GetRecordingCutOff の never_aired と同じ条件で決める。失敗の理由では絞らない。
+// mikan がいなくなり、FailStuckRecordings が stream_interrupted で失敗にした録画も含めるためである。
+func (q *Queries) RearmMovedReservations(ctx context.Context, now time.Time) ([]RearmMovedReservationsRow, error) {
+	rows, err := q.db.Query(ctx, rearmMovedReservations, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RearmMovedReservationsRow{}
+	for rows.Next() {
+		var i RearmMovedReservationsRow
+		if err := rows.Scan(&i.ID, &i.RecordingID, &i.StartAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordingAssignmentExists = `-- name: RecordingAssignmentExists :one
 SELECT EXISTS (SELECT 1 FROM recording_assignments WHERE id = $1)
 `
