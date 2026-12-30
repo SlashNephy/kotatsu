@@ -544,6 +544,7 @@ export function createRootValue(
     webPushSubscriptions: () => [],
     webhooks: () => [],
     timeshiftChannels: () => [],
+    tunerServerDowntimes: () => [],
     missingRecordings: () => [],
     missingRecordingsUnavailablePools: () => [],
     orphanFiles: () => [],

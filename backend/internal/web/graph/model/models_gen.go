@@ -3103,6 +3103,14 @@ type Tuner struct {
 	Fault     bool     `json:"fault"`
 }
 
+// チューナーサーバーを止める予定 (設計書 3.7、#3333)。この間は、チューナーサーバーに接続できなくなっても通知しない。
+type TunerServerDowntime struct {
+	ID      string    `json:"id"`
+	StartAt time.Time `json:"startAt"`
+	// 終わり。この時刻は含まない。過ぎても接続できないままなら、通知する。
+	EndAt time.Time `json:"endAt"`
+}
+
 // チューナーサーバーにつながっているかどうか (設計書 3.7)。ログイン中の誰でも読め、画面に縮退中であることを示すのに使う。
 // 理由などの詳しいことは、管理者向けの systemStatus で返す。
 type TunerServerHealth struct {

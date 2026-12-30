@@ -8,7 +8,18 @@ package sqlc
 import (
 	"context"
 	"time"
+
+	"uuid"
 )
+
+const deleteEndedTunerServerDowntimes = `-- name: DeleteEndedTunerServerDowntimes :exec
+DELETE FROM tuner_server_downtimes WHERE end_at <= $1::timestamptz
+`
+
+func (q *Queries) DeleteEndedTunerServerDowntimes(ctx context.Context, now time.Time) error {
+	_, err := q.db.Exec(ctx, deleteEndedTunerServerDowntimes, now)
+	return err
+}
 
 const deleteTunerOccupancies = `-- name: DeleteTunerOccupancies :exec
 DELETE FROM tuner_occupancies
@@ -19,6 +30,22 @@ func (q *Queries) DeleteTunerOccupancies(ctx context.Context) error {
 	return err
 }
 
+const deleteTunerServerDowntime = `-- name: DeleteTunerServerDowntime :one
+DELETE FROM tuner_server_downtimes WHERE id = $1 RETURNING start_at, end_at
+`
+
+type DeleteTunerServerDowntimeRow struct {
+	StartAt time.Time
+	EndAt   time.Time
+}
+
+func (q *Queries) DeleteTunerServerDowntime(ctx context.Context, id uuid.UUID) (DeleteTunerServerDowntimeRow, error) {
+	row := q.db.QueryRow(ctx, deleteTunerServerDowntime, id)
+	var i DeleteTunerServerDowntimeRow
+	err := row.Scan(&i.StartAt, &i.EndAt)
+	return i, err
+}
+
 const deleteTuners = `-- name: DeleteTuners :exec
 DELETE FROM tuners
 `
@@ -26,6 +53,23 @@ DELETE FROM tuners
 func (q *Queries) DeleteTuners(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteTuners)
 	return err
+}
+
+const getTunerServerOutage = `-- name: GetTunerServerOutage :one
+SELECT degraded_since, outage_notified FROM tuner_server_status WHERE id
+`
+
+type GetTunerServerOutageRow struct {
+	DegradedSince  *time.Time
+	OutageNotified bool
+}
+
+// 縮退し始めた日時と、その縮退を通知したかどうか (#3333)。
+func (q *Queries) GetTunerServerOutage(ctx context.Context) (GetTunerServerOutageRow, error) {
+	row := q.db.QueryRow(ctx, getTunerServerOutage)
+	var i GetTunerServerOutageRow
+	err := row.Scan(&i.DegradedSince, &i.OutageNotified)
+	return i, err
 }
 
 const getTunerServerStatus = `-- name: GetTunerServerStatus :one
@@ -103,6 +147,69 @@ func (q *Queries) InsertTunerOccupancy(ctx context.Context, arg InsertTunerOccup
 	return err
 }
 
+const insertTunerServerDowntime = `-- name: InsertTunerServerDowntime :exec
+INSERT INTO tuner_server_downtimes (id, start_at, end_at, created_at) VALUES ($1, $2, $3, $4)
+`
+
+type InsertTunerServerDowntimeParams struct {
+	ID      uuid.UUID
+	StartAt time.Time
+	EndAt   time.Time
+	Now     time.Time
+}
+
+func (q *Queries) InsertTunerServerDowntime(ctx context.Context, arg InsertTunerServerDowntimeParams) error {
+	_, err := q.db.Exec(ctx, insertTunerServerDowntime,
+		arg.ID,
+		arg.StartAt,
+		arg.EndAt,
+		arg.Now,
+	)
+	return err
+}
+
+const isTunerServerDowntime = `-- name: IsTunerServerDowntime :one
+SELECT EXISTS (SELECT 1 FROM tuner_server_downtimes WHERE start_at <= $1::timestamptz AND end_at > $1::timestamptz)
+`
+
+// 今が、チューナーサーバーを止める予定の間かどうか。終わりの時刻は含まない。
+func (q *Queries) IsTunerServerDowntime(ctx context.Context, now time.Time) (bool, error) {
+	row := q.db.QueryRow(ctx, isTunerServerDowntime, now)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listTunerServerDowntimes = `-- name: ListTunerServerDowntimes :many
+SELECT id, start_at, end_at, created_at FROM tuner_server_downtimes WHERE end_at > $1::timestamptz ORDER BY start_at, end_at, id
+`
+
+// まだ終わっていない、チューナーサーバーを止める予定を、始まる順に返す (#3333)。
+func (q *Queries) ListTunerServerDowntimes(ctx context.Context, now time.Time) ([]TunerServerDowntime, error) {
+	rows, err := q.db.Query(ctx, listTunerServerDowntimes, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TunerServerDowntime{}
+	for rows.Next() {
+		var i TunerServerDowntime
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartAt,
+			&i.EndAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTuners = `-- name: ListTuners :many
 SELECT tuner_index, name, types, is_available, is_remote, is_fault FROM tuners ORDER BY tuner_index
 `
@@ -161,24 +268,26 @@ func (q *Queries) SetBroadcastClockSkew(ctx context.Context, arg SetBroadcastClo
 }
 
 const upsertTunerServerStatus = `-- name: UpsertTunerServerStatus :exec
-INSERT INTO tuner_server_status (id, degraded_since, last_error, clock_skew_ms, checked_at, server_kind, server_version)
-VALUES (true, $1, $2, $3, $4, $5, $6)
+INSERT INTO tuner_server_status (id, degraded_since, last_error, clock_skew_ms, checked_at, server_kind, server_version, outage_notified)
+VALUES (true, $1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (id) DO UPDATE SET
   degraded_since = excluded.degraded_since,
   last_error = excluded.last_error,
   clock_skew_ms = excluded.clock_skew_ms,
   checked_at = excluded.checked_at,
   server_kind = COALESCE(excluded.server_kind, tuner_server_status.server_kind),
-  server_version = COALESCE(excluded.server_version, tuner_server_status.server_version)
+  server_version = COALESCE(excluded.server_version, tuner_server_status.server_version),
+  outage_notified = excluded.outage_notified
 `
 
 type UpsertTunerServerStatusParams struct {
-	DegradedSince *time.Time
-	LastError     string
-	ClockSkewMs   *int64
-	CheckedAt     time.Time
-	ServerKind    *string
-	ServerVersion *string
+	DegradedSince  *time.Time
+	LastError      string
+	ClockSkewMs    *int64
+	CheckedAt      time.Time
+	ServerKind     *string
+	ServerVersion  *string
+	OutageNotified bool
 }
 
 // 種類とバージョンが NULL なら (接続できない、判定に失敗した)、最後に分かったものを残す (#1538)。
@@ -190,6 +299,7 @@ func (q *Queries) UpsertTunerServerStatus(ctx context.Context, arg UpsertTunerSe
 		arg.CheckedAt,
 		arg.ServerKind,
 		arg.ServerVersion,
+		arg.OutageNotified,
 	)
 	return err
 }

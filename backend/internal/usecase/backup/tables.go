@@ -49,6 +49,7 @@ func includedTables() []string {
 		"tuners",
 		"tuner_occupancies",
 		"tuner_server_status",
+		"tuner_server_downtimes",
 		"rule_groups",
 		"rules",
 		"reservation_rules",

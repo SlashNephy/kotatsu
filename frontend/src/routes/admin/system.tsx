@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Group, Stack, Table, Text, Skeleton } from '@mant
 import {
   Antenna,
   Ban,
+  CalendarClock,
   CircleAlert,
   Container,
   Lock,
@@ -23,6 +24,7 @@ import { FailureCounts } from '../../admin/FailureCounts';
 import { FirstLineupChanges, LineupChanges } from '../../admin/LineupChanges';
 import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
+import { TunerServerDowntimes } from '../../admin/TunerServerDowntimes';
 import { useDataChanges } from '../../changes/DataChanges';
 import type {
   systemQuery,
@@ -259,6 +261,13 @@ function SystemStatus() {
             </Text>
           </Stack>
         )}
+      </Section>
+
+      {/* チューナーサーバーを止める予定 (#3333)。 */}
+      <Section icon={CalendarClock} title={t('admin.system.downtimes.title')}>
+        <Suspense fallback={<Skeleton h={96} />}>
+          <TunerServerDowntimes />
+        </Suspense>
       </Section>
 
       <Section icon={Antenna} title={t('admin.system.tuners')}>

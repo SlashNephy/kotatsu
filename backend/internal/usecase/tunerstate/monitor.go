@@ -173,12 +173,13 @@ func (m *Monitor) Check(ctx context.Context) error {
 		}
 		q := sqlc.New(tx)
 		if err := q.UpsertTunerServerStatus(ctx, sqlc.UpsertTunerServerStatusParams{
-			DegradedSince: nil,
-			LastError:     "",
-			ClockSkewMs:   skewMs,
-			CheckedAt:     now,
-			ServerKind:    kind,
-			ServerVersion: version,
+			DegradedSince:  nil,
+			LastError:      "",
+			ClockSkewMs:    skewMs,
+			CheckedAt:      now,
+			ServerKind:     kind,
+			ServerVersion:  version,
+			OutageNotified: false,
 		}); err != nil {
 			return fmt.Errorf("failed to record the tuner server status: %w", err)
 		}
@@ -252,31 +253,40 @@ func (m *Monitor) recordDegraded(ctx context.Context, now time.Time, cause error
 			return err
 		}
 		q := sqlc.New(tx)
-		since, starting := now, true
-		current, err := q.GetTunerServerStatus(ctx)
+		since, notified := now, false
+		current, err := q.GetTunerServerOutage(ctx)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 		case err != nil:
 			return fmt.Errorf("failed to read the tuner server status: %w", err)
 		case current.DegradedSince != nil:
-			since, starting = *current.DegradedSince, false
+			since, notified = *current.DegradedSince, current.OutageNotified
 		}
 
 		message := truncate(cause.Error(), maxErrorLength)
-		// 縮退し始めたときだけ通知する (設計書 6.2)。縮退が続く間は、確認するたびに通知しない。
+		// 1 つの縮退で 1 回だけ通知する (設計書 6.2)。縮退が続く間は、確認するたびに通知しない。
+		// 管理者が登録した止める予定の間は通知せず、予定が過ぎても続いていたら通知する (設計書 3.7、#3333)。
 		// 通知は視聴者ロールのユーザーにも届くので、チューナーサーバーの URL を含みうる理由は載せない。理由は、管理者がシステムの状態で読む。
-		if starting {
-			if err := notification.Emit(ctx, tx, m.clock, domain.NotificationKindTunerServerUnreachable, nil); err != nil {
-				return err
+		if !notified {
+			planned, err := q.IsTunerServerDowntime(ctx, now)
+			if err != nil {
+				return fmt.Errorf("failed to check the tuner server downtimes: %w", err)
+			}
+			if !planned {
+				if err := notification.Emit(ctx, tx, m.clock, domain.NotificationKindTunerServerUnreachable, nil); err != nil {
+					return err
+				}
+				notified = true
 			}
 		}
 		if err := q.UpsertTunerServerStatus(ctx, sqlc.UpsertTunerServerStatusParams{
-			DegradedSince: &since,
-			LastError:     message,
-			ClockSkewMs:   nil,
-			CheckedAt:     now,
-			ServerKind:    nil,
-			ServerVersion: nil,
+			DegradedSince:  &since,
+			LastError:      message,
+			ClockSkewMs:    nil,
+			CheckedAt:      now,
+			ServerKind:     nil,
+			ServerVersion:  nil,
+			OutageNotified: notified,
 		}); err != nil {
 			return fmt.Errorf("failed to record the tuner server status: %w", err)
 		}

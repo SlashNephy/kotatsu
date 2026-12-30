@@ -1,4 +1,4 @@
-h1:KKbmUQ2VzJi5VBACUpnlYmvNTIObyt0mFZwbUCHgv+I=
+h1:HyjKZIIKiC5iRvNQBShb2MG2S2oSu3TmHOTI8aBRQYk=
 20261009102215_init.sql h1:djnv0wCljjLLAM5B5hIIhKRznUe+i3cP9cxgvQGM8xc=
 20261009105537_coordination.sql h1:4kuzfKBnc3dZixraSK3FOFkkX25e2X59okkh0iXnETo=
 20261009114515_audit_events.sql h1:5zL6ffLkLETRIkZis+kRS1SdjTlgdvLW4NNecIsxWQE=
@@ -186,3 +186,4 @@ h1:KKbmUQ2VzJi5VBACUpnlYmvNTIObyt0mFZwbUCHgv+I=
 20261227042002_add_series_prefix_indexes.sql h1:OJRA7wNCiWipW5B6VpJ8FQ2HPO8HvIXlOHy+GN9XArI=
 20261229033000_add_awaited_programs.sql h1:P5ZQSgkc+YISEY0equa2ebaDw7wP5lxYhdeT+x9SHlo=
 20261229034000_add_storage_pool_unfreed.sql h1:TqcDyAAF/CzrK/y13pb1XxeCpFcUPrUPOrza14twdhw=
+20261230022806_add_tuner_server_downtimes.sql h1:7LKJnn6WrN+5f+M26KTvUmBfZHNU5SSE+hFQ9XaIJE4=

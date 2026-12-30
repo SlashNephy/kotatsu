@@ -47,6 +47,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
+	"github.com/SlashNephy/kotatsu/internal/usecase/tunerstate"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webhook"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webpush"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
@@ -250,6 +251,7 @@ func NewHandlers(opts *Options) *Handlers {
 		recorder:         o.Recorder,
 		settings:         o.Settings,
 		timeshift:        timeshift.NewChannels(o.Clock, o.Recorder),
+		downtimes:        tunerstate.NewDowntimes(o.Clock, o.Recorder),
 		animeChannels:    anime.NewChannels(o.Clock, o.Recorder, o.Jobs),
 		animeRecords:     o.AnimeRecords,
 		dramaOverrides:   drama.NewOverrides(o.Clock, o.Recorder, o.Jobs),
