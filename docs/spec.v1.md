@@ -4489,6 +4489,7 @@ macOSとWindowsの実機では、まだ動きを確認していません。CIで
 
 Kotatsu本体はApache License 2.0で公開します。
 本体と異なるライセンスのソフトウェアは、次のように扱います。
+ビルドのときにライセンスを自動で集めるGoのモジュールと画面のパッケージは、特別な扱いがなければ、このテーブルに載せません。手で書く一覧は、依存を変えたときに漏れるためです。
 
 | ソフトウェア | ライセンス | 扱い |
 |---|---|---|
@@ -4502,19 +4503,12 @@ Kotatsu本体はApache License 2.0で公開します。
 | whisper.cpp（`whisper-cli`、`whisper-vad-speech-segments`） | MIT | `-ffmpeg`イメージに同梱し、字幕の自動生成で子プロセスとして実行します（#1682）。本体とはリンクしません。ライセンス文書とソースの入手先は、tsreadexと同じくイメージに含めます。 |
 | Silero VAD（ggmlの形式。`ggml-org/whisper-vad`） | MIT | 同梱しません。管理者が画面からダウンロードするか、手で置いたものを、自動生成した字幕の時刻を声に合わせるのに使います（#1682）。 |
 | 字幕の自動生成のモデル（ggmlの形式） | モデルによります。画面で勧める[kotoba-whisper v2.0](https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml)はApache-2.0、OpenAIのWhisperのモデル（[ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp)が配布するもの）はMITです（2026年11月に確認しました） | 同梱しません。管理者が画面で選んでダウンロードするか、手で置きます。画面で選べるモデルの一覧に、ライセンスを添えます。 |
-| mpeg2toh264、aribb24.js、web-bml、niconicomments、hls.js、Mantine、Relay | MITまたはApache-2.0 | フロントエンドに同梱します。 |
 | Anime4K（`Anime4K_Upscale_CNN_x2_M.glsl`） | MIT | 映像の拡大の方式のひとつ（[7.2](#72-ブラウザ内での変換)、#1653）。mpv向けのシェーダーを`frontend/scripts/convert-anime4k.mjs`でWebGL2に直して、フロントエンドに同梱します。著作権表示とライセンスの本文を`frontend/src/yunomi/anime4kShaders.ts`の先頭に残します。 |
 | AMD FidelityFX Super Resolution 1（`ffx_fsr1.h`のEASUとRCAS） | MIT | 映像の拡大（[7.2](#72-ブラウザ内での変換)、#1654）のシェーダーを、WebGL2に書き直してフロントエンドに同梱します。著作権表示とライセンスの本文を`frontend/src/yunomi/upscaler.ts`の先頭に残します。 |
 | 本文と見出しのフォント（M PLUS Rounded 1c） | SIL Open Font License | フロントエンドに同梱します。 |
 | 字幕とデータ放送のフォント（Rounded M+ 1m WadaLab mix） | Unlicense | フロントエンドに同梱します（リポジトリには置かず、ビルド時にGitHubのリリースから取得し、ハッシュを確認します）。ビルド時に2つのサブセットに分け、WOFF2に変換した派生物を配布します（#1520。Unlicenseは改変と配布を制限しません）。分けるのに使う、JIS X 0213で足された漢字のテーブル（`frontend/scripts/jisx0213-kanji.json`）は、符号化の規格とaribb24.js（MIT）の追加記号のテーブルから作ります。字幕かデータ放送を描くときにだけ読み込みます。 |
 | ARIBの追加漢字と追加記号のテーブル（aribb24.jsの`symbol-unicode.ts`から作成） | MIT | 本体に埋め込み、出典と著作権表示を`backend/internal/lib/ts/aribsymbols.go`に残します。EIT[p/f]の番組情報を読むのに使います（[5.1](#51-録画に使うストリーム)、#1500）。 |
 | zxcvbn-ts（`@zxcvbn-ts/core`と言語の辞書） | MIT | フロントエンドに同梱し、gojaで動かすバンドルを本体にも埋め込みます。 |
-| goja | MIT | 本体にリンクします。 |
-| go-sql-driver/mysql | MPL-2.0 | 本体にリンクします。EPGStationからの移行で、EPGStationのDBを読むのに使います（[6.3](#63-epgstation-からの移行)）。改変せずに使います。 |
-| River（`github.com/riverqueue/river`と、同じリポジトリのモジュール） | MPL-2.0 | 本体にリンクします。ジョブのキューに使います（[6.1](#61-後処理のジョブ)）。改変せずに使います。 |
-| golang-lru（`github.com/hashicorp/golang-lru/v2`） | MPL-2.0 | 本体にリンクします。ほかのモジュールが使う、間接の依存です。改変せずに使います。 |
-| age（`filippo.io/age`） | BSD-3-Clause | 本体にリンクします。バックアップの暗号化に使います（[11.4](#114-バックアップと更新)）。 |
-| purego | Apache-2.0 | 本体にリンクします。macOSで、IOKitとCoreFoundationを実行時に読み込んで呼ぶのに使います（[11.7](#117-対応するos)）。 |
 | パスワードのブロックリスト（SecListsの`xato-net-10-million-passwords-100000.txt`から作成） | MIT | 本体に埋め込み、ライセンスと出典を`backend/internal/lib/password/`に残します。 |
 | 実況チャンネルの対応表（KonomiTVの`jikkyo_channels.json`から作成） | MIT | 本体に同梱し、著作権表示を残します。 |
 | 字幕の外字の既定のテーブル（libaribcaptionの`b24_drcs_conv.cpp`から作成） | MIT（ファイルの見出しは同種の許諾の表示） | フロントエンドと本体のバイナリに同梱します（リポジトリには置かず、ビルド時に固定したcommitから作ります）。著作権表示を`frontend/public/licenses/libaribcaption.txt`に残します。 |
