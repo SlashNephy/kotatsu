@@ -1644,7 +1644,7 @@ type DeleteOrphanFilesPayload {
   """
   deleted: Int!
   """
-  確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。
+  確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。
   """
   skipped: Int!
 }
@@ -1701,6 +1701,26 @@ enum DramaEpisodeSource {
   番組名の話数 (#7、第7話、(4)) で選んだ
   """
   TITLE
+}
+"""
+記録先に記録できなかった、見たドラマのエピソード (#3266)。retryDramaRecord で送り直せる。
+"""
+type DramaFailedRecord {
+  id: ID!
+  """
+  見た番組の、EPG の番組名。
+  """
+  programName: String!
+  """
+  TMDB のシーズン。0 は特別編。
+  """
+  seasonNumber: Int!
+  episodeNumber: Int!
+  watchedAt: Time!
+  """
+  記録できなかった理由。
+  """
+  reason: String!
 }
 """
 ログイン中のユーザーが見ているドラマの作品を、作品ごとに並べたもの (ドラマの視聴管理の画面。#1652)。
@@ -1909,6 +1929,10 @@ type DramaRecordConnection {
   最後の取り込みが失敗した理由。取り込めていれば null。
   """
   watchlistError: String
+  """
+  記録できなかったエピソード (#3266)。見た日時の新しい順に、30 日以内のものを 20 件まで返す。
+  """
+  failedRecords: [DramaFailedRecord!]!
 }
 """
 見たドラマを記録する先 (#1649)。
@@ -3383,6 +3407,11 @@ type Mutation {
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
   """
+  ログイン中のユーザーの、記録できなかったエピソード (DramaFailedRecord の id) を、もう一度送る (#3266)。結果は通知する。
+  送り直すエピソードがないか、連携を外していれば NOT_FOUND を、連携し直す必要があるか、同じ番組の記録を送っている途中なら CONFLICT を返す。
+  """
+  retryDramaRecord(id: ID!): DramaRecordSettings!
+  """
   ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。
   """
   updateDramaRecordSettings(input: DramaRecordSettingsInput!): DramaRecordSettings!
@@ -3710,6 +3739,12 @@ type Mutation {
   権限を広げない操作なので、再認証は求めない。記録がなければ NOT_FOUND を返す。
   """
   revokeStreamUrl(id: ID!): Boolean!
+  """
+  サービス serviceId のライブ視聴を一時停止している間も、視聴している間だけ録るタイムシフトを録り続けさせ、録り続けるかどうかを返す (設計書 5.7、#3381)。
+  1 回で 2 分延ばすので、プレイヤーは一時停止している間、繰り返し呼ぶ。視聴者ロールのユーザーも使える。
+  視聴している間だけ録る設定が切れているか、視聴が既に終わったとみなされていれば、何もせず false を返す。
+  """
+  extendTimeshiftWatch(serviceId: ID!): Boolean!
   """
   サービス serviceId をタイムシフトで録るチャンネルにし、保持時間を retentionSeconds (600〜86400 秒) にする。既に録っていれば、保持時間だけを変える。
   管理者だけが使える (設計書 9.7)。第三者に影響しない操作なので、再認証は求めない (設計書 9.5)。
@@ -4161,6 +4196,11 @@ type OrphanFile {
   最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。
   """
   modifiedAt: Time!
+  """
+  生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。1 つでもあれば、deleteOrphanFiles はディレクトリを消さない。
+  生成ファイルのディレクトリでないときは空。
+  """
+  foreignFiles: [String!]!
 }
 """
 消す、DB にないファイル。orphanFiles が返した poolId、path、segmentDir をそのまま渡す。
@@ -7777,6 +7817,10 @@ enum VideoFormat {
 dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて送る。
 """
 type ViewerEvent {
+  """
+  購読しているセッションのユーザーの ID。購読を始めたときに一度だけ送る。開いたときと違えば、クライアントは画面を読み直す (設計書 9.5、#3326)。
+  """
+  viewerId: ID
   dataChange: DataChange
   viewerSettingsVersion: Int
   unreadNotificationCount: Int

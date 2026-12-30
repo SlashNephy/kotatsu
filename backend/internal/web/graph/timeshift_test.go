@@ -14,6 +14,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
@@ -402,4 +403,38 @@ func TestPromoteTimeshiftProgram(t *testing.T) {
 	// 同じ番組を出力している途中なら CONFLICT、バッファにない番組は NOT_FOUND。
 	assert.Equal(t, []string{codeConflict}, member.query(t, promote, vars, nil))
 	assert.Equal(t, []string{codeNotFound}, member.query(t, promote, map[string]any{varServiceID: timeshiftServiceID(), varStartAt: now}, nil))
+}
+
+// TestExtendTimeshiftWatch は、視聴者ロールのユーザーも、一時停止している間の視聴を延ばせ、視聴が続いていなければ false を返すことを確認する (#3381)。
+func TestExtendTimeshiftWatch(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	const extendTimeshiftWatch = `mutation($serviceId: ID!) { extendTimeshiftWatch(serviceId: $serviceId) }`
+	set := map[string]any{varServiceID: timeshiftServiceID()}
+	viewer := f.as(t, "timeshift-viewer", domain.RoleViewer)
+	extend := func() bool {
+		var got struct {
+			ExtendTimeshiftWatch bool `json:"extendTimeshiftWatch"`
+		}
+		require.Empty(t, viewer.query(t, extendTimeshiftWatch, set, &got))
+
+		return got.ExtendTimeshiftWatch
+	}
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO system_settings (id, recording_defaults, archive_retention_days, updated_at, timeshift_while_watching)
+		VALUES (1, '{}', 90, $1, true) ON CONFLICT (id) DO UPDATE SET timeshift_while_watching = true`, testNow())
+	require.NoError(t, err)
+	assert.False(t, extend())
+
+	_, err = f.pool.Exec(t.Context(), "INSERT INTO timeshift_watches (service_id, watching_until) VALUES ($1, $2)", timeshiftServiceKey, testNow().Add(time.Second))
+	require.NoError(t, err)
+	assert.True(t, extend())
+	var until time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT watching_until FROM timeshift_watches").Scan(&until))
+	assert.True(t, testNow().Add(timeshift.WatchLease).Equal(until), "%s", until)
+
+	_, err = f.pool.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", viewer.userID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{codeUnauthenticated}, viewer.query(t, extendTimeshiftWatch, set, nil))
 }

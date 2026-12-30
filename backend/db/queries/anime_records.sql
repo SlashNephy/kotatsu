@@ -96,6 +96,17 @@ WHERE NOT EXISTS (
 )
 ON CONFLICT (user_id, service_id, start_at, destination, syobocal_tid, episode_number) DO NOTHING;
 
+-- name: GetAnimeEpisodeMarks :one
+-- 作品 (TID) の話数 number の放送に、第 1 話と最終話のマークが付いているかを返す (#3354)。番組によらず手で記録するときに使う。
+-- 放送と録画の結びつきのどれかに付いていれば、付いているとする。2 話連続の放送は、範囲の最初の話数だけを第 1 話、最後の話数だけを最終話とする。
+SELECT COALESCE(bool_or(e.is_first AND e.count_start = @number::double precision), false)::boolean AS is_first,
+  COALESCE(bool_or(e.is_last AND e.count_end = @number::double precision), false)::boolean AS is_last
+FROM (
+  SELECT syobocal_tid, count_start, count_end, is_first, is_last FROM program_anime_episodes WHERE syobocal_tid = @syobocal_tid::integer
+  UNION ALL
+  SELECT syobocal_tid, count_start, count_end, is_first, is_last FROM recording_anime_episodes WHERE syobocal_tid = @syobocal_tid::integer
+) e;
+
 -- name: RetryFailedAnimeRecord :many
 -- 記録できなかった (failed の) 同じユーザー、番組、エピソード、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
 UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, unnotified = false, updated_at = @now
@@ -139,3 +150,7 @@ SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_manual_record'), hashtext(@
 -- name: ListAnimeRecordAccessTokens :many
 -- ログの報告でマスクするため、全ユーザーの記録先のアクセストークンを返す (#1521)。
 SELECT access_token_encrypted FROM anime_record_connections ORDER BY user_id, destination;
+
+-- name: FailPendingAnimeRecords :execrows
+-- 送る途中 (pending) の記録を、記録できなかったことにする。バックアップから戻すと、送るジョブがなく、pending のまま残るため (#3266)。
+UPDATE anime_records SET state = 'failed', error = @error, updated_at = @now WHERE state = 'pending';

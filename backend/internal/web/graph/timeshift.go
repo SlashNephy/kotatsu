@@ -65,6 +65,19 @@ func (r *Resolver) setTimeshiftChannel(ctx context.Context, serviceGlobalID stri
 	return nil, NewError(CodeNotFound, "timeshift channel not found")
 }
 
+// extendTimeshiftWatch は、ライブ視聴を一時停止している間も、視聴している間だけ録るタイムシフトを録り続けさせる (設計書 5.7)。
+func (r *Resolver) extendTimeshiftWatch(ctx context.Context, serviceGlobalID string) (bool, error) {
+	if _, err := viewer(ctx); err != nil {
+		return false, err
+	}
+	serviceID, err := parseServiceGlobalID(serviceGlobalID)
+	if err != nil {
+		return false, err
+	}
+
+	return timeshift.ExtendWatch(ctx, r.db, r.clock, serviceID)
+}
+
 // removeTimeshiftChannel は、サービスをタイムシフトで録るチャンネルから外し、外したサービスの ID を返す。
 // タイムシフトのディレクトリがない tenban でも、前に足したチャンネルを外せるようにする。
 func (r *Resolver) removeTimeshiftChannel(ctx context.Context, serviceGlobalID string) (string, error) {

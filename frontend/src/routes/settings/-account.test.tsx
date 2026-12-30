@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
@@ -185,6 +185,7 @@ describe('記録の設定を、変えたらすぐ保存する (#1740)', () => {
 // serveDrama は、Simkl と連携したユーザーの、ドラマの記録の問い合わせに応え、取り込み直しの依頼を保持する Relay の環境を作る (#1649)。
 function serveDrama() {
   const imports: unknown[] = [];
+  const retried: unknown[] = [];
   const saved: unknown[] = [];
   const environment = createTestEnvironment((request, variables) => {
     if (request.name === 'DramaRecordsQuery') {
@@ -203,6 +204,20 @@ function serveDrama() {
                   reauthorizationRequired: false,
                   watchlistImportedAt: null,
                   watchlistError: '/sync/activities returned 503',
+                  // 送り直したエピソードは、一覧から消える。
+                  failedRecords:
+                    retried.length > 0
+                      ? []
+                      : [
+                          {
+                            id: 'failed-1',
+                            programName: '冬の灯台',
+                            seasonNumber: 1,
+                            episodeNumber: 3,
+                            watchedAt: '2026-10-10T13:10:00Z',
+                            reason: 'returned 503',
+                          },
+                        ],
                 },
               },
             ],
@@ -214,6 +229,11 @@ function serveDrama() {
       saved.push(variables);
 
       return { data: { updateDramaRecordSettings: { thresholdPercent: 20 } } };
+    }
+    if (request.name === 'DramaRecordsRetryMutation') {
+      retried.push(variables);
+
+      return { data: { retryDramaRecord: { enabled: true } } };
     }
     if (request.name === 'DramaRecordsImportMutation') {
       imports.push(variables);
@@ -236,7 +256,7 @@ function serveDrama() {
     };
   });
 
-  return { environment, imports, saved };
+  return { environment, imports, retried, saved };
 }
 
 describe('見たドラマを記録する Simkl との連携 (#1649)', () => {
@@ -254,6 +274,22 @@ describe('見たドラマを記録する Simkl との連携 (#1649)', () => {
     expect(
       await screen.findByText('取り込みを始めました。終わったら、ドラマの視聴管理の画面に出ます'),
     ).toBeTruthy();
+  });
+
+  test('記録できなかったエピソードを理由と並べ、送り直せる (#3266)', async () => {
+    const { environment, retried } = serveDrama();
+    await renderRoute(Route, '/settings/account', '/settings/account', environment);
+
+    const episode = '冬の灯台（シーズン1 第3話）';
+    expect(await screen.findByText(episode)).toBeTruthy();
+    expect(screen.getByText(/returned 503$/)).toBeTruthy();
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: `${episode}を送り直す` })),
+    );
+
+    expect(retried).toEqual([{ id: 'failed-1' }]);
+    await waitFor(() => expect(screen.queryByText(episode)).toBeNull());
   });
 
   test('Simkl から戻ってきたときの失敗は、ドラマの記録の欄にだけ出す', async () => {

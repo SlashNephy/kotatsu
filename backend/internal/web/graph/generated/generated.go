@@ -541,6 +541,15 @@ type ComplexityRoot struct {
 		Watched       func(childComplexity int) int
 	}
 
+	DramaFailedRecord struct {
+		EpisodeNumber func(childComplexity int) int
+		ID            func(childComplexity int) int
+		ProgramName   func(childComplexity int) int
+		Reason        func(childComplexity int) int
+		SeasonNumber  func(childComplexity int) int
+		WatchedAt     func(childComplexity int) int
+	}
+
 	DramaLibrary struct {
 		Enabled func(childComplexity int) int
 		Works   func(childComplexity int) int
@@ -605,6 +614,7 @@ type ComplexityRoot struct {
 	DramaRecordConnection struct {
 		AccountName             func(childComplexity int) int
 		ConnectedAt             func(childComplexity int) int
+		FailedRecords           func(childComplexity int) int
 		ReauthorizationRequired func(childComplexity int) int
 		WatchlistCheckedAt      func(childComplexity int) int
 		WatchlistError          func(childComplexity int) int
@@ -1065,6 +1075,7 @@ type ComplexityRoot struct {
 		DisconnectGoogleDrive            func(childComplexity int) int
 		DownloadCaptionModel             func(childComplexity int, id string) int
 		EnableUser                       func(childComplexity int, id string) int
+		ExtendTimeshiftWatch             func(childComplexity int, serviceID string) int
 		ExtractARIBCaptions              func(childComplexity int) int
 		GenerateLibraryCaptions          func(childComplexity int, id string) int
 		GenerateRecordingCaptions        func(childComplexity int, id string) int
@@ -1093,6 +1104,7 @@ type ComplexityRoot struct {
 		ReportUnknownDrcs                func(childComplexity int, glyphs []*model.DrcsGlyphInput) int
 		ResetRecordingFailureCounts      func(childComplexity int, reasons []domain.RecordingFailureReason) int
 		ResetUserPassword                func(childComplexity int, id string, password string) int
+		RetryDramaRecord                 func(childComplexity int, id string) int
 		RetryJob                         func(childComplexity int, id string) int
 		RevokeOtherSessions              func(childComplexity int) int
 		RevokeSession                    func(childComplexity int, id string) int
@@ -1221,11 +1233,12 @@ type ComplexityRoot struct {
 	}
 
 	OrphanFile struct {
-		ModifiedAt func(childComplexity int) int
-		Path       func(childComplexity int) int
-		PoolID     func(childComplexity int) int
-		SegmentDir func(childComplexity int) int
-		Size       func(childComplexity int) int
+		ForeignFiles func(childComplexity int) int
+		ModifiedAt   func(childComplexity int) int
+		Path         func(childComplexity int) int
+		PoolID       func(childComplexity int) int
+		SegmentDir   func(childComplexity int) int
+		Size         func(childComplexity int) int
 	}
 
 	PageInfo struct {
@@ -2231,6 +2244,7 @@ type ComplexityRoot struct {
 		LiveStreamScrambled     func(childComplexity int) int
 		StreamsDraining         func(childComplexity int) int
 		UnreadNotificationCount func(childComplexity int) int
+		ViewerID                func(childComplexity int) int
 		ViewerSettingsVersion   func(childComplexity int) int
 	}
 
@@ -2333,6 +2347,7 @@ type MutationResolver interface {
 	BeginDramaRecordConnection(ctx context.Context, destination model.DramaRecordDestination) (string, error)
 	DisconnectDramaRecord(ctx context.Context, destination model.DramaRecordDestination) (*model.DramaRecordSettings, error)
 	ImportDramaWatchlist(ctx context.Context, force bool) (bool, error)
+	RetryDramaRecord(ctx context.Context, id string) (*model.DramaRecordSettings, error)
 	UpdateDramaRecordSettings(ctx context.Context, input model.DramaRecordSettingsInput) (*model.DramaRecordSettings, error)
 	UpdateGoogleApp(ctx context.Context, input model.GoogleAppInput) (*model.GoogleIntegration, error)
 	BeginGoogleDriveConnection(ctx context.Context) (string, error)
@@ -2402,6 +2417,7 @@ type MutationResolver interface {
 	UpdateStoragePool(ctx context.Context, id string, input model.StoragePoolInput) (*model.StoragePool, error)
 	CreateStreamURL(ctx context.Context, target string) (*model.StreamURL, error)
 	RevokeStreamURL(ctx context.Context, id string) (bool, error)
+	ExtendTimeshiftWatch(ctx context.Context, serviceID string) (bool, error)
 	SetTimeshiftChannel(ctx context.Context, serviceID string, retentionSeconds *int) (*model.TimeshiftChannel, error)
 	RemoveTimeshiftChannel(ctx context.Context, serviceID string) (string, error)
 	PromoteTimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftPromotion, error)
@@ -4429,6 +4445,43 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.DramaEpisode.Watched(childComplexity), true
 
+	case "DramaFailedRecord.episodeNumber":
+		if e.ComplexityRoot.DramaFailedRecord.EpisodeNumber == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaFailedRecord.EpisodeNumber(childComplexity), true
+	case "DramaFailedRecord.id":
+		if e.ComplexityRoot.DramaFailedRecord.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaFailedRecord.ID(childComplexity), true
+	case "DramaFailedRecord.programName":
+		if e.ComplexityRoot.DramaFailedRecord.ProgramName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaFailedRecord.ProgramName(childComplexity), true
+	case "DramaFailedRecord.reason":
+		if e.ComplexityRoot.DramaFailedRecord.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaFailedRecord.Reason(childComplexity), true
+	case "DramaFailedRecord.seasonNumber":
+		if e.ComplexityRoot.DramaFailedRecord.SeasonNumber == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaFailedRecord.SeasonNumber(childComplexity), true
+	case "DramaFailedRecord.watchedAt":
+		if e.ComplexityRoot.DramaFailedRecord.WatchedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaFailedRecord.WatchedAt(childComplexity), true
+
 	case "DramaLibrary.enabled":
 		if e.ComplexityRoot.DramaLibrary.Enabled == nil {
 			break
@@ -4671,6 +4724,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DramaRecordConnection.ConnectedAt(childComplexity), true
+	case "DramaRecordConnection.failedRecords":
+		if e.ComplexityRoot.DramaRecordConnection.FailedRecords == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DramaRecordConnection.FailedRecords(childComplexity), true
 	case "DramaRecordConnection.reauthorizationRequired":
 		if e.ComplexityRoot.DramaRecordConnection.ReauthorizationRequired == nil {
 			break
@@ -6736,6 +6795,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.EnableUser(childComplexity, args["id"].(string)), true
+	case "Mutation.extendTimeshiftWatch":
+		if e.ComplexityRoot.Mutation.ExtendTimeshiftWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_extendTimeshiftWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ExtendTimeshiftWatch(childComplexity, args["serviceId"].(string)), true
 	case "Mutation.extractARIBCaptions":
 		if e.ComplexityRoot.Mutation.ExtractARIBCaptions == nil {
 			break
@@ -7029,6 +7099,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ResetUserPassword(childComplexity, args["id"].(string), args["password"].(string)), true
+	case "Mutation.retryDramaRecord":
+		if e.ComplexityRoot.Mutation.RetryDramaRecord == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_retryDramaRecord_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RetryDramaRecord(childComplexity, args["id"].(string)), true
 	case "Mutation.retryJob":
 		if e.ComplexityRoot.Mutation.RetryJob == nil {
 			break
@@ -7840,6 +7921,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.OAuthGrant.Scopes(childComplexity), true
 
+	case "OrphanFile.foreignFiles":
+		if e.ComplexityRoot.OrphanFile.ForeignFiles == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OrphanFile.ForeignFiles(childComplexity), true
 	case "OrphanFile.modifiedAt":
 		if e.ComplexityRoot.OrphanFile.ModifiedAt == nil {
 			break
@@ -12330,6 +12417,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ViewerEvent.UnreadNotificationCount(childComplexity), true
+	case "ViewerEvent.viewerId":
+		if e.ComplexityRoot.ViewerEvent.ViewerID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEvent.ViewerID(childComplexity), true
 	case "ViewerEvent.viewerSettingsVersion":
 		if e.ComplexityRoot.ViewerEvent.ViewerSettingsVersion == nil {
 			break
@@ -14007,6 +14100,10 @@ type DataChange {
 dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて送る。
 """
 type ViewerEvent {
+  """
+  購読しているセッションのユーザーの ID。購読を始めたときに一度だけ送る。開いたときと違えば、クライアントは画面を読み直す (設計書 9.5、#3326)。
+  """
+  viewerId: ID
   dataChange: DataChange
   viewerSettingsVersion: Int
   unreadNotificationCount: Int
@@ -14506,6 +14603,23 @@ type DramaRecordConnection {
   watchlistImportedAt: Time
   "最後の取り込みが失敗した理由。取り込めていれば null。"
   watchlistError: String
+  "記録できなかったエピソード (#3266)。見た日時の新しい順に、30 日以内のものを 20 件まで返す。"
+  failedRecords: [DramaFailedRecord!]!
+}
+
+"""
+記録先に記録できなかった、見たドラマのエピソード (#3266)。retryDramaRecord で送り直せる。
+"""
+type DramaFailedRecord {
+  id: ID!
+  "見た番組の、EPG の番組名。"
+  programName: String!
+  "TMDB のシーズン。0 は特別編。"
+  seasonNumber: Int!
+  episodeNumber: Int!
+  watchedAt: Time!
+  "記録できなかった理由。"
+  reason: String!
 }
 
 """
@@ -14568,6 +14682,11 @@ extend type Mutation {
   取り込み終えて見ている作品が変わったら、dataChanged の DRAMA_WATCHLIST で通知する。
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
+  """
+  ログイン中のユーザーの、記録できなかったエピソード (DramaFailedRecord の id) を、もう一度送る (#3266)。結果は通知する。
+  送り直すエピソードがないか、連携を外していれば NOT_FOUND を、連携し直す必要があるか、同じ番組の記録を送っている途中なら CONFLICT を返す。
+  """
+  retryDramaRecord(id: ID!): DramaRecordSettings!
   "ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。"
   updateDramaRecordSettings(input: DramaRecordSettingsInput!): DramaRecordSettings!
 }
@@ -15774,6 +15893,11 @@ type OrphanFile {
   size: Int64!
   "最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。"
   modifiedAt: Time!
+  """
+  生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。1 つでもあれば、deleteOrphanFiles はディレクトリを消さない。
+  生成ファイルのディレクトリでないときは空。
+  """
+  foreignFiles: [String!]!
 }
 
 """
@@ -15791,7 +15915,7 @@ DB にないファイルを消した結果。
 type DeleteOrphanFilesPayload {
   "消したファイルとディレクトリの数。"
   deleted: Int!
-  "確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。"
+  "確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。"
   skipped: Int!
 }
 
@@ -18436,6 +18560,12 @@ extend type Query {
 
 extend type Mutation {
   """
+  サービス serviceId のライブ視聴を一時停止している間も、視聴している間だけ録るタイムシフトを録り続けさせ、録り続けるかどうかを返す (設計書 5.7、#3381)。
+  1 回で 2 分延ばすので、プレイヤーは一時停止している間、繰り返し呼ぶ。視聴者ロールのユーザーも使える。
+  視聴している間だけ録る設定が切れているか、視聴が既に終わったとみなされていれば、何もせず false を返す。
+  """
+  extendTimeshiftWatch(serviceId: ID!): Boolean!
+  """
   サービス serviceId をタイムシフトで録るチャンネルにし、保持時間を retentionSeconds (600〜86400 秒) にする。既に録っていれば、保持時間だけを変える。
   管理者だけが使える (設計書 9.7)。第三者に影響しない操作なので、再認証は求めない (設計書 9.5)。
   視聴している間だけ録っていたサービスに使うと、管理者の設定したチャンネルになる。
@@ -19828,6 +19958,24 @@ func (ec *executionContext) childFields_DramaEpisode(ctx context.Context, field 
 	return nil, fmt.Errorf("no field named %q was found under type DramaEpisode", field.Name)
 }
 
+func (ec *executionContext) childFields_DramaFailedRecord(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_DramaFailedRecord_id(ctx, field)
+	case "programName":
+		return ec.fieldContext_DramaFailedRecord_programName(ctx, field)
+	case "seasonNumber":
+		return ec.fieldContext_DramaFailedRecord_seasonNumber(ctx, field)
+	case "episodeNumber":
+		return ec.fieldContext_DramaFailedRecord_episodeNumber(ctx, field)
+	case "watchedAt":
+		return ec.fieldContext_DramaFailedRecord_watchedAt(ctx, field)
+	case "reason":
+		return ec.fieldContext_DramaFailedRecord_reason(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type DramaFailedRecord", field.Name)
+}
+
 func (ec *executionContext) childFields_DramaLibrary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "enabled":
@@ -19964,6 +20112,8 @@ func (ec *executionContext) childFields_DramaRecordConnection(ctx context.Contex
 		return ec.fieldContext_DramaRecordConnection_watchlistImportedAt(ctx, field)
 	case "watchlistError":
 		return ec.fieldContext_DramaRecordConnection_watchlistError(ctx, field)
+	case "failedRecords":
+		return ec.fieldContext_DramaRecordConnection_failedRecords(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DramaRecordConnection", field.Name)
 }
@@ -20922,6 +21072,8 @@ func (ec *executionContext) childFields_OrphanFile(ctx context.Context, field gr
 		return ec.fieldContext_OrphanFile_size(ctx, field)
 	case "modifiedAt":
 		return ec.fieldContext_OrphanFile_modifiedAt(ctx, field)
+	case "foreignFiles":
+		return ec.fieldContext_OrphanFile_foreignFiles(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type OrphanFile", field.Name)
 }
@@ -22704,6 +22856,8 @@ func (ec *executionContext) childFields_User(ctx context.Context, field graphql.
 
 func (ec *executionContext) childFields_ViewerEvent(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
+	case "viewerId":
+		return ec.fieldContext_ViewerEvent_viewerId(ctx, field)
 	case "dataChange":
 		return ec.fieldContext_ViewerEvent_dataChange(ctx, field)
 	case "viewerSettingsVersion":
@@ -23596,6 +23750,20 @@ func (ec *executionContext) field_Mutation_enableUser_args(ctx context.Context, 
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_extendTimeshiftWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "serviceId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["serviceId"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_generateLibraryCaptions_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -24039,6 +24207,20 @@ func (ec *executionContext) field_Mutation_resetUserPassword_args(ctx context.Co
 		return nil, err
 	}
 	args["password"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_retryDramaRecord_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -32874,6 +33056,144 @@ func (ec *executionContext) fieldContext_DramaEpisode_watched(_ context.Context,
 	return graphql.NewScalarFieldContext("DramaEpisode", field, true, true, "Boolean")
 }
 
+func (ec *executionContext) _DramaFailedRecord_id(ctx context.Context, field graphql.CollectedField, obj *model.DramaFailedRecord) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaFailedRecord_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaFailedRecord_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DramaFailedRecord", field, false, false, "ID")
+}
+
+func (ec *executionContext) _DramaFailedRecord_programName(ctx context.Context, field graphql.CollectedField, obj *model.DramaFailedRecord) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaFailedRecord_programName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProgramName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaFailedRecord_programName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DramaFailedRecord", field, false, false, "String")
+}
+
+func (ec *executionContext) _DramaFailedRecord_seasonNumber(ctx context.Context, field graphql.CollectedField, obj *model.DramaFailedRecord) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaFailedRecord_seasonNumber(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SeasonNumber, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaFailedRecord_seasonNumber(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DramaFailedRecord", field, false, false, "Int")
+}
+
+func (ec *executionContext) _DramaFailedRecord_episodeNumber(ctx context.Context, field graphql.CollectedField, obj *model.DramaFailedRecord) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaFailedRecord_episodeNumber(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EpisodeNumber, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaFailedRecord_episodeNumber(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DramaFailedRecord", field, false, false, "Int")
+}
+
+func (ec *executionContext) _DramaFailedRecord_watchedAt(ctx context.Context, field graphql.CollectedField, obj *model.DramaFailedRecord) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaFailedRecord_watchedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.WatchedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaFailedRecord_watchedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DramaFailedRecord", field, false, false, "Time")
+}
+
+func (ec *executionContext) _DramaFailedRecord_reason(ctx context.Context, field graphql.CollectedField, obj *model.DramaFailedRecord) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaFailedRecord_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaFailedRecord_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DramaFailedRecord", field, false, false, "String")
+}
+
 func (ec *executionContext) _DramaLibrary_enabled(ctx context.Context, field graphql.CollectedField, obj *model.DramaLibrary) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -33951,6 +34271,38 @@ func (ec *executionContext) _DramaRecordConnection_watchlistError(ctx context.Co
 }
 func (ec *executionContext) fieldContext_DramaRecordConnection_watchlistError(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("DramaRecordConnection", field, false, false, "String")
+}
+
+func (ec *executionContext) _DramaRecordConnection_failedRecords(ctx context.Context, field graphql.CollectedField, obj *model.DramaRecordConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DramaRecordConnection_failedRecords(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FailedRecords, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.DramaFailedRecord) graphql.Marshaler {
+			return ec.marshalNDramaFailedRecord2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaFailedRecordᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DramaRecordConnection_failedRecords(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "DramaRecordConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DramaFailedRecord(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _DramaRecordDestinationStatus_destination(ctx context.Context, field graphql.CollectedField, obj *model.DramaRecordDestinationStatus) (ret graphql.Marshaler) {
@@ -41327,6 +41679,50 @@ func (ec *executionContext) fieldContext_Mutation_importDramaWatchlist(ctx conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_retryDramaRecord(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_retryDramaRecord(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RetryDramaRecord(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DramaRecordSettings) graphql.Marshaler {
+			return ec.marshalNDramaRecordSettings2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaRecordSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_retryDramaRecord(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DramaRecordSettings(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_retryDramaRecord_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_updateDramaRecordSettings(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -44240,6 +44636,50 @@ func (ec *executionContext) fieldContext_Mutation_revokeStreamUrl(ctx context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_extendTimeshiftWatch(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_extendTimeshiftWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ExtendTimeshiftWatch(ctx, fc.Args["serviceId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_extendTimeshiftWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_extendTimeshiftWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_setTimeshiftChannel(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -46537,6 +46977,29 @@ func (ec *executionContext) _OrphanFile_modifiedAt(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_OrphanFile_modifiedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("OrphanFile", field, false, false, "Time")
+}
+
+func (ec *executionContext) _OrphanFile_foreignFiles(ctx context.Context, field graphql.CollectedField, obj *model.OrphanFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OrphanFile_foreignFiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ForeignFiles, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OrphanFile_foreignFiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OrphanFile", field, false, false, "String")
 }
 
 func (ec *executionContext) _PageInfo_hasNextPage(ctx context.Context, field graphql.CollectedField, obj *model.PageInfo) (ret graphql.Marshaler) {
@@ -65078,6 +65541,29 @@ func (ec *executionContext) fieldContext_User_captureUsage(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _ViewerEvent_viewerId(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ViewerEvent_viewerId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ViewerID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ViewerEvent_viewerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ViewerEvent", field, false, false, "ID")
+}
+
 func (ec *executionContext) _ViewerEvent_dataChange(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -73789,6 +74275,64 @@ func (ec *executionContext) _DramaEpisode(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var dramaFailedRecordImplementors = []string{"DramaFailedRecord"}
+
+func (ec *executionContext) _DramaFailedRecord(ctx context.Context, sel ast.SelectionSet, obj *model.DramaFailedRecord) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, dramaFailedRecordImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("DramaFailedRecord")
+		case "id":
+			out.Values[i] = ec._DramaFailedRecord_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "programName":
+			out.Values[i] = ec._DramaFailedRecord_programName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "seasonNumber":
+			out.Values[i] = ec._DramaFailedRecord_seasonNumber(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "episodeNumber":
+			out.Values[i] = ec._DramaFailedRecord_episodeNumber(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "watchedAt":
+			out.Values[i] = ec._DramaFailedRecord_watchedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._DramaFailedRecord_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var dramaLibraryImplementors = []string{"DramaLibrary"}
 
 func (ec *executionContext) _DramaLibrary(ctx context.Context, sel ast.SelectionSet, obj *model.DramaLibrary) graphql.Marshaler {
@@ -74237,6 +74781,11 @@ func (ec *executionContext) _DramaRecordConnection(ctx context.Context, sel ast.
 		case "watchlistError":
 			out.Values[i] = ec._DramaRecordConnection_watchlistError(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "failedRecords":
+			out.Values[i] = ec._DramaRecordConnection_failedRecords(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -77236,6 +77785,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "retryDramaRecord":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_retryDramaRecord(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "updateDramaRecordSettings":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_updateDramaRecordSettings(ctx, field)
@@ -77715,6 +78271,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "revokeStreamUrl":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_revokeStreamUrl(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "extendTimeshiftWatch":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_extendTimeshiftWatch(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -78459,6 +79022,11 @@ func (ec *executionContext) _OrphanFile(ctx context.Context, sel ast.SelectionSe
 			}
 		case "modifiedAt":
 			out.Values[i] = ec._OrphanFile_modifiedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "foreignFiles":
+			out.Values[i] = ec._OrphanFile_foreignFiles(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -84948,6 +85516,11 @@ func (ec *executionContext) _ViewerEvent(ctx context.Context, sel ast.SelectionS
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("ViewerEvent")
+		case "viewerId":
+			out.Values[i] = ec._ViewerEvent_viewerId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "dataChange":
 			out.Values[i] = ec._ViewerEvent_dataChange(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -86716,6 +87289,30 @@ func (ec *executionContext) marshalNDeleteReservationPayload2ᚖgithubᚗcomᚋS
 		return graphql.Null
 	}
 	return ec._DeleteReservationPayload(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNDramaFailedRecord2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaFailedRecordᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DramaFailedRecord) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNDramaFailedRecord2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaFailedRecord(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNDramaFailedRecord2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaFailedRecord(ctx context.Context, sel ast.SelectionSet, v *model.DramaFailedRecord) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "DramaFailedRecord!")
+		return graphql.Null
+	}
+	return ec._DramaFailedRecord(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNDramaLibrary2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaLibrary(ctx context.Context, sel ast.SelectionSet, v *model.DramaLibrary) graphql.Marshaler {

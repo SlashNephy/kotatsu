@@ -177,3 +177,19 @@ WHERE user_id = @user_id AND destination = @destination AND tmdb_series_id = @tm
 -- name: DeleteDramaWatchlistEntryIfStatus :execrows
 -- 見ている作品を、状態が status のままのときだけ外す。Simkl からコピーした後に、Kotatsu で状態を変えた作品は外さない。
 DELETE FROM drama_watchlist_entries WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND status = @status;
+
+-- name: FailPendingDramaRecords :execrows
+-- 送る途中 (pending) の記録を、記録できなかったことにする。バックアップから戻すと、送るジョブがなく、pending のまま残るため (#3266)。
+UPDATE drama_records SET state = 'failed', error = @error, updated_at = @now WHERE state = 'pending';
+
+-- name: ListFailedDramaRecords :many
+-- ユーザーの、記録できなかったエピソードのうち、since より後に見たものを、見た日時の新しい順に返す。画面から送り直すのに使う (#3266)。
+SELECT * FROM drama_records
+WHERE user_id = @user_id AND destination = @destination AND state = 'failed' AND watched_at >= @since
+ORDER BY watched_at DESC, id LIMIT sqlc.arg(max_rows);
+
+-- name: RetryFailedDramaRecord :one
+-- 記録できなかった (failed の) ユーザーの記録を、もう一度送る記録 (pending) に戻す (#3266)。
+UPDATE drama_records SET state = 'pending', url = NULL, error = NULL, updated_at = @now
+WHERE id = @id AND user_id = @user_id AND state = 'failed'
+RETURNING *;

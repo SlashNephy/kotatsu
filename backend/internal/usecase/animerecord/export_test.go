@@ -7,6 +7,7 @@ import (
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 )
 
 // MergeSpans は、mergeSpans をテストから使う。区間は [始まり, 終わり) の UNIX ミリ秒。
@@ -43,6 +44,11 @@ func NormalizeSpans(spans [][2]int64) [][2]int64 {
 	}
 
 	return result
+}
+
+// EpisodeNumbers は、episodeNumbers をテストから使う。
+func EpisodeNumbers(episode *anime.Episode) []*float64 {
+	return episodeNumbers(episode)
 }
 
 // MaxStoredSpans は、maxStoredSpans をテストから使う。

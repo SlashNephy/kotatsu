@@ -40,6 +40,10 @@ type DataChange {
 dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて送る。
 """
 type ViewerEvent {
+  """
+  購読しているセッションのユーザーの ID。購読を始めたときに一度だけ送る。開いたときと違えば、クライアントは画面を読み直す (設計書 9.5、#3326)。
+  """
+  viewerId: ID
   dataChange: DataChange
   viewerSettingsVersion: Int
   unreadNotificationCount: Int

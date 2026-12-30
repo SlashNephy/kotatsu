@@ -353,6 +353,59 @@ func TestFindOrphansLibraryIndexes(t *testing.T) {
 	}
 }
 
+// TestOrphanSegmentDirWithForeignFiles は、生成ファイルのディレクトリに Kotatsu が作る名前でないファイルがあれば、その名前を添えて一覧に出し、
+// 頼まれても消さないことを確認する (#3285、設計書 5.6)。書いている途中で残った一時ファイルは、Kotatsu が作ったものとして一緒に消す。
+func TestOrphanSegmentDirWithForeignFiles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		files   []string
+		foreign []string
+	}{
+		{name: "Kotatsu が作るファイルだけ", files: []string{kago.IndexFileName, "thumbnail.jpg", "preview.jpg", "preview.json"}, foreign: []string{}},
+		{name: "書いている途中の一時ファイル", files: []string{"index.tmp", "thumbnail.jpg.tmp", "preview.jpg.tmp", "preview.json.tmp"}, foreign: []string{}},
+		{name: "知らないファイルがある", files: []string{kago.IndexFileName, "notes.txt", "family.jpg"}, foreign: []string{"family.jpg", "notes.txt"}},
+		{name: "隠しファイルがある", files: []string{kago.IndexFileName, ".hidden"}, foreign: []string{".hidden"}},
+		{name: "知らない一時ファイルがある", files: []string{"notes.txt.tmp"}, foreign: []string{"notes.txt.tmp"}},
+		{name: "大文字と小文字が違う", files: []string{"Thumbnail.JPG"}, foreign: []string{"Thumbnail.JPG"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := orphanFixture(t)
+			dir := id.New().String()
+			require.NoError(t, os.Mkdir(filepath.Join(f.dataRoot, dir), 0o755))
+			for _, name := range tt.files {
+				require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, dir, name), []byte("data"), 0o600))
+			}
+			// 書いてから時間が経ったものにする。
+			f.clock.Advance(2 * time.Hour)
+
+			found, err := f.library.FindOrphans(t.Context(), f.pool)
+			require.NoError(t, err)
+			at := slices.IndexFunc(found, func(o *library.OrphanFile) bool { return o.Entry.Path == dir })
+			require.GreaterOrEqual(t, at, 0)
+			assert.Equal(t, tt.foreign, found[at].Entry.ForeignFiles)
+
+			result, err := f.library.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID),
+				[]*library.OrphanTarget{{PoolID: kago.DataPoolID, Path: dir, SegmentDir: true}})
+			require.NoError(t, err)
+			if len(tt.foreign) == 0 {
+				assert.Equal(t, &library.DeleteOrphansResult{Deleted: 1, Skipped: 0}, result)
+				assert.NoDirExists(t, filepath.Join(f.dataRoot, dir))
+
+				return
+			}
+			assert.Equal(t, &library.DeleteOrphansResult{Deleted: 0, Skipped: 1}, result)
+			for _, name := range tt.files {
+				assert.FileExists(t, filepath.Join(f.dataRoot, dir, name))
+			}
+		})
+	}
+}
+
 // TestDeleteOrphans は、DB にないファイルを確認し直して消し、監査ログに残すことと、使っているファイルやプールの外は消さないことを確認する。
 func TestDeleteOrphans(t *testing.T) {
 	t.Parallel()

@@ -40,6 +40,7 @@ import { useDRCSReplacements } from './useDRCSReplacements';
 import { appendLiveCaption, normalizeCaption, type CaptionEntry } from './captionHistory';
 import { formatClock } from './position';
 import { SeekBar } from './SeekBar';
+import { usePausedTimeshift } from './usePausedTimeshift';
 import { liveThresholdSeconds, useLiveTimeshift } from './useLiveTimeshift';
 import { JikkyoPanel, JikkyoStatusBar, statusBarHeight } from '../jikkyo/JikkyoPanel';
 import { useLiveJikkyo } from '../jikkyo/useLiveJikkyo';
@@ -350,6 +351,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
         : null,
     serviceId,
   );
+  // 一時停止している間も、止めた位置から続きを見られるよう、タイムシフトを録り続けさせる (#3381)。
+  usePausedTimeshift(serviceId, media);
   // 実際に再生した区間を送り、見たアニメを記録させる (#927)。バッファを再生している間は、その位置の放送時刻を使う。
   // 並べた画面では、アクティブな枚 (音を出している枚) だけが送る (#2925)。並べただけの枚を、見たものとして記録しないためである。
   usePlaybackReporter(
