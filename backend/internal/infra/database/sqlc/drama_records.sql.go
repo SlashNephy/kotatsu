@@ -178,6 +178,24 @@ func (q *Queries) FailDramaWatchlistImport(ctx context.Context, arg FailDramaWat
 	return err
 }
 
+const failPendingDramaRecords = `-- name: FailPendingDramaRecords :execrows
+UPDATE drama_records SET state = 'failed', error = $1, updated_at = $2 WHERE state = 'pending'
+`
+
+type FailPendingDramaRecordsParams struct {
+	Error *string
+	Now   time.Time
+}
+
+// 送る途中 (pending) の記録を、記録できなかったことにする。バックアップから戻すと、送るジョブがなく、pending のまま残るため (#3266)。
+func (q *Queries) FailPendingDramaRecords(ctx context.Context, arg FailPendingDramaRecordsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failPendingDramaRecords, arg.Error, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishDramaRecord = `-- name: FinishDramaRecord :exec
 UPDATE drama_records SET state = $1, url = $2, error = $3, updated_at = $4
 WHERE id = $5 AND state = 'pending'
@@ -539,6 +557,61 @@ func (q *Queries) ListDramaWatchlistImportSimklIDs(ctx context.Context, arg List
 	return items, nil
 }
 
+const listFailedDramaRecords = `-- name: ListFailedDramaRecords :many
+SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, created_at, updated_at FROM drama_records
+WHERE user_id = $1 AND destination = $2 AND state = 'failed' AND watched_at >= $3
+ORDER BY watched_at DESC, id LIMIT $4
+`
+
+type ListFailedDramaRecordsParams struct {
+	UserID      uuid.UUID
+	Destination string
+	Since       time.Time
+	MaxRows     int32
+}
+
+// ユーザーの、記録できなかったエピソードのうち、since より後に見たものを、見た日時の新しい順に返す。画面から送り直すのに使う (#3266)。
+func (q *Queries) ListFailedDramaRecords(ctx context.Context, arg ListFailedDramaRecordsParams) ([]DramaRecord, error) {
+	rows, err := q.db.Query(ctx, listFailedDramaRecords,
+		arg.UserID,
+		arg.Destination,
+		arg.Since,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DramaRecord{}
+	for rows.Next() {
+		var i DramaRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ServiceID,
+			&i.StartAt,
+			&i.Destination,
+			&i.TmdbSeriesID,
+			&i.SeasonNumber,
+			&i.EpisodeNumber,
+			&i.ProgramName,
+			&i.WatchedAt,
+			&i.State,
+			&i.URL,
+			&i.Error,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingDramaRecords = `-- name: ListPendingDramaRecords :many
 SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, created_at, updated_at FROM drama_records
 WHERE user_id = $1 AND service_id = $2 AND start_at = $3 AND destination = $4 AND state = 'pending'
@@ -723,6 +796,42 @@ func (q *Queries) ReleaseDramaRecordTokenRefresh(ctx context.Context, arg Releas
 		arg.ClaimedUntil,
 	)
 	return err
+}
+
+const retryFailedDramaRecord = `-- name: RetryFailedDramaRecord :one
+UPDATE drama_records SET state = 'pending', url = NULL, error = NULL, updated_at = $1
+WHERE id = $2 AND user_id = $3 AND state = 'failed'
+RETURNING id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, created_at, updated_at
+`
+
+type RetryFailedDramaRecordParams struct {
+	Now    time.Time
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// 記録できなかった (failed の) ユーザーの記録を、もう一度送る記録 (pending) に戻す (#3266)。
+func (q *Queries) RetryFailedDramaRecord(ctx context.Context, arg RetryFailedDramaRecordParams) (DramaRecord, error) {
+	row := q.db.QueryRow(ctx, retryFailedDramaRecord, arg.Now, arg.ID, arg.UserID)
+	var i DramaRecord
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ServiceID,
+		&i.StartAt,
+		&i.Destination,
+		&i.TmdbSeriesID,
+		&i.SeasonNumber,
+		&i.EpisodeNumber,
+		&i.ProgramName,
+		&i.WatchedAt,
+		&i.State,
+		&i.URL,
+		&i.Error,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const takeDramaRecordAuthorization = `-- name: TakeDramaRecordAuthorization :one

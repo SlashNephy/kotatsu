@@ -63,6 +63,24 @@ func (q *Queries) DeleteExpiredAnimeRecordAuthorizations(ctx context.Context, no
 	return result.RowsAffected(), nil
 }
 
+const failPendingAnimeRecords = `-- name: FailPendingAnimeRecords :execrows
+UPDATE anime_records SET state = 'failed', error = $1, updated_at = $2 WHERE state = 'pending'
+`
+
+type FailPendingAnimeRecordsParams struct {
+	Error *string
+	Now   time.Time
+}
+
+// 送る途中 (pending) の記録を、記録できなかったことにする。バックアップから戻すと、送るジョブがなく、pending のまま残るため (#3266)。
+func (q *Queries) FailPendingAnimeRecords(ctx context.Context, arg FailPendingAnimeRecordsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failPendingAnimeRecords, arg.Error, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishAnimeRecord = `-- name: FinishAnimeRecord :exec
 UPDATE anime_records SET state = $1, url = $2, error = $3, updated_at = $4
 WHERE id = $5 AND state = 'pending'

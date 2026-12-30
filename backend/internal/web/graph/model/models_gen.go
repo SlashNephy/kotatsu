@@ -919,6 +919,19 @@ type DramaEpisode struct {
 	Watched bool `json:"watched"`
 }
 
+// 記録先に記録できなかった、見たドラマのエピソード (#3266)。retryDramaRecord で送り直せる。
+type DramaFailedRecord struct {
+	ID string `json:"id"`
+	// 見た番組の、EPG の番組名。
+	ProgramName string `json:"programName"`
+	// TMDB のシーズン。0 は特別編。
+	SeasonNumber  int       `json:"seasonNumber"`
+	EpisodeNumber int       `json:"episodeNumber"`
+	WatchedAt     time.Time `json:"watchedAt"`
+	// 記録できなかった理由。
+	Reason string `json:"reason"`
+}
+
 // ログイン中のユーザーが見ているドラマの作品を、作品ごとに並べたもの (ドラマの視聴管理の画面。#1652)。
 type DramaLibrary struct {
 	// 管理者が、TMDB との連携を有効にしているかどうか (設計書 3.9)。無効なら、作品は空。
@@ -1041,6 +1054,8 @@ type DramaRecordConnection struct {
 	WatchlistImportedAt *time.Time `json:"watchlistImportedAt,omitempty"`
 	// 最後の取り込みが失敗した理由。取り込めていれば null。
 	WatchlistError *string `json:"watchlistError,omitempty"`
+	// 記録できなかったエピソード (#3266)。見た日時の新しい順に、30 日以内のものを 20 件まで返す。
+	FailedRecords []*DramaFailedRecord `json:"failedRecords"`
 }
 
 // ログイン中のユーザーから見た、ドラマの記録先の様子。

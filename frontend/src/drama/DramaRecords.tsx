@@ -28,7 +28,11 @@ import { useAutoSave, useDeviceSave } from '../settings/useAutoSave';
 import type { DramaRecordsBeginMutation } from './__generated__/DramaRecordsBeginMutation.graphql';
 import type { DramaRecordsDisconnectMutation } from './__generated__/DramaRecordsDisconnectMutation.graphql';
 import type { DramaRecordsImportMutation } from './__generated__/DramaRecordsImportMutation.graphql';
-import type { DramaRecordsQuery } from './__generated__/DramaRecordsQuery.graphql';
+import type {
+  DramaRecordsQuery,
+  DramaRecordsQuery$data,
+} from './__generated__/DramaRecordsQuery.graphql';
+import type { DramaRecordsRetryMutation } from './__generated__/DramaRecordsRetryMutation.graphql';
 import type { DramaRecordsSettingsMutation } from './__generated__/DramaRecordsSettingsMutation.graphql';
 
 // destinationName は、ドラマの記録先の、画面に出す名前。サービスの名前なので、翻訳しない。
@@ -63,6 +67,14 @@ function useDramaRecords(fetchKey: string) {
               reauthorizationRequired
               watchlistImportedAt
               watchlistError
+              failedRecords {
+                id
+                programName
+                seasonNumber
+                episodeNumber
+                watchedAt
+                reason
+              }
             }
           }
         }
@@ -168,6 +180,25 @@ export function DramaRecords({
       );
       setImported(response.importDramaWatchlist);
       refresh();
+    });
+  const retry = (id: string) =>
+    run(async () => {
+      // 送り直せなかったとき (ほかの端末でもう送り直していたなど) も、一覧を今の状態に合わせる。
+      try {
+        await mutate<DramaRecordsRetryMutation>(
+          environment,
+          graphql`
+            mutation DramaRecordsRetryMutation($id: ID!) {
+              retryDramaRecord(id: $id) {
+                enabled
+              }
+            }
+          `,
+          { id },
+        );
+      } finally {
+        refresh();
+      }
     });
   const callbackError =
     error !== undefined && error.startsWith('drama_record_')
@@ -283,10 +314,77 @@ export function DramaRecords({
                       )}
                     </Group>
                   )}
+                  {connection.failedRecords.length > 0 && (
+                    <FailedRecords
+                      records={connection.failedRecords}
+                      // 連携し直すまでは、送り直しても記録できない。
+                      disabled={running || connection.reauthorizationRequired}
+                      onRetry={retry}
+                    />
+                  )}
                 </>
               )}
             </Stack>
           </Card>
+        );
+      })}
+    </Stack>
+  );
+}
+
+type FailedRecord = NonNullable<
+  DramaRecordsQuery$data['dramaRecordSettings']['destinations'][number]['connection']
+>['failedRecords'][number];
+
+// FailedRecords は、Simkl に記録できなかったエピソードを、理由と並べ、1 つずつ送り直せるようにする (#3266)。
+function FailedRecords({
+  records,
+  disabled,
+  onRetry,
+}: {
+  records: readonly FailedRecord[];
+  disabled: boolean;
+  onRetry: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Stack gap="xs">
+      <Text size="sm" fw={700}>
+        {t('dramaRecords.failedTitle')}
+      </Text>
+      {records.map((record) => {
+        const episode = t('dramaRecords.failedEpisode', {
+          name: record.programName,
+          season:
+            record.seasonNumber === 0
+              ? t('drama.special')
+              : t('drama.season', { number: record.seasonNumber }),
+          episode: t('drama.episode', { number: record.episodeNumber }),
+        });
+
+        return (
+          <Group key={record.id} justify="space-between" wrap="nowrap" align="flex-start">
+            <Stack gap={0} miw={0}>
+              <Text size="sm">{episode}</Text>
+              <Text size="xs" c="dimmed">
+                {t('dramaRecords.failedReason', {
+                  date: dateFormat.format(new Date(record.watchedAt)),
+                  reason: record.reason,
+                })}
+              </Text>
+            </Stack>
+            <Button
+              size="compact-xs"
+              variant="default"
+              flex="none"
+              disabled={disabled}
+              aria-label={t('dramaRecords.retryLabel', { episode })}
+              onClick={() => onRetry(record.id)}
+            >
+              {t('dramaRecords.retry')}
+            </Button>
+          </Group>
         );
       })}
     </Stack>

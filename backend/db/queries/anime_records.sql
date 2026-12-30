@@ -139,3 +139,7 @@ SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_manual_record'), hashtext(@
 -- name: ListAnimeRecordAccessTokens :many
 -- ログの報告でマスクするため、全ユーザーの記録先のアクセストークンを返す (#1521)。
 SELECT access_token_encrypted FROM anime_record_connections ORDER BY user_id, destination;
+
+-- name: FailPendingAnimeRecords :execrows
+-- 送る途中 (pending) の記録を、記録できなかったことにする。バックアップから戻すと、送るジョブがなく、pending のまま残るため (#3266)。
+UPDATE anime_records SET state = 'failed', error = @error, updated_at = @now WHERE state = 'pending';

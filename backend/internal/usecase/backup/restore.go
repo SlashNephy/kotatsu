@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -103,8 +104,36 @@ func populate(ctx context.Context, opts *RestoreOptions, archive *tar.Reader, ma
 	if err := keyrebuild.Run(ctx, opts.Logger, opts.DB); err != nil {
 		return err
 	}
+	if err := failPendingRecords(ctx, opts); err != nil {
+		return err
+	}
 
 	return jobs.Migrate(ctx, opts.Logger, opts.DB)
+}
+
+// pendingRecordError は、戻したときに送る途中だった視聴の記録に残す、記録できなかった理由。画面に出す。
+const pendingRecordError = "it was restored from a backup, so whether it was recorded is unknown"
+
+// failPendingRecords は、送る途中だったアニメとドラマの記録を、記録できなかったことにする (#3266)。
+// 送るジョブはバックアップに入れないので、そのままでは送られず、同じエピソードの記録も作り直されない。ジョブを入れ直さないのは、
+// バックアップを作った後に送り終えていると、記録先に二重に記録するため。
+func failPendingRecords(ctx context.Context, opts *RestoreOptions) error {
+	q := sqlc.New(opts.DB)
+	now := opts.Clock.Now()
+	anime, err := q.FailPendingAnimeRecords(ctx, sqlc.FailPendingAnimeRecordsParams{Error: new(pendingRecordError), Now: now})
+	if err != nil {
+		return fmt.Errorf("failed to give up the pending anime records: %w", err)
+	}
+	drama, err := q.FailPendingDramaRecords(ctx, sqlc.FailPendingDramaRecordsParams{Error: new(pendingRecordError), Now: now})
+	if err != nil {
+		return fmt.Errorf("failed to give up the pending drama records: %w", err)
+	}
+	if anime > 0 || drama > 0 {
+		opts.Logger.WarnContext(ctx, "marked the pending watch records as failed because their jobs are not in the backup",
+			slog.Int64("animeRecords", anime), slog.Int64("dramaRecords", drama))
+	}
+
+	return nil
 }
 
 func readManifestEntry(archive *tar.Reader) (*Manifest, error) {
