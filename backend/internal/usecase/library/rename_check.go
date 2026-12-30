@@ -114,10 +114,17 @@ func (w *RenameCheckWorker) check(ctx context.Context, tx pgx.Tx, args *RenameCh
 	if err != nil {
 		return err
 	}
+	// movedTo は、セグメントを移した先。記録が既に移した先になっているセグメントも含め、変換した MP4 を探せるようにする。
 	movedTo := map[uuid.UUID]string{}
+	adopted := false
 	for _, file := range args.Files {
 		current, ok := recorded[file.FileID]
-		if !ok || current.Path != file.From {
+		if !ok {
+			continue
+		}
+		if current.Path != file.From {
+			movedTo[file.FileID] = current.Path
+
 			continue
 		}
 		to, err := adoptRenamed(ctx, q, w.store, file, current.Size, movedTo)
@@ -128,6 +135,7 @@ func (w *RenameCheckWorker) check(ctx context.Context, tx pgx.Tx, args *RenameCh
 			continue
 		}
 		movedTo[file.FileID] = to
+		adopted = true
 		if err := q.SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: to, ID: file.FileID}); err != nil {
 			return fmt.Errorf("failed to update the recording file path: %w", err)
 		}
@@ -135,7 +143,7 @@ func (w *RenameCheckWorker) check(ctx context.Context, tx pgx.Tx, args *RenameCh
 			slog.String("recording_id", args.RecordingID.String()), slog.String("from", file.From), slog.String("to", to))
 	}
 
-	return notifyRenamed(ctx, tx, args.RecordingID, len(movedTo) > 0, w.hooks)
+	return notifyRenamed(ctx, tx, args.RecordingID, adopted, w.hooks)
 }
 
 // adoptLimit は、記録のパスにないファイルを、移す先の名前で探すときに試す連番の数。

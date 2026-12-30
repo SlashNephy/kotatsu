@@ -876,6 +876,45 @@ func TestRenameCheckAfterRename(t *testing.T) {
 	require.NoError(t, f.checkRename(t, plans[0]))
 }
 
+// TestRenameCheckAdoptsTranscodedAfterSegment は、セグメントの記録だけが先に移した先になっていても、変換した MP4 の記録を合わせ、
+// 付け直したことを通知することを確認する。元に戻せなかったファイルは 1 つずつ記録するので、途中で止まるとこの状態になる (#3035)。
+func TestRenameCheckAdoptsTranscodedAfterSegment(t *testing.T) {
+	t.Parallel()
+
+	const (
+		renamed    = "2026-10-10 1100 こたつテスト1 録画.m2ts"
+		renamedMP4 = "2026-10-10 1100 こたつテスト1 録画.720p.mp4"
+		transcoded = "古い名前.720p.mp4"
+	)
+	f := newFixture(t)
+	recordingID := f.segmentedAt(t, oldName)
+	f.recordOther(t, recordingID, transcoded)
+	plans, err := f.library.PlanRenames(t.Context(), f.pool, []uuid.UUID{recordingID}, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	require.NoError(t, os.Rename(filepath.Join(f.dir, oldName), filepath.Join(f.dir, renamed)))
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, renamedMP4), []byte("mp4"), 0o600))
+	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $1 WHERE path = $2", renamed, oldName)
+	require.NoError(t, err)
+
+	hook := new(countHook)
+	require.NoError(t, f.checkRename(t, plans[0], hook))
+	assert.Equal(t, []string{renamed, renamedMP4}, f.recordedPaths(t, recordingID))
+	assert.Equal(t, 1, hook.calls)
+
+	require.NoError(t, f.checkRename(t, plans[0], hook))
+	assert.Equal(t, 1, hook.calls, "nothing is left to match")
+}
+
+// countHook は、付け直したことを受け取った回数を数える。
+type countHook struct{ calls int }
+
+func (h *countHook) OnRenamed(context.Context, pgx.Tx, uuid.UUID) error {
+	h.calls++
+
+	return nil
+}
+
 // TestRenameCheckWaitsForMount は、プールのディレクトリが見えない間は、確認を終わらせずに待つことを確認する。
 func TestRenameCheckWaitsForMount(t *testing.T) {
 	t.Parallel()
@@ -893,14 +932,14 @@ func TestRenameCheckWaitsForMount(t *testing.T) {
 }
 
 // checkRename は、計画 plan の付け直しを確認するジョブを 1 回動かす。引数は、DB に保存したときと同じく JSON を通す。
-func (f *fixture) checkRename(t *testing.T, plan *library.RenamePlan) error {
+func (f *fixture) checkRename(t *testing.T, plan *library.RenamePlan, hooks ...library.RenamedHook) error {
 	t.Helper()
 
 	encoded, err := json.Marshal(library.RenameCheckArgs{RecordingID: plan.RecordingID, Files: plan.Files})
 	require.NoError(t, err)
 	args := library.RenameCheckArgs{RecordingID: uuid.Nil(), Files: []*library.RenameFile{}}
 	require.NoError(t, json.Unmarshal(encoded, &args))
-	worker := library.NewRenameCheckWorker(f.pool, kago.New(map[string]string{poolID: f.dir}, nil), slog.New(slog.DiscardHandler))
+	worker := library.NewRenameCheckWorker(f.pool, kago.New(map[string]string{poolID: f.dir}, nil), slog.New(slog.DiscardHandler), hooks...)
 
 	return worker.Work(t.Context(), &river.Job[library.RenameCheckArgs]{JobRow: new(rivertype.JobRow), Args: args})
 }
