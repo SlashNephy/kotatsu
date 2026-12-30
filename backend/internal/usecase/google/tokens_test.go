@@ -772,7 +772,7 @@ func TestDownloadsSurviveFailedRefreshes(t *testing.T) {
 	}
 }
 
-// TestRefreshErrorNeedsReconnect は、アクセストークンの作り直しで、試し直しても同じエラーが返ったときだけ、接続し直しが必要だと
+// TestRefreshErrorNeedsReconnect は、アクセストークンの作り直しで、再試行しても同じエラーが返ったときだけ、接続し直しが必要だと
 // 分かるようにすることを確認する (#3245)。
 func TestRefreshErrorNeedsReconnect(t *testing.T) {
 	t.Parallel()

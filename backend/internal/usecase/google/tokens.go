@@ -289,7 +289,7 @@ func (t *DriveTokens) requestToken(ctx context.Context, encrypted []byte) (*oaut
 	return token, nil
 }
 
-// needsReconnect は、アクセストークンの作り直しで Google が返したエラーコード code が、試し直しても同じで、
+// needsReconnect は、アクセストークンの作り直しで Google が返したエラーコード code が、再試行しても同じで、
 // 接続し直すまで使えないものかどうかを返す。クライアント ID を変えると、前のクライアントに発行されたリフレッシュトークンは使えず、
 // ID とシークレットの組が合わないときは invalid_client が返る (#3245)。
 func needsReconnect(code string) bool {
