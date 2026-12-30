@@ -144,17 +144,19 @@ describe('useLiveTimeshift', () => {
     removedSeconds: 180,
   };
   test.each([
-    { name: '見ている間に途切れが現れても', from: buffer.from },
+    { name: '見ている間に途切れが現れても', from: buffer.from, restarted: 670 },
     // 古いチャンクを破棄しても、起点は動かさない。
     {
       name: '途切れが現れた後に、古いチャンクを破棄しても',
       from: new Date(origin - 540_000).toISOString(),
+      restarted: 610,
     },
     {
       name: '現れた途切れより後ろまで破棄しても',
-      from: new Date(origin + 270_000).toISOString(),
+      from: new Date(origin + 240_000).toISOString(),
+      restarted: 10,
     },
-  ])('$name、位置と放送時刻がずれない', ({ from }) => {
+  ])('$name、位置と放送時刻がずれない', ({ from, restarted }) => {
     const video = document.createElement('video');
     const { result, rerender } = renderHook(
       ({ latest }) => useLiveTimeshift(latest, mediaOf(video), 'hls'),
@@ -188,6 +190,13 @@ describe('useLiveTimeshift', () => {
     // 再生している配信は読み直さない。
     expect(result.current.frame?.hlsUrl).toBe(buffer.hlsUrl);
     expect(result.current.hlsLoads).toBe(1);
+
+    // 途切れの後へシークすると、最新のバッファを起点に、同じ放送時刻から読む。
+    act(() => {
+      result.current.seekTo(670);
+    });
+    expect(result.current.hlsStart).toBeCloseTo(restarted, 0);
+    expect(result.current.clockAt(restarted)).toBe(origin + 250_000);
   });
 });
 

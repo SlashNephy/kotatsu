@@ -79,6 +79,7 @@ export function useLiveTimeshift(
   );
   // バッファを再生している間に途切れが現れると、配信はその区間を再生の時間から除くので、読み直したバッファの途切れた区間を取り込む。
   // 破棄した範囲の区間は、読み直したバッファからなくなっても残す。起点と URL は変えず、配信を読み直さない。
+  // buffer は、内容が変わらない限り同じオブジェクトで渡す。描くたびに作り直すと、描画が終わらない。
   if (pinned !== null && buffer !== null && pinned.latest !== buffer) {
     setPinned({
       frame: { ...pinned.frame, gaps: keepPrunedGaps(pinned.frame.gaps, buffer.gaps, buffer.from) },
