@@ -87,6 +87,35 @@ func (q *Queries) FinishAnimeRecord(ctx context.Context, arg FinishAnimeRecordPa
 	return err
 }
 
+const getAnimeEpisodeMarks = `-- name: GetAnimeEpisodeMarks :one
+SELECT COALESCE(bool_or(e.is_first AND e.count_start = $1::double precision), false)::boolean AS is_first,
+  COALESCE(bool_or(e.is_last AND e.count_end = $1::double precision), false)::boolean AS is_last
+FROM (
+  SELECT syobocal_tid, count_start, count_end, is_first, is_last FROM program_anime_episodes WHERE syobocal_tid = $2::integer
+  UNION ALL
+  SELECT syobocal_tid, count_start, count_end, is_first, is_last FROM recording_anime_episodes WHERE syobocal_tid = $2::integer
+) e
+`
+
+type GetAnimeEpisodeMarksParams struct {
+	Number      float64
+	SyobocalTid int32
+}
+
+type GetAnimeEpisodeMarksRow struct {
+	IsFirst bool
+	IsLast  bool
+}
+
+// 作品 (TID) の話数 number の放送に、第 1 話と最終話のマークが付いているかを返す (#3354)。番組によらず手で記録するときに使う。
+// 放送と録画の結びつきのどれかに付いていれば、付いているとする。2 話連続の放送は、範囲の最初の話数だけを第 1 話、最後の話数だけを最終話とする。
+func (q *Queries) GetAnimeEpisodeMarks(ctx context.Context, arg GetAnimeEpisodeMarksParams) (GetAnimeEpisodeMarksRow, error) {
+	row := q.db.QueryRow(ctx, getAnimeEpisodeMarks, arg.Number, arg.SyobocalTid)
+	var i GetAnimeEpisodeMarksRow
+	err := row.Scan(&i.IsFirst, &i.IsLast)
+	return i, err
+}
+
 const getAnimeRecordApp = `-- name: GetAnimeRecordApp :one
 SELECT destination, client_id, client_secret_encrypted, updated_at FROM anime_record_apps WHERE destination = $1
 `
