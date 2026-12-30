@@ -18,7 +18,8 @@ type Channel struct {
 	Channel     string
 }
 
-// Busy は、予定の時間が今から先回りの時間までと重なる予約が使うチューナーと、その予約のサービス。予約ごとに 1 つ持つ。
+// Busy は、予定の時間が今から先回りの時間までと重なる予約か、予定の時間によらず mikan が録画を続けている予約 (#3393) が使う
+// チューナーと、その予約のサービス。予約ごとに 1 つ持つ。
 type Busy struct {
 	Tuner       int
 	ServiceID   int64
