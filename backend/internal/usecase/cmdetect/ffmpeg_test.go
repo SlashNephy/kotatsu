@@ -1,6 +1,9 @@
 package cmdetect_test
 
 import (
+	"errors"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -135,4 +138,25 @@ func TestNewSignalsWithoutVideo(t *testing.T) {
 
 	_, err := cmdetect.NewSignals(&ts.Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}}, []float64{}, [][2]float64{})
 	assert.ErrorIs(t, err, cmdetect.ErrNoVideo)
+}
+
+// TestFFmpegDetectorWithoutSceneChanges は、シーンの切り替わりが 1 つもない映像でも失敗せず、CM の区間がない結果になることを確認する (#3424)。
+// FFmpeg がなければ飛ばす。
+func TestFFmpegDetectorWithoutSceneChanges(t *testing.T) {
+	t.Parallel()
+
+	detector, err := cmdetect.NewFFmpegDetector(nil)
+	if errors.Is(err, cmdetect.ErrFFmpegNotFound) {
+		t.Skip("FFmpeg is not installed")
+	}
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "still.ts")
+	out, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30000/1001",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "mpeg2video", "-c:a", "aac", "-f", "mpegts", path).CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	got, err := detector.Detect(t.Context(), &cmdetect.Input{Path: path, ServiceID: 0, Progress: nil, Program: nil, Open: nil, Duration: 0})
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }

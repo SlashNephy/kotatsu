@@ -57,11 +57,13 @@ func (in *Input) streams() (string, string) {
 }
 
 // filterGraph は、映像を縮めてシーンの切り替わりを、音声から無音の区間を探す FFmpeg のフィルター。
+// 切り替わりの時刻を出すだけで、フレームはすべて出力に流す。切り替わったフレームだけを流すと、切り替わりが 1 つもない映像で
+// 出力に何も届かず、FFmpeg がエンコーダーを開けずに失敗する (#3424)。
 func filterGraph(input *Input) string {
 	video, audio := input.streams()
 
 	return "[0:" + video + "]scale=160:90,scdet=threshold=" + sceneThreshold +
-		",metadata=select:key=lavfi.scd.time,metadata=print:file=pipe\\\\:1[v];" +
+		",metadata=print:key=lavfi.scd.time:file=pipe\\\\:1[v];" +
 		"[0:" + audio + "]silencedetect=noise=" + silenceNoise + ":d=" + silenceDuration + "[a]"
 }
 
