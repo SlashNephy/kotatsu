@@ -1065,6 +1065,7 @@ type ComplexityRoot struct {
 		DisconnectGoogleDrive            func(childComplexity int) int
 		DownloadCaptionModel             func(childComplexity int, id string) int
 		EnableUser                       func(childComplexity int, id string) int
+		ExtendTimeshiftWatch             func(childComplexity int, serviceID string) int
 		ExtractARIBCaptions              func(childComplexity int) int
 		GenerateLibraryCaptions          func(childComplexity int, id string) int
 		GenerateRecordingCaptions        func(childComplexity int, id string) int
@@ -2393,6 +2394,7 @@ type MutationResolver interface {
 	UpdateStoragePool(ctx context.Context, id string, input model.StoragePoolInput) (*model.StoragePool, error)
 	CreateStreamURL(ctx context.Context, target string) (*model.StreamURL, error)
 	RevokeStreamURL(ctx context.Context, id string) (bool, error)
+	ExtendTimeshiftWatch(ctx context.Context, serviceID string) (bool, error)
 	SetTimeshiftChannel(ctx context.Context, serviceID string, retentionSeconds *int) (*model.TimeshiftChannel, error)
 	RemoveTimeshiftChannel(ctx context.Context, serviceID string) (string, error)
 	PromoteTimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftPromotion, error)
@@ -6726,6 +6728,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.EnableUser(childComplexity, args["id"].(string)), true
+	case "Mutation.extendTimeshiftWatch":
+		if e.ComplexityRoot.Mutation.ExtendTimeshiftWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_extendTimeshiftWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ExtendTimeshiftWatch(childComplexity, args["serviceId"].(string)), true
 	case "Mutation.extractARIBCaptions":
 		if e.ComplexityRoot.Mutation.ExtractARIBCaptions == nil {
 			break
@@ -18369,6 +18382,12 @@ extend type Query {
 
 extend type Mutation {
   """
+  サービス serviceId のライブ視聴を一時停止している間も、視聴している間だけ録るタイムシフトを録り続けさせ、録り続けるかどうかを返す (設計書 5.7、#3381)。
+  1 回で 2 分延ばすので、プレイヤーは一時停止している間、繰り返し呼ぶ。視聴者ロールのユーザーも使える。
+  視聴している間だけ録る設定が切れているか、視聴が既に終わったとみなされていれば、何もせず false を返す。
+  """
+  extendTimeshiftWatch(serviceId: ID!): Boolean!
+  """
   サービス serviceId をタイムシフトで録るチャンネルにし、保持時間を retentionSeconds (600〜86400 秒) にする。既に録っていれば、保持時間だけを変える。
   管理者だけが使える (設計書 9.7)。第三者に影響しない操作なので、再認証は求めない (設計書 9.5)。
   視聴している間だけ録っていたサービスに使うと、管理者の設定したチャンネルになる。
@@ -23508,6 +23527,20 @@ func (ec *executionContext) field_Mutation_enableUser_args(ctx context.Context, 
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_extendTimeshiftWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "serviceId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["serviceId"] = arg0
 	return args, nil
 }
 
@@ -44149,6 +44182,50 @@ func (ec *executionContext) fieldContext_Mutation_revokeStreamUrl(ctx context.Co
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_revokeStreamUrl_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_extendTimeshiftWatch(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_extendTimeshiftWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ExtendTimeshiftWatch(ctx, fc.Args["serviceId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_extendTimeshiftWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_extendTimeshiftWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -77474,6 +77551,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "revokeStreamUrl":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_revokeStreamUrl(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "extendTimeshiftWatch":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_extendTimeshiftWatch(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

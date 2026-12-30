@@ -298,6 +298,19 @@ func (w *Watches) write(ctx context.Context, serviceID int64, now time.Time) err
 	return nil
 }
 
+// ExtendWatch は、ライブ視聴を一時停止している間、サービスの視聴が続いているとみなす期限を、今から WatchLease まで延ばす (設計書 5.7、#3381)。
+// 延ばしたかどうかを返す。視聴している間だけ録る設定が切れているか、視聴が続いていなければ、延ばさない。
+// 配信は流していないので、担当の優先度は上げない。一時停止している間は、ほかの視聴にチューナーを譲る。
+func ExtendWatch(ctx context.Context, db sqlc.DBTX, clk clock.Clock, serviceID int64) (bool, error) {
+	now := clk.Now()
+	n, err := sqlc.New(db).ExtendTimeshiftWatch(ctx, sqlc.ExtendTimeshiftWatchParams{ServiceID: serviceID, WatchingUntil: now.Add(WatchLease), Now: now})
+	if err != nil {
+		return false, fmt.Errorf("failed to extend the timeshift watch: %w", err)
+	}
+
+	return n > 0, nil
+}
+
 // syncWatched は、視聴の記録に合わせて、視聴している間だけ録るチャンネルを足し、消す。視聴が続いているサービスと、
 // そのうち、どれかの tenban が配信を今流しているサービスの ID の集合を返す。
 func syncWatched(ctx context.Context, q *sqlc.Queries, now time.Time) ([]*Channel, map[int64]bool, error) {

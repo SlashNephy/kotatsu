@@ -316,6 +316,28 @@ func (q *Queries) EndTimeshiftProgramAtLastChunk(ctx context.Context, serviceID 
 	return result.RowsAffected(), nil
 }
 
+const extendTimeshiftWatch = `-- name: ExtendTimeshiftWatch :execrows
+UPDATE timeshift_watches w SET watching_until = GREATEST(w.watching_until, $1::timestamptz)
+WHERE w.service_id = $2 AND w.watching_until > $3::timestamptz
+  AND EXISTS (SELECT 1 FROM system_settings st WHERE st.id = 1 AND st.timeshift_while_watching)
+`
+
+type ExtendTimeshiftWatchParams struct {
+	WatchingUntil time.Time
+	ServiceID     int64
+	Now           time.Time
+}
+
+// ライブ視聴を一時停止している間も、視聴が続いているとみなす期限を延ばす (#3381)。期限を過ぎた視聴は、始め直さない。
+// 配信は流していないので、timeshift_viewers には書かない。視聴している間だけ録る設定が切れていれば、何も書かない。
+func (q *Queries) ExtendTimeshiftWatch(ctx context.Context, arg ExtendTimeshiftWatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendTimeshiftWatch, arg.WatchingUntil, arg.ServiceID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishTimeshiftAssignment = `-- name: FinishTimeshiftAssignment :execrows
 UPDATE timeshift_assignments SET state = 'finished', holder = NULL, lease_expires_at = NULL, updated_at = $1
 WHERE id = $2 AND generation = $3 AND holder = $4 AND state IN ('recording', 'handover')
