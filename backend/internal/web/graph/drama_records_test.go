@@ -2,11 +2,13 @@ package graph_test
 
 import (
 	"testing"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 // TestDramaRecordSettings は、見たドラマのエピソードにする割合を、Simkl と連携していなくても、TMDB との連携が有効なら
@@ -69,4 +71,24 @@ func TestDramaRecordSettings(t *testing.T) {
 	assert.Equal(t, 20, animeSettings.AnimeRecordSettings.ThresholdPercent, "the anime percent stays as it was")
 	require.Empty(t, other.query(t, read, nil, &got))
 	assert.Equal(t, 20, got.DramaRecordSettings.ThresholdPercent, "the setting is kept per user")
+}
+
+// TestRetryDramaRecordNotFound は、形の違う ID と、ない記録を、送り直しで拒否することを確認する (#3266)。
+func TestRetryDramaRecordNotFound(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	viewer := f.as(t, "viewer", domain.RoleViewer)
+
+	const retry = `mutation($id: ID!) { retryDramaRecord(id: $id) { enabled } }`
+	tests := []struct {
+		name string
+		id   string
+		want string
+	}{
+		{name: "another type", id: graph.GlobalID("Recording", uuid.New().String()), want: codeBadUserInput},
+		{name: "no record", id: graph.GlobalID("DramaFailedRecord", uuid.New().String()), want: codeNotFound},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, []string{tt.want}, viewer.query(t, retry, map[string]any{"id": tt.id}, nil), tt.name)
+	}
 }

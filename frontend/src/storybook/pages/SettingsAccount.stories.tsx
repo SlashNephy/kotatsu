@@ -43,6 +43,7 @@ const simkl = {
   reauthorizationRequired: false,
   watchlistImportedAt: '2026-11-20T08:00:00+09:00',
   watchlistError: null,
+  failedRecords: [],
 };
 
 // 管理者が、アニメとドラマの記録を無効にしているとき (デモの既定)。
@@ -98,6 +99,37 @@ export const SimklWatchlistError: Story = {
       animeRecordSettings: () => animeSettings(() => null),
       dramaRecordSettings: () =>
         dramaSettings({ ...simkl, watchlistImportedAt: null, watchlistError: 'rate limited' }),
+    },
+  },
+};
+
+// Simkl に記録できなかったエピソードがあるとき (バックアップから戻した後など)。
+export const SimklFailedRecords: Story = {
+  args: {
+    overrides: {
+      animeRecordSettings: () => animeSettings(() => null),
+      dramaRecordSettings: () =>
+        dramaSettings({
+          ...simkl,
+          failedRecords: [
+            {
+              id: 'failed-1',
+              programName: '連続ドラマ「冬の灯台」第3話',
+              seasonNumber: 1,
+              episodeNumber: 3,
+              watchedAt: '2026-11-19T22:10:00+09:00',
+              reason: 'it was restored from a backup, so whether it was recorded is unknown',
+            },
+            {
+              id: 'failed-2',
+              programName: 'スペシャルドラマ「冬の灯台 はじまりの夜」',
+              seasonNumber: 0,
+              episodeNumber: 1,
+              watchedAt: '2026-11-12T22:10:00+09:00',
+              reason: 'the episode was not found on the destination',
+            },
+          ],
+        }),
     },
   },
 };

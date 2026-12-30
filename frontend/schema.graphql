@@ -1703,6 +1703,26 @@ enum DramaEpisodeSource {
   TITLE
 }
 """
+記録先に記録できなかった、見たドラマのエピソード (#3266)。retryDramaRecord で送り直せる。
+"""
+type DramaFailedRecord {
+  id: ID!
+  """
+  見た番組の、EPG の番組名。
+  """
+  programName: String!
+  """
+  TMDB のシーズン。0 は特別編。
+  """
+  seasonNumber: Int!
+  episodeNumber: Int!
+  watchedAt: Time!
+  """
+  記録できなかった理由。
+  """
+  reason: String!
+}
+"""
 ログイン中のユーザーが見ているドラマの作品を、作品ごとに並べたもの (ドラマの視聴管理の画面。#1652)。
 """
 type DramaLibrary {
@@ -1909,6 +1929,10 @@ type DramaRecordConnection {
   最後の取り込みが失敗した理由。取り込めていれば null。
   """
   watchlistError: String
+  """
+  記録できなかったエピソード (#3266)。見た日時の新しい順に、30 日以内のものを 20 件まで返す。
+  """
+  failedRecords: [DramaFailedRecord!]!
 }
 """
 見たドラマを記録する先 (#1649)。
@@ -3382,6 +3406,11 @@ type Mutation {
   取り込み終えて見ている作品が変わったら、dataChanged の DRAMA_WATCHLIST で通知する。
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
+  """
+  ログイン中のユーザーの、記録できなかったエピソード (DramaFailedRecord の id) を、もう一度送る (#3266)。結果は通知する。
+  送り直すエピソードがないか、連携を外していれば NOT_FOUND を、連携し直す必要があるか、同じ番組の記録を送っている途中なら CONFLICT を返す。
+  """
+  retryDramaRecord(id: ID!): DramaRecordSettings!
   """
   ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。
   """
