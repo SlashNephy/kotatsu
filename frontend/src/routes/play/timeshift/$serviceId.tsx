@@ -6,7 +6,12 @@ import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails } from '../../../relay/environment';
-import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
+import {
+  broadcastTime,
+  formatDuration,
+  keepPrunedGaps,
+  recordingPosition,
+} from '../../../yunomi/position';
 import { toVideoFormat } from '../../../yunomi/route';
 import {
   parseStartSeconds,
@@ -204,8 +209,14 @@ function Player({
     streamUrl: program.streamUrl,
     hlsUrl: program.hlsUrl,
   }));
-  // range は、起点と、読み直して伸びた途切れた区間。破棄した範囲は、配信と同じく、途切れていない時間として数える。
-  const range = { startAt: program.startAt, playableFrom: origin.playableFrom, gaps: program.gaps };
+  // known は、画面を開いてから読んだ途切れた区間。破棄した範囲の区間は、読み直した番組からなくなっても残す (#3448)。
+  // 配信は、破棄した後もその区間を再生の時間から除いて数えるので、画面も合わせる。
+  const [known, setKnown] = useState({ program, gaps: program.gaps });
+  if (known.program !== program) {
+    setKnown({ program, gaps: keepPrunedGaps(known.gaps, program.gaps, program.playableFrom) });
+  }
+  // range は、起点と、開いてから読んだ途切れた区間。
+  const range = { startAt: program.startAt, playableFrom: origin.playableFrom, gaps: known.gaps };
   // duration は、再生できる長さ (秒)。途切れた区間の分は、バッファに映像がないので差し引く。放送中は今まで伸ばす。
   const duration = recordingPosition(
     range.playableFrom,

@@ -5,6 +5,7 @@ import {
   broadcastTime,
   formatClock,
   formatDuration,
+  keepPrunedGaps,
   parseStreamStart,
   playbackPosition,
   recordingPosition,
@@ -208,6 +209,43 @@ describe('recordingPosition', () => {
     const gaps = [gap, { from: '2026-10-14T12:20:00Z', to: '2026-10-14T12:21:00Z' }];
 
     expect(recordingPosition(from, gaps, broadcastTime(from, gaps, 25 * 60))).toBe(25 * 60);
+  });
+});
+
+describe('keepPrunedGaps', () => {
+  const first = { from: '2026-10-14T12:10:00Z', to: '2026-10-14T12:12:00Z' };
+  const second = { from: '2026-10-14T12:20:00Z', to: '2026-10-14T12:21:00Z' };
+  test.each([
+    {
+      name: '何も破棄していなければ、読み直したものだけを返す',
+      previous: [first],
+      latest: [first, second],
+      playableFrom: '2026-10-14T12:00:00Z',
+      want: [first, second],
+    },
+    {
+      name: '途切れの直後まで破棄したら、その途切れを残す',
+      previous: [first, second],
+      latest: [second],
+      playableFrom: '2026-10-14T12:12:00Z',
+      want: [first, second],
+    },
+    {
+      name: '続けて2つの途切れを破棄しても、どちらも残す',
+      previous: [first, second],
+      latest: [],
+      playableFrom: '2026-10-14T12:30:00Z',
+      want: [first, second],
+    },
+    {
+      name: '残っている範囲の途切れは、伸びた後のものに置き換える',
+      previous: [{ from: '2026-10-14T12:20:00Z', to: '2026-10-14T12:20:30Z' }],
+      latest: [second],
+      playableFrom: '2026-10-14T12:20:00Z',
+      want: [second],
+    },
+  ])('$name', ({ previous, latest, playableFrom, want }) => {
+    expect(keepPrunedGaps(previous, latest, playableFrom)).toEqual(want);
   });
 });
 
