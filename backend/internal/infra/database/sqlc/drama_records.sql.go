@@ -179,7 +179,7 @@ func (q *Queries) FailDramaWatchlistImport(ctx context.Context, arg FailDramaWat
 }
 
 const finishDramaRecord = `-- name: FinishDramaRecord :exec
-UPDATE drama_records SET state = $1, url = $2, error = $3, updated_at = $4
+UPDATE drama_records SET state = $1, url = $2, error = $3, unnotified = true, updated_at = $4
 WHERE id = $5 AND state = 'pending'
 `
 
@@ -540,7 +540,7 @@ func (q *Queries) ListDramaWatchlistImportSimklIDs(ctx context.Context, arg List
 }
 
 const listPendingDramaRecords = `-- name: ListPendingDramaRecords :many
-SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, created_at, updated_at FROM drama_records
+SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, unnotified, created_at, updated_at FROM drama_records
 WHERE user_id = $1 AND service_id = $2 AND start_at = $3 AND destination = $4 AND state = 'pending'
 ORDER BY tmdb_series_id, season_number, episode_number
 `
@@ -580,6 +580,7 @@ func (q *Queries) ListPendingDramaRecords(ctx context.Context, arg ListPendingDr
 			&i.State,
 			&i.URL,
 			&i.Error,
+			&i.Unnotified,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -650,6 +651,64 @@ func (q *Queries) ListPendingDramaWatchlistImports(ctx context.Context, arg List
 	return items, nil
 }
 
+const listUnnotifiedDramaRecords = `-- name: ListUnnotifiedDramaRecords :many
+SELECT id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at, state, url, error, unnotified, created_at, updated_at FROM drama_records
+WHERE user_id = $1 AND service_id = $2 AND start_at = $3 AND destination = $4
+  AND unnotified AND state <> 'pending'
+ORDER BY tmdb_series_id, season_number, episode_number
+FOR UPDATE
+`
+
+type ListUnnotifiedDramaRecordsParams struct {
+	UserID      uuid.UUID
+	ServiceID   int64
+	StartAt     time.Time
+	Destination string
+}
+
+// 結果の決まった記録のうち、まだ通知していないもの (#3295)。通知済みにするまで、ほかのジョブに引かせない。
+func (q *Queries) ListUnnotifiedDramaRecords(ctx context.Context, arg ListUnnotifiedDramaRecordsParams) ([]DramaRecord, error) {
+	rows, err := q.db.Query(ctx, listUnnotifiedDramaRecords,
+		arg.UserID,
+		arg.ServiceID,
+		arg.StartAt,
+		arg.Destination,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DramaRecord{}
+	for rows.Next() {
+		var i DramaRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ServiceID,
+			&i.StartAt,
+			&i.Destination,
+			&i.TmdbSeriesID,
+			&i.SeasonNumber,
+			&i.EpisodeNumber,
+			&i.ProgramName,
+			&i.WatchedAt,
+			&i.State,
+			&i.URL,
+			&i.Error,
+			&i.Unnotified,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDramaRecordConnection = `-- name: LockDramaRecordConnection :one
 SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at, token_refresh_claimed_until FROM drama_record_connections WHERE user_id = $1 AND destination = $2 FOR UPDATE
 `
@@ -682,6 +741,15 @@ func (q *Queries) LockDramaRecordConnection(ctx context.Context, arg LockDramaRe
 		&i.TokenRefreshClaimedUntil,
 	)
 	return i, err
+}
+
+const markDramaRecordsNotified = `-- name: MarkDramaRecordsNotified :exec
+UPDATE drama_records SET unnotified = false WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) MarkDramaRecordsNotified(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markDramaRecordsNotified, ids)
+	return err
 }
 
 const markDramaWatchlistImportApplied = `-- name: MarkDramaWatchlistImportApplied :exec

@@ -258,7 +258,7 @@ func (s *Service) sendManually(ctx context.Context, db Database, batch *recordBa
 		return nil, fmt.Errorf("failed to list the pending anime records: %w", err)
 	}
 	rows := slices.DeleteFunc(pending, func(row sqlc.AnimeRecord) bool { return !slices.Contains(batch.ids, row.ID) })
-	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: ""}
+	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: "", shown: true}
 	// 一時的に送れなかったエピソードは、行を pending のまま残し、後で始まるジョブに送り直させる。
 	if err := s.send(ctx, db, destination, &batch.args, rows, false, outcome); err != nil && !s.retryable(err) {
 		return nil, err

@@ -64,16 +64,17 @@ func (q *Queries) DeleteExpiredAnimeRecordAuthorizations(ctx context.Context, no
 }
 
 const finishAnimeRecord = `-- name: FinishAnimeRecord :exec
-UPDATE anime_records SET state = $1, url = $2, error = $3, updated_at = $4
-WHERE id = $5 AND state = 'pending'
+UPDATE anime_records SET state = $1, url = $2, error = $3, unnotified = $4, updated_at = $5
+WHERE id = $6 AND state = 'pending'
 `
 
 type FinishAnimeRecordParams struct {
-	State string
-	URL   *string
-	Error *string
-	Now   time.Time
-	ID    uuid.UUID
+	State      string
+	URL        *string
+	Error      *string
+	Unnotified bool
+	Now        time.Time
+	ID         uuid.UUID
 }
 
 func (q *Queries) FinishAnimeRecord(ctx context.Context, arg FinishAnimeRecordParams) error {
@@ -81,6 +82,7 @@ func (q *Queries) FinishAnimeRecord(ctx context.Context, arg FinishAnimeRecordPa
 		arg.State,
 		arg.URL,
 		arg.Error,
+		arg.Unnotified,
 		arg.Now,
 		arg.ID,
 	)
@@ -394,7 +396,7 @@ func (q *Queries) ListLiveProgramsInRange(ctx context.Context, arg ListLiveProgr
 }
 
 const listPendingAnimeRecords = `-- name: ListPendingAnimeRecords :many
-SELECT id, user_id, service_id, start_at, destination, syobocal_tid, episode_number, subtitle, is_first, is_last, program_name, state, url, error, created_at, updated_at FROM anime_records
+SELECT id, user_id, service_id, start_at, destination, syobocal_tid, episode_number, subtitle, is_first, is_last, program_name, state, url, error, unnotified, created_at, updated_at FROM anime_records
 WHERE user_id = $1 AND service_id = $2 AND start_at = $3 AND destination = $4 AND state = 'pending'
 ORDER BY syobocal_tid, episode_number NULLS FIRST
 `
@@ -435,6 +437,66 @@ func (q *Queries) ListPendingAnimeRecords(ctx context.Context, arg ListPendingAn
 			&i.State,
 			&i.URL,
 			&i.Error,
+			&i.Unnotified,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnnotifiedAnimeRecords = `-- name: ListUnnotifiedAnimeRecords :many
+SELECT id, user_id, service_id, start_at, destination, syobocal_tid, episode_number, subtitle, is_first, is_last, program_name, state, url, error, unnotified, created_at, updated_at FROM anime_records
+WHERE user_id = $1 AND service_id = $2 AND start_at = $3 AND destination = $4
+  AND unnotified AND state <> 'pending'
+ORDER BY syobocal_tid, episode_number NULLS FIRST
+FOR UPDATE
+`
+
+type ListUnnotifiedAnimeRecordsParams struct {
+	UserID      uuid.UUID
+	ServiceID   int64
+	StartAt     time.Time
+	Destination string
+}
+
+// 結果の決まった記録のうち、まだ通知していないもの (#3295)。通知済みにするまで、ほかのジョブに引かせない。
+func (q *Queries) ListUnnotifiedAnimeRecords(ctx context.Context, arg ListUnnotifiedAnimeRecordsParams) ([]AnimeRecord, error) {
+	rows, err := q.db.Query(ctx, listUnnotifiedAnimeRecords,
+		arg.UserID,
+		arg.ServiceID,
+		arg.StartAt,
+		arg.Destination,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnimeRecord{}
+	for rows.Next() {
+		var i AnimeRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ServiceID,
+			&i.StartAt,
+			&i.Destination,
+			&i.SyobocalTid,
+			&i.EpisodeNumber,
+			&i.Subtitle,
+			&i.IsFirst,
+			&i.IsLast,
+			&i.ProgramName,
+			&i.State,
+			&i.URL,
+			&i.Error,
+			&i.Unnotified,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -486,6 +548,15 @@ func (q *Queries) LockManualAnimeRecords(ctx context.Context, userKey string) er
 	return err
 }
 
+const markAnimeRecordsNotified = `-- name: MarkAnimeRecordsNotified :exec
+UPDATE anime_records SET unnotified = false WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) MarkAnimeRecordsNotified(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markAnimeRecordsNotified, ids)
+	return err
+}
+
 const pruneAnimeWatchProgress = `-- name: PruneAnimeWatchProgress :execrows
 DELETE FROM anime_watch_progress WHERE updated_at < $1
 `
@@ -499,7 +570,7 @@ func (q *Queries) PruneAnimeWatchProgress(ctx context.Context, before time.Time)
 }
 
 const retryFailedAnimeRecord = `-- name: RetryFailedAnimeRecord :many
-UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, updated_at = $1
+UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, unnotified = false, updated_at = $1
 WHERE f.user_id = $2 AND f.service_id = $3 AND f.start_at = $4 AND f.destination = $5
   AND f.syobocal_tid = $6 AND f.episode_number IS NOT DISTINCT FROM $7::double precision
   AND f.state = 'failed'

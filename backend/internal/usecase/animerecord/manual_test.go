@@ -324,6 +324,11 @@ func TestRecordManuallyNowHandsOverReported(t *testing.T) {
 	defer f.inserter.mu.Unlock()
 	require.Len(t, f.inserter.scheduled, 2)
 	assert.True(t, f.inserter.scheduled[1].IsZero(), "the job for the other episode starts at once")
+
+	// ジョブは、ジョブが送った第 4 話だけを通知し、画面に結果を出した第 3 話は通知しない (#3295)。
+	args := &animerecord.RecordArgs{UserID: f.alice.UserID, ServiceID: serviceID(), StartAt: at(12, 0), Destination: animerecord.DestinationAnnict}
+	require.NoError(t, f.service.Record(t.Context(), f.pool, args, false))
+	assert.Equal(t, []string{"anime_recorded:#4:/works/10/episodes/104"}, recordNotifications(t, f))
 }
 
 // nonNilStrings は、nil を空のスライスにそろえる。
