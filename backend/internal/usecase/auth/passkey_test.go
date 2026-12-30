@@ -83,6 +83,17 @@ func (f *passkeyFixture) loginWithPasskey(t *testing.T, a *webauthntest.Authenti
 	return f.logins.CompleteWithPasskey(t.Context(), f.db, assertion.Token, response, f.client)
 }
 
+// loginWithBrokenResponse は、読めない応答で、パスキーだけでのログインを完了させようとする。
+func (f *passkeyFixture) loginWithBrokenResponse(t *testing.T) error {
+	t.Helper()
+
+	assertion, err := f.logins.BeginPasskeyLogin(t.Context(), f.db, f.client)
+	require.NoError(t, err)
+	_, err = f.logins.CompleteWithPasskey(t.Context(), f.db, assertion.Token, []byte(`{}`), f.client)
+
+	return err
+}
+
 // TestPasskeyRegistration は、オーセンティケーターの応答を確認してから、パスキーを登録することを確認する。
 func TestPasskeyRegistration(t *testing.T) {
 	t.Parallel()
@@ -354,6 +365,66 @@ func TestPasskeyLoginRejectsUnknownPasskey(t *testing.T) {
 	_, err = f.logins.CompleteWithPasskey(t.Context(), f.db, "unknown", []byte(`{}`), f.client)
 	require.ErrorIs(t, err, auth.ErrWebAuthnCeremonyInvalid)
 	assert.Zero(t, f.count(t, "SELECT count(*) FROM sessions"))
+}
+
+// TestPasskeyLoginRecordsFailureWithoutUser は、ユーザーが分からない失敗も、操作者を tenban にして監査ログに残すことを確認する (#3395)。
+func TestPasskeyLoginRecordsFailureWithoutUser(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		login func(t *testing.T, f *passkeyFixture) error
+	}{
+		{
+			name: "読めない応答",
+			login: func(t *testing.T, f *passkeyFixture) error {
+				t.Helper()
+
+				return f.loginWithBrokenResponse(t)
+			},
+		},
+		{
+			name: "登録していないパスキー",
+			login: func(t *testing.T, f *passkeyFixture) error {
+				t.Helper()
+				_, err := f.loginWithPasskey(t, newAuthenticator(t))
+
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newPasskeyFixture(t)
+
+			require.ErrorIs(t, tt.login(t, f), auth.ErrInvalidPasskey)
+
+			assert.Equal(t, 1, f.count(t, `SELECT count(*) FROM audit_events WHERE action = 'user.login_failed' AND summary->>'method' = 'passkey'
+				AND actor_type = 'system' AND actor_role = 'tenban' AND source_ip = $1 AND user_agent = $2`, f.client.SourceIP, f.client.UserAgent))
+			assert.Zero(t, f.count(t, "SELECT count(*) FROM webauthn_ceremonies"), "the ceremony is single-use")
+		})
+	}
+}
+
+// TestPasskeyLoginRecordsEveryFailure は、ユーザーが分からない失敗が続いても、間引かずにすべて監査ログに残し、
+// パスキーでのログインを待たせないことを確認する (#3395)。
+func TestPasskeyLoginRecordsEveryFailure(t *testing.T) {
+	t.Parallel()
+
+	f := newPasskeyFixture(t)
+	a := newAuthenticator(t)
+	f.register(t, a)
+
+	// パスワードの失敗を IP 単位で待たせ始める回数 (20 回) を超えるまで、同じ時刻に続ける。
+	for range 25 {
+		require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
+	}
+	assert.Equal(t, 25, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed'"))
+
+	_, err := f.loginWithPasskey(t, a)
+	require.NoError(t, err, "the passkey login is not throttled")
 }
 
 // TestPasskeyAsSecondFactor は、パスワードの後の第二要素として、パスキーを使えることを確認する。

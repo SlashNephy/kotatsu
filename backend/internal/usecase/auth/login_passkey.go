@@ -95,11 +95,11 @@ func (l *Logins) verifyDiscoverablePasskey(
 ) (*webauthnUser, error) {
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidPasskey, err)
+		return nil, l.rejectUnknownPasskey(ctx, tx, client, fmt.Errorf("%w: %w", ErrInvalidPasskey, err))
 	}
 	row, err := sqlc.New(tx).GetPasskeyByCredentialID(ctx, parsed.RawID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("%w: unknown credential", ErrInvalidPasskey)
+		return nil, l.rejectUnknownPasskey(ctx, tx, client, fmt.Errorf("%w: unknown credential", ErrInvalidPasskey))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to find the passkey: %w", err)
@@ -107,7 +107,7 @@ func (l *Logins) verifyDiscoverablePasskey(
 	// 無効かどうかを確認してからセッションを作り終えるまでの間に、ユーザーを無効にさせない。
 	_, err = sqlc.New(tx).LockUser(ctx, row.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("%w: the user was deleted", ErrInvalidPasskey)
+		return nil, l.rejectUnknownPasskey(ctx, tx, client, fmt.Errorf("%w: the user was deleted", ErrInvalidPasskey))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to lock the user: %w", err)
@@ -251,6 +251,25 @@ func (l *Logins) recordPasskeyFailure(ctx context.Context, tx pgx.Tx, user *weba
 		SourceIP:   client.SourceIP,
 		UserAgent:  client.UserAgent,
 	})
+}
+
+// rejectUnknownPasskey は、ユーザーが分からないままパスキーでのログインを拒否したことを、操作者を tenban にして監査ログに残し、
+// 拒否した理由 reason を返す (#3395)。記録できなければ、そのエラーを返す。
+func (l *Logins) rejectUnknownPasskey(ctx context.Context, tx pgx.Tx, client *ClientInfo, reason error) error {
+	err := l.recorder.Record(ctx, tx, &audit.Event{
+		Actor:      audit.System("tenban"),
+		Action:     actionLoginFailed,
+		TargetType: loginAuditTarget,
+		TargetID:   "",
+		Summary:    map[string]any{summaryUsername: "", summaryMethod: string(SecondFactorPasskey)},
+		SourceIP:   client.SourceIP,
+		UserAgent:  client.UserAgent,
+	})
+	if err != nil {
+		return err
+	}
+
+	return reason
 }
 
 // setChallengeSession は、待っているログインに、パスキーの手続きの状態を持たせる。nil なら消す。
