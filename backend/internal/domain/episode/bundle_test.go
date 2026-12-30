@@ -520,6 +520,11 @@ func TestResolveChain(t *testing.T) {
 			want:  []int{-1, -1, -1},
 		},
 		{
+			name:  "broadcasts of one arc stay bundled next to a different arc",
+			names: []string{work + " #1", work + " 霧の港編 #1", work + " 霧の港編 #1", work + " 星の丘編 #1"},
+			want:  []int{-1, -1, 1, -1},
+		},
+		{
 			name:  "one station leaves out the arc of a single episode",
 			names: []string{work + " #1 一挙放送", work + " 霧の港編 #1 一挙放送", work + " 霧の港編 #1 一挙放送"},
 			want:  []int{-1, 0, 0},
