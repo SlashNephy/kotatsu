@@ -28,9 +28,9 @@ import (
 const (
 	// ThumbnailFileName、PreviewFileName、ManifestFileName は、データディレクトリの、画像を置くセグメント (ImageSegment) の
 	// ディレクトリに置く、代表画像、プレビュー画像、プレビュー画像の説明のファイルの名前 (設計書 5.6)。
-	ThumbnailFileName = "thumbnail.jpg"
-	PreviewFileName   = "preview.jpg"
-	ManifestFileName  = "preview.json"
+	ThumbnailFileName = kago.ThumbnailFileName
+	PreviewFileName   = kago.PreviewFileName
+	ManifestFileName  = kago.ManifestFileName
 
 	// kindSegment は、recording_files の、TS のセグメントの種類。
 	kindSegment = "segment"
