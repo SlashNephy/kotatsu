@@ -308,9 +308,14 @@ func (s *Service) manualProgram(ctx context.Context, db sqlc.DBTX, target *Manua
 			return nil, ErrNothingToRecord
 		}
 		number := work.Number
+		// 作品の状態は第 1 話と最終話で変えるので (NextStatus)、放送のマークを取得する。
+		marks, err := sqlc.New(db).GetAnimeEpisodeMarks(ctx, sqlc.GetAnimeEpisodeMarksParams{SyobocalTid: work.TID, Number: number})
+		if err != nil {
+			return nil, fmt.Errorf("failed to get the marks of the anime episode: %w", err)
+		}
 		episode := &anime.Episode{
 			Source: anime.SourceTitle, TID: new(work.TID), PID: nil, CountStart: &number, CountEnd: &number, Subtitle: nil,
-			First: false, Last: false, Rerun: false,
+			First: marks.IsFirst, Last: marks.IsLast, Rerun: false,
 		}
 		// 記録を頼んだ日時を、番組の開始時刻の代わりにする。マイクロ秒に丸め、DB に書いた値とジョブの引数をそろえる。
 		requested := s.clock.Now().Truncate(time.Microsecond)
