@@ -248,7 +248,8 @@ WITH failed AS (
   FROM services s
   WHERE s.id = r.service_id
     AND r.state = 'recording'
-    AND r.end_at < $2::timestamptz
+    -- 番組が翌日へ動いた録画は、延長の上限で終わる (#3317)。
+    AND least(r.end_at, r.extension_limit_at) < $2::timestamptz
     AND NOT EXISTS (
       SELECT 1 FROM recording_assignments a WHERE a.reservation_id = r.reservation_id AND a.state <> 'finished'
     )
@@ -432,7 +433,7 @@ func (q *Queries) GetProgramEnd(ctx context.Context, arg GetProgramEndParams) (G
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
 `
 
 func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, error) {
@@ -473,6 +474,7 @@ func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, er
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
 		&i.OvertimeUntil,
+		&i.ExtensionLimitAt,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -506,6 +508,33 @@ func (q *Queries) GetRecordingCMMaterial(ctx context.Context, arg GetRecordingCM
 	return i, err
 }
 
+const getRecordingCutOff = `-- name: GetRecordingCutOff :one
+SELECT coalesce(end_at > extension_limit_at AND extension_limit_at <= $1::timestamptz, false)::boolean AS cut_off,
+  (broadcast_started_at IS NULL AND (not_broadcast OR waited_for_broadcast))::boolean AS never_aired
+FROM recordings WHERE id = $2
+`
+
+type GetRecordingCutOffParams struct {
+	StoppedAt time.Time
+	ID        uuid.UUID
+}
+
+type GetRecordingCutOffRow struct {
+	CutOff     bool
+	NeverAired bool
+}
+
+// 番組が延長の上限より後ろへ動いたか延びて、上限で止めた録画かどうかと、予約した番組が一度も放送中にならなかったと分かっているか (#3317)。
+// stopped_at は、録画を止めた時刻。
+// EIT[p/f] を読めなかった録画では、放送中になったかは分からないので、never_aired は false にする。
+// 古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
+func (q *Queries) GetRecordingCutOff(ctx context.Context, arg GetRecordingCutOffParams) (GetRecordingCutOffRow, error) {
+	row := q.db.QueryRow(ctx, getRecordingCutOff, arg.StoppedAt, arg.ID)
+	var i GetRecordingCutOffRow
+	err := row.Scan(&i.CutOff, &i.NeverAired)
+	return i, err
+}
+
 const getRecordingFileOwner = `-- name: GetRecordingFileOwner :one
 SELECT recording_id, kind FROM recording_files WHERE pool_id = $1 AND path = $2
 `
@@ -529,7 +558,7 @@ func (q *Queries) GetRecordingFileOwner(ctx context.Context, arg GetRecordingFil
 }
 
 const getRecordingInProgressByReservation = `-- name: GetRecordingInProgressByReservation :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
 `
 
 // 予約の、録画中のままの録画。予定の終わりの後に担当を取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
@@ -571,6 +600,7 @@ func (q *Queries) GetRecordingInProgressByReservation(ctx context.Context, reser
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
 		&i.OvertimeUntil,
+		&i.ExtensionLimitAt,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -722,7 +752,7 @@ func (q *Queries) GetRecordingSID(ctx context.Context, id uuid.UUID) (int64, err
 }
 
 const getRecordingWithService = `-- name: GetRecordingWithService :one
-SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
+SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.extension_limit_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
 FROM recordings
 JOIN services s ON s.id = recordings.service_id
 WHERE recordings.id = $1
@@ -772,6 +802,7 @@ func (q *Queries) GetRecordingWithService(ctx context.Context, id uuid.UUID) (Ge
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
 		&i.Recording.OvertimeUntil,
+		&i.Recording.ExtensionLimitAt,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -862,7 +893,7 @@ INSERT INTO recordings (id, reservation_id, service_id, event_id, name, descript
 VALUES ($1, NULL, $2, $3, $4, $5, $6, $7,
   $8, $9, 'recording', NULL,
   false, 0, 0, 0, $10, $11, $12, $13, NULL, NULL, $14, NULL, $15, $15)
-RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
+RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
 `
 
 type InsertPromotedRecordingParams struct {
@@ -939,6 +970,7 @@ func (q *Queries) InsertPromotedRecording(ctx context.Context, arg InsertPromote
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
 		&i.OvertimeUntil,
+		&i.ExtensionLimitAt,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -2211,7 +2243,7 @@ func (q *Queries) SetRecordingVideoResolutionFromFile(ctx context.Context, arg S
 const startRecording = `-- name: StartRecording :one
 INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at,
-  reserved_name)
+  reserved_name, extension_limit_at)
 SELECT $1, (SELECT res.id FROM reservations res WHERE res.id = $2), $3, $4, $5, $6, $7, $8,
   $9, $10, 'recording', NULL,
   false, 0, 0, 0,
@@ -2221,7 +2253,7 @@ SELECT $1, (SELECT res.id FROM reservations res WHERE res.id = $2), $3, $4, $5, 
   COALESCE((SELECT r.extended FROM reservations r WHERE r.id = $2), '{}'::jsonb),
   m.id, m.name,
   $11, NULL, $12, $12,
-  (SELECT r.reserved_name FROM reservations r WHERE r.id = $2)
+  (SELECT r.reserved_name FROM reservations r WHERE r.id = $2), $13::timestamptz
 FROM (SELECT 1) AS one
 LEFT JOIN LATERAL (
   SELECT ru.id, ru.name FROM reservation_rules rr JOIN rules ru ON ru.id = rr.rule_id
@@ -2229,8 +2261,9 @@ LEFT JOIN LATERAL (
   ORDER BY ru.created_at, ru.id
   LIMIT 1
 ) AS m ON true
-ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at
-RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
+ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at,
+  extension_limit_at = CASE WHEN recordings.state = 'recording' THEN coalesce(recordings.extension_limit_at, EXCLUDED.extension_limit_at) ELSE EXCLUDED.extension_limit_at END
+RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.extension_limit_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
 `
 
 type StartRecordingParams struct {
@@ -2246,6 +2279,7 @@ type StartRecordingParams struct {
 	EndAt                 time.Time
 	RecordedFrom          time.Time
 	Now                   time.Time
+	ExtensionLimitAt      *time.Time
 }
 
 type StartRecordingRow struct {
@@ -2259,6 +2293,7 @@ type StartRecordingRow struct {
 // 番組の詳細も予約からコピーする。予約を消しても、録画の画面で番組の詳細を出せるようにする (#1646)。
 // 予約を作ったときの番組名 (reserved_name) もコピーし、録り終えたときに、本来の番組が録画されたかを見分ける (#2908)。
 // DB に届かずに始めた録画を記録するまでに予約を消されていれば、予約のない録画にする。録れたファイルを残すためである。
+// extension_limit_at は、延長の上限 (#3317)。録画中の録画を続けるときは、始めたときのものを残し、終えた録画を録り直すときは、新しくする。
 // recorded_from は、録画ファイルに書き始める時刻。チューニングのために早く開いたストリームは、予定の開始まで破棄するので (#847)、now より後になることがある。
 func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) (StartRecordingRow, error) {
 	row := q.db.QueryRow(ctx, startRecording,
@@ -2274,6 +2309,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		arg.EndAt,
 		arg.RecordedFrom,
 		arg.Now,
+		arg.ExtensionLimitAt,
 	)
 	var i StartRecordingRow
 	err := row.Scan(
@@ -2311,6 +2347,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
 		&i.Recording.OvertimeUntil,
+		&i.Recording.ExtensionLimitAt,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 )
 
@@ -206,6 +207,36 @@ func TestAniListViewing(t *testing.T) {
 			got, err := animerecord.AniListViewing(tt.raw)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestEpisodeNumbers は、一挙放送のすべてのエピソードを 1 話ずつに分け、誤った範囲では上限で止めることを確認する (設計書 3.8、#3392)。
+func TestEpisodeNumbers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		start, end *float64
+		wantLen    int
+		wantLast   *float64
+	}{
+		{name: "no episode number", start: nil, end: nil, wantLen: 1, wantLast: nil},
+		{name: "single episode", start: new(5.0), end: nil, wantLen: 1, wantLast: new(5.0)},
+		{name: "two episodes", start: new(1.0), end: new(2.0), wantLen: 2, wantLast: new(2.0)},
+		{name: "marathon of 53 episodes", start: new(1.0), end: new(53.0), wantLen: 53, wantLast: new(53.0)},
+		{name: "at the limit", start: new(101.0), end: new(200.0), wantLen: 100, wantLast: new(200.0)},
+		{name: "over the limit", start: new(1.0), end: new(101.0), wantLen: 100, wantLast: new(100.0)},
+		{name: "end before start", start: new(8.0), end: new(1.0), wantLen: 1, wantLast: new(8.0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			numbers := animerecord.EpisodeNumbers(&anime.Episode{CountStart: tt.start, CountEnd: tt.end})
+			require.Len(t, numbers, tt.wantLen)
+			assert.Equal(t, tt.start, numbers[0])
+			assert.Equal(t, tt.wantLast, numbers[len(numbers)-1])
 		})
 	}
 }

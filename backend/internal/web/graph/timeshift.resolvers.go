@@ -8,6 +8,11 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
+// ExtendTimeshiftWatch is the resolver for the extendTimeshiftWatch field.
+func (r *mutationResolver) ExtendTimeshiftWatch(ctx context.Context, serviceID string) (bool, error) {
+	return r.extendTimeshiftWatch(ctx, serviceID)
+}
+
 // SetTimeshiftChannel is the resolver for the setTimeshiftChannel field.
 func (r *mutationResolver) SetTimeshiftChannel(ctx context.Context, serviceID string, retentionSeconds *int) (*model.TimeshiftChannel, error) {
 	return r.setTimeshiftChannel(ctx, serviceID, retentionSeconds)

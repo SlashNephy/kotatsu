@@ -57,6 +57,7 @@ func newImportCommand(
 
 	var (
 		source   string
+		instance string
 		pools    []string
 		dryRun   bool
 		username string
@@ -103,7 +104,9 @@ func newImportCommand(
 				return printImportPlan(cmd.OutOrStdout(), plan)
 			}
 
-			result, err := importEPGStation(cmd.Context(), opts, &cfg.Database, pool, snapshot, poolMap, username)
+			result, err := importEPGStation(cmd.Context(), opts, &cfg.Database, pool, snapshot, &epgstation.ApplyOptions{
+				Pools: poolMap, UserID: uuid.Nil(), Instance: instance,
+			}, username)
 			if err != nil {
 				return err
 			}
@@ -116,6 +119,9 @@ func newImportCommand(
 			"The password can be given by "+sourceAuthEnv+" instead")
 	epgstationCmd.Flags().StringArrayVar(&pools, "pool", []string{},
 		"map an EPGStation recorded directory name to a Kotatsu storage pool ID, as NAME=POOL_ID (repeatable)")
+	epgstationCmd.Flags().StringVar(&instance, "source-name", "",
+		"a name that tells this EPGStation from another one you import from; data imported under a different name is never treated as already imported. "+
+			"Always give the same name to the same EPGStation")
 	epgstationCmd.Flags().BoolVar(&dryRun, "dry-run", false, "only show what would be imported")
 	epgstationCmd.Flags().StringVar(&username, "user", "", "the Kotatsu user recorded as the creator of the imported rules and reserves")
 	_ = epgstationCmd.MarkFlagRequired("source")
@@ -129,6 +135,7 @@ func newImportCommand(
 func newImportEDCBCommand(opts *Options, connect func(ctx context.Context) (*config.Config, *pgxpool.Pool, error)) *cobra.Command {
 	var (
 		address  string
+		instance string
 		dryRun   bool
 		username string
 	)
@@ -167,7 +174,7 @@ func newImportEDCBCommand(opts *Options, connect func(ctx context.Context) (*con
 				}
 			}
 			result, err := edcbimport.NewImporter(opts.Clock, audit.NewRecorder(opts.Clock)).Apply(cmd.Context(), pool, snapshot, &edcbimport.ApplyOptions{
-				UserID: userID, DryRun: dryRun,
+				UserID: userID, DryRun: dryRun, Instance: instance,
 			})
 			if err != nil {
 				return err
@@ -176,6 +183,9 @@ func newImportEDCBCommand(opts *Options, connect func(ctx context.Context) (*con
 			return printEDCBImportResult(cmd.OutOrStdout(), result, dryRun)
 		},
 	}
+	cmd.Flags().StringVar(&instance, "source-name", "",
+		"a name that tells this EDCB from another one you import from; data imported under a different name is never treated as already imported. "+
+			"Always give the same name to the same EDCB")
 	cmd.Flags().StringVar(&address, "address", "", "EpgTimerSrv TCP address (host:port; the port defaults to 4510)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "only show what would be imported; changes are rolled back")
 	cmd.Flags().StringVar(&username, "user", "", "the Kotatsu user recorded as the creator of the imported rules and reserves")
@@ -339,6 +349,11 @@ func printEDCBImportResult(w io.Writer, result *edcbimport.Result, dryRun bool) 
 			lines = append(lines, fmt.Sprintf("  %s\t%d\t%s", labels[s.Kind], s.SourceID, s.Reason))
 		}
 	}
+	mismatched := make([]string, 0, len(result.Mismatched))
+	for _, m := range result.Mismatched {
+		mismatched = append(mismatched, fmt.Sprintf("  %s\t%d", labels[m.Kind], m.SourceID))
+	}
+	lines = append(lines, mismatchLines("EDCB", mismatched)...)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, line := range lines {
 		if _, err := fmt.Fprintln(tw, line); err != nil {
@@ -350,6 +365,20 @@ func printEDCBImportResult(w io.Writer, result *edcbimport.Result, dryRun bool) 
 	}
 
 	return nil
+}
+
+// mismatchLines は、前に同じ ID でインポートしたものと局か開始が違うデータがあるときの警告を返す (#3300)。rows は、そのデータの行。
+func mismatchLines(software string, rows []string) []string {
+	if len(rows) == 0 {
+		return []string{}
+	}
+
+	return append([]string{
+		"",
+		fmt.Sprintf("Warning: %d items were not imported because their IDs were already imported, but they are on a different service or start at a different time.", len(rows)),
+		fmt.Sprintf("If this is not the %s you imported from before, run again with --source-name NAME to import them.", software),
+		"  KIND\tID",
+	}, rows...)
 }
 
 // sourceAuthEnv は、インポート元の DB のパスワードを渡す環境変数。
@@ -399,7 +428,7 @@ func readEPGStation(ctx context.Context, source string) (*epgstation.Snapshot, e
 // インポートした録画を解析するジョブは、nekonote が実行する。
 func importEPGStation(
 	ctx context.Context, opts *Options, db *config.Database, pool *pgxpool.Pool,
-	snapshot *epgstation.Snapshot, poolMap map[string]string, username string,
+	snapshot *epgstation.Snapshot, applyOpts *epgstation.ApplyOptions, username string,
 ) (*epgstation.Result, error) {
 	serviceIDs, err := sqlc.New(pool).ListServiceIDs(ctx)
 	if err != nil {
@@ -408,8 +437,7 @@ func importEPGStation(
 	if len(serviceIDs) == 0 {
 		return nil, errNoServices
 	}
-	userID, err := auth.UserIDByUsername(ctx, pool, username)
-	if err != nil {
+	if applyOpts.UserID, err = auth.UserIDByUsername(ctx, pool, username); err != nil {
 		return nil, err
 	}
 
@@ -418,9 +446,7 @@ func importEPGStation(
 		return nil, err
 	}
 
-	return epgstation.NewImporter(opts.Clock, audit.NewRecorder(opts.Clock), inserter).Apply(ctx, pool, snapshot, &epgstation.ApplyOptions{
-		Pools: poolMap, UserID: userID,
-	})
+	return epgstation.NewImporter(opts.Clock, audit.NewRecorder(opts.Clock), inserter).Apply(ctx, pool, snapshot, applyOpts)
 }
 
 // parsePoolMappings は、--pool の NAME=POOL_ID を対応にする。POOL_ID は設定にあるプールでなければならない。
@@ -527,6 +553,11 @@ func printImportResult(w io.Writer, result *epgstation.Result) error {
 			lines = append(lines, fmt.Sprintf("  %s\t%d\t%s", labels[s.Kind], s.SourceID, s.Reason))
 		}
 	}
+	mismatched := make([]string, 0, len(result.Mismatched))
+	for _, m := range result.Mismatched {
+		mismatched = append(mismatched, fmt.Sprintf("  %s\t%d", labels[m.Kind], m.SourceID))
+	}
+	lines = append(lines, mismatchLines("EPGStation", mismatched)...)
 	for _, line := range lines {
 		if _, err := fmt.Fprintln(tw, line); err != nil {
 			return fmt.Errorf("failed to print the import result: %w", err)

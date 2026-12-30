@@ -140,7 +140,7 @@ func TestAnnictRecordEpisode(t *testing.T) {
 			name:    "the last episode marks the work watched when chosen",
 			work:    &fakeWork{AnnictID: 10, Status: new("WATCHING"), Episodes: []fakeEpisode{{ID: "E12", AnnictID: 112, Number: new(12)}}},
 			episode: &animerecord.Episode{Number: new(12.0), Last: true}, rules: &animerecord.StatusRules{WatchedOnLast: true},
-			wantURL: "/works/10/episodes/112", wantRecords: []string{"E12"}, wantStatus: []string{"W10:WATCHED"},
+			wantURL: "/works/10/episodes/112", wantRecords: []string{"E12"}, wantStatus: []string{statusWatched},
 		},
 		{
 			name:    "an unknown episode is not recorded",

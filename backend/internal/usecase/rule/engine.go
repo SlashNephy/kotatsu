@@ -543,18 +543,24 @@ func lastRecordedOfEvent(
 	return last, found
 }
 
-// CancelledBroadcastTolerance は、人が無効にした予約と同じ放送とみなす、開始の差の最大 (付録 A、#1504)。
+// CancelledBroadcastTolerance は、人が無効にした予約か、設定を付けた予約と同じ放送とみなす、開始の差の最大 (付録 A、#1504、#3318)。
 // イベント ID が変わる経路 (局の送り直しと、枝番の局のまとめが一時的に外れたとき) では、開始はほとんど動かない。
 // 延長や繰り下げで開始が動いても、イベント ID が同じなら、無効にした予約そのものが番組を追う。
 // 一方、本番の番組表では、同じ局で同じ番組名の放送が 15 分未満の間隔で並ぶことがある (多くは穴埋めの番組)。
 // そうした別の放送まで録らなくならないよう、短くする。
 const CancelledBroadcastTolerance = 10 * time.Minute
 
-// cancelledBroadcast は、人が無効にした予約の放送。
-type cancelledBroadcast struct {
+// reservedBroadcast は、予約の放送。局が別のイベント ID で出し直した番組が、同じ放送かどうかを見るのに使う。
+type reservedBroadcast struct {
 	program programKey
 	name    string
 	startAt time.Time
+}
+
+// reissuedAs は、物理チャンネルが同じ番組 d が、別のイベント ID で出し直された同じ放送かどうかを返す。
+// 番組名が完全に一致し、開始の差が CancelledBroadcastTolerance の内なら、同じ放送とみなす。
+func (b reservedBroadcast) reissuedAs(key programKey, d *desiredProgram) bool {
+	return b.program != key && b.name == d.row.Name && d.row.StartAt.Sub(b.startAt).Abs() <= CancelledBroadcastTolerance
 }
 
 // broadcastChannel は、物理チャンネル。
@@ -575,17 +581,17 @@ func excludeCancelledBroadcasts(ctx context.Context, tx pgx.Tx, now time.Time, m
 	if len(rows) == 0 {
 		return nil
 	}
-	cancelled := map[broadcastChannel][]cancelledBroadcast{}
+	cancelled := map[broadcastChannel][]reservedBroadcast{}
 	for _, row := range rows {
 		channel := broadcastChannel{channelType: row.ChannelType, channel: row.Channel}
-		cancelled[channel] = append(cancelled[channel], cancelledBroadcast{
+		cancelled[channel] = append(cancelled[channel], reservedBroadcast{
 			program: programKey{serviceID: row.ServiceID, eventID: *row.EventID}, name: row.Name, startAt: row.StartAt,
 		})
 	}
 
 	for key, d := range matched {
 		for _, c := range cancelled[broadcastChannel{channelType: d.row.ChannelType, channel: d.row.Channel}] {
-			if c.program != key && c.name == d.row.Name && d.row.StartAt.Sub(c.startAt).Abs() <= CancelledBroadcastTolerance {
+			if c.reissuedAs(key, d) {
 				delete(matched, key)
 
 				break
@@ -794,17 +800,22 @@ func (e *Engine) apply(
 		return err
 	}
 
-	reserved := map[programKey]bool{}
+	reserved := map[programKey]uuid.UUID{}
+	removed := []*sqlc.ListFutureProgramReservationsRow{}
 	for _, row := range existing {
 		key := programKey{serviceID: row.ServiceID, eventID: *row.EventID}
-		reserved[key] = true
-		if err := e.reconcile(ctx, tx, now, row, desired[key], links[row.ID], keep, result); err != nil {
+		reserved[key] = row.ID
+		deleted, err := e.reconcile(ctx, tx, now, row, desired[key], links[row.ID], keep, result)
+		if err != nil {
 			return err
+		}
+		if deleted {
+			removed = append(removed, &row)
 		}
 	}
 
 	for _, key := range slices.SortedFunc(maps.Keys(desired), compareKeys) {
-		if reserved[key] {
+		if _, ok := reserved[key]; ok {
 			continue
 		}
 		d := desired[key]
@@ -815,8 +826,38 @@ func (e *Engine) apply(
 		if created {
 			result.Created++
 		}
+		reserved[key] = reservation.ID
 		if err := e.link(ctx, q, reservation.ID, map[uuid.UUID]bool{}, d.ruleIDs(), result); err != nil {
 			return err
+		}
+	}
+
+	return inheritSettings(ctx, q, now, removed, desired, reserved)
+}
+
+// inheritSettings は、番組が EPG から消えたので消したルール予約 removed の、予約ごとの設定を、同じ放送の番組の予約に引き継ぐ
+// (#3318、設計書 4.3)。局が同じ番組を別のイベント ID で出し直しても、人が付けた優先度や保存先を保つためである。
+// 番組名も変わったときは、別の番組に設定を付けないよう、引き継がない。reserved は、番組ごとの予約の ID。
+func inheritSettings(
+	ctx context.Context, q *sqlc.Queries, now time.Time, removed []*sqlc.ListFutureProgramReservationsRow,
+	desired map[programKey]*desiredProgram, reserved map[programKey]uuid.UUID,
+) error {
+	keys := slices.SortedFunc(maps.Keys(desired), compareKeys)
+	for _, row := range removed {
+		if row.Listed || row.Name == "" || string(row.Settings) == "{}" {
+			continue
+		}
+		old := reservedBroadcast{program: programKey{serviceID: row.ServiceID, eventID: *row.EventID}, name: row.Name, startAt: row.StartAt}
+		// 行のロックを取る順がいつも同じになるよう、並べてから更新する。
+		for _, key := range keys {
+			d := desired[key]
+			if d.row.ChannelType != row.ChannelType || d.row.Channel != row.Channel || !old.reissuedAs(key, d) {
+				continue
+			}
+			err := q.InheritReservationSettings(ctx, sqlc.InheritReservationSettingsParams{ID: reserved[key], Settings: row.Settings, Now: now})
+			if err != nil {
+				return fmt.Errorf("failed to inherit the settings of reservation %s: %w", row.ID, err)
+			}
 		}
 	}
 
@@ -874,7 +915,7 @@ func removedRuleReservations(
 	return removed, nil
 }
 
-// reconcile は、既存の予約 1 件を、予約すべき集合に合わせる。d は、その番組が集合になければ nil。
+// reconcile は、既存の予約 1 件を、予約すべき集合に合わせる。d は、その番組が集合になければ nil。予約を消したかどうかを返す。
 func (e *Engine) reconcile(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -884,53 +925,53 @@ func (e *Engine) reconcile(
 	have map[uuid.UUID]bool,
 	keep *keepPolicy,
 	result *Result,
-) error {
+) (bool, error) {
 	q := sqlc.New(tx)
 	isRule := row.Kind == domain.ReservationKindRule
 	kept := false
 	if d == nil && isRule {
 		var err error
 		if kept, err = keepsUnmatched(&row, have, keep, result); err != nil {
-			return err
+			return false, err
 		}
 	}
 	switch {
 	case kept:
-		return nil
+		return false, nil
 	case d == nil && isRule:
 		// どのルールにも一致しなくなった。
 		removed, err := e.reservations.RemoveRule(ctx, tx, engineActor(), row.ID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if removed {
 			result.Deleted++
 
-			return nil
+			return true, nil
 		}
 
 		// 照合の間にユーザーが手動で予約し直したので、予約は残し、ルールとの関係だけを除く。
-		return e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)
+		return false, e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)
 	case d == nil:
 		// 手動予約とリレー予約は残し、ルールとの関係だけを除く。
-		return e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)
+		return false, e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)
 	}
 
 	if err := e.link(ctx, q, row.ID, have, d.ruleIDs(), result); err != nil {
-		return err
+		return false, err
 	}
 	// ルール予約のイベントリレーへの追従は、一致したルールに合わせる。手動予約とリレー予約は、予約の設定を優先する。
 	if !isRule || row.FollowEventRelay == d.followEventRelay() {
-		return nil
+		return false, nil
 	}
 	err := q.SetReservationFollowEventRelay(ctx, sqlc.SetReservationFollowEventRelayParams{
 		ID: row.ID, FollowEventRelay: d.followEventRelay(), Now: now,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to update reservation %s: %w", row.ID, err)
+		return false, fmt.Errorf("failed to update reservation %s: %w", row.ID, err)
 	}
 
-	return nil
+	return false, nil
 }
 
 // link は、予約と一致したルールの関係を want にそろえる。

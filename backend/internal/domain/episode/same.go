@@ -156,17 +156,20 @@ func certainlySame(a, b *Episode) bool {
 	if a.Number != b.Number || a.Numbering != b.Numbering || needsOverlap(a, b) {
 		return false
 	}
+	// シリーズ名も完全に一致するときだけつなぐ。編を書かない放送を介して、別の編をつながないためである。
+	// サブタイトルには「一挙放送」のような、エピソードを見分けない語も来るので、一致してもシリーズ名の違いを緩めない (#3222)。
+	if a.Series != b.Series {
+		return false
+	}
 	switch {
 	case summaryMatches(a, b):
 		return true
 	case a.Subtitle != "" && a.Subtitle == b.Subtitle:
-		// 話数の並びの後ろには「一挙放送」のような、エピソードを見分けない語も来る。編を書かない放送を介して別の編をつながないよう、
-		// シリーズ名も一致するときだけにする。
-		return Same(a, b) && (a.Numbering == "" || a.Series == b.Series)
+		return Same(a, b)
 	case a.Subtitle == "":
-		return (b.Subtitle == "" || b.UncertainSubtitle) && a.Series == b.Series
+		return b.Subtitle == "" || b.UncertainSubtitle
 	case b.Subtitle == "":
-		return a.UncertainSubtitle && a.Series == b.Series
+		return a.UncertainSubtitle
 	}
 
 	return false

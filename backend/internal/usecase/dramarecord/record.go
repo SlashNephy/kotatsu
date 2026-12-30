@@ -133,7 +133,7 @@ func (w *RecordWorker) Work(ctx context.Context, job *river.Job[RecordArgs]) err
 	return w.service.Record(ctx, w.db, &job.Args, job.Attempt >= job.MaxAttempts)
 }
 
-// recordOutcome は、1 回のジョブで送れたエピソードと、諦めたエピソード。
+// recordOutcome は、1 件の通知にまとめる、送れたエピソードと、諦めたエピソード。
 type recordOutcome struct {
 	recorded []*sqlc.DramaRecord
 	failed   []*sqlc.DramaRecord
@@ -151,7 +151,6 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 	if _, err := s.destination(args.Destination); err != nil {
 		return river.JobCancel(err)
 	}
-	outcome := &recordOutcome{recorded: []*sqlc.DramaRecord{}, failed: []*sqlc.DramaRecord{}, url: "", reason: ""}
 	attempted := map[uuid.UUID]bool{}
 	var retry error
 	var c *session
@@ -167,7 +166,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 		}
 		if c == nil {
 			if c, err = s.open(ctx, db, args.UserID, args.Destination); err != nil {
-				if err := s.giveUp(ctx, db, rows, err, last, outcome); err != nil {
+				if err := s.giveUp(ctx, db, rows, err, last); err != nil {
 					retry = err
 				}
 				c = nil
@@ -175,12 +174,11 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 				continue
 			}
 		}
-		if err := s.send(ctx, db, c, args, rows, last, outcome); err != nil {
+		if err := s.send(ctx, db, c, args, rows, last); err != nil {
 			retry = err
 		}
 	}
-	// 通知は、ジョブの期限が来ても、送れたエピソードを通知できるよう、期限で取り消さない context で書く。
-	if err := s.notify(context.WithoutCancel(ctx), db, args, outcome); err != nil {
+	if err := s.notify(ctx, db, args); err != nil {
 		return err
 	}
 
@@ -214,12 +212,12 @@ func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, l
 
 // giveUp は、送る前に失敗したとき、諦めるべき失敗か最後の試行なら、rows を記録できなかったことにする。そうでなければ、err を返して
 // 再試行に回す。最後の試行で諦めないと、記録が pending のまま残る (#1416)。
-func (s *Service) giveUp(ctx context.Context, db sqlc.DBTX, rows []sqlc.DramaRecord, err error, last bool, outcome *recordOutcome) error {
+func (s *Service) giveUp(ctx context.Context, db sqlc.DBTX, rows []sqlc.DramaRecord, err error, last bool) error {
 	if !errors.Is(err, ErrPermanent) && !last {
 		return err
 	}
 	for i := range rows {
-		if err := s.finish(ctx, db, &rows[i], stateFailed, nil, err, outcome); err != nil {
+		if err := s.finish(ctx, db, &rows[i], stateFailed, nil, err); err != nil {
 			return err
 		}
 	}
@@ -228,7 +226,7 @@ func (s *Service) giveUp(ctx context.Context, db sqlc.DBTX, rows []sqlc.DramaRec
 }
 
 // send は、rows を作品ごとにまとめて送る。送り直すエラーがあれば、それを返す。
-func (s *Service) send(ctx context.Context, db Database, c *session, args *RecordArgs, rows []sqlc.DramaRecord, last bool, outcome *recordOutcome) error {
+func (s *Service) send(ctx context.Context, db Database, c *session, args *RecordArgs, rows []sqlc.DramaRecord, last bool) error {
 	bySeries := map[int32][]*sqlc.DramaRecord{}
 	order := []int32{}
 	for i := range rows {
@@ -255,7 +253,7 @@ func (s *Service) send(ctx context.Context, db Database, c *session, args *Recor
 		if err != nil {
 			if errors.Is(err, ErrPermanent) || last {
 				for _, row := range group {
-					if err := s.finish(ctx, db, row, stateFailed, nil, err, outcome); err != nil {
+					if err := s.finish(ctx, db, row, stateFailed, nil, err); err != nil {
 						return err
 					}
 				}
@@ -268,7 +266,7 @@ func (s *Service) send(ctx context.Context, db Database, c *session, args *Recor
 			continue
 		}
 		// 記録を付けたら、ジョブの期限が来ていても、付けたことを残す。
-		if err := s.finishSent(context.WithoutCancel(ctx), db, args, group, recorded, outcome); err != nil {
+		if err := s.finishSent(context.WithoutCancel(ctx), db, args, group, recorded); err != nil {
 			return err
 		}
 	}
@@ -279,12 +277,12 @@ func (s *Service) send(ctx context.Context, db Database, c *session, args *Recor
 // finishSent は、送ったエピソード group を、記録先が見つけられなかったエピソードは failed に、ほかは recorded にする。
 // エピソードを 1 つでも記録できたら、記録先が作品をウォッチリストに入れた状態を、取り込んだことにする。見ただけの作品を、次の取り込みで、
 // 見ている作品に足さないため (Simkl は、見た記録を付けると、作品を「見ている」に入れる)。
-func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs, group []*sqlc.DramaRecord, recorded *Recorded, outcome *recordOutcome) error {
+func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs, group []*sqlc.DramaRecord, recorded *Recorded) error {
 	anyRecorded := false
 	for _, row := range group {
 		key := EpisodeKey{Season: row.SeasonNumber, Number: row.EpisodeNumber}
 		if slices.Contains(recorded.NotFound, key) {
-			if err := s.finish(ctx, db, row, stateFailed, nil, errEpisodeNotFound, outcome); err != nil {
+			if err := s.finish(ctx, db, row, stateFailed, nil, errEpisodeNotFound); err != nil {
 				return err
 			}
 
@@ -294,7 +292,7 @@ func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs
 		if recorded.URL != "" {
 			url = new(recorded.URL)
 		}
-		if err := s.finish(ctx, db, row, stateRecorded, url, nil, outcome); err != nil {
+		if err := s.finish(ctx, db, row, stateRecorded, url, nil); err != nil {
 			return err
 		}
 		anyRecorded = true
@@ -332,8 +330,8 @@ func saveContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 }
 
-// finish は、記録 row を state にし、結果を outcome に足す。
-func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.DramaRecord, state string, url *string, cause error, outcome *recordOutcome) error {
+// finish は、記録 row を state にする。
+func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.DramaRecord, state string, url *string, cause error) error {
 	var reason *string
 	if cause != nil {
 		reason = new(failureReason(cause))
@@ -343,20 +341,24 @@ func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.DramaRecor
 	if err := sqlc.New(db).FinishDramaRecord(ctx, sqlc.FinishDramaRecordParams{State: state, URL: url, Error: reason, Now: s.clock.Now(), ID: row.ID}); err != nil {
 		return fmt.Errorf("failed to finish the drama record: %w", err)
 	}
-	if state == stateRecorded {
-		outcome.recorded = append(outcome.recorded, row)
-		if outcome.url == "" && url != nil {
-			outcome.url = *url
-		}
-
-		return nil
-	}
-	outcome.failed = append(outcome.failed, row)
-	if outcome.reason == "" && reason != nil {
-		outcome.reason = *reason
-	}
 
 	return nil
+}
+
+// add は、結果の決まった記録 row を足す。
+func (o *recordOutcome) add(row *sqlc.DramaRecord) {
+	if row.State == stateRecorded {
+		o.recorded = append(o.recorded, row)
+		if o.url == "" && row.URL != nil {
+			o.url = *row.URL
+		}
+
+		return
+	}
+	o.failed = append(o.failed, row)
+	if o.reason == "" && row.Error != nil {
+		o.reason = *row.Error
+	}
 }
 
 // failureReason は、記録できなかった理由を、通知に出す文にする。トークンなどの内容は、もともとエラーに入れない。
@@ -375,13 +377,33 @@ func failureReason(err error) string {
 	}
 }
 
-// notify は、送れたエピソードと諦めたエピソードを、それぞれ 1 件の通知にして、見たユーザーだけに届ける。
-func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs, outcome *recordOutcome) error {
-	if len(outcome.recorded) == 0 && len(outcome.failed) == 0 {
-		return nil
-	}
+// notify は、結果を通知していないエピソードを、送れたものと諦めたものに分け、それぞれ 1 件の通知にして、見たユーザーだけに届ける。
+// 前の試行で通知を書けなかったエピソードも、DB から引いて一緒に通知する (#3295)。通知済みにするのは、通知を書くのと同じトランザクションで行う。
+// ジョブの期限が来ても、送れたエピソードを通知できるよう、記録の行と同じ context (saveContext) で書く。
+func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs) error {
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		rows, err := q.ListUnnotifiedDramaRecords(ctx, sqlc.ListUnnotifiedDramaRecordsParams{
+			UserID: args.UserID, ServiceID: args.ServiceID, StartAt: args.StartAt, Destination: args.Destination,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to list the unnotified drama records: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		outcome := &recordOutcome{recorded: []*sqlc.DramaRecord{}, failed: []*sqlc.DramaRecord{}, url: "", reason: ""}
+		ids := make([]uuid.UUID, 0, len(rows))
+		for i := range rows {
+			outcome.add(&rows[i])
+			ids = append(ids, rows[i].ID)
+		}
+		if err := q.MarkDramaRecordsNotified(ctx, ids); err != nil {
+			return fmt.Errorf("failed to mark the drama records as notified: %w", err)
+		}
 		audience := &notification.Audience{UserIDs: []uuid.UUID{args.UserID}, ByRule: false}
 		if len(outcome.recorded) > 0 {
 			payload := recordPayload(args, outcome.recorded)

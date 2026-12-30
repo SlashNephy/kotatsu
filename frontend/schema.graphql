@@ -1644,7 +1644,7 @@ type DeleteOrphanFilesPayload {
   """
   deleted: Int!
   """
-  確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。
+  確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。
   """
   skipped: Int!
 }
@@ -1701,6 +1701,26 @@ enum DramaEpisodeSource {
   番組名の話数 (#7、第7話、(4)) で選んだ
   """
   TITLE
+}
+"""
+記録先に記録できなかった、見たドラマのエピソード (#3266)。retryDramaRecord で送り直せる。
+"""
+type DramaFailedRecord {
+  id: ID!
+  """
+  見た番組の、EPG の番組名。
+  """
+  programName: String!
+  """
+  TMDB のシーズン。0 は特別編。
+  """
+  seasonNumber: Int!
+  episodeNumber: Int!
+  watchedAt: Time!
+  """
+  記録できなかった理由。
+  """
+  reason: String!
 }
 """
 ログイン中のユーザーが見ているドラマの作品を、作品ごとに並べたもの (ドラマの視聴管理の画面。#1652)。
@@ -1909,6 +1929,10 @@ type DramaRecordConnection {
   最後の取り込みが失敗した理由。取り込めていれば null。
   """
   watchlistError: String
+  """
+  記録できなかったエピソード (#3266)。見た日時の新しい順に、30 日以内のものを 20 件まで返す。
+  """
+  failedRecords: [DramaFailedRecord!]!
 }
 """
 見たドラマを記録する先 (#1649)。
@@ -2202,7 +2226,7 @@ type GoogleDriveConnection {
   accountName: String!
   connectedAt: Time!
   """
-  リフレッシュトークンが使えなくなった (取り消された、同意の画面が「テスト中」で期限が切れたなど) と分かった日時。
+  Google に接続を拒否された (取り消された、同意の画面が「テスト中」で期限が切れた、クライアント ID とシークレットが合わないなど) と分かった日時。
   使えていれば null。接続し直すまで、Drive を読まない。
   """
   revokedAt: Time
@@ -3392,6 +3416,11 @@ type Mutation {
   """
   importDramaWatchlist(force: Boolean! = false): Boolean!
   """
+  ログイン中のユーザーの、記録できなかったエピソード (DramaFailedRecord の id) を、もう一度送る (#3266)。結果は通知する。
+  送り直すエピソードがないか、連携を外していれば NOT_FOUND を、連携し直す必要があるか、同じ番組の記録を送っている途中なら CONFLICT を返す。
+  """
+  retryDramaRecord(id: ID!): DramaRecordSettings!
+  """
   ログイン中のユーザーの、見たドラマの記録の設定を変える (#1649)。視聴者ロールのユーザーも使える。割合が 1〜100 でなければ BAD_USER_INPUT を返す。
   """
   updateDramaRecordSettings(input: DramaRecordSettingsInput!): DramaRecordSettings!
@@ -3498,7 +3527,7 @@ type Mutation {
   renamePasskey(id: ID!, name: String!): Passkey!
   """
   パスキーを消し、消したパスキーの ID を返す。直近 10 分以内の認証が要る。
-  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (BAD_USER_INPUT)。
+  パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない (CONFLICT。extensions.reason は last_passkey)。
   """
   deletePasskey(id: ID!): ID!
   """
@@ -3719,6 +3748,12 @@ type Mutation {
   権限を広げない操作なので、再認証は求めない。記録がなければ NOT_FOUND を返す。
   """
   revokeStreamUrl(id: ID!): Boolean!
+  """
+  サービス serviceId のライブ視聴を一時停止している間も、視聴している間だけ録るタイムシフトを録り続けさせ、録り続けるかどうかを返す (設計書 5.7、#3381)。
+  1 回で 2 分延ばすので、プレイヤーは一時停止している間、繰り返し呼ぶ。視聴者ロールのユーザーも使える。
+  視聴している間だけ録る設定が切れているか、視聴が既に終わったとみなされていれば、何もせず false を返す。
+  """
+  extendTimeshiftWatch(serviceId: ID!): Boolean!
   """
   サービス serviceId をタイムシフトで録るチャンネルにし、保持時間を retentionSeconds (600〜86400 秒) にする。既に録っていれば、保持時間だけを変える。
   管理者だけが使える (設計書 9.7)。第三者に影響しない操作なので、再認証は求めない (設計書 9.5)。
@@ -4170,6 +4205,11 @@ type OrphanFile {
   最後に書いた日時。生成ファイルのディレクトリでは、中のファイルのうち最も新しいもの。
   """
   modifiedAt: Time!
+  """
+  生成ファイルのディレクトリの中にある、Kotatsu が作る名前でないファイルの名前。1 つでもあれば、deleteOrphanFiles はディレクトリを消さない。
+  生成ファイルのディレクトリでないときは空。
+  """
+  foreignFiles: [String!]!
 }
 """
 消す、DB にないファイル。orphanFiles が返した poolId、path、segmentDir をそのまま渡す。
@@ -4203,6 +4243,10 @@ type Passkey {
   最後にログインに使った日時。使っていなければ null。
   """
   lastUsedAt: Time
+  """
+  消せるかどうか。パスワードを持たないユーザーの最後のパスキーは、ログインする手段がなくなるので消せない。
+  """
+  deletable: Boolean!
 }
 """
 プレイヤーが実際に再生した、放送の時刻の区間 [from, to)。一時停止とシークの分は含めない。
@@ -5526,7 +5570,7 @@ CM とみなした区間 (#479)。録画を終えた後に、nekonote が見分�
 """
 type RecordingCMSection {
   """
-  区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分を詰める。
+  区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分 (removedSeconds) を詰める。
   """
   from: Time!
   to: Time!
@@ -5754,6 +5798,11 @@ input RecordingFilter {
 type RecordingGap {
   from: Time!
   to: Time!
+  """
+  配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
+  タイムシフトのバッファでは、いつも区間の長さを返す。
+  """
+  removedSeconds: Float!
 }
 """
 録画中の録画の、書いているセグメントの様子 (#829)。
@@ -6124,6 +6173,20 @@ type ReservationConflictEntry {
   trial: ReservationConflictAssignment
 }
 """
+番組が延長し、予定の終わりを過ぎても続いている録画。優先度を変えてもチューナーを譲らないので、一群の予約には含めない。
+"""
+type ReservationConflictOvertime {
+  reservation: Reservation!
+  """
+  録画の予定の終わり。ここから、延長した分としてチューナーを使う。
+  """
+  startAt: Time!
+  """
+  チューナーを使う見込みの終わり。延長が続くと後ろへ動く。
+  """
+  endAt: Time!
+}
+"""
 割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
 """
 type ReservationConflictTuner {
@@ -6136,6 +6199,10 @@ type ReservationConflictTuner {
   Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。
   """
   blocks: [ReservationConflictBlock!]!
+  """
+  番組が延長し、予定の終わりを過ぎても続いている録画のうち、チューナーを使う時間帯が一群の区間に重なるもの (#3305)。
+  """
+  overtimes: [ReservationConflictOvertime!]!
 }
 type ReservationConnection {
   edges: [ReservationEdge!]!
@@ -7774,6 +7841,10 @@ enum VideoFormat {
 dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて送る。
 """
 type ViewerEvent {
+  """
+  購読しているセッションのユーザーの ID。購読を始めたときに一度だけ送る。開いたときと違えば、クライアントは画面を読み直す (設計書 9.5、#3326)。
+  """
+  viewerId: ID
   dataChange: DataChange
   viewerSettingsVersion: Int
   unreadNotificationCount: Int

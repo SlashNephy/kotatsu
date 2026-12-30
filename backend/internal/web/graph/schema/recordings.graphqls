@@ -113,13 +113,18 @@ type SegmentVideoFormat {
 type RecordingGap {
   from: Time!
   to: Time!
+  """
+  配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
+  タイムシフトのバッファでは、いつも区間の長さを返す。
+  """
+  removedSeconds: Float!
 }
 
 """
 CM とみなした区間 (#479)。録画を終えた後に、nekonote が見分ける。
 """
 type RecordingCMSection {
-  "区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分を詰める。"
+  "区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分 (removedSeconds) を詰める。"
   from: Time!
   to: Time!
 }

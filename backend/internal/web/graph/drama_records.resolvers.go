@@ -90,6 +90,27 @@ func (r *mutationResolver) ImportDramaWatchlist(ctx context.Context, force bool)
 	return enqueued, nil
 }
 
+// RetryDramaRecord is the resolver for the retryDramaRecord field.
+func (r *mutationResolver) RetryDramaRecord(ctx context.Context, id string) (*model.DramaRecordSettings, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	recordID, err := parseTypedID(id, dramaFailedRecordType, "invalid failed record ID")
+	if err != nil {
+		return nil, err
+	}
+	service, err := r.dramaRecordService()
+	if err != nil {
+		return nil, err
+	}
+	if err := service.RetryRecord(ctx, r.db, r.jobs, principal.UserID, recordID); err != nil {
+		return nil, dramaRecordError(err)
+	}
+
+	return r.dramaRecordSettings(ctx, principal.UserID)
+}
+
 // UpdateDramaRecordSettings is the resolver for the updateDramaRecordSettings field.
 func (r *mutationResolver) UpdateDramaRecordSettings(ctx context.Context, input model.DramaRecordSettingsInput) (*model.DramaRecordSettings, error) {
 	principal, err := viewer(ctx)

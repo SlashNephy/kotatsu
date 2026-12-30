@@ -15,7 +15,7 @@ func (r *Reservation) hold() *Reservation {
 	return &Reservation{
 		ID: r.ID, ChannelType: r.ChannelType, Channel: r.Channel, Service: r.Service,
 		StartAt: r.HeldSince, EndAt: r.fullStart(), StartMargin: 0, EndMargin: 0,
-		Priority: r.Priority, Recording: true, Tuner: r.Tuner, PlannedEnd: time.Time{}, HeldSince: time.Time{},
+		Priority: r.Priority, Recording: true, Tuner: r.Tuner, PlannedEnd: time.Time{}, HeldSince: time.Time{}, CutOff: false,
 	}
 }
 

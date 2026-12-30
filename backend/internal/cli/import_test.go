@@ -254,6 +254,39 @@ Skipped
 	}
 }
 
+// TestImportEPGStationFromAnotherInstance は、別の EPGStation から名前を付けずにインポートすると警告を出し、
+// --source-name を付けるとインポートすることを確認する (#3300)。
+func TestImportEPGStationFromAnotherInstance(t *testing.T) {
+	t.Parallel()
+
+	opts, _ := importDatabase(t, true)
+	run := func(url string, args ...string) string {
+		var out bytes.Buffer
+		cmd := cli.NewCommand(opts)
+		cmd.SetOut(&out)
+		cmd.SetArgs(importArgs(append([]string{sourceFlag, url, poolFlag, mapRecordedToMain, "--user", adminUsername}, args...)...))
+		require.NoError(t, cmd.ExecuteContext(t.Context()))
+
+		return out.String()
+	}
+	source := epgstationtest.New(t, epgstationtest.DialectSQLite)
+	epgstationtest.Exec(t, source.Writer, epgstationSeed()...)
+	run(source.URL)
+	other := epgstationtest.New(t, epgstationtest.DialectSQLite)
+	epgstationtest.Exec(t, other.Writer, epgstationSeed()...)
+	epgstationtest.Exec(t, other.Writer, "UPDATE recorded_history SET endAt = endAt - 60000")
+
+	assert.Contains(t, run(other.URL), `
+Warning: 1 items were not imported because their IDs were already imported, but they are on a different service or start at a different time.
+If this is not the EPGStation you imported from before, run again with --source-name NAME to import them.
+  KIND                ID
+  Recorded histories  1
+`)
+	named := run(other.URL, "--source-name", "living")
+	assert.Contains(t, named, "Recorded histories  1         0                 0\n")
+	assert.NotContains(t, named, "Warning")
+}
+
 // importDatabase は、マイグレーションした Kotatsu の DB と、ユーザー adminUsername を用意する。
 // services なら、EPGStation のテストのデータが参照するサービスも用意する。
 func importDatabase(t *testing.T, services bool) (*cli.Options, *pgxpool.Pool) {

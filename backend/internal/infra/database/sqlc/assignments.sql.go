@@ -31,7 +31,9 @@ func (q *Queries) ClearDisabledAssignments(ctx context.Context) (int64, error) {
 const listAssignableReservations = `-- name: ListAssignableReservations :many
 SELECT r.id, r.kind, r.start_at, r.end_at, r.settings, r.assignment_state, r.assigned_tuner,
   r.planned_start_at, r.planned_end_at, r.assignment_peers, r.service_id, s.channel_type, s.channel,
-  held.created_at AS held_since
+  held.created_at AS held_since, held.extension_limit_at AS held_limit_at,
+  (EXISTS (SELECT 1 FROM recording_assignments a WHERE a.reservation_id = r.id AND a.stream_generation > 0)
+    OR EXISTS (SELECT 1 FROM recordings rec JOIN recording_files f ON f.recording_id = rec.id WHERE rec.reservation_id = r.id))::boolean AS stream_opened
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 LEFT JOIN recordings held ON held.reservation_id = r.id AND held.state = 'recording' AND EXISTS (
@@ -62,10 +64,14 @@ type ListAssignableReservationsRow struct {
 	ChannelType     string
 	Channel         string
 	HeldSince       *time.Time
+	HeldLimitAt     *time.Time
+	StreamOpened    bool
 }
 
 // 割り当ての対象の予約。有効で、録画の予定の終わりがまだ来ていないもの。
 // held_since は、mikan が担当を持って録っている録画の、録画を始めた時刻。録っていなければ NULL (#3306)。
+// held_limit_at は、その録画の延長の上限 (#3317)。
+// stream_opened は、録画のストリームを一度でも開けたか、ファイルを書いたかどうか (#3305)。
 // mikan が落ちるか担当を手放すと、担当の行は更新されなくなる。再起動した mikan かほかの mikan が続きを録るまでの間を見込み、
 // 最後の更新が @held_after より後なら、録っているとみなす。
 func (q *Queries) ListAssignableReservations(ctx context.Context, arg ListAssignableReservationsParams) ([]ListAssignableReservationsRow, error) {
@@ -92,6 +98,8 @@ func (q *Queries) ListAssignableReservations(ctx context.Context, arg ListAssign
 			&i.ChannelType,
 			&i.Channel,
 			&i.HeldSince,
+			&i.HeldLimitAt,
+			&i.StreamOpened,
 		); err != nil {
 			return nil, err
 		}
@@ -127,6 +135,76 @@ func (q *Queries) ListFirstRuleSettings(ctx context.Context, reservationIds []uu
 	for rows.Next() {
 		var i ListFirstRuleSettingsRow
 		if err := rows.Scan(&i.ReservationID, &i.Settings); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOvertimeRecordings = `-- name: ListOvertimeRecordings :many
+SELECT r.id AS reservation_id, r.assigned_tuner::bigint AS assigned_tuner, r.planned_end_at::timestamptz AS planned_end_at,
+  s.channel_type, s.channel, rec.overtime_until, rec.extension_limit_at
+FROM recordings rec
+JOIN reservations r ON r.id = rec.reservation_id
+JOIN services s ON s.id = r.service_id
+WHERE rec.state = 'recording' AND r.enabled AND r.assigned_tuner IS NOT NULL AND r.planned_end_at <= $1::timestamptz
+  AND EXISTS (
+    SELECT 1 FROM recording_assignments a
+    WHERE a.reservation_id = r.id AND a.state IN ('recording', 'handover') AND a.updated_at > $2::timestamptz
+  )
+  AND (rec.overtime_until > $1::timestamptz OR rec.broadcast_ended_at IS NULL AND (
+    rec.overtime_until IS NOT NULL OR EXISTS (
+      SELECT 1 FROM programs p WHERE p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.end_undecided
+    ) AND NOT (r.assignment_state = 'partial' AND EXISTS (
+      SELECT 1 FROM reservations n
+      WHERE n.id = ANY (r.assignment_peers) AND n.enabled AND n.assigned_tuner = r.assigned_tuner
+        AND n.planned_start_at >= r.planned_end_at AND n.planned_start_at < r.end_at
+    ))
+  ))
+ORDER BY r.id
+`
+
+type ListOvertimeRecordingsParams struct {
+	Now       time.Time
+	HeldAfter time.Time
+}
+
+type ListOvertimeRecordingsRow struct {
+	ReservationID    uuid.UUID
+	AssignedTuner    int64
+	PlannedEndAt     time.Time
+	ChannelType      string
+	Channel          string
+	OvertimeUntil    *time.Time
+	ExtensionLimitAt *time.Time
+}
+
+// 番組が延長し、録画の予定の終わりを過ぎても、mikan が担当を持って録っている録画 (#3305)。
+// 延長で決まっている終わりがまだ来ていないか、その終わりは来ていても、放送の終わりを検知していないもの。終わりを記録する前でも、番組表の終了時刻が
+// 未定なら含める。延長していない録画は、予定の終わりに録画を終えるまでの間も含めない。番組の終わりを後ろの予約に譲る録画
+// (GetReservationForRecording の yields_tuner) は、終了時刻が未定でも延長しないので含めない。
+func (q *Queries) ListOvertimeRecordings(ctx context.Context, arg ListOvertimeRecordingsParams) ([]ListOvertimeRecordingsRow, error) {
+	rows, err := q.db.Query(ctx, listOvertimeRecordings, arg.Now, arg.HeldAfter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOvertimeRecordingsRow{}
+	for rows.Next() {
+		var i ListOvertimeRecordingsRow
+		if err := rows.Scan(
+			&i.ReservationID,
+			&i.AssignedTuner,
+			&i.PlannedEndAt,
+			&i.ChannelType,
+			&i.Channel,
+			&i.OvertimeUntil,
+			&i.ExtensionLimitAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

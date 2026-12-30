@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -13,6 +14,8 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/ffprogress"
 	"github.com/SlashNephy/kotatsu/internal/lib/procprio"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 )
@@ -63,22 +66,30 @@ type CMWorker struct {
 	libraries   *medialib.Set
 	indexer     *Indexer
 	source      *Source
+	clock       clock.Clock
+	logger      *slog.Logger
+	saver       progressSaver
 	newDetector func(ctx context.Context) (cmdetect.Detector, error)
 }
 
 var _ river.Worker[CMArgs] = new(CMWorker)
 
 // NewCMWorker は CMWorker を返す。indexer は、インデックスを作らない (読むだけの) もの。lowerer は、FFmpeg を最低の優先度で動かす。
-func NewCMWorker(libraries *medialib.Set, indexer *Indexer, db sqlc.DBTX, lowerer *procprio.Lowerer) *CMWorker {
-	return newCMWorker(libraries, indexer, func(ctx context.Context) (cmdetect.Detector, error) {
+func NewCMWorker(
+	libraries *medialib.Set, indexer *Indexer, db sqlc.DBTX, clk clock.Clock, logger *slog.Logger, lowerer *procprio.Lowerer,
+) *CMWorker {
+	return newCMWorker(libraries, indexer, clk, logger, newProgressSaver(db, clk, logger), func(ctx context.Context) (cmdetect.Detector, error) {
 		return cmdetect.NewSelectedDetector(ctx, db, lowerer)
 	})
 }
 
-func newCMWorker(libraries *medialib.Set, indexer *Indexer, newDetector func(ctx context.Context) (cmdetect.Detector, error)) *CMWorker {
+func newCMWorker(
+	libraries *medialib.Set, indexer *Indexer, clk clock.Clock, logger *slog.Logger, saver progressSaver,
+	newDetector func(ctx context.Context) (cmdetect.Detector, error),
+) *CMWorker {
 	return &CMWorker{
 		WorkerDefaults: river.WorkerDefaults[CMArgs]{}, libraries: libraries, indexer: indexer,
-		source: NewSource(libraries, indexer), newDetector: newDetector,
+		source: NewSource(libraries, indexer), clock: clk, logger: logger, saver: saver, newDetector: newDetector,
 	}
 }
 
@@ -122,9 +133,13 @@ func (w *CMWorker) Work(ctx context.Context, job *river.Job[CMArgs]) error {
 	_, duration, _ := file.Timeline()
 	ctx, cancel := context.WithTimeout(ctx, cmdetect.TimeLimit(duration))
 	defer cancel()
+	progress := newFileProgress(file.Entry.Size, w.clock, w.saver(ctx, job.JobRow), w.logger)
+	// 失敗しても、止めても、最後に求めた進み具合を残す (録画と同じ)。
+	defer progress.reporter.Finish(ctx)
 	input := &cmdetect.Input{
-		Path: ref.Library + "/" + ref.Path, ServiceID: file.Index.Broadcast.ServiceID, Progress: nil,
-		Program: cmProgram(file.Index.Broadcast), Duration: duration, Gaps: nil,
+		Path: ref.Library + "/" + ref.Path, ServiceID: file.Index.Broadcast.ServiceID,
+		Progress: func(b *ffprogress.Block, read int64) { progress.observe(ctx, b, read) },
+		Program:  cmProgram(file.Index.Broadcast), Duration: duration, Gaps: nil,
 		Open: func() (io.ReadSeekCloser, error) { return library.Open(ctx, ref.Path) },
 	}
 	sections, report, err := cmdetect.Detect(ctx, detector, input)

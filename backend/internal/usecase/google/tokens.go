@@ -277,16 +277,28 @@ func (t *DriveTokens) requestToken(ctx context.Context, encrypted []byte) (*oaut
 	}
 	token, err := config.TokenSource(requestCtx, &oauth2.Token{RefreshToken: string(refresh)}).Token()
 	if err != nil {
-		if retrieve, ok := errors.AsType[*oauth2.RetrieveError](err); ok && retrieve.ErrorCode == "invalid_grant" {
-			t.markRevoked(ctx, encrypted)
+		if retrieve, ok := errors.AsType[*oauth2.RetrieveError](err); ok && needsReconnect(retrieve.ErrorCode) {
+			t.markRevoked(ctx, encrypted, retrieve.ErrorCode)
 
-			return nil, fmt.Errorf("%w: the refresh token was rejected", ErrNotConnected)
+			return nil, fmt.Errorf("%w: Google rejected the refresh token or the OAuth client (%s)", ErrNotConnected, retrieve.ErrorCode)
 		}
 
 		return nil, fmt.Errorf("failed to refresh the Google Drive token: %w", tokenError(err))
 	}
 
 	return token, nil
+}
+
+// needsReconnect は、アクセストークンの作り直しで Google が返したエラーコード code が、再試行しても同じで、
+// 接続し直すまで使えないものかどうかを返す。クライアント ID を変えると、前のクライアントに発行されたリフレッシュトークンは使えず、
+// ID とシークレットの組が合わないときは invalid_client が返る (#3245)。
+func needsReconnect(code string) bool {
+	switch code {
+	case "invalid_grant", "invalid_client", "unauthorized_client":
+		return true
+	default:
+		return false
+	}
 }
 
 // forget は、キャッシュした接続を破棄し、次に DB から読み直させる。
@@ -333,7 +345,8 @@ func (t *DriveTokens) readConnection(ctx context.Context) (*sqlc.GoogleDriveConn
 }
 
 // markRevoked は、リフレッシュトークン encrypted (暗号化したもの) が使えなくなったことを、接続に記録する。接続し直した後の行には付けない。
-func (t *DriveTokens) markRevoked(ctx context.Context, encrypted []byte) {
+// code は、Google が返したエラーコード。
+func (t *DriveTokens) markRevoked(ctx context.Context, encrypted []byte, code string) {
 	ctx, cancel := context.WithTimeout(ctx, t.service.tokenTimeout)
 	defer cancel()
 	now := t.service.clock.Now()
@@ -346,7 +359,8 @@ func (t *DriveTokens) markRevoked(ctx context.Context, encrypted []byte) {
 	if !t.forgetRejected(ctx, encrypted, now, err == nil && marked == 0) {
 		return
 	}
-	t.service.logger.WarnContext(ctx, "the Google Drive refresh token was rejected; reconnect Google Drive on the integrations page")
+	t.service.logger.WarnContext(ctx, "Google rejected the Google Drive connection; check the OAuth client and reconnect Google Drive on the integrations page",
+		slog.String("code", code))
 }
 
 // forgetRejected は、拒まれたリフレッシュトークン encrypted を手元で使わないようにし、今の接続のものだったかどうかを返す。

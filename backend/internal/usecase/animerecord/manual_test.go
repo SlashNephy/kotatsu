@@ -130,6 +130,74 @@ func TestRecordManuallySends(t *testing.T) {
 	assert.Equal(t, []string{annictThirdRecorded}, pendingRecords(t, f, f.alice.UserID))
 }
 
+// statusWatched は、作品 (annictWorkID) を「見た」にした記録。
+const statusWatched = "W10:WATCHED"
+
+// keepOnlyRecordingEpisodes は、12:00 からの番組の結びつきを録画にコピーし、番組の結びつきを消す。古い番組を消した後を再現する。
+func keepOnlyRecordingEpisodes(t *testing.T, f *recordFixture) {
+	t.Helper()
+	recordingID := uuid.New()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		VALUES ($1, $2, 'テスト', '', $3, $4, 'completed', $3, now(), now())`, recordingID, serviceID(), at(12, 0), at(12, 30))
+	require.NoError(t, err)
+	for _, statement := range []string{
+		`INSERT INTO recording_anime_matches (recording_id, matched_at) VALUES ($1, now())`,
+		`INSERT INTO recording_anime_episodes (recording_id, position, source, syobocal_tid, count_start, count_end, is_first, is_last)
+			SELECT $1, position, source, syobocal_tid, count_start, count_end, is_first, is_last FROM program_anime_episodes`,
+	} {
+		_, err := f.pool.Exec(t.Context(), statement, recordingID)
+		require.NoError(t, err)
+	}
+	_, err = f.pool.Exec(t.Context(), `DELETE FROM program_anime_episodes`)
+	require.NoError(t, err)
+}
+
+// TestRecordManuallyWorkStatus は、作品のエピソードを番組によらず手で記録したときも、放送の第 1 話と最終話のマークのとおりに
+// 作品の状態を変えることを確認する (#3354)。
+func TestRecordManuallyWorkStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// first と last は、第 3 話と第 4 話の 2 話連続の放送に付けるマーク。
+		first, last bool
+		// recordingOnly は、番組の結びつきを消し、録画の結びつきだけを残すかどうか。
+		recordingOnly bool
+		number        float64
+		want          []string
+	}{
+		{name: "最終話なら見たにする", first: false, last: true, recordingOnly: false, number: 4, want: []string{statusWatched}},
+		{name: "録画の結びつきだけが残っていても、最終話なら見たにする", first: false, last: true, recordingOnly: true, number: 4, want: []string{statusWatched}},
+		{name: "最終話を含む放送の、最終話より前の話数では変えない", first: false, last: true, recordingOnly: false, number: 3, want: []string{}},
+		{name: "第1話なら見てるにする", first: true, last: false, recordingOnly: false, number: 3, want: []string{"W10:WATCHING"}},
+		{name: "第1話を含む放送の、第1話より後の話数では変えない", first: true, last: false, recordingOnly: false, number: 4, want: []string{}},
+		{name: "マークがなければ変えない", first: false, last: false, recordingOnly: false, number: 4, want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			_, err := f.service.SaveSettings(t.Context(), f.pool, f.alice.UserID, &animerecord.UserSettings{
+				ThresholdPercent: animerecord.DefaultThresholdPercent,
+				Rules:            &animerecord.StatusRules{WatchingOnFirst: true, WatchingOnEpisode: false, WatchedOnLast: true},
+			})
+			require.NoError(t, err)
+			_, err = f.pool.Exec(t.Context(), `UPDATE program_anime_episodes SET is_first = $1, is_last = $2 WHERE syobocal_tid = $3`, tt.first, tt.last, testTID)
+			require.NoError(t, err)
+			if tt.recordingOnly {
+				keepOnlyRecordingEpisodes(t, f)
+			}
+
+			target := &animerecord.ManualTarget{Program: nil, RecordingID: nil, Work: &animerecord.ManualWork{TID: testTID, Number: tt.number, Title: titleA}}
+			_, err = f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, target)
+			require.NoError(t, err)
+			_, statuses, _ := f.annict.snapshot()
+			assert.Equal(t, tt.want, statuses)
+		})
+	}
+}
+
 // TestRecordManuallyConcurrently は、同じ作品のエピソードを同時に記録しても、1 回だけ記録することを確認する (#1232)。
 func TestRecordManuallyConcurrently(t *testing.T) {
 	t.Parallel()
@@ -324,6 +392,11 @@ func TestRecordManuallyNowHandsOverReported(t *testing.T) {
 	defer f.inserter.mu.Unlock()
 	require.Len(t, f.inserter.scheduled, 2)
 	assert.True(t, f.inserter.scheduled[1].IsZero(), "the job for the other episode starts at once")
+
+	// ジョブは、ジョブが送った第 4 話だけを通知し、画面に結果を出した第 3 話は通知しない (#3295)。
+	args := &animerecord.RecordArgs{UserID: f.alice.UserID, ServiceID: serviceID(), StartAt: at(12, 0), Destination: animerecord.DestinationAnnict}
+	require.NoError(t, f.service.Record(t.Context(), f.pool, args, false))
+	assert.Equal(t, []string{"anime_recorded:#4:/works/10/episodes/104"}, recordNotifications(t, f))
 }
 
 // nonNilStrings は、nil を空のスライスにそろえる。

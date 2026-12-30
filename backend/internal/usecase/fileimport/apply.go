@@ -268,7 +268,7 @@ type applier struct {
 func (a *applier) apply(ctx context.Context, entry *kago.Entry) error {
 	q := sqlc.New(a.db)
 	source := sourceID(a.opts.PoolID, entry)
-	_, err := q.GetImportedTarget(ctx, sqlc.GetImportedTargetParams{Source: importSource, Kind: kindRecorded, SourceID: source})
+	_, err := q.GetImportedTarget(ctx, sqlc.GetImportedTargetParams{Source: importSource, Instance: "", Kind: kindRecorded, SourceID: source})
 	switch {
 	case err == nil:
 		a.result.AlreadyImported++
@@ -479,7 +479,7 @@ func (a *applier) insert(ctx context.Context, tx pgx.Tx, entry *kago.Entry, sour
 		return fmt.Errorf("failed to insert the recording file: %w", err)
 	}
 	err = q.InsertImportSource(ctx, sqlc.InsertImportSourceParams{
-		Source: importSource, Kind: kindRecorded, SourceID: source, TargetID: recordingID, Now: now,
+		Source: importSource, Instance: "", Kind: kindRecorded, SourceID: source, TargetID: recordingID, Now: now,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to record the imported file: %w", err)

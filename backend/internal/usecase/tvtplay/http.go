@@ -2,7 +2,6 @@ package tvtplay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"mime"
@@ -17,6 +16,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/usecase/transcode"
 )
 
@@ -41,15 +41,16 @@ var _ DownloadGate = new(settings.URLGate)
 // 録画のダウンロードと組で使うものなので、管理者がダウンロードを有効にしていなければ拒否する。
 type ChapterHandler struct {
 	db     sqlc.DBTX
+	source *stream.RecordingSource
 	gate   DownloadGate
 	logger *slog.Logger
 }
 
 var _ http.Handler = new(ChapterHandler)
 
-// NewChapterHandler は ChapterHandler を返す。
-func NewChapterHandler(db sqlc.DBTX, gate DownloadGate, logger *slog.Logger) *ChapterHandler {
-	return &ChapterHandler{db: db, gate: gate, logger: logger}
+// NewChapterHandler は ChapterHandler を返す。store は、このインスタンスにマウントされたプール。
+func NewChapterHandler(db sqlc.DBTX, store *kago.Store, gate DownloadGate, logger *slog.Logger) *ChapterHandler {
+	return &ChapterHandler{db: db, source: stream.NewRecordingSource(db, store, 0), gate: gate, logger: logger}
 }
 
 func (h *ChapterHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -99,12 +100,13 @@ func (h *ChapterHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	tl := &Timeline{RecordedFrom: recording.RecordedFrom, Gaps: []transcode.Gap{}, Duration: 0}
-	if err := json.Unmarshal(recording.Gaps, &tl.Gaps); err != nil {
+	gaps, err := transcode.LoadGaps(r.Context(), h.source, &recording)
+	if err != nil {
 		h.internalError(w, r, err)
 
 		return
 	}
+	tl := &Timeline{RecordedFrom: recording.RecordedFrom, Gaps: gaps, Duration: 0}
 	tl.Duration = transcode.PlaybackPosition(tl.RecordedFrom, tl.Gaps, *recording.RecordedUntil)
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

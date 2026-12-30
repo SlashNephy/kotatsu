@@ -65,6 +65,19 @@ func (r *Resolver) setTimeshiftChannel(ctx context.Context, serviceGlobalID stri
 	return nil, NewError(CodeNotFound, "timeshift channel not found")
 }
 
+// extendTimeshiftWatch は、ライブ視聴を一時停止している間も、視聴している間だけ録るタイムシフトを録り続けさせる (設計書 5.7)。
+func (r *Resolver) extendTimeshiftWatch(ctx context.Context, serviceGlobalID string) (bool, error) {
+	if _, err := viewer(ctx); err != nil {
+		return false, err
+	}
+	serviceID, err := parseServiceGlobalID(serviceGlobalID)
+	if err != nil {
+		return false, err
+	}
+
+	return timeshift.ExtendWatch(ctx, r.db, r.clock, serviceID)
+}
+
 // removeTimeshiftChannel は、サービスをタイムシフトで録るチャンネルから外し、外したサービスの ID を返す。
 // タイムシフトのディレクトリがない tenban でも、前に足したチャンネルを外せるようにする。
 func (r *Resolver) removeTimeshiftChannel(ctx context.Context, serviceGlobalID string) (string, error) {
@@ -158,7 +171,7 @@ func (r *Resolver) timeshiftBuffer(ctx context.Context, serviceID int64) (*model
 	}
 	gaps := make([]*model.RecordingGap, 0, len(found.Gaps))
 	for _, gap := range found.Gaps {
-		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To})
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: gap.To.Sub(gap.From).Seconds()})
 	}
 
 	return &model.TimeshiftBuffer{From: found.From, Gaps: gaps, ServiceKey: serviceID}, true, nil
@@ -187,7 +200,7 @@ func (r *Resolver) timeshiftProgram(ctx context.Context, serviceGlobalID string,
 func toTimeshiftProgram(serviceID int64, program *timeshift.PlayableProgram) *model.TimeshiftProgram {
 	gaps := make([]*model.RecordingGap, 0, len(program.Gaps))
 	for _, gap := range program.Gaps {
-		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To})
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: gap.To.Sub(gap.From).Seconds()})
 	}
 
 	return &model.TimeshiftProgram{

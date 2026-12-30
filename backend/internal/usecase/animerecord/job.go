@@ -96,7 +96,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 	if err != nil {
 		return river.JobCancel(err)
 	}
-	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: ""}
+	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: "", shown: false}
 	// attempted は、このジョブで送ろうとした記録。送り直す記録は、River の再試行に任せ、このジョブでは引き直さない。
 	attempted := map[uuid.UUID]bool{}
 	var retry error
@@ -114,8 +114,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 			retry = err
 		}
 	}
-	// 通知は、ジョブの期限が来ても、送れたエピソードを通知できるよう、期限で取り消さない context で書く。
-	if err := s.notify(context.WithoutCancel(ctx), db, args, outcome); err != nil {
+	if err := s.notify(ctx, db, args); err != nil {
 		return err
 	}
 
@@ -156,6 +155,8 @@ type recordOutcome struct {
 	url string
 	// reason は、最初に諦めた理由。
 	reason string
+	// shown は、結果を画面に返すので、通知しないかどうか。
+	shown bool
 }
 
 // send は、エピソードを 1 話ずつ送る。送り直すエラーがあれば、それを返す。
@@ -292,23 +293,31 @@ func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.AnimeRecor
 	}
 	ctx, cancel := saveContext(ctx)
 	defer cancel()
-	if err := sqlc.New(db).FinishAnimeRecord(ctx, sqlc.FinishAnimeRecordParams{State: state, URL: url, Error: reason, Now: s.clock.Now(), ID: row.ID}); err != nil {
+	if err := sqlc.New(db).FinishAnimeRecord(ctx, sqlc.FinishAnimeRecordParams{
+		State: state, URL: url, Error: reason, Unnotified: !outcome.shown, Now: s.clock.Now(), ID: row.ID,
+	}); err != nil {
 		return fmt.Errorf("%w: %w", errFinish, err)
 	}
-	if state == stateRecorded {
-		outcome.recorded = append(outcome.recorded, row)
-		if outcome.url == "" && url != nil {
-			outcome.url = *url
-		}
-
-		return nil
-	}
-	outcome.failed = append(outcome.failed, row)
-	if outcome.reason == "" && reason != nil {
-		outcome.reason = *reason
-	}
+	row.State, row.URL, row.Error = state, url, reason
+	outcome.add(row)
 
 	return nil
+}
+
+// add は、結果の決まった記録 row を足す。
+func (o *recordOutcome) add(row *sqlc.AnimeRecord) {
+	if row.State == stateRecorded {
+		o.recorded = append(o.recorded, row)
+		if o.url == "" && row.URL != nil {
+			o.url = *row.URL
+		}
+
+		return
+	}
+	o.failed = append(o.failed, row)
+	if o.reason == "" && row.Error != nil {
+		o.reason = *row.Error
+	}
 }
 
 // failureReason は、記録できなかった理由を、通知に出す文にする。トークンなどの内容は、もともとエラーに入れない。
@@ -323,13 +332,33 @@ func failureReason(err error) string {
 	}
 }
 
-// notify は、送れたエピソードと諦めたエピソードを、それぞれ 1 件の通知にして、ユーザーだけに届ける。
-func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs, outcome *recordOutcome) error {
-	if len(outcome.recorded) == 0 && len(outcome.failed) == 0 {
-		return nil
-	}
+// notify は、結果を通知していないエピソードを、送れたものと諦めたものに分け、それぞれ 1 件の通知にして、ユーザーだけに届ける。
+// 前の試行で通知を書けなかったエピソードも、DB から引いて一緒に通知する (#3295)。通知済みにするのは、通知を書くのと同じトランザクションで行う。
+// ジョブの期限が来ても、送れたエピソードを通知できるよう、記録の行と同じ context (saveContext) で書く。
+func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs) error {
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		rows, err := q.ListUnnotifiedAnimeRecords(ctx, sqlc.ListUnnotifiedAnimeRecordsParams{
+			UserID: args.UserID, ServiceID: args.ServiceID, StartAt: args.StartAt, Destination: args.Destination,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to list the unnotified anime records: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: "", shown: false}
+		ids := make([]uuid.UUID, 0, len(rows))
+		for i := range rows {
+			outcome.add(&rows[i])
+			ids = append(ids, rows[i].ID)
+		}
+		if err := q.MarkAnimeRecordsNotified(ctx, ids); err != nil {
+			return fmt.Errorf("failed to mark the anime records as notified: %w", err)
+		}
 		audience := &notification.Audience{UserIDs: []uuid.UUID{args.UserID}, ByRule: false}
 		if len(outcome.recorded) > 0 {
 			payload := recordPayload(args, outcome.recorded)

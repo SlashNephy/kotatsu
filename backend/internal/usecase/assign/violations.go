@@ -42,6 +42,9 @@ func overlaps(reservations []*Reservation, tuners []*Tuner, assignments []*Assig
 			}})
 		}
 	}
+	for _, o := range overtimeUses(tuners) {
+		uses = append(uses, use(o))
+	}
 	slices.SortFunc(uses, func(a, b use) int {
 		return cmp.Or(
 			cmp.Compare(a.assignment.Tuner, b.assignment.Tuner),

@@ -258,7 +258,7 @@ func (s *Service) sendManually(ctx context.Context, db Database, batch *recordBa
 		return nil, fmt.Errorf("failed to list the pending anime records: %w", err)
 	}
 	rows := slices.DeleteFunc(pending, func(row sqlc.AnimeRecord) bool { return !slices.Contains(batch.ids, row.ID) })
-	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: ""}
+	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: "", shown: true}
 	// 一時的に送れなかったエピソードは、行を pending のまま残し、後で始まるジョブに送り直させる。
 	if err := s.send(ctx, db, destination, &batch.args, rows, false, outcome); err != nil && !s.retryable(err) {
 		return nil, err
@@ -308,9 +308,14 @@ func (s *Service) manualProgram(ctx context.Context, db sqlc.DBTX, target *Manua
 			return nil, ErrNothingToRecord
 		}
 		number := work.Number
+		// 作品の状態は第 1 話と最終話で変えるので (NextStatus)、放送のマークを取得する。
+		marks, err := sqlc.New(db).GetAnimeEpisodeMarks(ctx, sqlc.GetAnimeEpisodeMarksParams{SyobocalTid: work.TID, Number: number})
+		if err != nil {
+			return nil, fmt.Errorf("failed to get the marks of the anime episode: %w", err)
+		}
 		episode := &anime.Episode{
 			Source: anime.SourceTitle, TID: new(work.TID), PID: nil, CountStart: &number, CountEnd: &number, Subtitle: nil,
-			First: false, Last: false, Rerun: false,
+			First: marks.IsFirst, Last: marks.IsLast, Rerun: false,
 		}
 		// 記録を頼んだ日時を、番組の開始時刻の代わりにする。マイクロ秒に丸め、DB に書いた値とジョブの引数をそろえる。
 		requested := s.clock.Now().Truncate(time.Microsecond)

@@ -5,10 +5,11 @@
 -- 番組の詳細も予約からコピーする。予約を消しても、録画の画面で番組の詳細を出せるようにする (#1646)。
 -- 予約を作ったときの番組名 (reserved_name) もコピーし、録り終えたときに、本来の番組が録画されたかを見分ける (#2908)。
 -- DB に届かずに始めた録画を記録するまでに予約を消されていれば、予約のない録画にする。録れたファイルを残すためである。
+-- extension_limit_at は、延長の上限 (#3317)。録画中の録画を続けるときは、始めたときのものを残し、終えた録画を録り直すときは、新しくする。
 -- recorded_from は、録画ファイルに書き始める時刻。チューニングのために早く開いたストリームは、予定の開始まで破棄するので (#847)、now より後になることがある。
 INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at,
-  reserved_name)
+  reserved_name, extension_limit_at)
 SELECT @id, (SELECT res.id FROM reservations res WHERE res.id = @reservation_id), @service_id, @event_id, @name, @description, @name_normalized, @description_normalized,
   @start_at, @end_at, 'recording', NULL,
   false, 0, 0, 0,
@@ -18,7 +19,7 @@ SELECT @id, (SELECT res.id FROM reservations res WHERE res.id = @reservation_id)
   COALESCE((SELECT r.extended FROM reservations r WHERE r.id = @reservation_id), '{}'::jsonb),
   m.id, m.name,
   @recorded_from, NULL, @now, @now,
-  (SELECT r.reserved_name FROM reservations r WHERE r.id = @reservation_id)
+  (SELECT r.reserved_name FROM reservations r WHERE r.id = @reservation_id), sqlc.narg(extension_limit_at)::timestamptz
 FROM (SELECT 1) AS one
 LEFT JOIN LATERAL (
   SELECT ru.id, ru.name FROM reservation_rules rr JOIN rules ru ON ru.id = rr.rule_id
@@ -26,7 +27,8 @@ LEFT JOIN LATERAL (
   ORDER BY ru.created_at, ru.id
   LIMIT 1
 ) AS m ON true
-ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at
+ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at,
+  extension_limit_at = CASE WHEN recordings.state = 'recording' THEN coalesce(recordings.extension_limit_at, EXCLUDED.extension_limit_at) ELSE EXCLUDED.extension_limit_at END
 RETURNING sqlc.embed(recordings), (xmax = 0)::boolean AS inserted;
 
 -- name: InsertRecordingFile :exec
@@ -157,6 +159,15 @@ SELECT rec.overtime_until, rec.broadcast_ended_at, p.end_at AS program_end_at, c
 FROM recordings rec
 LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND NOT (p.vanished_at IS NOT NULL AND p.end_at = p.vanished_at)
 WHERE rec.reservation_id = @reservation_id AND rec.state = 'recording';
+
+-- name: GetRecordingCutOff :one
+-- 番組が延長の上限より後ろへ動いたか延びて、上限で止めた録画かどうかと、予約した番組が一度も放送中にならなかったと分かっているか (#3317)。
+-- stopped_at は、録画を止めた時刻。
+-- EIT[p/f] を読めなかった録画では、放送中になったかは分からないので、never_aired は false にする。
+-- 古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
+SELECT coalesce(end_at > extension_limit_at AND extension_limit_at <= @stopped_at::timestamptz, false)::boolean AS cut_off,
+  (broadcast_started_at IS NULL AND (not_broadcast OR waited_for_broadcast))::boolean AS never_aired
+FROM recordings WHERE id = @id;
 
 -- name: SetRecordingOvertimeUntil :exec
 -- 延長や繰り下げで、予定の終わりを過ぎて録っている録画の、今決まっている終わりを記録する。
@@ -372,7 +383,8 @@ WITH failed AS (
   FROM services s
   WHERE s.id = r.service_id
     AND r.state = 'recording'
-    AND r.end_at < @before::timestamptz
+    -- 番組が翌日へ動いた録画は、延長の上限で終わる (#3317)。
+    AND least(r.end_at, r.extension_limit_at) < @before::timestamptz
     AND NOT EXISTS (
       SELECT 1 FROM recording_assignments a WHERE a.reservation_id = r.reservation_id AND a.state <> 'finished'
     )

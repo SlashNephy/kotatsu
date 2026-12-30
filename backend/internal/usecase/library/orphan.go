@@ -35,8 +35,9 @@ const (
 // errUnchecked は、DB にあるかを確認できないことを表す。消さずに、理由をログに残す。
 var errUnchecked = errors.New("failed to check whether the file is recorded")
 
-// ErrNotOrphan は、消そうとしたファイルが、DB にあるか、録画やつなぐ処理で使っているか、書いたばかりであることを表す。
-var ErrNotOrphan = errors.New("the file is in use or recently written")
+// ErrNotOrphan は、消そうとしたファイルが、DB にあるか、録画やつなぐ処理で使っているか、書いたばかりか、
+// Kotatsu が作っていないファイルを含む生成ファイルのディレクトリであることを表す。
+var ErrNotOrphan = errors.New("the file is in use, recently written, or not created by Kotatsu")
 
 // OrphanFile は、プールにあるのに DB に記録のないファイルか、持ち主の録画ファイルが DB にない生成ファイルのディレクトリ (設計書 5.6)。
 type OrphanFile struct {
@@ -47,6 +48,7 @@ type OrphanFile struct {
 // FindOrphans は、このインスタンスにマウントしたプールと、データディレクトリを走査し、DB にないファイルを、プールとパスの順に返す。
 // 録画中のファイル、つないでいる途中のファイルとつなぐ元のファイル、書いたばかりのファイルと、DB にあるかを確認できないファイルは返さない。
 // 読む権限のないディレクトリは、飛ばしてログに残す。
+// Kotatsu が作っていないファイルを含む生成ファイルのディレクトリは、理由を画面に出せるように返すが、DeleteOrphans は消さない (#3285)。
 func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile, error) {
 	used, err := l.usedFiles(ctx, db)
 	if err != nil {
@@ -135,7 +137,7 @@ type OrphanTarget struct {
 type DeleteOrphansResult struct {
 	// Deleted は、消したファイルとディレクトリの数。
 	Deleted int
-	// Skipped は、確認し直すと、DB にあるか、使っているか、書いたばかりか、もうなかったので、消さなかった数。
+	// Skipped は、確認し直すと、DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むか、もうなかったので、消さなかった数。
 	Skipped int
 }
 
@@ -168,7 +170,7 @@ func (l *Library) DeleteOrphans(ctx context.Context, db Database, actor *audit.A
 	return result, nil
 }
 
-// deleteOrphan は、target を確認し直して消す。DB にあるか、使っているか、書いたばかりなら ErrNotOrphan を、
+// deleteOrphan は、target を確認し直して消す。DB にあるか、使っているか、書いたばかりか、Kotatsu が作っていないファイルを含むなら ErrNotOrphan を、
 // DB にあるかを確認できなければ errUnchecked を、なければ ErrNotFound を返す。
 func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Actor, used *usedFiles, checker *kago.Checker, target *OrphanTarget) error {
 	// 走査の対象でないもの (タイムシフトのバッファなど) は、DB にないのが正常なので、孤児として消さない。
@@ -199,6 +201,9 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 	if !orphan {
 		return ErrNotOrphan
 	}
+	if len(entry.ForeignFiles) > 0 {
+		return fmt.Errorf("%w: the segment directory contains files that Kotatsu did not create", ErrNotOrphan)
+	}
 	// 一覧に出すだけなら取り返しがつくが、消すと戻せないので、記録した場所をすべて確認できるときだけ消す。
 	// 生成ファイルのディレクトリは、名前の ID だけで持ち主を見分けるので、記録した場所は確認しない。
 	if !entry.SegmentDir {
@@ -221,7 +226,12 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 		if err != nil {
 			return err
 		}
-		if err := l.store.RemoveEntry(target.PoolID, entry.Path, entry.SegmentDir); err != nil {
+		err = l.store.RemoveEntry(target.PoolID, entry.Path, entry.SegmentDir)
+		if errors.Is(err, kago.ErrInvalidPath) {
+			// 確認した後に、Kotatsu が作っていないファイルが入った。
+			return fmt.Errorf("%w: %w", ErrNotOrphan, err)
+		}
+		if err != nil {
 			return fmt.Errorf("failed to remove an orphan file: %w", err)
 		}
 

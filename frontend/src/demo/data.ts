@@ -1044,6 +1044,8 @@ export function createRootValue(
     deleteCapture: ({ id }: { id: string }) => captures.remove(id),
     // デモでは、見たアニメを記録しない (#927)。プレイヤーの報告は受け取って破棄し、記録の対象でないと答える。
     reportAnimePlayback: () => false,
+    // デモはタイムシフトのバッファを持たない。
+    extendTimeshiftWatch: () => false,
     updateAnimeRecordSettings: () => demoAnimeRecordSettings(),
     // デモでは Simkl と連携しない (#1649)。ウォッチリストの取り込みも頼まれても入れない。
     importDramaWatchlist: () => false,
@@ -1320,11 +1322,20 @@ export function createRootValue(
       // バージョンを読む前に購読し、読んだ後の変更を取りこぼさないようにする。
       const live = events.listen((event) => ({ viewerEvents: event }));
       const quiet = {
+        viewerId: null,
         unreadNotificationCount: null,
         streamsDraining: null,
         liveStreamScrambled: null,
       };
       const current = [
+        {
+          viewerEvents: {
+            ...quiet,
+            viewerId: demoUser.id,
+            dataChange: null,
+            viewerSettingsVersion: null,
+          },
+        },
         ...demoDataChannels.map((channel) => ({
           viewerEvents: {
             ...quiet,

@@ -271,12 +271,8 @@ func (r *Resolver) libraryAutoCaptions(ctx context.Context, file *filelib.File) 
 	if err != nil {
 		return nil, nil, err
 	}
-	out := &model.RecordingAutoCaptions{State: status.State, GeneratedAt: status.GeneratedAt, Model: nil, Count: status.Cues, Progress: nil}
-	if status.Model != "" {
-		out.Model = &status.Model
-	}
 
-	return captions, out, nil
+	return captions, autoCaptionsModel(status), nil
 }
 
 // generateLibraryCaptions は、ライブラリのファイルの音声から字幕を自動生成するジョブを入れる (設計書 5.8)。

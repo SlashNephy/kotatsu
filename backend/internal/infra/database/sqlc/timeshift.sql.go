@@ -316,6 +316,28 @@ func (q *Queries) EndTimeshiftProgramAtLastChunk(ctx context.Context, serviceID 
 	return result.RowsAffected(), nil
 }
 
+const extendTimeshiftWatch = `-- name: ExtendTimeshiftWatch :execrows
+UPDATE timeshift_watches w SET watching_until = GREATEST(w.watching_until, $1::timestamptz)
+WHERE w.service_id = $2 AND w.watching_until > $3::timestamptz
+  AND EXISTS (SELECT 1 FROM system_settings st WHERE st.id = 1 AND st.timeshift_while_watching)
+`
+
+type ExtendTimeshiftWatchParams struct {
+	WatchingUntil time.Time
+	ServiceID     int64
+	Now           time.Time
+}
+
+// ライブ視聴を一時停止している間も、視聴が続いているとみなす期限を延ばす (#3381)。期限を過ぎた視聴は、始め直さない。
+// 配信は流していないので、timeshift_viewers には書かない。視聴している間だけ録る設定が切れていれば、何も書かない。
+func (q *Queries) ExtendTimeshiftWatch(ctx context.Context, arg ExtendTimeshiftWatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendTimeshiftWatch, arg.WatchingUntil, arg.ServiceID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishTimeshiftAssignment = `-- name: FinishTimeshiftAssignment :execrows
 UPDATE timeshift_assignments SET state = 'finished', holder = NULL, lease_expires_at = NULL, updated_at = $1
 WHERE id = $2 AND generation = $3 AND holder = $4 AND state IN ('recording', 'handover')
@@ -420,7 +442,7 @@ func (q *Queries) GetTimeshiftChunkEnd(ctx context.Context, id uuid.UUID) (*time
 }
 
 const getTimeshiftPromotion = `-- name: GetTimeshiftPromotion :one
-SELECT p.recording_id, p.service_id, p.from_at, p.to_at, p.created_by, p.created_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, s.name AS service_name, s.channel_type, s.channel
+SELECT p.recording_id, p.service_id, p.from_at, p.to_at, p.created_by, p.created_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.extension_limit_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, s.name AS service_name, s.channel_type, s.channel
 FROM timeshift_promotions p
 JOIN recordings r ON r.id = p.recording_id
 JOIN services s ON s.id = p.service_id
@@ -480,6 +502,7 @@ func (q *Queries) GetTimeshiftPromotion(ctx context.Context, recordingID uuid.UU
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
 		&i.Recording.OvertimeUntil,
+		&i.Recording.ExtensionLimitAt,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -785,6 +808,31 @@ func (q *Queries) ListPrunedTimeshiftChunks(ctx context.Context, arg ListPrunedT
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordedTimeshiftChunkPaths = `-- name: ListRecordedTimeshiftChunkPaths :many
+SELECT path FROM timeshift_chunks WHERE path = ANY($1::text[])
+`
+
+// paths のうち、チャンクとして記録されているもの。記録のないファイルを見分けるのに使う (#3299)。
+func (q *Queries) ListRecordedTimeshiftChunkPaths(ctx context.Context, paths []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRecordedTimeshiftChunkPaths, paths)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

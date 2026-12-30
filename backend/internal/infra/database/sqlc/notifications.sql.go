@@ -138,17 +138,20 @@ const hasConflictNotificationSince = `-- name: HasConflictNotificationSince :one
 SELECT EXISTS (
   SELECT 1 FROM notification_events
   WHERE kind = 'reservation_conflict' AND payload->>'reservationId' = $1::text AND occurred_at >= $2
+    AND ($3::boolean OR NOT coalesce((payload->>'partial')::boolean, false))
 )
 `
 
 type HasConflictNotificationSinceParams struct {
 	ReservationID string
 	Since         time.Time
+	Partial       bool
 }
 
 // 予約の競合を、since 以降に通知したかどうか。同じ予約の競合を繰り返し通知しないために使う (#430)。
+// partial が false なら、一部を録れない見込みになった通知 (#3305) は数えない。すべて録れない見込みになったら、改めて通知するためである。
 func (q *Queries) HasConflictNotificationSince(ctx context.Context, arg HasConflictNotificationSinceParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasConflictNotificationSince, arg.ReservationID, arg.Since)
+	row := q.db.QueryRow(ctx, hasConflictNotificationSince, arg.ReservationID, arg.Since, arg.Partial)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

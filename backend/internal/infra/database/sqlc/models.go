@@ -118,6 +118,7 @@ type AnimeRecord struct {
 	State         string
 	URL           *string
 	Error         *string
+	Unnotified    bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -360,6 +361,7 @@ type DramaRecord struct {
 	State         string
 	URL           *string
 	Error         *string
+	Unnotified    bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -510,6 +512,7 @@ type GuideView struct {
 
 type ImportSource struct {
 	Source    string
+	Instance  string
 	Kind      string
 	SourceID  int64
 	TargetID  uuid.UUID
@@ -845,6 +848,7 @@ type Recording struct {
 	BroadcastStartedAt    *time.Time
 	BroadcastEndedAt      *time.Time
 	OvertimeUntil         *time.Time
+	ExtensionLimitAt      *time.Time
 	WaitedForBroadcast    bool
 	NotBroadcast          bool
 	AiredEventID          *int64

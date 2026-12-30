@@ -3,6 +3,7 @@ package filelib
 import (
 	"context"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 )
 
@@ -63,8 +65,8 @@ func TestCMWorker(t *testing.T) {
 	detector := &fakeCMDetector{
 		sections: []cmdetect.Section{{Start: 2 * time.Second, End: 3 * time.Second}}, err: nil, input: nil, read: 0,
 	}
-	worker := newCMWorker(f.worker.libraries, f.reader.Indexer(), func(context.Context) (cmdetect.Detector, error) { return detector, nil })
-	require.NoError(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: nil, Args: args}))
+	worker := newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver, func(context.Context) (cmdetect.Detector, error) { return detector, nil })
+	require.NoError(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: testJobRow(), Args: args}))
 	assert.Equal(t, file.Entry.Size, detector.read, "ライブラリの口でファイルを読み通す")
 	require.NotNil(t, detector.input)
 	assert.Equal(t, uint16(0x0400), detector.input.ServiceID, "TS から読んだサービスの映像と音声を見分ける")
@@ -81,8 +83,8 @@ func TestCMWorker(t *testing.T) {
 
 	// 映像のないファイルは、見分けるものがないので、区間のない結果を残し、画面を待たせない。
 	noVideo := &fakeCMDetector{sections: nil, err: cmdetect.ErrNoVideo, input: nil, read: 0}
-	worker = newCMWorker(f.worker.libraries, f.reader.Indexer(), func(context.Context) (cmdetect.Detector, error) { return noVideo, nil })
-	require.NoError(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: nil, Args: args}))
+	worker = newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), new(fakeProgress).saver, func(context.Context) (cmdetect.Detector, error) { return noVideo, nil })
+	require.NoError(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: testJobRow(), Args: args}))
 	result, ok = f.reader.Indexer().CM(f.ref, file.ID())
 	require.True(t, ok)
 	assert.Empty(t, result.Sections)
@@ -92,7 +94,7 @@ func TestCMWorker(t *testing.T) {
 	require.NoError(t, os.Chtimes(filepath.Join(f.dir, internalShowTS), later, later))
 	_, ok = f.reader.Indexer().CM(f.ref, f.open(t).ID())
 	assert.False(t, ok)
-	err := worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: nil, Args: args})
+	err := worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: testJobRow(), Args: args})
 	var cancel *rivertype.JobCancelError
 	require.ErrorAs(t, err, &cancel)
 	assert.ErrorIs(t, err, errFileChanged)

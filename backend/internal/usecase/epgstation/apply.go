@@ -69,6 +69,8 @@ type ApplyOptions struct {
 	Pools map[string]string
 	// UserID は、インポートしたルールと予約を作ったことにするユーザー。
 	UserID uuid.UUID
+	// Instance は、同じ種類のインポート元が 2 つ以上あるときに見分ける名前 (#3300)。付けなければ空。
+	Instance string
 }
 
 // Result はインポートの結果。
@@ -79,6 +81,8 @@ type Result struct {
 	AlreadyImported map[Kind]int
 	// Skipped は、インポートできなかったデータと、その理由。
 	Skipped []*Skipped
+	// Mismatched は、前に同じ ID でインポートしたものと、局か開始が違うので、インポートしなかったデータ。AlreadyImported にも数える。
+	Mismatched []*Mismatched
 }
 
 // Skipped は、インポートできなかったデータ。
@@ -86,6 +90,21 @@ type Skipped struct {
 	Kind     Kind
 	SourceID int64
 	Reason   string
+}
+
+// Mismatched は、前に同じ ID でインポートしたものと、局か開始が違うデータ。別のインポート元のデータとみられる (#3300)。
+type Mismatched struct {
+	Kind     Kind
+	SourceID int64
+}
+
+// identity は、同じ ID のデータが、前にインポートしたものと同じかを見分けるのに使う項目。Kotatsu で変えられないものだけを使う。
+type identity struct {
+	serviceID int64
+	// startAt は、録画と録画履歴の開始。予約では使わない。
+	startAt time.Time
+	// eventID は、番組予約のイベント ID。ほかでは nil。
+	eventID *int64
 }
 
 // skipError は、そのデータをインポートせずに次へ進むことを表す。Error は飛ばした理由を返す。
@@ -139,7 +158,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 		actor:    audit.User(opts.UserID),
 		services: map[int64]bool{},
 		tags:     map[int64]string{},
-		result:   &Result{Imported: map[Kind]int{}, AlreadyImported: map[Kind]int{}, Skipped: []*Skipped{}},
+		result:   &Result{Imported: map[Kind]int{}, AlreadyImported: map[Kind]int{}, Skipped: []*Skipped{}, Mismatched: []*Mismatched{}},
 	}
 	for _, serviceID := range serviceIDs {
 		a.services[serviceID] = true
@@ -149,27 +168,37 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 	}
 
 	for _, r := range snapshot.Rules {
-		if err := a.apply(ctx, KindRule, r.ID, func(tx pgx.Tx) (uuid.UUID, error) { return a.rule(ctx, tx, r) }); err != nil {
+		if err := a.apply(ctx, KindRule, r.ID, nil, func(tx pgx.Tx) (uuid.UUID, error) { return a.rule(ctx, tx, r) }); err != nil {
 			return nil, err
 		}
 	}
 	for _, r := range snapshot.ManualReserves {
-		if err := a.apply(ctx, KindReserve, r.ID, func(tx pgx.Tx) (uuid.UUID, error) { return a.reserve(ctx, tx, r) }); err != nil {
+		if err := a.apply(ctx, KindReserve, r.ID, reserveIdentity(r), func(tx pgx.Tx) (uuid.UUID, error) { return a.reserve(ctx, tx, r) }); err != nil {
 			return nil, err
 		}
 	}
 	for _, r := range snapshot.Recordings {
-		if err := a.apply(ctx, KindRecorded, r.ID, func(tx pgx.Tx) (uuid.UUID, error) { return a.recordingAndPublish(ctx, tx, r) }); err != nil {
+		if err := a.apply(ctx, KindRecorded, r.ID, &identity{serviceID: r.ChannelID, startAt: r.StartAt, eventID: nil}, func(tx pgx.Tx) (uuid.UUID, error) { return a.recordingAndPublish(ctx, tx, r) }); err != nil {
 			return nil, err
 		}
 	}
 	for _, h := range snapshot.Histories {
-		if err := a.apply(ctx, KindRecordedHistory, h.ID, func(tx pgx.Tx) (uuid.UUID, error) { return a.history(ctx, tx, h) }); err != nil {
+		if err := a.apply(ctx, KindRecordedHistory, h.ID, &identity{serviceID: h.ChannelID, startAt: h.EndAt, eventID: nil}, func(tx pgx.Tx) (uuid.UUID, error) { return a.history(ctx, tx, h) }); err != nil {
 			return nil, err
 		}
 	}
 
 	return a.result, nil
+}
+
+// reserveIdentity は、手動予約を見分ける項目を返す。番組予約のサービスは、予約を作るとき (createReservation) と同じく、番組の ID から求める。
+func reserveIdentity(r *Reserve) *identity {
+	want := &identity{serviceID: r.ChannelID, startAt: r.StartAt, eventID: nil}
+	if !r.IsTimeSpecified && r.ProgramID != nil {
+		want.serviceID, want.eventID = *r.ProgramID/mirakurunIDBase, new(*r.ProgramID%mirakurunIDBase)
+	}
+
+	return want
 }
 
 // applier は、1 回のインポートの状態を持つ。
@@ -190,12 +219,16 @@ var errAlreadyImported = errors.New("already imported")
 
 // apply は、1 つのデータを 1 つのトランザクションでインポートする。create が作った行の ID を import_sources に記録する。
 // create が skipError を返したら、巻き戻して理由を結果に残し、次へ進む。
-func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create func(tx pgx.Tx) (uuid.UUID, error)) error {
+func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, want *identity, create func(tx pgx.Tx) (uuid.UUID, error)) error {
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		_, err := q.GetImportedTarget(ctx, sqlc.GetImportedTargetParams{Source: importSource, Kind: string(kind), SourceID: sourceID})
+		imported, err := q.GetImportedTarget(ctx, sqlc.GetImportedTargetParams{Source: importSource, Instance: a.opts.Instance, Kind: string(kind), SourceID: sourceID})
 		switch {
 		case err == nil:
+			if err := a.checkMismatch(ctx, q, kind, sourceID, imported, want); err != nil {
+				return err
+			}
+
 			return errAlreadyImported
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("failed to look up the imported %s %d: %w", kind, sourceID, err)
@@ -206,7 +239,7 @@ func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create f
 			return err
 		}
 		err = q.InsertImportSource(ctx, sqlc.InsertImportSourceParams{
-			Source: importSource, Kind: string(kind), SourceID: sourceID, TargetID: targetID, Now: a.importer.clock.Now(),
+			Source: importSource, Instance: a.opts.Instance, Kind: string(kind), SourceID: sourceID, TargetID: targetID, Now: a.importer.clock.Now(),
 		})
 		if err != nil {
 			return fmt.Errorf("failed to record the imported %s %d: %w", kind, sourceID, err)
@@ -223,6 +256,25 @@ func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create f
 		a.result.Skipped = append(a.result.Skipped, &Skipped{Kind: kind, SourceID: sourceID, Reason: err.Error()})
 	default:
 		return fmt.Errorf("failed to import %s %d: %w", kind, sourceID, err)
+	}
+
+	return nil
+}
+
+// checkMismatch は、前にインポートして作った行 targetID が、同じ ID のデータ want と別のものなら、結果に残す。
+// ルールは、どの項目も Kotatsu で変えられるので、比較しない (want が nil)。
+func (a *applier) checkMismatch(ctx context.Context, q *sqlc.Queries, kind Kind, sourceID int64, targetID uuid.UUID, want *identity) error {
+	if want == nil {
+		return nil
+	}
+	differs, err := q.ImportedTargetDiffers(ctx, sqlc.ImportedTargetDiffersParams{
+		TargetID: targetID, ServiceID: want.serviceID, StartAt: want.startAt, EventID: want.eventID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to compare the imported %s %d: %w", kind, sourceID, err)
+	}
+	if differs {
+		a.result.Mismatched = append(a.result.Mismatched, &Mismatched{Kind: kind, SourceID: sourceID})
 	}
 
 	return nil

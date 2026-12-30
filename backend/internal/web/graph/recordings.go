@@ -11,6 +11,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
@@ -24,6 +25,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 	"github.com/SlashNephy/kotatsu/internal/usecase/tvtplay"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
@@ -430,6 +432,32 @@ func (r *Resolver) imageURL(recordingID, owner uuid.UUID, name string) *string {
 // imageURLs は、録画の代表画像とプレビュー画像の URL のパスを返す。画像のファイルがなければ nil にする。
 func (r *Resolver) imageURLs(recordingID, owner uuid.UUID) (*string, *string) {
 	return r.imageURL(recordingID, owner, thumbnail.ThumbnailFileName), r.imageURL(recordingID, owner, thumbnail.PreviewFileName)
+}
+
+// recordingGaps は、録画の途切れた区間に、配信が再生の時間から除いた秒数を足して返す (#3286)。
+func (r *Resolver) recordingGaps(ctx context.Context, recording *model.Recording) ([]*model.RecordingGap, error) {
+	// 一覧は、どこまで見たかを出すだけなので、除いた秒数を取らない。録画ごとにセグメントのインデックスを読まずに済ませる。
+	if !slices.Contains(graphql.CollectAllFields(ctx), "removedSeconds") {
+		return recording.Gaps, nil
+	}
+	recordingID, err := parseRecordingID(recording.ID)
+	if err != nil {
+		return nil, err
+	}
+	ranges := make([]stream.Gap, 0, len(recording.Gaps))
+	for _, gap := range recording.Gaps {
+		ranges = append(ranges, stream.Gap{From: gap.From, To: gap.To})
+	}
+	kept, err := stream.NewRecordingSource(r.db, r.store, 0).KeptGaps(ctx, recordingID, recording.RecordedFrom, ranges)
+	if err != nil {
+		return nil, err
+	}
+	gaps := make([]*model.RecordingGap, 0, len(ranges))
+	for i, gap := range ranges {
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: (gap.To.Sub(gap.From) - kept[i]).Seconds()})
+	}
+
+	return gaps, nil
 }
 
 func recordingModel(row *domain.Recording) (*model.Recording, error) {
@@ -914,6 +942,12 @@ func (r *Resolver) recordingAutoCaptionsStatus(ctx context.Context, obj *model.R
 	if err != nil {
 		return nil, err
 	}
+
+	return autoCaptionsModel(status), nil
+}
+
+// autoCaptionsModel は、録画とライブラリのファイルの、字幕の自動生成の状態を GraphQL の形にする。
+func autoCaptionsModel(status *autocaption.Status) *model.RecordingAutoCaptions {
 	out := &model.RecordingAutoCaptions{State: status.State, GeneratedAt: status.GeneratedAt, Model: nil, Count: status.Cues, Progress: nil}
 	if status.Model != "" {
 		out.Model = &status.Model
@@ -925,7 +959,7 @@ func (r *Resolver) recordingAutoCaptionsStatus(ctx context.Context, obj *model.R
 		}
 	}
 
-	return out, nil
+	return out
 }
 
 // recordingCMReport は、録画の、最後に見分け終えた CM の見分けの添え書きを、一覧の録画とまとめて引く (#1508)。

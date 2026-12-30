@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<2e7bbf28bb01de987bcf000c0f7c26f6>>
- * @relayHash 3daaf20f4b0be859e00711a112e714e8
+ * @generated SignedSource<<33029a7e6469592e3aef68a2446c1704>>
+ * @relayHash a5ee9475111457bcb2f539983f78490f
  * @lightSyntaxTransform
  */
 
@@ -8,12 +8,13 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 2afd0938e72dcb3f9f5b39117da33350068ffba9ca2190693e042881d6234b98
+// @relayRequestID 663da8253ed1098b9b39987cae67f63fccd6a299458e60748cded7e247c28cc0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type OrphanFilesQuery$variables = Record<PropertyKey, never>;
 export type OrphanFilesQuery$data = {
   readonly orphanFiles: ReadonlyArray<{
+    readonly foreignFiles: ReadonlyArray<string>;
     readonly modifiedAt: string;
     readonly path: string;
     readonly poolId: string | null | undefined;
@@ -70,6 +71,13 @@ var v0 = [
         "kind": "ScalarField",
         "name": "modifiedAt",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "foreignFiles",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -93,7 +101,7 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "id": "2afd0938e72dcb3f9f5b39117da33350068ffba9ca2190693e042881d6234b98",
+    "id": "663da8253ed1098b9b39987cae67f63fccd6a299458e60748cded7e247c28cc0",
     "metadata": {},
     "name": "OrphanFilesQuery",
     "operationKind": "query",
@@ -102,6 +110,6 @@ return {
 };
 })();
 
-(node as any).hash = "1b3cfb4a05ec46e23d61d8d2b7374911";
+(node as any).hash = "263272bda65ac18055e748076bbe65b5";
 
 export default node;

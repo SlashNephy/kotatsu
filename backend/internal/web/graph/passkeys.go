@@ -11,6 +11,9 @@ import (
 // passkeyType は、パスキーの ID に付ける型の名前。
 const passkeyType = "Passkey"
 
+// reasonLastPasskey は、パスワードを持たないユーザーの最後のパスキーなので消せないことを表す、extensions.reason の値 (#3335)。
+const reasonLastPasskey = "last_passkey"
+
 // errPasskeysUnavailable は、パスキーを扱う設定がないことを表す。
 var errPasskeysUnavailable = errors.New("passkeys are not configured")
 
@@ -21,6 +24,7 @@ func passkeyOf(passkey *auth.Passkey) *model.Passkey {
 		RpID:       passkey.RPID,
 		CreatedAt:  passkey.CreatedAt,
 		LastUsedAt: passkey.LastUsedAt,
+		Deletable:  passkey.Deletable,
 	}
 }
 

@@ -13,22 +13,72 @@ import (
 	"uuid"
 )
 
+const deleteFileImportSources = `-- name: DeleteFileImportSources :execrows
+DELETE FROM import_sources WHERE source = 'files' AND kind = 'recorded' AND target_id = $1
+`
+
+// プールにある TS からインポートした録画の、インポートの記録を消す (#3302)。見つからない録画として片付けた後にファイルが戻ったら、
+// インポートし直せるようにする。ほかの録画ソフトからインポートした録画の記録は残す。
+func (q *Queries) DeleteFileImportSources(ctx context.Context, recordingID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFileImportSources, recordingID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getImportedTarget = `-- name: GetImportedTarget :one
-SELECT target_id FROM import_sources WHERE source = $1 AND kind = $2 AND source_id = $3
+SELECT target_id FROM import_sources WHERE source = $1 AND instance = $2 AND kind = $3 AND source_id = $4
 `
 
 type GetImportedTargetParams struct {
 	Source   string
+	Instance string
 	Kind     string
 	SourceID int64
 }
 
 // インポート元のデータを、既にインポートしたかどうか。インポートしていれば、作った行の ID を返す。
 func (q *Queries) GetImportedTarget(ctx context.Context, arg GetImportedTargetParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getImportedTarget, arg.Source, arg.Kind, arg.SourceID)
+	row := q.db.QueryRow(ctx, getImportedTarget,
+		arg.Source,
+		arg.Instance,
+		arg.Kind,
+		arg.SourceID,
+	)
 	var target_id uuid.UUID
 	err := row.Scan(&target_id)
 	return target_id, err
+}
+
+const importedTargetDiffers = `-- name: ImportedTargetDiffers :one
+SELECT (EXISTS (SELECT 1 FROM recordings r WHERE r.id = $1 AND (r.service_id <> $2 OR r.start_at <> $3))
+  OR EXISTS (SELECT 1 FROM recording_history h WHERE h.id = $1 AND (h.service_id <> $2 OR h.start_at <> $3))
+  OR EXISTS (SELECT 1 FROM reservations v WHERE v.id = $1 AND (v.service_id <> $2 OR v.event_id IS DISTINCT FROM $4))
+)::boolean AS differs
+`
+
+type ImportedTargetDiffersParams struct {
+	TargetID  uuid.UUID
+	ServiceID int64
+	StartAt   time.Time
+	EventID   *int64
+}
+
+// 前にインポートして作った行が、同じ ID のインポート元のデータと、別のものか (#3300)。番組名は Kotatsu で変えられるので、比較しない。
+// 録画と録画履歴はサービスと開始で、予約はサービスとイベント ID で比較する。時刻予約どうしは、
+// イベント ID がどちらも NULL で、開始は Kotatsu で変えられるので、サービスだけで比較する。
+// 行を消していれば、比較できないので false を返す。
+func (q *Queries) ImportedTargetDiffers(ctx context.Context, arg ImportedTargetDiffersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, importedTargetDiffers,
+		arg.TargetID,
+		arg.ServiceID,
+		arg.StartAt,
+		arg.EventID,
+	)
+	var differs bool
+	err := row.Scan(&differs)
+	return differs, err
 }
 
 const insertExternalRecordingFile = `-- name: InsertExternalRecordingFile :exec
@@ -106,12 +156,13 @@ func (q *Queries) InsertFileImportedRecording(ctx context.Context, arg InsertFil
 }
 
 const insertImportSource = `-- name: InsertImportSource :exec
-INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO import_sources (source, instance, kind, source_id, target_id, created_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertImportSourceParams struct {
 	Source   string
+	Instance string
 	Kind     string
 	SourceID int64
 	TargetID uuid.UUID
@@ -121,6 +172,7 @@ type InsertImportSourceParams struct {
 func (q *Queries) InsertImportSource(ctx context.Context, arg InsertImportSourceParams) error {
 	_, err := q.db.Exec(ctx, insertImportSource,
 		arg.Source,
+		arg.Instance,
 		arg.Kind,
 		arg.SourceID,
 		arg.TargetID,

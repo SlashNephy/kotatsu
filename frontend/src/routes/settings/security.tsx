@@ -124,6 +124,7 @@ const query = graphql`
       name
       createdAt
       lastUsedAt
+      deletable
     }
     calendarFeed {
       createdAt
@@ -471,6 +472,7 @@ type PasskeyItem = {
   name: string;
   createdAt: string;
   lastUsedAt: string | null | undefined;
+  deletable: boolean;
 };
 
 // Passkeys は、パスキーの一覧と、名前の変更、削除、登録。削除と登録は、再認証してから行う。
@@ -589,6 +591,11 @@ function Passkeys({
                       : dateTimeFormat.format(Date.parse(passkey.lastUsedAt)),
                 })}
               </Text>
+              {!passkey.deletable && (
+                <Text size="xs" c="dimmed">
+                  {t('settings.account.lastPasskey')}
+                </Text>
+              )}
             </Stack>
             <Group gap="xs" wrap="nowrap" flex="none">
               <MoreMenu name={passkey.name}>
@@ -604,6 +611,7 @@ function Passkeys({
                 <Menu.Item
                   color="red"
                   leftSection={<Trash2 size={16} aria-hidden />}
+                  disabled={!passkey.deletable}
                   onClick={() =>
                     confirm({
                       title: t('settings.account.deletePasskeyTitle'),

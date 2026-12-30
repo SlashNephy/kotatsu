@@ -1099,6 +1099,9 @@ CREATE TABLE recordings (
   -- 番組の延長か繰り下げで、予定の終わりを過ぎても録っているときの、今決まっている録画の終わり (設計書 5.1、5.4)。録り続ける間は後ろへ動く。
   -- 録画を引き継ぐ mikan が、続きを録るかを決めるのに使う。予定の終わりまでに録り終えた録画では NULL。
   overtime_until timestamptz,
+  -- 延長の上限 (設計書 5.1、#3317)。録画を始めたときの予定の終わりから 3 時間後の時刻で、番組がどこへ動いても変えない。
+  -- 番組が翌日へ動いても、録画がチューナーを使い続けないようにする。番組と対応しない時刻予約の録画と、記録する前に始めた録画では NULL。
+  extension_limit_at timestamptz,
   -- 番組が遅れて始まったので、それまでに書いた前の番組の TS を消し、放送中になるまで待ってから書き始めたかどうか (#1046)。
   -- 待った録画は、冒頭が欠けたかを、予定の開始でなく放送の開始と比較して確認する。
   waited_for_broadcast boolean NOT NULL DEFAULT false,
@@ -1582,9 +1585,12 @@ CREATE INDEX captures_recording_id_idx ON captures (recording_id);
 -- ほかの録画ソフトからインポートしたデータの、インポート元の ID と、インポートで作った行の対応 (設計書 6.3)。
 -- インポートを何度実行しても、同じデータを二重にインポートしないために使う。
 -- インポートした後に Kotatsu で消した行も、インポートし直さないよう、対応は残す。そのため target_id には外部キーを付けない。
+-- プールにある TS からインポートした録画を、見つからない録画として片付けたときだけは、対応も消す (#3302)。
 CREATE TABLE import_sources (
   -- インポート元。epgstation、edcb、files (プールにある TS) のどれか。
   source text NOT NULL,
+  -- 同じ種類のインポート元が 2 つ以上あるときに、利用者が付けた名前 (#3300)。付けなければ空。
+  instance text NOT NULL DEFAULT '',
   -- インポート元のデータの種類 (rule、reserve、recorded、recorded_history)。
   kind text NOT NULL,
   -- インポート元での ID。
@@ -1592,7 +1598,7 @@ CREATE TABLE import_sources (
   -- インポートで作った行の ID。種類によって、ルール、予約、録画、録画履歴のどれかを指す。
   target_id uuid NOT NULL,
   created_at timestamptz NOT NULL,
-  PRIMARY KEY (source, kind, source_id)
+  PRIMARY KEY (source, instance, kind, source_id)
 );
 
 -- タイムシフトで常時録るチャンネルと、その保持時間 (設計書 5.7)。管理者が画面から設定する。行がなくなったチャンネルは、録るのをやめ、録ったチャンクも破棄する。
@@ -2064,6 +2070,8 @@ CREATE TABLE anime_records (
   url text,
   -- 記録できなかった理由。
   error text,
+  -- 結果をまだ通知していないか (#3295)。結果を書いた後に通知を書けなかったら、次の試行で通知する。
+  unnotified boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   UNIQUE NULLS NOT DISTINCT (user_id, service_id, start_at, destination, syobocal_tid, episode_number)
@@ -2473,6 +2481,8 @@ CREATE TABLE drama_records (
   url text,
   -- 記録できなかった理由。
   error text,
+  -- 結果をまだ通知していないか (#3295)。結果を書いた後に通知を書けなかったら、次の試行で通知する。
+  unnotified boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   UNIQUE (user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number)
