@@ -454,7 +454,7 @@ function ServiceSettings() {
               </Table.Tr>
             </Table.Thead>
             {/* しょぼいカレンダーの ChID と Annict のチャンネルの対応の上書き (設計書 3.8)。
-                欄を空にすると、上書きを消して、saya-definitions から取り込んだ対応 (欄の薄い文字) に戻す。 */}
+                欄を空にすると、上書きを消して、Kotatsu に同梱した対応 (欄の薄い文字) に戻す。 */}
             <VirtualTableBody
               items={animeRows}
               viewport={animeViewport}

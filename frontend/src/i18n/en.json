@@ -511,7 +511,7 @@
       "dataBroadcastStorageClear": "Delete saved data",
       "dataBroadcastStorageClearTitle": "Delete data broadcasting saved data",
       "dataBroadcastStorageCleared": "Deleted {{count}} items",
-      "dataBroadcastPreloadHelp": "Speeds up data broadcasting display during live viewing. Requires an additional TS stream, which uses about 2 Mbps of bandwidth.",
+      "dataBroadcastPreloadHelp": "Speeds up data broadcasting display when watching live, recordings, timeshift, or library files. Requires an additional TS stream, which uses about 2 Mbps of bandwidth.",
       "autoPictureInPicture": "Automatically show in a separate window when switching tabs",
       "autoPictureInPictureHelp": "When you move to another tab during playback, the player is shown in a small window.",
       "fullscreenLandscape": "Lock to landscape in fullscreen",
@@ -2394,7 +2394,7 @@
         "others": "PIDs not in the PMT (SI, ECM, EMM, etc.)"
       },
       "animeChannels": "Syobocal and Annict channels",
-      "animeChannelsDescription": "The mapping from channels to Syobocal channel IDs and Annict channels, used to match anime programs. Leave a field empty to use the mapping imported from saya-definitions (shown dimmed)",
+      "animeChannelsDescription": "The mapping from channels to Syobocal channel IDs and Annict channels, used to match anime programs. Leave a field empty to use the mapping bundled with Kotatsu (shown dimmed)",
       "animeChannelsDisabled": "Linking is disabled. Enable it on the Integrations page to match programs with this mapping",
       "animeChannelNone": "None",
       "jikkyoChannels": "Niconico Jikkyo channels",
@@ -3244,7 +3244,7 @@
   "animeRecords": {
     "wishlistHint": "Once connected, the upcoming broadcasts of the works you want to watch or are watching on Annict and AniList appear as recording candidates.",
     "wishlistLink": "See the wishlist broadcasts",
-    "description": "Anime you actually play for a set share of the program length, live or from a recording, is recorded to your connected Annict and AniList accounts. Pausing or seeking alone does not count. Each episode of a program is recorded only once.",
+    "description": "Anime you actually play for a set share of the program length, live or from a recording or library file, is recorded to your connected Annict and AniList accounts. Pausing or seeking alone does not count. Each episode of a program is recorded only once.",
     "disabled": "The administrator has not enabled the Syobocal, Annict, and AniList integration, so watched anime cannot be recorded",
     "connect": "Connect",
     "disconnect": "Disconnect",
@@ -3254,7 +3254,7 @@
     "notRegistered": "The administrator has not registered an app, so you cannot connect",
     "aniListRevokeHint": "Kotatsu cannot revoke AniList tokens. After disconnecting, also remove the app in your AniList settings",
     "recordOnDevice": "Record anime watched on this device",
-    "recordOnDeviceHelp": "When off, anime watched live or from recordings on this device is not recorded. Dramas have their own switch in the drama records section. This setting is kept per device and is not synced to other devices.",
+    "recordOnDeviceHelp": "When off, anime watched live or from recordings or library files on this device is not recorded. Dramas have their own switch in the drama records section. This setting is kept per device and is not synced to other devices.",
     "settingsTitle": "Recording settings",
     "threshold": "Share to count as watched",
     "thresholdHelp": "Record once the time you actually played reaches this share of the program length",
@@ -3546,7 +3546,7 @@
   },
   "dramaRecords": {
     "title": "Watched drama records",
-    "description": "Episodes of dramas you actually played for a set share of the program length, live or from a recording, are marked as watched. When Simkl is connected, they are also recorded to Simkl. The same episode of the same program is recorded only once. Episodes you mark as watched by hand stay in Kotatsu and are not sent to Simkl.",
+    "description": "Episodes of dramas you actually played for a set share of the program length, live or from a recording or library file, are marked as watched. When Simkl is connected, they are also recorded to Simkl. The same episode of the same program is recorded only once. Episodes you mark as watched by hand stay in Kotatsu and are not sent to Simkl.",
     "watchlistHint": "Works you set to Watching or Plan to Watch on Simkl are added to the drama watch list when they are linked to a program or recording. A work you remove in Kotatsu is not added again until its status changes on Simkl.",
     "watchlistLink": "Open the drama watch list",
     "disabled": "An administrator has not enabled TMDB linking, so watched dramas cannot be recorded",
@@ -3570,7 +3570,7 @@
     "reimportSkipped": "An import started a moment ago, or Kotatsu is waiting before asking again",
     "settingsTitle": "Record settings",
     "recordOnDevice": "Record dramas watched on this device",
-    "recordOnDeviceHelp": "When off, drama episodes watched live or from recordings on this device are not recorded. Anime has its own switch in the anime records section. This setting is kept per device and is not synced to other devices.",
+    "recordOnDeviceHelp": "When off, drama episodes watched live or from recordings or library files on this device are not recorded. Anime has its own switch in the anime records section. This setting is kept per device and is not synced to other devices.",
     "threshold": "Share to count as watched",
     "thresholdHelp": "An episode is marked as watched once the time you actually played reaches this share of the program length. This is separate from the share for anime",
     "disconnectConfirm": "{{name}} will be disconnected. Dramas you watch will no longer be recorded, and the statuses imported from {{name}} will be removed. The dramas you are watching are kept."
