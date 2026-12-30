@@ -630,13 +630,20 @@ describe('比較の読み込みの失敗', () => {
   test.each(kinds)(
     '保存した後の読み直しに失敗したら、保存できたことと、読み込めなかったことを示す ($name)',
     async ({ kind }) => {
-      const { failure } = await openPage();
+      const { environment, failure } = await openPage();
+      const compared = vi.spyOn(environment.getNetwork(), 'execute');
       await press('録画できない番組', '三', 'この番組を優先する');
       await rowIn('録画できない番組', '二');
       fail(failure, kind);
+      compared.mockClear();
       fireEvent.click(saveButton());
 
       await screen.findByText(reloadError);
+      // 2 回送ると、再試行が、送信中のもう 1 回の失敗を受け取る (#3440)。
+      const reloads = compared.mock.calls.filter(
+        ([request]) => request.name === 'reservationsConflictsReservationIdQuery',
+      );
+      expect(reloads).toHaveLength(1);
       expect(screen.queryByText(disabledAfterSave)).toBeNull();
 
       recover(failure);
