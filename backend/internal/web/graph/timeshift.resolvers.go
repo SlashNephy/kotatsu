@@ -66,6 +66,11 @@ func (r *serviceResolver) TimeshiftBuffer(ctx context.Context, obj *model.Servic
 	return buffer, nil
 }
 
+// Gaps is the resolver for the gaps field.
+func (r *timeshiftBufferResolver) Gaps(ctx context.Context, obj *model.TimeshiftBuffer) ([]*model.RecordingGap, error) {
+	return r.timeshiftGaps(ctx, obj.ServiceKey, obj.Gaps)
+}
+
 // Service is the resolver for the service field.
 func (r *timeshiftChannelResolver) Service(ctx context.Context, obj *model.TimeshiftChannel) (*model.Service, error) {
 	row, err := loadersFrom(ctx).Services.Load(ctx, obj.ServiceKey)()
@@ -86,6 +91,16 @@ func (r *timeshiftProgramResolver) Service(ctx context.Context, obj *model.Times
 	return toService(row), nil
 }
 
+// Gaps is the resolver for the gaps field.
+func (r *timeshiftProgramResolver) Gaps(ctx context.Context, obj *model.TimeshiftProgram) ([]*model.RecordingGap, error) {
+	return r.timeshiftGaps(ctx, obj.ServiceKey, obj.Gaps)
+}
+
+// TimeshiftBuffer returns generated.TimeshiftBufferResolver implementation.
+func (r *Resolver) TimeshiftBuffer() generated.TimeshiftBufferResolver {
+	return &timeshiftBufferResolver{r}
+}
+
 // TimeshiftChannel returns generated.TimeshiftChannelResolver implementation.
 func (r *Resolver) TimeshiftChannel() generated.TimeshiftChannelResolver {
 	return &timeshiftChannelResolver{r}
@@ -97,6 +112,7 @@ func (r *Resolver) TimeshiftProgram() generated.TimeshiftProgramResolver {
 }
 
 type (
+	timeshiftBufferResolver  struct{ *Resolver }
 	timeshiftChannelResolver struct{ *Resolver }
 	timeshiftProgramResolver struct{ *Resolver }
 )

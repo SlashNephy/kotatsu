@@ -276,7 +276,7 @@ func TestPlayableProgramsFromStart(t *testing.T) {
 			}
 			for _, c := range tt.pruned {
 				chunkID := insertChunk(t, e, base, c.start, c.end)
-				require.NoError(t, e.q.RecordPrunedTimeshiftChunk(t.Context(), chunkID))
+				require.NoError(t, e.q.RecordPrunedTimeshiftChunk(t.Context(), sqlc.RecordPrunedTimeshiftChunkParams{GapBeforeKept: false, GapAfterKept: false, ID: chunkID}))
 				_, err := e.q.DeleteTimeshiftChunk(t.Context(), chunkID)
 				require.NoError(t, err)
 			}

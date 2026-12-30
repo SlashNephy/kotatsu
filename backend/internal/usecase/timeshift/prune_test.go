@@ -2,6 +2,7 @@ package timeshift_test
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -381,8 +383,176 @@ func TestPruneKeepsPlaybackPositions(t *testing.T) {
 	assert.Zero(t, records)
 }
 
-// insertClosedChunk は、started から ended まで録り終えたチャンクの行を足す。
-func (e *recorderEnv) insertClosedChunk(t *testing.T, started, ended time.Time) {
+// TestPruneKeepsPositionsAcrossShortGap は、短い途切れの手前のチャンクを破棄しても、残ったチャンクの再生の位置が変わらないことを確認する (#3417)。
+// 配信は、I フレームの間隔が 5 秒以下の途切れを再生の時間に残すので、破棄した後も、残していた分を位置に含める。
+func TestPruneKeepsPositionsAcrossShortGap(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// ptsJump は、短い途切れで、放送時刻より余分に PTS が進む長さ。
+		ptsJump time.Duration
+		// wantSecond は、短い途切れの後のチャンクの始まりの位置。
+		wantSecond time.Duration
+	}{
+		{name: "再生の時間に残した途切れ", ptsJump: 0, wantSecond: 63 * time.Second},
+		{name: "再生の時間から除いた途切れ", ptsJump: 10 * time.Second, wantSecond: 60 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			e.configure(t, 0)
+			// チャンクは、60 秒録り、3 秒途切れ、60 秒録り、2 分途切れ、60 秒録ったもの。
+			base := e.clk.Now().Add(-2*time.Hour - 61*time.Second)
+			seconds := func(n int) time.Time { return base.Add(time.Duration(n) * time.Second) }
+			for i, from := range []int{0, 63, 243} {
+				pts := time.Duration(from) * time.Second
+				if i > 0 {
+					pts += tt.ptsJump
+				}
+				e.writeIndex(t, e.insertClosedChunk(t, seconds(from), seconds(from+60)), pts, 60)
+			}
+			source := stream.NewTimeshiftSource(e.pool, e.store, time.Second)
+			keyframes := func() []time.Duration {
+				t.Helper()
+
+				recording, err := source.Open(t.Context(), grService(0), base)
+				require.NoError(t, err)
+
+				return recording.Keyframes()
+			}
+			before := keyframes()
+			require.Len(t, before, 180)
+			require.Equal(t, tt.wantSecond, before[60])
+
+			worker := timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.DiscardHandler))
+			for _, left := range []int{120, 60} {
+				pruned, err := worker.RunOnce(t.Context())
+				require.NoError(t, err)
+				require.Equal(t, 1, pruned)
+				assert.Equal(t, before[180-left:], keyframes())
+				e.clk.Advance(63 * time.Second)
+			}
+		})
+	}
+}
+
+// TestPruneKeepsShortGapAroundPromotedChunks は、録画に昇格している番組のチャンクが残り、後のチャンクが先に破棄されても、
+// 再生の時間に残した短い途切れの分だけ位置がずれないことを確認する (#3417)。昇格が終わって、残っていたチャンクを破棄した後も変わらない。
+func TestPruneKeepsShortGapAroundPromotedChunks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// promotedUntil は、昇格している範囲の終わり (秒)。
+		promotedUntil int
+		// wantFirst は、昇格している間に破棄するチャンクの数。
+		wantFirst int
+	}{
+		{name: "短い途切れの前後のチャンクが残る", promotedUntil: 100, wantFirst: 1},
+		{name: "短い途切れの手前のチャンクだけが残る", promotedUntil: 50, wantFirst: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			e.configure(t, 0)
+			// チャンクは、60 秒録り、3 秒途切れ、続けて 60 秒ずつ 3 つ録ったもの。最後の 1 つは、保持時間の中に残る。
+			base := e.clk.Now()
+			seconds := func(n int) time.Time { return base.Add(time.Duration(n) * time.Second) }
+			for _, from := range []int{0, 63, 123, 183} {
+				e.writeIndex(t, e.insertClosedChunk(t, seconds(from), seconds(from+60)), time.Duration(from)*time.Second, 60)
+			}
+			promotion := id.New()
+			_, err := e.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
+				state, protected, recorded_from, created_at, updated_at)
+				VALUES ($1, NULL, $2, NULL, '録画', '', $3, $3, 'completed', false, $3, $3, $3)`, promotion, grService(0), base)
+			require.NoError(t, err)
+			_, err = e.pool.Exec(t.Context(), `INSERT INTO timeshift_promotions (recording_id, service_id, from_at, to_at, created_at)
+				VALUES ($1, $2, $3, $4, $3)`, promotion, grService(0), base, seconds(tt.promotedUntil))
+			require.NoError(t, err)
+			source := stream.NewTimeshiftSource(e.pool, e.store, time.Second)
+			first := func() time.Duration {
+				t.Helper()
+
+				recording, err := source.Open(t.Context(), grService(0), base)
+				require.NoError(t, err)
+
+				return recording.Keyframes()[0]
+			}
+			e.clk.Advance(2*time.Hour + 184*time.Second)
+			worker := timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.DiscardHandler))
+
+			pruned, err := worker.RunOnce(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, tt.wantFirst, pruned)
+			assert.Equal(t, 183*time.Second, first())
+
+			_, err = e.pool.Exec(t.Context(), "DELETE FROM timeshift_promotions WHERE recording_id = $1", promotion)
+			require.NoError(t, err)
+			pruned, err = worker.RunOnce(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, 3-tt.wantFirst, pruned)
+			assert.Equal(t, 183*time.Second, first())
+		})
+	}
+}
+
+// TestKeepsGapsAroundErrors は、インデックスを読めない失敗だけを ErrTimeshiftIndex で見分けられることを確認する。
+// 破棄は、インデックスを読めなくても続けるが、DB から読めなければ、ファイルを消す前にやめる。
+func TestKeepsGapsAroundErrors(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	e.configure(t, 0)
+	started := e.clk.Now().Add(-3 * time.Hour)
+	ended := started.Add(time.Minute)
+	prev := e.insertClosedChunk(t, started.Add(-time.Minute), started.Add(-3*time.Second))
+	e.writeIndex(t, prev, 0, 57)
+	chunkID := e.insertClosedChunk(t, started, ended)
+	e.writeIndex(t, chunkID, time.Minute, 60)
+	// 保持時間の中に残る次のチャンクのインデックスを、ディレクトリにして読めなくする。
+	next := e.insertClosedChunk(t, ended.Add(3*time.Second), e.clk.Now())
+	require.NoError(t, os.MkdirAll(filepath.Join(e.dataDir, kago.IndexLocation(next).Path), 0o755))
+	source := stream.NewTimeshiftSource(e.pool, e.store, time.Second)
+
+	// 後の途切れを確認できなくても、手前の途切れは分かる。
+	before, after, err := source.KeepsGapsAround(t.Context(), grService(0), chunkID, started, ended)
+	require.ErrorIs(t, err, stream.ErrTimeshiftIndex)
+	assert.True(t, before)
+	assert.False(t, after)
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _, err = source.KeepsGapsAround(canceled, grService(0), chunkID, started, ended)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, stream.ErrTimeshiftIndex)
+
+	pruned, err := timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.DiscardHandler)).RunOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 2, pruned)
+}
+
+// writeIndex は、チャンク chunkID に、PTS が pts の I フレームから 1 秒おきに count 個並べたインデックスを書く。
+func (e *recorderEnv) writeIndex(t *testing.T, chunkID uuid.UUID, pts time.Duration, count int) {
+	t.Helper()
+
+	var index bytes.Buffer
+	writer, err := ts.NewIndexWriter(&index)
+	require.NoError(t, err)
+	for i := range int64(count) {
+		require.NoError(t, writer.Append(ts.IndexEntry{Offset: i * 1000, PTS: (int64(pts/time.Second) + i) * ts.PTSClock}))
+	}
+	path := filepath.Join(e.dataDir, kago.IndexLocation(chunkID).Path)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, index.Bytes(), 0o600))
+}
+
+// insertClosedChunk は、started から ended まで録り終えたチャンクの行を足し、チャンクの ID を返す。
+func (e *recorderEnv) insertClosedChunk(t *testing.T, started, ended time.Time) uuid.UUID {
 	t.Helper()
 
 	chunkID := id.New()
@@ -391,6 +561,8 @@ func (e *recorderEnv) insertClosedChunk(t *testing.T, started, ended time.Time) 
 	}))
 	_, err := e.q.CloseTimeshiftChunk(t.Context(), sqlc.CloseTimeshiftChunkParams{ID: chunkID, Size: 4, EndedAt: &ended})
 	require.NoError(t, err)
+
+	return chunkID
 }
 
 // TestPruneKeepsPositionInAnyOrder は、チャンクを始まりの順に破棄しないときや、チャンクが重なっているとき、

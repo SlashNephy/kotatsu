@@ -1302,10 +1302,12 @@ type TimeshiftPromotion struct {
 }
 
 type TimeshiftPrunedChunk struct {
-	ID        uuid.UUID
-	ServiceID int64
-	StartedAt time.Time
-	EndedAt   time.Time
+	ID            uuid.UUID
+	ServiceID     int64
+	StartedAt     time.Time
+	EndedAt       time.Time
+	GapBeforeKept bool
+	GapAfterKept  bool
 }
 
 type TimeshiftViewer struct {

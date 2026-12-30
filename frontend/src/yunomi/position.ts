@@ -63,7 +63,7 @@ export function formatDuration(seconds: number): string {
 
 // Gap は、録画の途切れた区間。区間の間は、ファイルに何も書いていない。
 // removedSeconds は、配信が、この区間のうち再生の時間から除いた秒数。短い途切れは再生の時間に残るので 0 になる (#3286)。
-// なければ (前に保存したオフラインの録画や、タイムシフトなど)、すべて除いたとみなす。
+// なければ (前に保存したオフラインの録画など)、すべて除いたとみなす。
 export type Gap = { from: string; to: string; removedSeconds?: number };
 
 // keptMs は、途切れた区間 gap のうち、再生の時間に残っている長さ (ミリ秒) を返す。

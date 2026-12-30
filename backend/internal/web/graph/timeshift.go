@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
+
+	"github.com/99designs/gqlgen/graphql"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
@@ -171,7 +175,7 @@ func (r *Resolver) timeshiftBuffer(ctx context.Context, serviceID int64) (*model
 	}
 	gaps := make([]*model.RecordingGap, 0, len(found.Gaps))
 	for _, gap := range found.Gaps {
-		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: gap.To.Sub(gap.From).Seconds()})
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: 0})
 	}
 
 	return &model.TimeshiftBuffer{From: found.From, Gaps: gaps, ServiceKey: serviceID}, true, nil
@@ -200,13 +204,35 @@ func (r *Resolver) timeshiftProgram(ctx context.Context, serviceGlobalID string,
 func toTimeshiftProgram(serviceID int64, program *timeshift.PlayableProgram) *model.TimeshiftProgram {
 	gaps := make([]*model.RecordingGap, 0, len(program.Gaps))
 	for _, gap := range program.Gaps {
-		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: gap.To.Sub(gap.From).Seconds()})
+		gaps = append(gaps, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: 0})
 	}
 
 	return &model.TimeshiftProgram{
 		EventID: int(program.EventID), Name: program.Name, StartAt: program.StartedAt, EndAt: program.EndedAt,
 		PlayableFrom: program.PlayableFrom, Gaps: gaps, FromStart: program.FromStart, Promoting: program.Promoting, ServiceKey: serviceID,
 	}
+}
+
+// timeshiftGaps は、サービスのバッファの途切れた区間 gaps に、配信が再生の時間から除いた秒数を足して返す (#3417)。
+func (r *Resolver) timeshiftGaps(ctx context.Context, serviceID int64, gaps []*model.RecordingGap) ([]*model.RecordingGap, error) {
+	// 除いた秒数を取らない画面 (番組の一覧など) では、チャンクのインデックスを読まずに済ませる。
+	if !slices.Contains(graphql.CollectAllFields(ctx), "removedSeconds") {
+		return gaps, nil
+	}
+	ranges := make([]stream.Gap, 0, len(gaps))
+	for _, gap := range gaps {
+		ranges = append(ranges, stream.Gap{From: gap.From, To: gap.To})
+	}
+	kept, err := stream.NewTimeshiftSource(r.db, r.store, 0).KeptGaps(ctx, serviceID, ranges)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*model.RecordingGap, 0, len(ranges))
+	for i, gap := range ranges {
+		result = append(result, &model.RecordingGap{From: gap.From, To: gap.To, RemovedSeconds: (gap.To.Sub(gap.From) - kept[i]).Seconds()})
+	}
+
+	return result, nil
 }
 
 // toTimeshiftChannel は、タイムシフトで録るチャンネルを GraphQL の形にする。

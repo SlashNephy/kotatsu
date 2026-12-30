@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<0461e82d43f9b68ada1b24f9fc37e0b3>>
- * @relayHash 75cd24cfe95fe129c5c6b7135c995c3e
+ * @generated SignedSource<<58605a35c63e19aa6a7825b280d5e4c1>>
+ * @relayHash 910fc2d8f0de26f95ef1b94b16b01108
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 4dd7cf73cbd93d22154e3aee325fc623b410bb27a4e28e365fa73aad7e94fc67
+// @relayRequestID 984675efc3deeec0006cda2183d6c2ba32e5028bf0fcd629416b7f6b7194acaf
 
 import { ConcreteRequest } from 'relay-runtime';
 export type VideoCodec = "H264" | "HEVC" | "%future added value";
@@ -52,6 +52,7 @@ export type LiveTileQuery$data = {
       readonly from: string;
       readonly gaps: ReadonlyArray<{
         readonly from: string;
+        readonly removedSeconds: number;
         readonly to: string;
       }>;
       readonly hlsUrl: string;
@@ -235,6 +236,13 @@ v10 = {
               "args": null,
               "kind": "ScalarField",
               "name": "to",
+              "storageKey": null
+            },
+            {
+              "alias": null,
+              "args": null,
+              "kind": "ScalarField",
+              "name": "removedSeconds",
               "storageKey": null
             }
           ],
@@ -578,7 +586,7 @@ return {
     ]
   },
   "params": {
-    "id": "4dd7cf73cbd93d22154e3aee325fc623b410bb27a4e28e365fa73aad7e94fc67",
+    "id": "984675efc3deeec0006cda2183d6c2ba32e5028bf0fcd629416b7f6b7194acaf",
     "metadata": {},
     "name": "LiveTileQuery",
     "operationKind": "query",
@@ -587,6 +595,6 @@ return {
 };
 })();
 
-(node as any).hash = "ce3b709fd3f83244bc714860f1b4f90b";
+(node as any).hash = "010eed657645c5ffb783391e6fb358bb";
 
 export default node;

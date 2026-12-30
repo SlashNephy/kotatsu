@@ -231,7 +231,15 @@ func skipIsolated(segments []*segment, pruned []sqlc.ListPrunedTimeshiftChunksRo
 		prunedUntil = maxTime(prunedUntil, chunk.EndedAt)
 	}
 	for len(segments) > 1 && segments[0].endedAt != nil && segments[0].endedAt.Before(prunedUntil) {
-		pruned = append(pruned, sqlc.ListPrunedTimeshiftChunksRow{StartedAt: segments[0].startedAt, EndedAt: *segments[0].endedAt})
+		ended, next := *segments[0].endedAt, segments[1].startedAt
+		// 間に破棄したチャンクがあれば、途切れを残していたかは、破棄したチャンクの記録で分かる。残っているチャンクが隣り合うときだけ確認する。
+		adjacent := !slices.ContainsFunc(pruned, func(chunk sqlc.ListPrunedTimeshiftChunksRow) bool {
+			return chunk.StartedAt.Before(next) && chunk.EndedAt.After(ended)
+		})
+		pruned = append(pruned, sqlc.ListPrunedTimeshiftChunksRow{
+			StartedAt: segments[0].startedAt, EndedAt: ended,
+			GapBeforeKept: false, GapAfterKept: adjacent && keptBetween(segments[0], segments[1]),
+		})
 		segments = segments[1:]
 	}
 	slices.SortStableFunc(pruned, func(a, b sqlc.ListPrunedTimeshiftChunksRow) int { return a.StartedAt.Compare(b.StartedAt) })
@@ -241,7 +249,7 @@ func skipIsolated(segments []*segment, pruned []sqlc.ListPrunedTimeshiftChunksRo
 
 // positionAfterPruned は、from を起点にした、残っている最初のチャンクの始まり first の再生の位置を返す。
 // pruned は、破棄したチャンクのうち、from から first までに録っていたもの (始まりの順)。破棄する前と同じ位置になるように、
-// 途切れた区間は含めず、重なった区間は 1 度だけ数える。起点が途切れの中なら、次に録れているところまでの時間は含める。
+// 途切れた区間は、再生の時間に残していたもの (#3417) だけを含め、重なった区間は 1 度だけ数える。起点が途切れの中なら、次に録れているところまでの時間は含める。
 // pruned がなければ、from から first までの時間を返す。
 func positionAfterPruned(pruned []sqlc.ListPrunedTimeshiftChunksRow, from, first time.Time) time.Duration {
 	if len(pruned) == 0 {
@@ -250,15 +258,36 @@ func positionAfterPruned(pruned []sqlc.ListPrunedTimeshiftChunksRow, from, first
 	// covered は、ここまでに数えた範囲の終わり。
 	covered := maxTime(pruned[0].StartedAt, from)
 	position := covered.Sub(from)
+	// gapKept は、covered の後の途切れを再生の時間に残していたと、covered で終わるチャンクが記録しているかどうか。
+	gapKept := false
 	for _, chunk := range pruned {
 		start, end := maxTime(chunk.StartedAt, covered), minTime(chunk.EndedAt, first)
-		if end.After(start) {
-			position += end.Sub(start)
-			covered = end
+		if !end.After(start) {
+			continue
 		}
+		if gapKept || chunk.GapBeforeKept {
+			position += keptLength(covered, start)
+		}
+		position += end.Sub(start)
+		covered, gapKept = end, chunk.GapAfterKept
+	}
+	if gapKept {
+		position += keptLength(covered, first)
 	}
 
 	return position
+}
+
+// keptLength は、再生の時間に残していたと記録された、from から to までの途切れの長さを返す。
+// 残す途切れは ts.MaxKeyframeInterval までなので、それより長ければ 0 にする。終わりが始まりより後でないチャンクは、破棄しても記録に残らず、
+// 隣のチャンクの記録だけが残って、離れたチャンクまでの長い途切れを残していたように見えるためである。
+func keptLength(from, to time.Time) time.Duration {
+	length := to.Sub(from)
+	if length <= 0 || length > ts.MaxKeyframeInterval {
+		return 0
+	}
+
+	return length
 }
 
 // openRuns は、OpenRuns と同じく並びを開く。サービスをタイムシフトで録っているかは確認しない。

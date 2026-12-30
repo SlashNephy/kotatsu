@@ -1669,7 +1669,11 @@ CREATE TABLE timeshift_pruned_chunks (
   id uuid PRIMARY KEY,
   service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
   started_at timestamptz NOT NULL,
-  ended_at timestamptz NOT NULL
+  ended_at timestamptz NOT NULL,
+  -- 手前のチャンクからの途切れと、次のチャンクまでの途切れを、再生の時間に残していたか。残していれば、破棄した後の位置にも
+  -- 途切れの長さを含める (#3417)。始まりの順に破棄するとは限らないので、両側を記録し、どちらかのチャンクの記録にあれば残していたとみなす。
+  gap_before_kept boolean NOT NULL DEFAULT false,
+  gap_after_kept boolean NOT NULL DEFAULT false
 );
 CREATE INDEX timeshift_pruned_chunks_service_ended_at_idx ON timeshift_pruned_chunks (service_id, ended_at);
 

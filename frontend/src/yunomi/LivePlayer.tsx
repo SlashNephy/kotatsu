@@ -38,7 +38,7 @@ import { useResetAudioDelayOnChannel } from './audioDelay';
 import { CaptionHistory } from './CaptionHistory';
 import { useDRCSReplacements } from './useDRCSReplacements';
 import { appendLiveCaption, normalizeCaption, type CaptionEntry } from './captionHistory';
-import { formatClock } from './position';
+import { formatClock, type Gap } from './position';
 import { SeekBar } from './SeekBar';
 import { usePausedTimeshift } from './usePausedTimeshift';
 import { liveThresholdSeconds, useLiveTimeshift } from './useLiveTimeshift';
@@ -145,7 +145,7 @@ export type LiveService = {
   readonly timeshiftBuffer:
     | {
         readonly from: string;
-        readonly gaps: readonly { readonly from: string; readonly to: string }[];
+        readonly gaps: readonly Gap[];
         readonly streamUrl: string;
         readonly hlsUrl: string;
       }
