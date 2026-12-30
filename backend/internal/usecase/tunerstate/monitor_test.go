@@ -206,6 +206,14 @@ func TestCheckLogsTunerFaults(t *testing.T) {
 			want: []string{"INFO faulty tuner was removed 0 Local [GR] false"},
 		},
 		{
+			name: "同じ名前の2本のうち、1本だけが故障した", before: []*faketuner.TunerConfig{ok, ok}, after: []*faketuner.TunerConfig{ok, fault},
+			want: []string{"WARN tuner became faulty 1 Local [GR] false"},
+		},
+		{
+			name: "同じ番号が、故障している別のチューナーになった", before: []*faketuner.TunerConfig{fault}, after: []*faketuner.TunerConfig{remoteFault},
+			want: []string{"WARN tuner became faulty 0 Remote [GR BS] true", "INFO faulty tuner was removed 0 Local [GR] false"},
+		},
+		{
 			name: "故障していないチューナーが消えた", before: []*faketuner.TunerConfig{ok, remote}, after: []*faketuner.TunerConfig{ok},
 			want: []string{},
 		},
