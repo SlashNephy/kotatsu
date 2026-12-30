@@ -218,6 +218,8 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, media.captionModels)
 	river.AddWorker(workers, media.transcode)
 	river.AddWorker(workers, media.tvtplay)
+	river.AddWorker(workers, library.NewRenameCheckWorker(poolOf(deps), mediaStoreOf(deps),
+		logger.With(slog.String("component", "library")), tvtplay.NewEnqueuer(inserter)))
 	river.AddWorker(workers, media.chapters)
 	// ライブラリのファイルの代表画像とプレビュー画像と CM の区間 (設計書 5.8)。ライブラリとデータディレクトリをマウントした nekonote で作る。
 	// インデックスは tenban が作るので、ここでは読むだけにする。
