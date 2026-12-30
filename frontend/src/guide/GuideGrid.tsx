@@ -14,9 +14,11 @@ import { BellRing, CalendarRange, CircleDot } from 'lucide-react';
 
 import classes from './GuideGrid.module.css';
 import { densities, genreBackground, useGuideAppearance, type GuideAppearance } from './appearance';
+import { clampLines, titleHeight, type CellText } from './cellText';
 import {
   gridHeight,
   layoutColumn,
+  minProgramHeight,
   stackedBoxes,
   minuteHeightOf,
   renderedIndexes,
@@ -145,8 +147,21 @@ export function GuideGrid({
     pendingFocus.current = null;
     scroller.current?.querySelector<HTMLElement>(`[data-program-id="${CSS.escape(id)}"]`)?.focus();
   }, [focused]);
-  // カラムの番組の配置は、番組が変わったときだけ計算し直す。
-  const layouts = useMemo(() => columns.map((column) => layoutColumn(column.programs)), [columns]);
+  // カラムの番組の配置は、番組かチャンネルの幅が変わったときだけ計算し直す。
+  // 短い番組の枠に要る高さは、番組名の行の数で決まるので、チャンネルの幅が変わったときも計算し直す (#3256)。
+  const layouts = useMemo(
+    () =>
+      columns.map((column) =>
+        layoutColumn(column.programs, (i, laneCount) => {
+          const program = column.programs[i]!;
+
+          return program.shared
+            ? minProgramHeight
+            : titleHeight(cellText(program), columnWidth / laneCount);
+        }),
+      ),
+    [columns, columnWidth],
+  );
   // 短い番組がある時間だけ高くした目盛り。番組表の位置は、すべてこれで計算する。
   const window = useMemo(
     () =>
@@ -594,6 +609,17 @@ function NotReceived({
   );
 }
 
+// cellText は、番組の枠の中に描くものを返す。
+function cellText(program: GuideProgram): CellText {
+  const { name, marks } = splitProgramMarks(program.name);
+
+  return {
+    title: toHalfWidth(name),
+    marks,
+    icons: Number(program.watchReserved) + Number(program.recorded),
+  };
+}
+
 type ColumnProps = {
   column: GuideColumn;
   layout: ColumnLayout;
@@ -649,6 +675,9 @@ function GuideColumnView({
         const box = boxes[index]!;
         // 重なる番組は、カラムの幅を分けて横に並べる。
         const laneWidth = width / layout.laneCounts[index]!;
+        // 枠に収まらない番組名は、文字の途中で切らずに省略し、後ろのマークは出さない (#3256)。
+        const text = cellText(program);
+        const lines = clampLines(text, laneWidth, box.height);
         // 説明には、終了の時刻と、録画予約してあることを入れる。開始の時刻と番組名は、ボタンの名前 (中の文字) にある。
         // メインチャンネルと同じ番組は、中に文字を描かないので、開始の時刻と「同じ番組」の文言を名前にする。
         const sharedName = program.shared
@@ -705,7 +734,7 @@ function GuideColumnView({
             }}
           >
             {!program.shared && (
-              <span>
+              <Text span inherit lineClamp={lines}>
                 {program.watchReserved && (
                   <BellRing
                     size={11}
@@ -733,8 +762,8 @@ function GuideColumnView({
                 <Text span size="xs" fw={700} mr={4}>
                   {guideTime(program.labelAt ?? program.startAt, extendedHours)}
                 </Text>
-                <ProgramTitle name={program.name} />
-              </span>
+                {lines === undefined ? <ProgramTitle name={program.name} /> : text.title}
+              </Text>
             )}
           </UnstyledButton>
         );
