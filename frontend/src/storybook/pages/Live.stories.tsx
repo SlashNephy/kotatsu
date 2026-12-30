@@ -184,9 +184,10 @@ export const TimeshiftBehind: Story = {
 };
 
 // データ放送を出しているとき。右の枠にリモコンを開く。データ放送のボタンは、映像が tenban の配信の URL のときだけ出るので、その形の URL に替える。
-// Storybook には tenban がないので、映像とデータ放送は届かず、リモコンのボタンは押せないままになる。
+// URL の番号は、デモの映像の番組の番号 (1) に合わせる。違うと、プレイヤーが映像を選べない。
+// Storybook には tenban がないので、映像は Service Worker がデモの映像を返す。データ放送は届かず、リモコンのボタンは押せないままになる。
 export const DataBroadcast: Story = {
-  args: { overrides: nodeWith(service, { streamUrl: '/internal/streams/services/1024' }) },
+  args: { overrides: nodeWith(service, { streamUrl: '/internal/streams/services/1' }) },
   play: async ({ canvas, canvasElement }) => {
     await clickControl(canvasElement, await canvas.findByRole('button', { name: 'データ放送' }));
     await userEvent.click(await canvas.findByRole('radio', { name: 'リモコン' }));
