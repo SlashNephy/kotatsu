@@ -1,9 +1,11 @@
 package timeshift_test
 
 import (
+	"bytes"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -122,6 +124,96 @@ func TestPrune(t *testing.T) {
 		left = append(left, int(now.Sub(p.startedAt)/time.Minute))
 	}
 	assert.Equal(t, []int{120, 10}, left, "the programs that ended before the oldest chunk are removed, and the open one stays")
+}
+
+// TestPruneRemovesUnrecordedChunks は、DB に記録のないチャンクのファイルを、最後に書いてから保持時間の上限を過ぎたら消すことを確認する (#3299、設計書 5.7)。
+// 記録のあるチャンク、上限を過ぎていないファイル、名前がチャンクの形でないファイルは残す。
+func TestPruneRemovesUnrecordedChunks(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	now := e.clk.Now()
+	name := now.Add(-48 * time.Hour).UTC().Format("20060102T150405Z")
+	service := strconv.FormatInt(grService(0), 10)
+	tests := []struct {
+		name string
+		path string
+		age  time.Duration
+		// recorded は、書きかけのチャンクとして、DB に記録があるかどうか。
+		recorded bool
+		kept     bool
+	}{
+		{name: "上限を過ぎた", path: service + "/" + name + ".m2ts", age: timeshift.MaxRetention + time.Second, recorded: false, kept: false},
+		{name: "連番の付いた", path: service + "/" + name + " (2).m2ts", age: 48 * time.Hour, recorded: false, kept: false},
+		{name: "設定のないサービスの", path: "999/" + name + ".m2ts", age: 48 * time.Hour, recorded: false, kept: false},
+		{name: "ちょうど上限の", path: service + "/" + name + " (3).m2ts", age: timeshift.MaxRetention, recorded: false, kept: true},
+		{name: "記録のある", path: service + "/" + name + " (4).m2ts", age: 48 * time.Hour, recorded: true, kept: true},
+		{name: "拡張子の違う", path: service + "/" + name + ".mp4", age: 48 * time.Hour, recorded: false, kept: true},
+		{name: "名前の違う", path: service + "/録画.m2ts", age: 48 * time.Hour, recorded: false, kept: true},
+		{name: "サービスのディレクトリの外の", path: name + ".m2ts", age: 48 * time.Hour, recorded: false, kept: true},
+		{name: "サービスのディレクトリより深い", path: "old/" + service + "/" + name + ".m2ts", age: 48 * time.Hour, recorded: false, kept: true},
+	}
+	// 記録のあるチャンクを、録る mikan のいない書きかけとして閉じないよう、担当の行を置く。
+	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
+		ID: id.New(), ServiceID: grService(0), Priority: timeshift.Priority, Now: now,
+	}))
+	for _, tt := range tests {
+		writeUnder(t, e.dir, tt.path)
+		modified := now.Add(-tt.age)
+		require.NoError(t, os.Chtimes(filepath.Join(e.dir, tt.path), modified, modified))
+		if tt.recorded {
+			require.NoError(t, e.q.InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
+				ID: id.New(), ServiceID: grService(0), Path: tt.path, Size: 4, StartedAt: modified, Now: modified,
+			}))
+		}
+	}
+
+	pruned, err := timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.DiscardHandler)).RunOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 0, pruned)
+	for _, tt := range tests {
+		_, err := os.Stat(filepath.Join(e.dir, tt.path))
+		assert.Equal(t, tt.kept, err == nil, tt.name)
+	}
+}
+
+// TestPruneSkipsUnreadableDirs は、読む権限のないディレクトリがあっても、ほかのディレクトリの記録のないチャンクを消し、
+// 読めなかったことをログに残すことを確認する (#3299)。
+func TestPruneSkipsUnreadableDirs(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() <= 0 {
+		t.Skip("the permission bits do not apply to this user")
+	}
+
+	e := newRecorderEnv(t)
+	modified := e.clk.Now().Add(-48 * time.Hour)
+	name := modified.UTC().Format("20060102T150405Z") + ".m2ts"
+	for _, dir := range []string{"998", "999"} {
+		writeUnder(t, e.dir, dir+"/"+name)
+		require.NoError(t, os.Chtimes(filepath.Join(e.dir, dir, name), modified, modified))
+	}
+	unreadable := filepath.Join(e.dir, "998")
+	require.NoError(t, os.Chmod(unreadable, 0))
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o700) })
+	var logs bytes.Buffer
+
+	_, err := timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.NewTextHandler(&logs, nil))).RunOnce(t.Context())
+
+	require.NoError(t, err)
+	assert.NoFileExists(t, filepath.Join(e.dir, "999", name))
+	assert.Contains(t, logs.String(), "cannot read a timeshift directory")
+	assert.Contains(t, logs.String(), "path=998")
+}
+
+// TestPruneWithMissingTimeshiftDir は、設定したタイムシフトのディレクトリがまだなくても、破棄のジョブが失敗しないことを確認する (#3299)。
+func TestPruneWithMissingTimeshiftDir(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	store := kago.New(map[string]string{}, nil).WithDataDir(e.dataDir).WithTimeshiftDir(filepath.Join(e.dir, "missing"))
+	pruned, err := timeshift.NewPruneWorker(e.pool, e.clk, store, slog.New(slog.DiscardHandler)).RunOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 0, pruned)
 }
 
 // TestPruneWithoutTimeshiftDir は、タイムシフトのディレクトリを設定していなければ、何も消さないことを確認する。

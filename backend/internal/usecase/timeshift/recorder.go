@@ -662,7 +662,7 @@ func (c *chunk) markDiscarded() bool {
 }
 
 // removeUnrecorded は、DB に記録のないチャンクのファイルとインデックスを消す。記録を破棄したチャンク (#1722) と、記録に失敗したチャンク (#2311) が当たる。
-// DB に記録のないチャンクは破棄のジョブも、DB にないファイルの探索も見ないので、残すと誰にも消されない。
+// 残すと、破棄のジョブが unrecordedAfter を待ってから消すまで、ディスクを使い続ける。インデックスは、破棄のジョブも消さない。
 func (r *Recorder) removeUnrecorded(ctx context.Context, logger *slog.Logger, c *chunk) {
 	if err := r.store.Remove(kago.TimeshiftPoolID, c.rel, c.id); err != nil {
 		logger.WarnContext(ctx, "failed to remove the timeshift chunk that has no record", slog.String("path", c.rel), slog.Any("error", err))
@@ -703,7 +703,7 @@ func (r *Recorder) createChunk(ctx context.Context, logger *slog.Logger, pending
 		if c.indexFile != nil {
 			_ = c.indexFile.Close()
 		}
-		// DB に記録のないチャンクは破棄の対象にならないので、ファイルとインデックスを消しておく (#2311)。
+		// DB に記録のないチャンクのファイルは、破棄のジョブが unrecordedAfter を待ってから消すので、インデックスとともに先に消しておく (#2311)。
 		r.removeUnrecorded(ctx, logger, c)
 
 		return nil, fmt.Errorf("failed to save the timeshift chunk: %w", err)

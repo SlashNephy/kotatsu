@@ -793,6 +793,31 @@ func (q *Queries) ListPrunedTimeshiftChunks(ctx context.Context, arg ListPrunedT
 	return items, nil
 }
 
+const listRecordedTimeshiftChunkPaths = `-- name: ListRecordedTimeshiftChunkPaths :many
+SELECT path FROM timeshift_chunks WHERE path = ANY($1::text[])
+`
+
+// paths のうち、チャンクとして記録されているもの。記録のないファイルを見分けるのに使う (#3299)。
+func (q *Queries) ListRecordedTimeshiftChunkPaths(ctx context.Context, paths []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRecordedTimeshiftChunkPaths, paths)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReservationsUsingTunersBetween = `-- name: ListReservationsUsingTunersBetween :many
 SELECT r.id, r.assigned_tuner, r.service_id, s.channel_type, s.channel
 FROM reservations r
