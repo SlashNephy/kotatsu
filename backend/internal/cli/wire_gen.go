@@ -309,7 +309,7 @@ func newMediaHandlers(deps *Deps, logger *slog.Logger, urlGate *settings.URLGate
 	animeimageHandler := newAnimeImageHandler(deps, pool, logger)
 	store := mediaStoreOf(deps)
 	imageHandler := newThumbnailImageHandler(pool, store, logger)
-	chapterHandler := newTvtplayChapterHandler(pool, urlGate, logger)
+	chapterHandler := newTvtplayChapterHandler(pool, store, urlGate, logger)
 	clock := clockOf(deps)
 	relay := newDataBroadcastRelay(deps, pool, clock, logger)
 	cliCaptureLogger := captureLoggerOf(logger)

@@ -2,10 +2,15 @@ package transcode
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
 const (
@@ -22,6 +27,29 @@ const (
 type Gap struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
+	// Kept は、区間のうち、配信が再生の時間に残している長さ (stream.RecordingSource.KeptGaps、#3286)。残していなければ 0。
+	Kept time.Duration `json:"-"`
+}
+
+// LoadGaps は、録画の途切れた区間を、配信が再生の時間に残している長さとともに返す。
+func LoadGaps(ctx context.Context, source *stream.RecordingSource, recording *sqlc.Recording) ([]Gap, error) {
+	gaps := []Gap{}
+	if err := json.Unmarshal(recording.Gaps, &gaps); err != nil {
+		return nil, fmt.Errorf("failed to decode the recording gaps: %w", err)
+	}
+	ranges := make([]stream.Gap, 0, len(gaps))
+	for _, gap := range gaps {
+		ranges = append(ranges, stream.Gap{From: gap.From, To: gap.To})
+	}
+	kept, err := source.KeptGaps(ctx, recording.ID, recording.RecordedFrom, ranges)
+	if err != nil {
+		return nil, fmt.Errorf("failed to measure the recording gaps: %w", err)
+	}
+	for i := range gaps {
+		gaps[i].Kept = kept[i]
+	}
+
+	return gaps, nil
 }
 
 // Chapter は、MP4 に書くチャプター。Start と End は、MP4 の始まりからの時間。
@@ -43,11 +71,12 @@ type chapterTimeline struct {
 }
 
 // PlaybackPosition は、日時 at に当たる、録画の始まりからの再生の時間を返す。途切れた区間の分の映像はファイルにないので、
-// それより前に終わった区間の長さを差し引く。区間の中の日時は、区間の始まりの位置にする。
+// それより前に終わった区間の長さを差し引く。配信が再生の時間に残している分 (Kept) は差し引かない。
+// 区間の中の日時は、残している分を過ぎたら、その終わりの位置にする。
 // recordedFrom より前の区間 (遅れて録り始めたときの、冒頭の欠け) は、位置の基準の前なので引かない。
 // web の再生画面が CM の区間を再生位置に直す recordingPosition (frontend/src/yunomi/position.ts、#1427) と同じ対応にし、
 // 画面で飛ばす位置と、MP4 のチャプターの位置をそろえる (設計書 7.2)。
-// ただし、FFmpeg は PTS が 10 秒を超えて飛んだところだけを詰めるので、10 秒以下の途切れは MP4 に残り、その後のチャプターは早く入る (既知の制約)。
+// ただし、FFmpeg は PTS が 10 秒を超えて飛んだところだけを詰めるので、5 秒を超えて 10 秒以下の途切れは MP4 に残り、その後のチャプターは早く入る (既知の制約)。
 func PlaybackPosition(recordedFrom time.Time, gaps []Gap, at time.Time) time.Duration {
 	var missing time.Duration
 	for _, gap := range gaps {
@@ -60,7 +89,7 @@ func PlaybackPosition(recordedFrom time.Time, gaps []Gap, at time.Time) time.Dur
 			if at.Before(to) {
 				to = at
 			}
-			missing += max(to.Sub(from), 0)
+			missing += max(to.Sub(from)-gap.Kept, 0)
 		}
 	}
 

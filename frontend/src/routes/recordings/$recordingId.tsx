@@ -351,6 +351,7 @@ function Recording({ recordingId }: { recordingId: string }) {
             gaps {
               from
               to
+              removedSeconds
             }
             cmSections {
               from

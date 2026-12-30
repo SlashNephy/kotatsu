@@ -1617,8 +1617,9 @@ type ComplexityRoot struct {
 	}
 
 	RecordingGap struct {
-		From func(childComplexity int) int
-		To   func(childComplexity int) int
+		From           func(childComplexity int) int
+		RemovedSeconds func(childComplexity int) int
+		To             func(childComplexity int) int
 	}
 
 	RecordingLiveStats struct {
@@ -2545,6 +2546,7 @@ type RecordingResolver interface {
 
 	StreamQuality(ctx context.Context, obj *model.Recording) ([]*model.StreamQuality, error)
 
+	Gaps(ctx context.Context, obj *model.Recording) ([]*model.RecordingGap, error)
 	CMSections(ctx context.Context, obj *model.Recording) ([]*model.RecordingCMSection, error)
 	CMDetection(ctx context.Context, obj *model.Recording) (*model.RecordingCMDetection, error)
 	CMDetectionNote(ctx context.Context, obj *model.Recording) (*string, error)
@@ -9838,6 +9840,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RecordingGap.From(childComplexity), true
+	case "RecordingGap.removedSeconds":
+		if e.ComplexityRoot.RecordingGap.RemovedSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecordingGap.RemovedSeconds(childComplexity), true
 	case "RecordingGap.to":
 		if e.ComplexityRoot.RecordingGap.To == nil {
 			break
@@ -16267,13 +16275,18 @@ type SegmentVideoFormat {
 type RecordingGap {
   from: Time!
   to: Time!
+  """
+  配信が、この区間のうち再生の時間から除いた秒数 (#3286)。日時を再生の位置にするときに差し引く。短い途切れは、再生の時間に残るので 0 になる。
+  タイムシフトのバッファでは、いつも区間の長さを返す。
+  """
+  removedSeconds: Float!
 }
 
 """
 CM とみなした区間 (#479)。録画を終えた後に、nekonote が見分ける。
 """
 type RecordingCMSection {
-  "区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分を詰める。"
+  "区間の始まりと終わり。録画の時間軸の日時で、途切れた区間 (gaps) と同じく、再生の位置にするには途切れた分 (removedSeconds) を詰める。"
   from: Time!
   to: Time!
 }
@@ -21441,6 +21454,8 @@ func (ec *executionContext) childFields_RecordingGap(ctx context.Context, field 
 		return ec.fieldContext_RecordingGap_from(ctx, field)
 	case "to":
 		return ec.fieldContext_RecordingGap_to(ctx, field)
+	case "removedSeconds":
+		return ec.fieldContext_RecordingGap_removedSeconds(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RecordingGap", field.Name)
 }
@@ -53054,7 +53069,7 @@ func (ec *executionContext) _Recording_gaps(ctx context.Context, field graphql.C
 			return ec.fieldContext_Recording_gaps(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Gaps, nil
+			return ec.Resolvers.Recording().Gaps(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.RecordingGap) graphql.Marshaler {
@@ -53068,8 +53083,8 @@ func (ec *executionContext) fieldContext_Recording_gaps(_ context.Context, field
 	fc = &graphql.FieldContext{
 		Object:     "Recording",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_RecordingGap(ctx, field)
 		},
@@ -55090,6 +55105,29 @@ func (ec *executionContext) _RecordingGap_to(ctx context.Context, field graphql.
 }
 func (ec *executionContext) fieldContext_RecordingGap_to(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RecordingGap", field, false, false, "Time")
+}
+
+func (ec *executionContext) _RecordingGap_removedSeconds(ctx context.Context, field graphql.CollectedField, obj *model.RecordingGap) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecordingGap_removedSeconds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RemovedSeconds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecordingGap_removedSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecordingGap", field, false, false, "Float")
 }
 
 func (ec *executionContext) _RecordingLiveStats_bitrate(ctx context.Context, field graphql.CollectedField, obj *model.RecordingLiveStats) (ret graphql.Marshaler) {
@@ -79975,10 +80013,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "gaps":
-			out.Values[i] = ec._Recording_gaps(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Recording_gaps(ctx, field, obj)
+				})
 		case "cmSections":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -80720,6 +80759,11 @@ func (ec *executionContext) _RecordingGap(ctx context.Context, sel ast.Selection
 			}
 		case "to":
 			out.Values[i] = ec._RecordingGap_to(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removedSeconds":
+			out.Values[i] = ec._RecordingGap_removedSeconds(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

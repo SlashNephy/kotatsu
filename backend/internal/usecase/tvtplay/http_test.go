@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
@@ -100,7 +101,7 @@ func (f *chapterFixture) get(t *testing.T, g tvtplay.DownloadGate, recordingID s
 	t.Helper()
 
 	mux := http.NewServeMux()
-	mux.Handle("GET /internal/media/recordings/{id}/"+tvtplay.ChapterFileName, tvtplay.NewChapterHandler(f.pool, g, slog.New(slog.DiscardHandler)))
+	mux.Handle("GET /internal/media/recordings/{id}/"+tvtplay.ChapterFileName, tvtplay.NewChapterHandler(f.pool, kago.New(map[string]string{}, nil), g, slog.New(slog.DiscardHandler)))
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/internal/media/recordings/"+recordingID+"/"+tvtplay.ChapterFileName, nil)
@@ -124,6 +125,10 @@ func TestChapterHandler(t *testing.T) {
 	finished := f.recording(t, 30*time.Minute, `[{"from":"2026-11-15T21:01:00Z","to":"2026-11-15T21:01:30Z"}]`)
 	f.segment(t, finished, "番組/こたつ特集.m2ts")
 	f.detected(t, finished, [2]time.Duration{10 * time.Second, 40 * time.Second}, [2]time.Duration{10 * time.Minute, 11 * time.Minute})
+	// 3 秒の途切れは、配信もダウンロードする TS も時刻に残すので、差し引かない (#3286)。
+	short := f.recording(t, 30*time.Minute, `[{"from":"2026-11-15T21:01:00Z","to":"2026-11-15T21:01:03Z"}]`)
+	f.segment(t, short, "短い途切れ.m2ts")
+	f.detected(t, short, [2]time.Duration{10 * time.Minute, 11 * time.Minute})
 	recording := f.recording(t, 0, `[]`)
 	f.segment(t, recording, "録画中.m2ts")
 	noSegment := f.recording(t, 30*time.Minute, `[]`)
@@ -148,6 +153,11 @@ func TestChapterHandler(t *testing.T) {
 		{
 			name: "名前が確定する前でも、確定した後の TS の名前の .chapter で返す", gate: enabled, recordingID: unsettled.String(),
 			wantStatus: http.StatusOK, wantBody: "\xef\xbb\xbfc-600000cix-660000cox-c", wantDisposition: "attachment; filename=foo.chapter",
+		},
+		{
+			name: "短い途切れは差し引かない", gate: enabled, recordingID: short.String(),
+			wantStatus: http.StatusOK, wantBody: "\ufeffc-600000cix-660000cox-c",
+			wantDisposition: "attachment; filename*=utf-8''%E7%9F%AD%E3%81%84%E9%80%94%E5%88%87%E3%82%8C.chapter",
 		},
 		{name: "録画中の録画は拒否する", gate: enabled, recordingID: recording.String(), wantStatus: http.StatusConflict},
 		{name: "セグメントのない録画は見つからない", gate: enabled, recordingID: noSegment.String(), wantStatus: http.StatusNotFound},

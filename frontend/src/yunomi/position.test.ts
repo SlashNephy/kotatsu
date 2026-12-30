@@ -121,6 +121,18 @@ describe('broadcastTime', () => {
       seconds: 11 * 60,
       want: '2026-10-14T12:13:00Z',
     },
+    {
+      name: '再生の時間に残した途切れは足さない (#3286)',
+      gaps: [{ from: '2026-10-14T12:10:00Z', to: '2026-10-14T12:10:03Z', removedSeconds: 0 }],
+      seconds: 13 * 60,
+      want: '2026-10-14T12:13:00Z',
+    },
+    {
+      name: '再生の時間から除いた短い途切れは足す (#3286)',
+      gaps: [{ from: '2026-10-14T12:10:00Z', to: '2026-10-14T12:10:03Z', removedSeconds: 3 }],
+      seconds: 13 * 60,
+      want: '2026-10-14T12:13:03Z',
+    },
   ])('$name', ({ gaps, seconds, want }) => {
     expect(broadcastTime(from, gaps, seconds)).toBe(Date.parse(want));
   });
@@ -169,6 +181,24 @@ describe('recordingPosition', () => {
       gaps: [{ from: '2026-10-14T11:59:50Z', to: '2026-10-14T12:00:00Z' }],
       at: '2026-10-14T12:01:00Z',
       want: 60,
+    },
+    {
+      name: '再生の時間に残した途切れは引かない (#3286)',
+      gaps: [{ from: '2026-10-14T12:10:00Z', to: '2026-10-14T12:10:03Z', removedSeconds: 0 }],
+      at: '2026-10-14T12:13:00Z',
+      want: 13 * 60,
+    },
+    {
+      name: '再生の時間に残した途切れの中の時刻は、そのままの位置 (#3286)',
+      gaps: [{ from: '2026-10-14T12:10:00Z', to: '2026-10-14T12:10:03Z', removedSeconds: 0 }],
+      at: '2026-10-14T12:10:02Z',
+      want: 10 * 60 + 2,
+    },
+    {
+      name: '再生の時間から除いた短い途切れは引く (#3286)',
+      gaps: [{ from: '2026-10-14T12:10:00Z', to: '2026-10-14T12:10:03Z', removedSeconds: 3 }],
+      at: '2026-10-14T12:13:03Z',
+      want: 13 * 60,
     },
   ])('$name', ({ gaps, at, want }) => {
     expect(recordingPosition(from, gaps, Date.parse(at))).toBe(want);

@@ -2,7 +2,6 @@ package tvtplay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -23,6 +22,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/usecase/transcode"
 )
 
@@ -179,9 +179,9 @@ func (w *WriteWorker) work(ctx context.Context, recordingID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	gaps := []transcode.Gap{}
-	if err := json.Unmarshal(recording.Gaps, &gaps); err != nil {
-		return fmt.Errorf("failed to decode the recording gaps: %w", err)
+	gaps, err := transcode.LoadGaps(ctx, stream.NewRecordingSource(w.db, w.store, 0), &recording)
+	if err != nil {
+		return err
 	}
 
 	written := map[string]bool{}

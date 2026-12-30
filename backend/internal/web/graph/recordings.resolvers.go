@@ -107,6 +107,11 @@ func (r *recordingResolver) StreamQuality(ctx context.Context, obj *model.Record
 	return r.streamQuality(ctx, obj)
 }
 
+// Gaps is the resolver for the gaps field.
+func (r *recordingResolver) Gaps(ctx context.Context, obj *model.Recording) ([]*model.RecordingGap, error) {
+	return r.recordingGaps(ctx, obj)
+}
+
 // CMSections is the resolver for the cmSections field.
 func (r *recordingResolver) CMSections(ctx context.Context, obj *model.Recording) ([]*model.RecordingCMSection, error) {
 	return r.recordingCMSections(ctx, obj)
