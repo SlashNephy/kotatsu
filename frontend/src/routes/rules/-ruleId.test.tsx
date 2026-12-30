@@ -264,7 +264,7 @@ describe('RulePage', () => {
     await deleteRule();
     await act(async () => ruleChanges.bump());
 
-    expect(await screen.findByText(/編集を始めた後に削除されました/)).toBeTruthy();
+    expect(await screen.findByText(/このルールは削除されました/)).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'タイトル' }).value).toBe(
       'こたつ探偵（書きかけ）',
     );
@@ -280,7 +280,7 @@ describe('RulePage', () => {
     // 作ったルールの編集に移る。確認は出さない。
     await waitFor(() => expect(router.state.location.pathname).not.toContain(id));
     expect(await screen.findByRole('button', { name: '保存' })).toBeTruthy();
-    expect(screen.queryByText(/編集を始めた後に削除されました/)).toBeNull();
+    expect(screen.queryByText(/このルールは削除されました/)).toBeNull();
   });
 
   test('開く前に消えていたルールは、前に読んだ内容が残っていても、見つからないことだけを出す (#3298)', async () => {
@@ -291,7 +291,7 @@ describe('RulePage', () => {
     await act(() => router.navigate({ to: '/rules/$ruleId', params: { ruleId: id } }));
 
     expect(await screen.findByText('ルールが見つかりませんでした')).toBeTruthy();
-    expect(screen.queryByText(/編集を始めた後に削除されました/)).toBeNull();
+    expect(screen.queryByText(/このルールは削除されました/)).toBeNull();
   });
 
   test('保存した後にルールが消えたら、保存したことを出したままにしない (#3298)', async () => {
@@ -303,7 +303,7 @@ describe('RulePage', () => {
     await deleteRule();
     await act(async () => ruleChanges.bump());
 
-    expect(await screen.findByText(/編集を始めた後に削除されました/)).toBeTruthy();
+    expect(await screen.findByText(/このルールは削除されました/)).toBeTruthy();
     expect(screen.queryByText(saved)).toBeNull();
   });
 });

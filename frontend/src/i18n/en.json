@@ -1429,7 +1429,7 @@
     "noTargets": "Enter a keyword, channel type, channel, genre, or included mark. Filters such as time slots, weekdays, or durations alone would record every channel in that time, so the rule cannot be saved.",
     "save": "Save",
     "saved": "Saved. Matching programs will be reserved in the next matching run",
-    "deletedWhileEditing": "This rule was deleted after you started editing. Your input is still here, and you can save it as a new rule",
+    "deletedWhileEditing": "This rule was deleted. You can save it as a new rule",
     "saveAsNew": "Save as a new rule",
     "outdated": "This rule was changed after you started editing. Saving will overwrite those changes",
     "leaveTitle": "You have unsaved changes",
