@@ -103,8 +103,11 @@ vec2 bc(ivec2 p) {
   return vec2(texture(uBottomU, at).r, texture(uBottomV, at).r);
 }
 
-// at は、行 row の輝度を、描く画素から横に dx 画素ずらして読む。
+// at は、行 row の輝度を、描く画素から横に dx 画素ずらして読む。画面の外の行は、端の行で折り返した行を読む。
+// 端の行に寄せると、違うフィールドの行を読むことがあるためである。折り返せば、同じフィールドの行になる。
 float at(highp sampler2D plane, int row, float dx) {
+  int last = int(uSource.y) - 1;
+  row = last - abs(last - abs(row));
   return texture(plane, vec2(gu + dx / uSource.x, rowOf(row, uSource.y))).r;
 }
 
@@ -156,10 +159,7 @@ float spatialAt(int row) {
     a[i] = at(uY, row - 1, float(i - 5));
     b[i] = at(uY, row + 1, float(i - 5));
   }
-  // 画面の端では、もう 1 行先がないので、隣の行で代える (端の行に寄せると、違うフィールドの行を読む)。
-  float above = row < 3 ? a[5] : at(uY, row - 3, 0.0);
-  float below = row + 3 >= int(uSource.y) ? b[5] : at(uY, row + 3, 0.0);
-  float value = (9.0 * (a[5] + b[5]) - above - below) / 16.0;
+  float value = (9.0 * (a[5] + b[5]) - at(uY, row - 3, 0.0) - at(uY, row + 3, 0.0)) / 16.0;
   float vertical = (abs(a[4] - b[4]) + abs(a[5] - b[5]) + abs(a[6] - b[6])) / 3.0;
   float best = vertical * 0.6 - 2.0 / 255.0;
   if (best > 0.0) {
