@@ -1579,6 +1579,8 @@ CREATE INDEX captures_recording_id_idx ON captures (recording_id);
 CREATE TABLE import_sources (
   -- インポート元。epgstation、edcb、files (プールにある TS) のどれか。
   source text NOT NULL,
+  -- 同じ種類のインポート元が 2 つ以上あるときに、利用者が付けた名前 (#3300)。付けなければ空。
+  instance text NOT NULL DEFAULT '',
   -- インポート元のデータの種類 (rule、reserve、recorded、recorded_history)。
   kind text NOT NULL,
   -- インポート元での ID。
@@ -1586,7 +1588,7 @@ CREATE TABLE import_sources (
   -- インポートで作った行の ID。種類によって、ルール、予約、録画、録画履歴のどれかを指す。
   target_id uuid NOT NULL,
   created_at timestamptz NOT NULL,
-  PRIMARY KEY (source, kind, source_id)
+  PRIMARY KEY (source, instance, kind, source_id)
 );
 
 -- タイムシフトで常時録るチャンネルと、その保持時間 (設計書 5.7)。管理者が画面から設定する。行がなくなったチャンネルは、録るのをやめ、録ったチャンクも破棄する。

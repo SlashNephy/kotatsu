@@ -89,9 +89,16 @@ func newApplyFixture(t *testing.T) *applyFixture {
 func (f *applyFixture) apply(t *testing.T, snapshot *epgstation.Snapshot) *epgstation.Result {
 	t.Helper()
 
+	return f.applyFrom(t, "", snapshot)
+}
+
+// applyFrom は、instance と名付けた EPGStation からインポートする。
+func (f *applyFixture) applyFrom(t *testing.T, instance string, snapshot *epgstation.Snapshot) *epgstation.Result {
+	t.Helper()
+
 	result, err := f.importer.Apply(t.Context(), f.pool, snapshot, &epgstation.ApplyOptions{
 		Pools:  map[string]string{recordedDirectory: mainPool, encodedDirectory: encodedPool},
-		UserID: f.userID,
+		UserID: f.userID, Instance: instance,
 	})
 	require.NoError(t, err)
 
@@ -835,4 +842,124 @@ func TestApplyIsIdempotent(t *testing.T) {
 	var analyses int
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM river_job WHERE kind = 'recording_analyze'").Scan(&analyses))
 	assert.Equal(t, 1, analyses)
+}
+
+// anotherSnapshot は、ID が 1 の、ルール、番組予約、録画、録画履歴を 1 件ずつ持つスナップショット。offset だけ、録画と録画履歴の時刻をずらす。
+func anotherSnapshot(now time.Time, file string, offset time.Duration) *epgstation.Snapshot {
+	s := emptySnapshot()
+	s.Rules = []*epgstation.Rule{baseRule()}
+	s.ManualReserves = []*epgstation.Reserve{{
+		ID: 1, ProgramID: new(int64(programID)), ChannelID: channelID, ChannelType: "GR", StartAt: now.Add(2 * time.Hour), EndAt: now.Add(150 * time.Minute),
+		Name: programName, TagIDs: []int64{},
+	}}
+	s.Recordings = []*epgstation.Recording{{
+		ID: 1, ChannelID: channelID, StartAt: now.Add(offset - time.Hour), EndAt: now.Add(offset), Name: programName, Genres: []*epgstation.Genre{}, TagIDs: []int64{},
+		Files: []*epgstation.VideoFile{{ID: 1, ParentDirectoryName: recordedDirectory, FilePath: file, Type: epgstation.VideoFileTypeTS, Name: "TS", Size: 1}},
+	}}
+	s.Histories = []*epgstation.RecordedHistory{{ID: 1, Name: programName, ChannelID: channelID, EndAt: now.Add(offset)}}
+
+	return s
+}
+
+// TestApplyFromAnotherInstance は、別の EPGStation の、ID が重なるデータを、名前を付けてインポートできることを確認する (#3300)。
+func TestApplyFromAnotherInstance(t *testing.T) {
+	t.Parallel()
+
+	f := newApplyFixture(t)
+	now := f.clock.Now()
+	f.apply(t, anotherSnapshot(now, "a.m2ts", 0))
+
+	other := anotherSnapshot(now, "b.m2ts", -24*time.Hour)
+	other.ManualReserves = []*epgstation.Reserve{}
+	all := map[epgstation.Kind]int{epgstation.KindRule: 1, epgstation.KindRecorded: 1, epgstation.KindRecordedHistory: 1}
+	first := f.applyFrom(t, "living", other)
+	assert.Equal(t, all, first.Imported)
+	assert.Empty(t, first.AlreadyImported)
+	assert.Empty(t, first.Mismatched)
+
+	// 同じ名前でもう一度インポートしても、二重に作らない。
+	second := f.applyFrom(t, "living", other)
+	assert.Empty(t, second.Imported)
+	assert.Equal(t, all, second.AlreadyImported)
+	assert.Empty(t, second.Mismatched)
+}
+
+// TestApplyReportsMismatch は、前にインポートしたものと ID が同じで、局か開始が違うデータを、結果に出すことを確認する (#3300)。
+func TestApplyReportsMismatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// edit は、1 度目のインポートの後に、Kotatsu で行う操作。
+		edit string
+		// change は、2 度目にインポートするデータの変更。
+		change func(s *epgstation.Snapshot)
+		want   []*epgstation.Mismatched
+	}{
+		{name: "同じデータ", change: func(*epgstation.Snapshot) {}, want: []*epgstation.Mismatched{}},
+		{
+			name: "Kotatsu で録画の番組名を変えた", edit: "UPDATE recordings SET name = 'みかん'",
+			change: func(*epgstation.Snapshot) {}, want: []*epgstation.Mismatched{},
+		},
+		{
+			name: "開始が違う",
+			change: func(s *epgstation.Snapshot) {
+				s.Recordings[0].StartAt = s.Recordings[0].StartAt.Add(-time.Minute)
+				s.Histories[0].EndAt = s.Histories[0].EndAt.Add(-time.Minute)
+			},
+			want: []*epgstation.Mismatched{{Kind: epgstation.KindRecorded, SourceID: 1}, {Kind: epgstation.KindRecordedHistory, SourceID: 1}},
+		},
+		{
+			name: "局が違う",
+			change: func(s *epgstation.Snapshot) {
+				s.ManualReserves[0].ProgramID = new(int64(missingServiceID*100000 + programID%100000))
+				s.Recordings[0].ChannelID, s.Histories[0].ChannelID = missingServiceID, missingServiceID
+			},
+			want: []*epgstation.Mismatched{
+				{Kind: epgstation.KindReserve, SourceID: 1}, {Kind: epgstation.KindRecorded, SourceID: 1}, {Kind: epgstation.KindRecordedHistory, SourceID: 1},
+			},
+		},
+		{
+			name:   "予約の番組が違う",
+			change: func(s *epgstation.Snapshot) { s.ManualReserves[0].ProgramID = new(int64(programID + 1)) },
+			want:   []*epgstation.Mismatched{{Kind: epgstation.KindReserve, SourceID: 1}},
+		},
+		{
+			name:   "番組予約が時刻予約になった",
+			change: func(s *epgstation.Snapshot) { s.ManualReserves[0].IsTimeSpecified = true },
+			want:   []*epgstation.Mismatched{{Kind: epgstation.KindReserve, SourceID: 1}},
+		},
+		{
+			// 予約は、局の ID ではなく、番組の ID から求めた局で作っている。
+			name:   "番組予約の局の ID だけが違う",
+			change: func(s *epgstation.Snapshot) { s.ManualReserves[0].ChannelID = missingServiceID },
+			want:   []*epgstation.Mismatched{},
+		},
+		{
+			name: "インポートした録画を消した", edit: "DELETE FROM recordings",
+			change: func(s *epgstation.Snapshot) { s.Recordings[0].StartAt = s.Recordings[0].StartAt.Add(-time.Minute) },
+			want:   []*epgstation.Mismatched{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newApplyFixture(t)
+			s := anotherSnapshot(f.clock.Now(), "a.m2ts", 0)
+			f.apply(t, s)
+			if tt.edit != "" {
+				_, err := f.pool.Exec(t.Context(), tt.edit)
+				require.NoError(t, err)
+			}
+
+			tt.change(s)
+			result := f.apply(t, s)
+			assert.Equal(t, tt.want, result.Mismatched)
+			assert.Empty(t, result.Imported)
+			assert.Equal(t, map[epgstation.Kind]int{
+				epgstation.KindRule: 1, epgstation.KindReserve: 1, epgstation.KindRecorded: 1, epgstation.KindRecordedHistory: 1,
+			}, result.AlreadyImported)
+		})
+	}
 }

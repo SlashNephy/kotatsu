@@ -134,6 +134,8 @@ type ApplyOptions struct {
 	UserID uuid.UUID
 	// DryRun なら、インポートを試すだけで、書き込みは巻き戻す。何がインポートされるかを見るのに使う。
 	DryRun bool
+	// Instance は、同じ種類のインポート元が 2 つ以上あるときに見分ける名前 (#3300)。付けなければ空。
+	Instance string
 }
 
 // Result はインポートの結果。
@@ -142,6 +144,8 @@ type Result struct {
 	AlreadyImported map[string]int
 	// Skipped は、インポートできなかったデータと、その理由。
 	Skipped []*Skipped
+	// Mismatched は、前に同じ ID でインポートしたものと、局か開始が違うので、インポートしなかったデータ。AlreadyImported にも数える。
+	Mismatched []*Mismatched
 	// SkippedAutoReserves は、キーワード予約から作られた予約で、ルールから作り直すので飛ばした数。
 	SkippedAutoReserves int
 }
@@ -151,6 +155,21 @@ type Skipped struct {
 	Kind     string
 	SourceID int64
 	Reason   string
+}
+
+// Mismatched は、前に同じ ID でインポートしたものと、局か開始が違うデータ。別のインポート元のデータとみられる (#3300)。
+type Mismatched struct {
+	Kind     string
+	SourceID int64
+}
+
+// identity は、同じ ID のデータが、前にインポートしたものと同じかを見分けるのに使う項目。Kotatsu で変えられないものだけを使う。
+type identity struct {
+	serviceID int64
+	// startAt は、録画と録画履歴の開始。予約では使わない。
+	startAt time.Time
+	// eventID は、番組予約のイベント ID。ほかでは nil。
+	eventID *int64
 }
 
 // skipError は、そのデータをインポートせずに次へ進むことを表す。
@@ -205,7 +224,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 	}
 	a := &applier{
 		importer: im, db: db, opts: opts, actor: actor, services: map[int64]bool{},
-		result: &Result{Imported: map[string]int{}, AlreadyImported: map[string]int{}, Skipped: []*Skipped{}, SkippedAutoReserves: 0},
+		result: &Result{Imported: map[string]int{}, AlreadyImported: map[string]int{}, Skipped: []*Skipped{}, Mismatched: []*Mismatched{}, SkippedAutoReserves: 0},
 	}
 	for _, serviceID := range serviceIDs {
 		a.services[serviceID] = true
@@ -222,12 +241,12 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 		if historyCandidate(f) {
 			seen[key] = true
 		}
-		if err := a.apply(ctx, KindRecordedHistory, int64(f.ID), func(tx pgx.Tx) (uuid.UUID, error) { return a.history(ctx, tx, f) }); err != nil {
+		if err := a.apply(ctx, KindRecordedHistory, int64(f.ID), historyIdentity(f), func(tx pgx.Tx) (uuid.UUID, error) { return a.history(ctx, tx, f) }); err != nil {
 			return nil, err
 		}
 	}
 	for _, r := range snapshot.AutoAdds {
-		if err := a.apply(ctx, KindRule, int64(r.ID), func(tx pgx.Tx) (uuid.UUID, error) { return a.rule(ctx, tx, r) }); err != nil {
+		if err := a.apply(ctx, KindRule, int64(r.ID), nil, func(tx pgx.Tx) (uuid.UUID, error) { return a.rule(ctx, tx, r) }); err != nil {
 			return nil, err
 		}
 	}
@@ -237,7 +256,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 
 			continue
 		}
-		if err := a.apply(ctx, KindReserve, int64(r.ID), func(tx pgx.Tx) (uuid.UUID, error) { return a.reserve(ctx, tx, r) }); err != nil {
+		if err := a.apply(ctx, KindReserve, int64(r.ID), reserveIdentity(r), func(tx pgx.Tx) (uuid.UUID, error) { return a.reserve(ctx, tx, r) }); err != nil {
 			return nil, err
 		}
 	}
@@ -271,6 +290,26 @@ func historyCandidate(f *edcb.RecordedFile) bool {
 	return strings.TrimSpace(f.Title) != "" && recordedNormally(f)
 }
 
+// serviceIDOfKey は、EDCB のサービスの、Kotatsu のサービスの ID を返す。
+func serviceIDOfKey(key *edcb.ServiceKey) int64 {
+	return int64(key.ONID)*serviceIDBase + int64(key.SID)
+}
+
+// historyStart は、録画の履歴に記録する開始。ミリ秒は破棄する。
+func historyStart(f *edcb.RecordedFile) time.Time {
+	return f.Start.Truncate(time.Second).UTC()
+}
+
+// historyIdentity は、録画の履歴を見分ける項目を返す。
+func historyIdentity(f *edcb.RecordedFile) *identity {
+	return &identity{serviceID: serviceIDOfKey(&f.ServiceKey), startAt: historyStart(f), eventID: nil}
+}
+
+// reserveIdentity は、手動予約を見分ける項目を返す。時刻だけの予約はインポートしないので、イベント ID を必ず使う。
+func reserveIdentity(r *edcb.Reserve) *identity {
+	return &identity{serviceID: serviceIDOfKey(&r.ServiceKey), startAt: r.Start, eventID: new(int64(r.EventID))}
+}
+
 // applier は、1 回のインポートの状態を持つ。
 type applier struct {
 	importer *Importer
@@ -283,12 +322,16 @@ type applier struct {
 
 // apply は、1 つのデータを 1 つのトランザクションでインポートし、create が作った行の ID を import_sources に記録する。
 // dry run なら、最後に巻き戻す。create が飛ばすエラーを返したら、理由を結果に残して次へ進む。
-func (a *applier) apply(ctx context.Context, kind string, sourceID int64, create func(tx pgx.Tx) (uuid.UUID, error)) error {
+func (a *applier) apply(ctx context.Context, kind string, sourceID int64, want *identity, create func(tx pgx.Tx) (uuid.UUID, error)) error {
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		_, err := q.GetImportedTarget(ctx, sqlc.GetImportedTargetParams{Source: importSource, Kind: kind, SourceID: sourceID})
+		imported, err := q.GetImportedTarget(ctx, sqlc.GetImportedTargetParams{Source: importSource, Instance: a.opts.Instance, Kind: kind, SourceID: sourceID})
 		switch {
 		case err == nil:
+			if err := a.checkMismatch(ctx, q, kind, sourceID, imported, want); err != nil {
+				return err
+			}
+
 			return errAlreadyImported
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("failed to look up the imported %s %d: %w", kind, sourceID, err)
@@ -298,7 +341,7 @@ func (a *applier) apply(ctx context.Context, kind string, sourceID int64, create
 			return err
 		}
 		if err := q.InsertImportSource(ctx, sqlc.InsertImportSourceParams{
-			Source: importSource, Kind: kind, SourceID: sourceID, TargetID: targetID, Now: a.importer.clock.Now(),
+			Source: importSource, Instance: a.opts.Instance, Kind: kind, SourceID: sourceID, TargetID: targetID, Now: a.importer.clock.Now(),
 		}); err != nil {
 			return fmt.Errorf("failed to record the imported %s %d: %w", kind, sourceID, err)
 		}
@@ -317,6 +360,25 @@ func (a *applier) apply(ctx context.Context, kind string, sourceID int64, create
 		a.result.Skipped = append(a.result.Skipped, &Skipped{Kind: kind, SourceID: sourceID, Reason: err.Error()})
 	default:
 		return fmt.Errorf("failed to import %s %d: %w", kind, sourceID, err)
+	}
+
+	return nil
+}
+
+// checkMismatch は、前にインポートして作った行 targetID が、同じ ID のデータ want と別のものなら、結果に残す。
+// ルールは、どの項目も Kotatsu で変えられるので、比較しない (want が nil)。
+func (a *applier) checkMismatch(ctx context.Context, q *sqlc.Queries, kind string, sourceID int64, targetID uuid.UUID, want *identity) error {
+	if want == nil {
+		return nil
+	}
+	differs, err := q.ImportedTargetDiffers(ctx, sqlc.ImportedTargetDiffersParams{
+		TargetID: targetID, ServiceID: want.serviceID, StartAt: want.startAt, EventID: want.eventID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to compare the imported %s %d: %w", kind, sourceID, err)
+	}
+	if differs {
+		a.result.Mismatched = append(a.result.Mismatched, &Mismatched{Kind: kind, SourceID: sourceID})
 	}
 
 	return nil
@@ -365,7 +427,7 @@ func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *edcb.Reserve) (uuid
 	if r.EventID == timeOnlyEventID {
 		return uuid.Nil(), skip("the reservation is time-only")
 	}
-	serviceID := int64(r.ONID)*serviceIDBase + int64(r.SID)
+	serviceID := serviceIDOfKey(&r.ServiceKey)
 	if !a.services[serviceID] {
 		return uuid.Nil(), skip("service %d is not in Kotatsu", serviceID)
 	}
@@ -390,13 +452,12 @@ func (a *applier) history(ctx context.Context, tx pgx.Tx, f *edcb.RecordedFile) 
 	if !recordedNormally(f) {
 		return uuid.Nil(), skip("the recording did not finish normally (status %d)", f.Status)
 	}
-	serviceID := int64(f.ONID)*serviceIDBase + int64(f.SID)
+	serviceID := serviceIDOfKey(&f.ServiceKey)
 	if !a.services[serviceID] {
 		return uuid.Nil(), skip("service %d is not in Kotatsu", serviceID)
 	}
 	historyID := id.New()
-	// ミリ秒は破棄する。
-	start := f.Start.Truncate(time.Second).UTC()
+	start := historyStart(f)
 	err := sqlc.New(tx).InsertRecordingHistory(ctx, sqlc.InsertRecordingHistoryParams{
 		ID: historyID, ServiceID: serviceID, TitleKey: rule.TitleKey(f.Title), Name: f.Title, Series: episode.SeriesOf(f.Title),
 		StartAt: start, EndAt: start.Add(f.Duration), Now: a.importer.clock.Now(),
