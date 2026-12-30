@@ -67,6 +67,7 @@ func TestRealServer(t *testing.T) {
 			testRealServices(t, client)
 			testRealPrograms(t, client)
 			testRealStream(t, client)
+			testRealPriorityChange(t, client, tt.identityKind == tunerserver.KindMahiron)
 			testRealExtension(t, client, antennaURL+"/"+tt.kind.String()+"/extend")
 		})
 	}
@@ -163,6 +164,42 @@ func testRealStream(t *testing.T, client *mirakurun.Client) {
 
 	_, err = client.OpenServiceStream(t.Context(), realService+1, nil)
 	require.ErrorIs(t, err, tunerserver.ErrNotFound)
+}
+
+// testRealPriorityChange は、開いているストリームの優先度を、開き直さずに変えられることを確認する (設計書 3.1、#2753)。
+// supported でないサーバーには、変える要求を送らず、変えられないことを返す。
+func testRealPriorityChange(t *testing.T, client *mirakurun.Client, supported bool) {
+	t.Helper()
+
+	const before, after = 1, 3
+	stream, err := client.OpenServiceStream(t.Context(), realService, &tunerserver.StreamOptions{Decode: true, Priority: before})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stream.Close() })
+	identifier, ok := stream.(tunerserver.TunerUserIdentifier)
+	require.True(t, ok)
+	userID := identifier.TunerUserID()
+	require.NotEmpty(t, userID)
+
+	want := before
+	err = client.ChangeStreamPriority(t.Context(), userID, after)
+	if supported {
+		require.NoError(t, err)
+		want = after
+	} else {
+		require.ErrorIs(t, err, tunerserver.ErrPriorityChangeUnsupported)
+		// 要求を送って拒否されたときも同じエラーになるので、サーバーの応答によるエラーでないことも確認する。
+		var response *mirakurun.APIError
+		require.NotErrorAs(t, err, &response)
+	}
+	users, err := tunerUsers(t.Context(), client)
+	require.NoError(t, err)
+	require.Contains(t, users, userID)
+	assert.Equal(t, want, users[userID].Priority)
+
+	// 変えた後も、同じストリームが流れ続ける。
+	_, err = io.ReadFull(stream, make([]byte, 1000*tsPacketSize))
+	require.NoError(t, err)
+	require.NoError(t, stream.Close())
 }
 
 // testRealExtension は、放送中の番組が延びたら、イベントが届き、それを受けて取得し直した番組も延びていることを確認する (設計書 3.3)。
