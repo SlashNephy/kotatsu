@@ -2,7 +2,9 @@ package auth_test
 
 import (
 	"log/slog"
+	"net/netip"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -81,6 +83,17 @@ func (f *passkeyFixture) loginWithPasskey(t *testing.T, a *webauthntest.Authenti
 	require.NoError(t, err)
 
 	return f.logins.CompleteWithPasskey(t.Context(), f.db, assertion.Token, response, f.client)
+}
+
+// loginWithBrokenResponse は、読めない応答で、パスキーだけでのログインを完了させようとする。
+func (f *passkeyFixture) loginWithBrokenResponse(t *testing.T) error {
+	t.Helper()
+
+	assertion, err := f.logins.BeginPasskeyLogin(t.Context(), f.db, f.client)
+	require.NoError(t, err)
+	_, err = f.logins.CompleteWithPasskey(t.Context(), f.db, assertion.Token, []byte(`{}`), f.client)
+
+	return err
 }
 
 // TestPasskeyRegistration は、オーセンティケーターの応答を確認してから、パスキーを登録することを確認する。
@@ -354,6 +367,76 @@ func TestPasskeyLoginRejectsUnknownPasskey(t *testing.T) {
 	_, err = f.logins.CompleteWithPasskey(t.Context(), f.db, "unknown", []byte(`{}`), f.client)
 	require.ErrorIs(t, err, auth.ErrWebAuthnCeremonyInvalid)
 	assert.Zero(t, f.count(t, "SELECT count(*) FROM sessions"))
+}
+
+// TestPasskeyLoginRecordsFailureWithoutUser は、ユーザーが分からない失敗も、操作者を tenban にして監査ログに残すことを確認する (#3395)。
+func TestPasskeyLoginRecordsFailureWithoutUser(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		login func(t *testing.T, f *passkeyFixture) error
+	}{
+		{
+			name: "読めない応答",
+			login: func(t *testing.T, f *passkeyFixture) error {
+				t.Helper()
+
+				return f.loginWithBrokenResponse(t)
+			},
+		},
+		{
+			name: "登録していないパスキー",
+			login: func(t *testing.T, f *passkeyFixture) error {
+				t.Helper()
+				_, err := f.loginWithPasskey(t, newAuthenticator(t))
+
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newPasskeyFixture(t)
+
+			require.ErrorIs(t, tt.login(t, f), auth.ErrInvalidPasskey)
+
+			assert.Equal(t, 1, f.count(t, `SELECT count(*) FROM audit_events WHERE action = 'user.login_failed' AND summary->>'method' = 'passkey'
+				AND actor_type = 'system' AND actor_role = 'tenban' AND source_ip = $1 AND user_agent = $2`, f.client.SourceIP, f.client.UserAgent))
+			assert.Zero(t, f.count(t, "SELECT count(*) FROM webauthn_ceremonies"), "the ceremony is single-use")
+		})
+	}
+}
+
+// TestPasskeyLoginLimitsFailureRecords は、ログインしていない人が監査ログを増やし続けられないよう、ユーザーが分からない失敗の記録を
+// 送信元の IP ごとに抑えることを確認する (#3395)。記録しない間も、パスキーでのログインは待たせない。
+func TestPasskeyLoginLimitsFailureRecords(t *testing.T) {
+	t.Parallel()
+
+	f := newPasskeyFixture(t)
+	a := newAuthenticator(t)
+	f.register(t, a)
+	const recorded = "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed'"
+
+	// 20 回までは、どれも残す。21 回目を残した後は、1 秒待つまで残さない。
+	for range 25 {
+		require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
+	}
+	assert.Equal(t, 21, f.count(t, recorded))
+
+	_, err := f.loginWithPasskey(t, a)
+	require.NoError(t, err, "the passkey login is not throttled")
+
+	f.clock.Advance(time.Second)
+	require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
+	assert.Equal(t, 22, f.count(t, recorded))
+
+	// ほかの IP の失敗は、別に数える。
+	f.client.SourceIP = netip.MustParseAddr("203.0.113.99")
+	require.ErrorIs(t, f.loginWithBrokenResponse(t), auth.ErrInvalidPasskey)
+	assert.Equal(t, 23, f.count(t, recorded))
 }
 
 // TestPasskeyAsSecondFactor は、パスワードの後の第二要素として、パスキーを使えることを確認する。
