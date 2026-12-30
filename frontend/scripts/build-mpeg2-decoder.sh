@@ -10,7 +10,7 @@
 #   frontend/public/mpeg2-decoder/decoder.wasm            デコーダの WebAssembly。明示的な URL で配信する
 #   frontend/vendor/mpeg2-decoder/dist/threads/、frontend/public/mpeg2-decoder/threads/  複数のスレッド用の、同じ 3 つ
 #
-# --threads を付けると、共有メモリを使い、複数のスレッドでデコードするものを組む (docs/mpeg2-decoder.md の「WebAssemblyの組み方」)。
+# --threads を付けると、共有メモリを使い、複数のスレッドでデコードするものを組む。
 #
 # 引数に出力先を渡すと、リポジトリに置いたものは変えず、decoder.js と decoder.wasm をそこに出力する (bench/mpeg2-decoder で比較するため)。
 # 出力先の後の引数は、cargo build に渡す。

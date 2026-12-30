@@ -6,7 +6,7 @@ export const maxDifference = 1;
 // minPsnr は、最も悪いフレームの PSNR (Y、U、V を合わせたもの) の下限 (dB)。
 export const minPsnr = 80;
 
-// 以下は、作り直すデコーダの目標 (docs/mpeg2-decoder.md の「目標」)。bench.mjs が、今の値と並べて表示する。CI の合否には使わない。
+// 以下は、デコーダの目標。bench.mjs が、今の値と並べて表示する。CI の合否には使わない。
 //   measure  計測した結果 (bench.mjs) と、デコーダの表示名から、今の値を求める。計測できていなければ null
 //   reached  今の値が目標に届いているか
 //   format   今の値の表示

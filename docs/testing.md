@@ -236,7 +236,7 @@ MPEG-2のデコーダ（`frontend/vendor/mpeg2-decoder`）は、配信するWebA
 - 複数のスレッドでデコードするものも、4スレッドで両方の検査を流します。壊れた入力の検査では、1スレッドのものと出力が1ビットも違わないことも確認します。
 - ストリームと参照デコーダは、ISOの配布元から取得してキャッシュします。リポジトリには置きません。
 
-速さは、ランナーの混み具合で変わるので、CIでは確認しません。手元で計測する方法と目標は、[frontend/bench/mpeg2-decoder/README.md](../frontend/bench/mpeg2-decoder/README.md)と[mpeg2-decoder.md](mpeg2-decoder.md)にあります。
+速さは、ランナーの混み具合で変わるので、CIでは確認しません。手元で計測する方法は、[frontend/bench/mpeg2-decoder/README.md](../frontend/bench/mpeg2-decoder/README.md)にあります。
 
 ### 実物のチューナーサーバー
 
