@@ -24,6 +24,13 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect/logo"
 )
 
+const (
+	// codecCopy は、映像と音声を変換せずに書く、FFmpeg のコーデックの指定。
+	codecCopy = "copy"
+	// flagTSOffset は、書く TS の時刻に足す秒数を渡す、FFmpeg の引数。
+	flagTSOffset = "-output_ts_offset"
+)
+
 // TestComplementSections は、ロゴの出ていた区間の外を、フレームの時刻で CM の区間にすることを確認する。
 func TestComplementSections(t *testing.T) {
 	t.Parallel()
@@ -363,8 +370,8 @@ func TestLogoDetectorGaps(t *testing.T) {
 			}
 			path := filepath.Join(t.TempDir(), "gap.ts")
 			writeTSParts(t, path, [][]string{
-				slices.Concat(inputs, []string{"-t", fmt.Sprint(lostFrom), "-c", "copy"}),
-				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", "copy", "-output_ts_offset", fmt.Sprint(lostTo + delay)}),
+				slices.Concat(inputs, []string{"-t", fmt.Sprint(lostFrom), "-c", codecCopy}),
+				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", codecCopy, flagTSOffset, fmt.Sprint(lostTo + delay)}),
 			})
 
 			got, report, material, err := detector.DetectWithMaterial(t.Context(), &cmdetect.Input{
@@ -401,7 +408,7 @@ func writeAudioTS(t *testing.T, silences ...int) string {
 	parts := [][]string{}
 	part := func(source string, from, to float64) {
 		parts = append(parts, []string{
-			"-f", "lavfi", "-i", source, "-t", fmt.Sprint(to - from), "-c:a", "aac", "-output_ts_offset", fmt.Sprint(from),
+			"-f", "lavfi", "-i", source, "-t", fmt.Sprint(to - from), "-c:a", "aac", flagTSOffset, fmt.Sprint(from),
 		})
 	}
 	from := 0.0
@@ -524,8 +531,8 @@ func TestLogoDetectorRedetectsWithGaps(t *testing.T) {
 			if len(tt.gaps) > 0 {
 				path = filepath.Join(t.TempDir(), "gap.ts")
 				writeTSParts(t, path, [][]string{
-					{"-i", noLogo, "-t", fmt.Sprint(lostFrom), "-c", "copy"},
-					{"-ss", fmt.Sprint(lostTo), "-i", noLogo, "-c", "copy", "-output_ts_offset", fmt.Sprint(lostTo)},
+					{"-i", noLogo, "-t", fmt.Sprint(lostFrom), "-c", codecCopy},
+					{"-ss", fmt.Sprint(lostTo), "-i", noLogo, "-c", codecCopy, flagTSOffset, fmt.Sprint(lostTo)},
 				})
 			}
 
@@ -556,7 +563,7 @@ func TestRedetectedDurationWithoutLogo(t *testing.T) {
 	}
 	require.NoError(t, err)
 	// 1 秒に 1 フレームで、0 秒から 9 秒までと、30 秒から 39 秒までのフレームがある。どのフレームにもロゴはない。
-	times := []float64{}
+	times := make([]float64, 0, 20)
 	for i := range 10 {
 		times = append(times, float64(i), float64(30+i))
 	}
