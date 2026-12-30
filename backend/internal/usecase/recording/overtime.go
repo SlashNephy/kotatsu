@@ -69,7 +69,7 @@ func (r *Recorder) loadOvertime(ctx context.Context, cache *sessionCache, now ti
 }
 
 // overtime は、予定の終わりの後に担当を取ったとき、前の mikan が録っていた録画の、延長で決まっている終わりと、続きを録るかどうかを返す。
-// 録画中の録画がなければ、続きを録らない。延ばすのは、予定の終わりから MaxExtension までにする。
+// 録画中の録画がなければ、続きを録らない。延ばすのは、録画を始めたときの予定の終わりから MaxExtension までにする。
 func (r *Recorder) overtime(ctx context.Context, reservation *sqlc.GetReservationForRecordingRow, now time.Time) (*time.Time, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
 	defer cancel()
@@ -80,7 +80,7 @@ func (r *Recorder) overtime(ctx context.Context, reservation *sqlc.GetReservatio
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to get the overtime of the recording: %w", err)
 	}
-	limit := reservation.PlannedEndAt.Add(MaxExtension)
+	limit := extensionLimit(reservation.ExtensionLimitAt, *reservation.PlannedEndAt)
 	if !now.Before(limit) || !resumesOvertime(&row, now) {
 		return row.OvertimeUntil, false, nil
 	}

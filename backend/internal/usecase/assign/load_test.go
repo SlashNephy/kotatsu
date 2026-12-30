@@ -74,13 +74,13 @@ func (f *fixture) startRecording(t *testing.T, reservationID uuid.UUID) {
 	f.runOnce(t)
 }
 
-// insertRecording は、mikan が担当を取って、今、録画を始めたことにする。
+// insertRecording は、mikan が担当を取って、今、録画を始めたことにする。延長の上限は、今の予定の終わりから 3 時間にする (設計書 5.1)。
 func (f *fixture) insertRecording(t *testing.T, reservationID uuid.UUID) {
 	t.Helper()
 
 	now := f.clock.Now()
-	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
-		SELECT $1, id, service_id, name, '', start_at, end_at, 'recording', $2, $2, $2 FROM reservations WHERE id = $3`, id.New(), now, reservationID)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at, extension_limit_at)
+		SELECT $1, id, service_id, name, '', start_at, end_at, 'recording', $2, $2, $2, planned_end_at + interval '3 hours' FROM reservations WHERE id = $3`, id.New(), now, reservationID)
 	require.NoError(t, err)
 	_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_assignments (id, reservation_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
 		VALUES ($1, $2, 2, 'recording', 1, $3, $4, $5, $5)`, id.New(), reservationID, id.New(), now.Add(10*time.Second), now)
@@ -207,6 +207,8 @@ func TestRunOnceFollowsMovesOfRecording(t *testing.T) {
 
 	at := func(minute int) time.Time { return delayedStart().Add(time.Duration(minute) * time.Minute) }
 	const day = 24 * 60
+	// limit は、延長の上限。録画を始めたときの予定の終わりから 3 時間。
+	limit := at(30).Add(margin + 3*time.Hour)
 	tests := []struct {
 		name string
 		// moves は、13:31 から 1 分ごとに、番組の開始を 13:30 の何分後へ動かすか。
@@ -241,14 +243,29 @@ func TestRunOnceFollowsMovesOfRecording(t *testing.T) {
 			wantOther: allocation{State: domain.AssignmentStateConflict, Start: at(10).Add(-margin), End: at(20).Add(margin)},
 		},
 		{
-			// 録画がチューナーを使い続ける間は、翌日の番組の終わりまで、ほかの予約を録れない。
+			// 録画は上限で止まるので、その後はほかの予約に空ける (#3317)。
 			name: "翌日へ動く", moves: []int{day}, otherStart: day / 2, otherEnd: day/2 + 30,
-			want:      allocated(at(day), at(day+30)),
-			wantOther: allocation{State: domain.AssignmentStateConflict, Start: at(day / 2).Add(-margin), End: at(day/2 + 30).Add(margin)},
+			want:      allocation{State: domain.AssignmentStatePartial, Start: at(0).Add(-margin), End: limit},
+			wantOther: allocated(at(day/2), at(day/2+30)),
 		},
 		{
-			name: "翌日へ動き、番組の後に始まる予約がある", moves: []int{day}, otherStart: day + 40, otherEnd: day + 60,
-			want: allocated(at(day), at(day+30)), wantOther: allocated(at(day+40), at(day+60)),
+			name: "翌日へ動き、上限の前に始まる予約がある", moves: []int{day}, otherStart: 150, otherEnd: 180,
+			want:      allocation{State: domain.AssignmentStatePartial, Start: at(0).Add(-margin), End: limit},
+			wantOther: allocation{State: domain.AssignmentStateConflict, Start: at(150).Add(-margin), End: at(180).Add(margin)},
+		},
+		{
+			name: "翌日へ動き、動いた後の番組と重なる予約がある", moves: []int{day}, otherStart: day, otherEnd: day + 30,
+			want:      allocation{State: domain.AssignmentStatePartial, Start: at(0).Add(-margin), End: limit},
+			wantOther: allocated(at(day), at(day+30)),
+		},
+		{
+			name: "上限をまたいで動く", moves: []int{200}, otherStart: 215, otherEnd: 240,
+			want:      allocation{State: domain.AssignmentStatePartial, Start: at(200).Add(-margin), End: limit},
+			wantOther: allocated(at(215), at(240)),
+		},
+		{
+			name: "翌日へ動いてから、上限の前へ戻る", moves: []int{day, 60}, otherStart: 95, otherEnd: 115,
+			want: allocated(at(60), at(90)), wantOther: allocated(at(95), at(115)),
 		},
 	}
 	for _, tt := range tests {
@@ -269,6 +286,29 @@ func TestRunOnceFollowsMovesOfRecording(t *testing.T) {
 			assert.Zero(t, f.runOnce(t).Changed, "the result settles")
 		})
 	}
+}
+
+// TestRunOnceReleasesMovedRecordingWithoutRecorder は、録画が始まった後に番組が翌日へ動き、続きを録る mikan がいないまま時間が過ぎたら、
+// 予約を翌日の番組の、まだ始まっていない予約として割り当て、優先度の高い予約より先にチューナーを取らせないことを確認する
+// (設計書 4.5 の手順 5、#3306、#3317)。
+func TestRunOnceReleasesMovedRecordingWithoutRecorder(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.leaveOneTuner(t)
+	moved := f.reserve(t, 0, nil)
+	f.startRecording(t, moved)
+	tomorrow := delayedStart().Add(24 * time.Hour)
+	other := f.reserveBetween(t, 1, tomorrow, tomorrow.Add(30*time.Minute))
+	f.moveTo(t, moved, tomorrow)
+	f.advance(t, delayedStart().Add(time.Minute))
+	require.Equal(t, domain.AssignmentStatePartial, f.allocation(t, moved).State)
+	require.Equal(t, allocated(tomorrow, tomorrow.Add(30*time.Minute)), f.allocation(t, other))
+
+	f.clock.Advance(2 * time.Minute)
+	f.runOnce(t)
+	assert.Equal(t, allocated(tomorrow, tomorrow.Add(30*time.Minute)), f.allocation(t, other))
+	assert.Equal(t, allocation{State: domain.AssignmentStateConflict, Start: tomorrow.Add(-margin), End: tomorrow.Add(30*time.Minute + margin)}, f.allocation(t, moved))
 }
 
 // TestRunOnceKeepsTunerNumberOfDelayedRecording は、繰り下げを待つ間も、取り消された直後も、録画しているチューナーの番号を
@@ -396,4 +436,56 @@ func TestRunOnceWaitsForPlannedStart(t *testing.T) {
 			assert.Equal(t, tt.want, f.allocation(t, next))
 		})
 	}
+}
+
+// TestRunOnceWaitsForTrimmedStart は、番組の前半を優先度の高い予約に譲った予約を、番組が始まっても、予定の始まりが来るまでは
+// 録画が始まったとみなさず、一部のみのままにすることを確認する (設計書 4.5 の手順 3 と 5)。チューナーは 1 本。
+func TestRunOnceWaitsForTrimmedStart(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.leaveOneTuner(t)
+	at := func(minute int) time.Time { return delayedStart().Add(time.Duration(minute) * time.Minute) }
+	previous := f.reserveBetween(t, 1, at(-30), at(10))
+	next := f.reserve(t, 0, nil)
+	f.startRecording(t, previous)
+	want := allocation{State: domain.AssignmentStatePartial, Start: at(10), End: at(30).Add(margin)}
+	require.Equal(t, want, f.allocation(t, next))
+
+	f.advance(t, at(5))
+	assert.Equal(t, want, f.allocation(t, next))
+}
+
+// TestRunOnceWithoutExtensionLimit は、延長の上限を記録していない録画 (番組と対応しない時刻予約など) は、終わりがどれだけ後ろへ延びても
+// 最後まで録る予定にすることを確認する (設計書 4.5、5.1、#3317)。
+func TestRunOnceWithoutExtensionLimit(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recorded := f.reserve(t, 0, nil)
+	f.startRecording(t, recorded)
+	execute("UPDATE recordings SET extension_limit_at = NULL WHERE reservation_id = $1")(t, f, recorded)
+	execute("UPDATE reservations SET end_at = end_at + interval '5 hours' WHERE id = $1")(t, f, recorded)
+	f.advance(t, delayedStart().Add(time.Minute))
+	assert.Equal(t, allocated(delayedStart(), delayedStart().Add(5*time.Hour+30*time.Minute)), f.allocation(t, recorded))
+}
+
+// TestRunOnceKeepsConflictOfMovedRecording は、競合したまま空いたチューナーで録っている予約の番組が、延長の上限より後ろへ動いても、
+// 録画が始まった予約として扱わないので、上限までの時間帯に縮めず、動いた先の時刻で割り当て直すことを確認する (設計書 4.5、#3317)。
+func TestRunOnceKeepsConflictOfMovedRecording(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.leaveOneTuner(t)
+	other := f.reserveBetween(t, 1, delayedStart(), delayedStart().Add(30*time.Minute))
+	conflicted := f.reserve(t, 0, nil)
+	f.runOnce(t)
+	require.Equal(t, domain.AssignmentStateConflict, f.allocation(t, conflicted).State)
+	f.clock.Advance(f.allocation(t, other).Start.Sub(f.clock.Now()))
+	f.insertRecording(t, conflicted)
+
+	tomorrow := delayedStart().Add(24 * time.Hour)
+	f.moveTo(t, conflicted, tomorrow)
+	f.advance(t, delayedStart().Add(time.Minute))
+	assert.Equal(t, allocated(tomorrow, tomorrow.Add(30*time.Minute)), f.allocation(t, conflicted))
 }

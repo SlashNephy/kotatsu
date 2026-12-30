@@ -374,14 +374,18 @@ func TestSchedulerFailsStuckRecordings(t *testing.T) {
 		elapsed time.Duration
 		// promoting は、予約のない録画で、タイムシフトのバッファから昇格している途中かどうか (#1057)。nekonote のジョブが終える。
 		promoting bool
-		wantFail  bool
+		// moved は、録画を始めた後に番組が翌日へ動き、延長の上限が 14:00 かどうか (#3317)。
+		moved    bool
+		wantFail bool
 	}{
-		{name: "no assignment", assignment: "", elapsed: 11 * time.Minute, promoting: false, wantFail: true},
-		{name: "finished assignment", assignment: "finished", elapsed: 11 * time.Minute, promoting: false, wantFail: true},
-		{name: "still recording", assignment: "recording", elapsed: 11 * time.Minute, promoting: false, wantFail: false},
-		{name: "waiting for a handover", assignment: "handover", elapsed: 11 * time.Minute, promoting: false, wantFail: false},
-		{name: "within the grace", assignment: "", elapsed: 9 * time.Minute, promoting: false, wantFail: false},
-		{name: "promoting from the timeshift buffer", assignment: "", elapsed: 11 * time.Minute, promoting: true, wantFail: false},
+		{name: "moved to the next day", assignment: "", elapsed: 11 * time.Minute, promoting: false, moved: true, wantFail: true},
+		{name: "moved to the next day, within the grace", assignment: "", elapsed: 9 * time.Minute, promoting: false, moved: true, wantFail: false},
+		{name: "no assignment", assignment: "", elapsed: 11 * time.Minute, promoting: false, moved: false, wantFail: true},
+		{name: "finished assignment", assignment: "finished", elapsed: 11 * time.Minute, promoting: false, moved: false, wantFail: true},
+		{name: "still recording", assignment: "recording", elapsed: 11 * time.Minute, promoting: false, moved: false, wantFail: false},
+		{name: "waiting for a handover", assignment: "handover", elapsed: 11 * time.Minute, promoting: false, moved: false, wantFail: false},
+		{name: "within the grace", assignment: "", elapsed: 9 * time.Minute, promoting: false, moved: false, wantFail: false},
+		{name: "promoting from the timeshift buffer", assignment: "", elapsed: 11 * time.Minute, promoting: true, moved: false, wantFail: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -396,6 +400,11 @@ func TestSchedulerFailsStuckRecordings(t *testing.T) {
 				state, recorded_from, protected, created_at, updated_at)
 				VALUES ($1, $2, $3, 6, '録画', '', $4, $5, 'recording', $4, false, $4, $4)`, recordingID, reservationID, grService(0), start, end)
 			require.NoError(t, err)
+			if tt.moved {
+				_, err = f.pool.Exec(t.Context(), `UPDATE recordings SET start_at = start_at + interval '1 day', end_at = end_at + interval '1 day',
+					extension_limit_at = $2 WHERE id = $1`, recordingID, end)
+				require.NoError(t, err)
+			}
 			if tt.promoting {
 				_, err = f.pool.Exec(t.Context(), `UPDATE recordings SET reservation_id = NULL WHERE id = $1`, recordingID)
 				require.NoError(t, err)

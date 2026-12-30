@@ -41,6 +41,9 @@ type Reservation struct {
 	// HeldSince は、録画が始まった後に番組が繰り下がった予約の、録画がチューナーを使い始めた時刻 (#3306)。繰り下がっていなければゼロ値。
 	// ゼロ値でなければ、新しい開始を待つ間も、Tuner のチューナーを使っているものとする。
 	HeldSince time.Time
+	// CutOff は、番組が延長の上限より後ろへ動いたか延びた予約で、EndAt を上限までにしたかどうか (#3317)。
+	// 番組の終わりまでは録れないので、本編を削られていなくても、一部のみにする。
+	CutOff bool
 }
 
 func (r *Reservation) channel() channelKey {
@@ -280,7 +283,7 @@ func settle(byTuner map[int][]*placed, results map[uuid.UUID]*Assignment) {
 				results[r.ID] = conflictOf(r)
 
 				continue
-			case p.start.After(r.StartAt) || p.end.Before(r.EndAt):
+			case r.CutOff || p.start.After(r.StartAt) || p.end.Before(r.EndAt):
 				state = domain.AssignmentStatePartial
 			}
 			results[r.ID] = &Assignment{ReservationID: r.ID, State: state, Tuner: tuner, PlannedStart: p.start, PlannedEnd: p.end}
@@ -301,7 +304,7 @@ func seedBlocks(tuners []*Tuner) map[int][]*placed {
 			r := &Reservation{
 				ID: uuid.Nil(), ChannelType: blockChannelType, Channel: "", Service: 0,
 				StartAt: b.Start, EndAt: b.End, StartMargin: 0, EndMargin: 0, Priority: 0, Recording: false, Tuner: tuner.Index,
-				PlannedEnd: time.Time{}, HeldSince: time.Time{},
+				PlannedEnd: time.Time{}, HeldSince: time.Time{}, CutOff: false,
 			}
 			// 録画が始まった需要 (rank 0 から) よりも先に置いたとみなす。
 			byTuner[tuner.Index] = append(byTuner[tuner.Index], newPlaced(r, seededRank-i))

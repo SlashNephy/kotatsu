@@ -224,7 +224,7 @@ func provisionalRecording(reservation *sqlc.GetReservationForRecordingRow, start
 		StartAt: reservation.StartAt, EndAt: reservation.EndAt, State: domain.RecordingStateRecording, FailureReason: nil, FailureDetail: nil, Protected: false, Drops: 0, Errors: 0, Scrambled: 0,
 		JudgedDrops: 0, ScrambledRatio: nil, ScrambleWarning: false,
 		Gaps: []byte("[]"), StreamStructure: nil, Audios: []byte("[]"), VideoResolution: nil, Genres: []byte("[]"), Extended: []byte("{}"), RuleID: nil, RuleName: nil,
-		ProgramLost: false, BroadcastStartedAt: nil, BroadcastEndedAt: nil, OvertimeUntil: nil, WaitedForBroadcast: false, NotBroadcast: false, AiredEventID: nil,
+		ProgramLost: false, BroadcastStartedAt: nil, BroadcastEndedAt: nil, OvertimeUntil: nil, ExtensionLimitAt: extensionLimitOf(reservation), WaitedForBroadcast: false, NotBroadcast: false, AiredEventID: nil,
 		RecordedFrom: maxTime(startedAt, *reservation.PlannedStartAt), RecordedUntil: nil, CreatedAt: startedAt, UpdatedAt: startedAt,
 	}
 }

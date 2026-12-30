@@ -12,11 +12,13 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 )
 
-// delayProgram は、eventId 6 の番組と予約 reservationID の時刻を、番組の変更に追従したときと同じく delay だけ後ろへ動かす。
+// delayProgram は、eventId 6 の番組と予約 reservationID とその録画の時刻を、番組の変更に追従したときと同じく delay だけ後ろへ動かす。
 func (f *fixture) delayProgram(t *testing.T, reservationID uuid.UUID, delay time.Duration) {
 	t.Helper()
 
 	_, err := f.pool.Exec(t.Context(), "UPDATE reservations SET start_at = start_at + $1::interval, end_at = end_at + $1::interval WHERE id = $2", delay, reservationID)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET start_at = start_at + $1::interval, end_at = end_at + $1::interval WHERE reservation_id = $2", delay, reservationID)
 	require.NoError(t, err)
 	_, err = f.pool.Exec(t.Context(), "UPDATE programs SET start_at = start_at + $1::interval, end_at = end_at + $1::interval WHERE service_id = $2 AND event_id = 6", delay, grService(0))
 	require.NoError(t, err)
