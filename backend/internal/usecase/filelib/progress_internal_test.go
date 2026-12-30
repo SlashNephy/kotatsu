@@ -98,7 +98,7 @@ func TestCMWorkerProgress(t *testing.T) {
 			}
 			progress := new(fakeProgress)
 			worker := newCMWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler), progress.saver,
-				func(context.Context) (cmdetect.Detector, error) { return detector, nil })
+				func(context.Context) (cmdetect.Detector, error) { return detector, nil }, nil)
 			args := CMArgs{Library: internalLibrary, Path: internalShowTS, FileID: file.ID()}
 			require.ErrorIs(t, worker.Work(t.Context(), &river.Job[CMArgs]{JobRow: testJobRow(), Args: args}), tt.err)
 			assert.InDelta(t, tt.want, progress.last(), 0.01)
