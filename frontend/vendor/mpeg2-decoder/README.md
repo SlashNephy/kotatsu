@@ -11,7 +11,7 @@ PES を 1 つずつ渡すと、ピクチャに分けてデコードし、表示�
 ヘッダーの解析（`src/mpeg2/headers.rs`）、可変長符号のテーブル（`src/mpeg2/vlc_tables.rs`、`src/mpeg2/constants.rs`）、ビット列の読み取り（`src/bitreader.rs`）、フレームの保持と並べ替え（`src/mpeg2/decode/`の`frame.rs`と`order.rs`）、テストの映像（`testdata/`）は、[otya128/mpeg2toh264](https://github.com/otya128/mpeg2toh264)のフォークのsoraneoumi/mpeg2toh264から取り込みました（commit [`ee8e1da`](https://github.com/tsukumijima/mpeg2toh264/commit/ee8e1da59d76f17fc540a9440ceb0e83bddfa02d)、MIT）。
 取り込んだ範囲を書いたのは、otyaさん、SoraneOumiさん、libratechwさん、tsukumiさんです（フォークのコミットの履歴から）。
 フォークのリポジトリは見られなくなったので、上流は追わず、ここのソースを直接修正します。
-スライスのデコード、逆DCT、予測、ピクチャの組み立て（`src/mpeg2/decode/`の残り）は、Kotatsu で書き直しました。設計は[docs/mpeg2-decoder.md](../../../docs/mpeg2-decoder.md)にあります。
+スライスのデコード、逆DCT、予測、ピクチャの組み立て（`src/mpeg2/decode/`の残り）は、Kotatsu で書き直しました。
 ピクチャへの分割と PTS の対応付け（`src/access_unit.rs`）、ストリームのデコード（`src/video.rs`）、JavaScript の API（`src/bindings.rs`）は、Kotatsu で書いたものです。
 
 ## ビルド
