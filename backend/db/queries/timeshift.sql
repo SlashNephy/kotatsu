@@ -33,6 +33,13 @@ WITH previous AS (
 SELECT (NOT EXISTS (SELECT 1 FROM previous p WHERE p.watching_until > @now::timestamptz) OR NOT EXISTS (SELECT 1 FROM viewing))::boolean AS started
 FROM touched;
 
+-- name: ExtendTimeshiftWatch :execrows
+-- ライブ視聴を一時停止している間も、視聴が続いているとみなす期限を延ばす (#3381)。期限を過ぎた視聴は、始め直さない。
+-- 配信は流していないので、timeshift_viewers には書かない。視聴している間だけ録る設定が切れていれば、何も書かない。
+UPDATE timeshift_watches w SET watching_until = GREATEST(w.watching_until, @watching_until::timestamptz)
+WHERE w.service_id = @service_id AND w.watching_until > @now::timestamptz
+  AND EXISTS (SELECT 1 FROM system_settings st WHERE st.id = 1 AND st.timeshift_while_watching);
+
 -- name: DeleteTimeshiftViewer :execrows
 -- tenban が、サービスの配信を流し終えたので、自分の行を消す。ほかの tenban の行は残す。
 DELETE FROM timeshift_viewers WHERE service_id = @service_id AND holder = @holder;
