@@ -1510,7 +1510,6 @@ type ComplexityRoot struct {
 		CMDetectionNote          func(childComplexity int) int
 		CMSections               func(childComplexity int) int
 		CMVideoMissingSeconds    func(childComplexity int) int
-		CutOffAt                 func(childComplexity int) int
 		Description              func(childComplexity int) int
 		DramaEpisode             func(childComplexity int) int
 		DramaTitleKey            func(childComplexity int) int
@@ -9436,12 +9435,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.CMVideoMissingSeconds(childComplexity), true
-	case "Recording.cutOffAt":
-		if e.ComplexityRoot.Recording.CutOffAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Recording.CutOffAt(childComplexity), true
 	case "Recording.description":
 		if e.ComplexityRoot.Recording.Description == nil {
 			break
@@ -16719,10 +16712,6 @@ type Recording implements Node {
   予約を作ったときの番組名と、録画の番組名を、囲み文字と書き方の違いを除いて比較する。差し替わっていないか、分からなければ null。
   """
   replacedProgramName: String
-  """
-  番組の終わりが延長の上限より後ろへ動いたか延びたので、上限で止めた録画の、止めた時刻 (#3397)。ほかの録画では null。
-  """
-  cutOffAt: Time
   "録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。録画中でないか、まだ書いていなければ null。"
   liveStats: RecordingLiveStats
   "実際に録画を始めた日時と、終えた日時。録画中なら終えた日時は null。"
@@ -21564,8 +21553,6 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_notBroadcast(ctx, field)
 	case "replacedProgramName":
 		return ec.fieldContext_Recording_replacedProgramName(ctx, field)
-	case "cutOffAt":
-		return ec.fieldContext_Recording_cutOffAt(ctx, field)
 	case "liveStats":
 		return ec.fieldContext_Recording_liveStats(ctx, field)
 	case "recordedFrom":
@@ -54349,29 +54336,6 @@ func (ec *executionContext) fieldContext_Recording_replacedProgramName(_ context
 	return graphql.NewScalarFieldContext("Recording", field, false, false, "String")
 }
 
-func (ec *executionContext) _Recording_cutOffAt(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Recording_cutOffAt(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.CutOffAt, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
-			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_Recording_cutOffAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Recording", field, false, false, "Time")
-}
-
 func (ec *executionContext) _Recording_liveStats(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -81261,11 +81225,6 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 			}
 		case "replacedProgramName":
 			out.Values[i] = ec._Recording_replacedProgramName(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "cutOffAt":
-			out.Values[i] = ec._Recording_cutOffAt(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
