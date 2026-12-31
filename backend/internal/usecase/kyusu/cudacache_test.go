@@ -59,6 +59,21 @@ func TestCUDACacheEnv(t *testing.T) {
 				require.NoError(t, os.Mkdir(dir, 0o700))
 			},
 		},
+		{
+			name: "the cache directory is a symbolic link", encoder: config.EncoderNVENC, configured: true,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				require.NoError(t, os.Symlink(t.TempDir(), dir))
+			},
+		},
+		{
+			name: "the default work directory is writable by other users", encoder: config.EncoderNVENC,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				require.NoError(t, os.Mkdir(filepath.Dir(dir), 0o700))
+				require.NoError(t, os.Chmod(filepath.Dir(dir), 0o777))
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -82,8 +97,8 @@ func TestCUDACacheEnv(t *testing.T) {
 			env := kyusu.CUDACacheEnvAs(&config.Kyusu{Encoder: tt.encoder, VAAPIDevice: "", WorkDir: workDir}, uid, slog.New(slog.DiscardHandler))
 
 			if !tt.want {
-				// 空なら、FFmpeg は Kotatsu の環境変数をそのまま引き継ぐ。
-				assert.Empty(t, env)
+				// nil なら、FFmpeg は Kotatsu の環境変数をそのまま引き継ぐ。空のスライスでは、環境変数をすべて失う。
+				assert.Nil(t, env)
 
 				return
 			}
