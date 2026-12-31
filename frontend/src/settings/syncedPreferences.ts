@@ -14,6 +14,7 @@ export const syncedPreferenceKeys: ReadonlySet<string> = new Set([
   'kotatsu.guide.extendedHours',
   'kotatsu.player.audioLanguage',
   'kotatsu.player.autoPictureInPicture',
+  'kotatsu.player.autoPlayNext',
   'kotatsu.player.cmAutoSkip',
   'kotatsu.player.commentOffsetMs',
   'kotatsu.player.gamepadMap',

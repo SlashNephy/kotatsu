@@ -1,11 +1,19 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { commitLocalUpdate } from 'relay-runtime';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter } from '../test/route';
 import { NextRecordedEpisode } from './NextRecordedEpisode';
 
+// watch は、テストごとに変える視聴の画面の様子。mini は、小さなプレイヤーで描いているか。
+const watch = vi.hoisted(() => ({ mini: false }));
+
+vi.mock('../yunomi/WatchHost', () => ({ useWatchMini: () => watch.mini }));
+
 afterEach(() => {
+  vi.useRealTimers();
+  watch.mini = false;
+  localStorage.clear();
   cleanup();
 });
 
@@ -144,5 +152,64 @@ describe('録画を見終えたときの、次のエピソードの案内 (#3273
     expect(await screen.findByText('読み込み済み')).toBeTruthy();
     expect(screen.queryByRole('region')).toBeNull();
     expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
+  });
+});
+
+describe('見終えたら自動で次のエピソードへ移る設定 (#3273)', () => {
+  const nextPath = '/play/recording/Recording:4';
+  const enable = () => localStorage.setItem('kotatsu.player.autoPlayNext', 'true');
+  // wait は、案内を出してから seconds 秒が経ったことにする。
+  const wait = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+
+  test('設定を入れていれば、残りの秒数を出し、10 秒待ってから移る', async () => {
+    enable();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { router } = await open({ next: recorded });
+    await screen.findByText('10秒後に再生します');
+
+    await wait(5);
+    expect(screen.getByText('5秒後に再生します')).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/');
+
+    await wait(6);
+    await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(nextPath));
+  });
+
+  test.each([
+    { name: '設定を入れていなければ', enabled: false, mini: false, episodes: [], next: recorded },
+    // 小さなプレイヤーの間に移ると、見ているほかの画面から引き戻してしまう。
+    { name: '小さなプレイヤーの間は', enabled: true, mini: true, episodes: [], next: recorded },
+    {
+      name: '録ってある次のエピソードがなければ',
+      enabled: true,
+      mini: false,
+      episodes: [upcoming],
+      next: null,
+    },
+  ])('$name、待っても移らない', async ({ enabled, mini, episodes, next }) => {
+    if (enabled) {
+      enable();
+    }
+    watch.mini = mini;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { router } = await open({ next, episodes });
+    await screen.findByRole('region');
+
+    await wait(15);
+
+    expect(screen.queryByText(/秒後に再生します/)).toBeNull();
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  test('「閉じる」を押したら、移らない', async () => {
+    enable();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { router } = await open({ next: recorded });
+    await screen.findByText('10秒後に再生します');
+
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    await wait(15);
+
+    expect(router.state.location.pathname).toBe('/');
   });
 });

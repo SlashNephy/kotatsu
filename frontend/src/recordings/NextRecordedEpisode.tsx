@@ -1,14 +1,16 @@
 import { AspectRatio, Badge, Button, Group, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Eye, Play } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
 import { ProgramTitle, zonedFormat } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { ReserveButton, ReservedBadge } from '../reservations/ReserveButton';
+import { autoPlayNextSeconds, useAutoPlayNext } from '../yunomi/autoPlayNext';
 import { controlsAttribute } from '../yunomi/useControlsVisibility';
+import { useWatchMini } from '../yunomi/WatchHost';
 import type { NextRecordedEpisodeQuery } from './__generated__/NextRecordedEpisodeQuery.graphql';
 import { useListState } from './listSearch';
 import { NextEpisodesFailure, useReserveNextEpisode } from './NextEpisodes';
@@ -26,9 +28,20 @@ const dateTimeFormat = zonedFormat({
 
 // NextRecordedEpisode は、録画 recordingId を見終えたときに映像に重ねる、次のエピソードの案内 (設計書 4.4、#3273)。
 // 録ってある録画があれば、その再生へ移る操作を出す。なければ、続きの放送を予約する操作を出す。どちらもなければ、何も出さない。
-export function NextRecordedEpisode({ recordingId }: { recordingId: string }) {
+// onMove は、録画 nextId の再生へ移る直前に呼ぶ。
+export function NextRecordedEpisode({
+  recordingId,
+  onMove,
+}: {
+  recordingId: string;
+  onMove?: (nextId: string) => void;
+}) {
   const { t } = useTranslation();
   const listState = useListState();
+  const navigate = useNavigate();
+  const [autoPlayNext] = useAutoPlayNext();
+  // 小さなプレイヤーの間に移ると、見ているほかの画面から引き戻すので、自動では移らない。
+  const mini = useWatchMini();
   const reservation = useReserveNextEpisode();
   const [dismissed, setDismissed] = useState(false);
   // 見ている間に録り終えた録画も出すよう、見終えたときにサーバーから読む。
@@ -110,12 +123,25 @@ export function NextRecordedEpisode({ recordingId }: { recordingId: string }) {
               params={{ recordingId: next.id }}
               // 移った先の「戻る」でも、同じ絞り込みの一覧に戻す (#2146)。
               state={listState}
+              onClick={() => onMove?.(next.id)}
             />
           )}
         >
           {t('player.nextEpisode.play')}
         </Button>
         {dismiss}
+        {autoPlayNext && !mini && (
+          <Countdown
+            onEnd={() => {
+              onMove?.(next.id);
+              void navigate({
+                to: '/play/recording/$recordingId',
+                params: { recordingId: next.id },
+                state: listState,
+              });
+            }}
+          />
+        )}
       </Panel>
     );
   }
@@ -148,6 +174,29 @@ export function NextRecordedEpisode({ recordingId }: { recordingId: string }) {
       {dismiss}
     </Panel>
   );
+}
+
+// Countdown は、次のエピソードへ自動で移るまでの残りの秒数。残りがなくなったら、1 回だけ onEnd を呼ぶ。
+function Countdown({ onEnd }: { onEnd: () => void }) {
+  const { t } = useTranslation();
+  const [remaining, setRemaining] = useState(autoPlayNextSeconds);
+  const end = useEffectEvent(onEnd);
+  useEffect(() => {
+    // 隠れたタブではタイマーが間引かれるので、回数ではなく時刻で数える。
+    const deadline = Date.now() + autoPlayNextSeconds * 1000;
+    const timer = setInterval(() => {
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      setRemaining(Math.max(left, 0));
+      if (left <= 0) {
+        clearInterval(timer);
+        end();
+      }
+    }, 250);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  return <Text size="sm">{t('player.nextEpisode.countdown', { seconds: remaining })}</Text>;
 }
 
 // Panel は、映像を暗くして、その中央に、エピソード episode と操作 (children) を出す。

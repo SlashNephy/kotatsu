@@ -25,6 +25,7 @@ import {
 import { fullscreenLandscapeSupported, useFullscreenLandscape } from '../../yunomi/landscapeLock';
 import { touchSupported, useSwipeControlsSetting } from '../../yunomi/swipeControls';
 import { captureFileName, captureFileNameItems, captureFileNameMacros } from '../../yunomi/capture';
+import { autoPlayNextSeconds, useAutoPlayNext } from '../../yunomi/autoPlayNext';
 import { useCmAutoSkip } from '../../yunomi/cmAutoSkip';
 import { useFieldRate } from '../../yunomi/fieldRate';
 import {
@@ -96,6 +97,7 @@ function PlayerSettings() {
   const [captureTemplate, setCaptureTemplate] = useCaptureFileNameTemplate();
   const [lowLatency, setLowLatency] = useLowLatency();
   const [cmAutoSkip, setCmAutoSkip] = useCmAutoSkip();
+  const [autoPlayNext, setAutoPlayNext] = useAutoPlayNext();
   const [fieldRate, setFieldRate] = useFieldRate();
   const [interpolation, setInterpolation] = useInterpolation();
   const [interpolationRate, setInterpolationRate] = useInterpolationRate();
@@ -246,6 +248,13 @@ function PlayerSettings() {
             info={t('settings.account.cmAutoSkipHelp')}
             checked={cmAutoSkip}
             onChange={(event) => deviceSave(setCmAutoSkip)(event.currentTarget.checked)}
+          />
+          <InfoSwitch
+            name={t('settings.account.autoPlayNext')}
+            mark={<SyncedMark />}
+            info={t('settings.account.autoPlayNextHelp', { seconds: autoPlayNextSeconds })}
+            checked={autoPlayNext}
+            onChange={(event) => deviceSave(setAutoPlayNext)(event.currentTarget.checked)}
           />
           {/* 表示が追いつくかは端末によるので、端末ごとに保存する (#1655)。 */}
           <InfoSwitch
