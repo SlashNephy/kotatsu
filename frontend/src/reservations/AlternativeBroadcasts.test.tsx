@@ -31,12 +31,34 @@ function broadcast(id: string, name: string, state: string | null, worsened: str
 
 type Broadcast = ReturnType<typeof broadcast>;
 
-// render は、別の放送の一覧を broadcasts で描く。予約の操作には reserve の応答を返す。
-async function render(broadcasts: Broadcast[], canEdit = true, reserve?: GraphQLResponse | Error) {
+// reservation は、予約したときに返る予約。
+const reservation = {
+  id: 'Reservation:9',
+  enabled: true,
+  kind: 'PROGRAM',
+  assignment: {
+    id: 'Assignment:9',
+    state: 'OK',
+    plannedStartAt: null,
+    plannedEndAt: null,
+    peers: [],
+  },
+  rules: [],
+};
+
+// render は、別の放送の一覧を broadcasts で描く。broadcasts が Error なら読み込みを失敗させ、undefined なら応答を返さない。
+// 予約の操作には reserve の応答を返す。
+async function render(
+  broadcasts: Broadcast[] | Error | undefined,
+  canEdit = true,
+  reserve?: GraphQLResponse | Error,
+) {
   const environment = createTestEnvironment((request) =>
     request.name === 'AlternativeBroadcastsReserveMutation'
       ? reserve
-      : { data: { alternativeBroadcasts: broadcasts } },
+      : Array.isArray(broadcasts)
+        ? { data: { alternativeBroadcasts: broadcasts } }
+        : broadcasts,
   );
   await renderWithRouter(
     <>
@@ -61,14 +83,14 @@ describe('同じエピソードの別の放送 (#3275)', () => {
     expect(screen.getAllByText('チューナー不足で録画できない')).toHaveLength(1);
     expect(
       screen.getByText(
-        '予約すると、「夜のニュース」「（名前なし）」の全体を録画できなくなる見込みです',
+        '予約すると、「夜のニュース」、「（名前なし）」の全体を録画できなくなる見込みです',
       ),
     ).toBeTruthy();
   });
 
   test('予約すると、録画予約済みにする', async () => {
     await render([broadcast('2', '灯台の地図 #2', 'OK')], true, {
-      data: { createProgramReservation: { id: 'Reservation:9', enabled: true } },
+      data: { createProgramReservation: reservation },
     });
     fireEvent.click(screen.getByRole('button', { name: '灯台の地図 #2を録画予約' }));
 
@@ -102,6 +124,29 @@ describe('同じエピソードの別の放送 (#3275)', () => {
 
     expect(screen.getByText('灯台の地図 #2')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('予約済みの放送には、予約のボタンを出さない', async () => {
+    const reserved = broadcast('2', '灯台の地図 #2', 'OK');
+    reserved.program.reservation = { id: 'Reservation:2', enabled: true };
+    await render([reserved]);
+
+    expect(screen.getByText('録画予約済み')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('読み込む間は、周りの内容を出したまま、ここだけを出さない', async () => {
+    await render(undefined);
+
+    expect(screen.getByText('元の予約')).toBeTruthy();
+    expect(screen.queryByText('別の放送')).toBeNull();
+  });
+
+  test('読み込みに失敗しても、周りの内容を出したまま、ここだけを出さない', async () => {
+    await render(new Error('failed'));
+
+    expect(screen.getByText('元の予約')).toBeTruthy();
+    expect(screen.queryByText('別の放送')).toBeNull();
   });
 
   test('別の放送がなければ、見出しも出さない', async () => {

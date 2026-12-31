@@ -1,5 +1,5 @@
 import { Alert, Group, Stack, Text } from '@mantine/core';
-import { useDeferredValue, useState } from 'react';
+import { Suspense, useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
@@ -31,11 +31,14 @@ type Props = {
 };
 
 // AlternativeBroadcasts は、録れない予約の番組と同じエピソードの、これから始まる別の放送を並べ、予約できるようにする (#3275、設計書 4.4)。
-// 別の放送がなければ何も出さない。読み込みに失敗しても、元の予約の情報は見られるよう、ここだけを出さない。
+// 別の放送がなければ何も出さない。読み込む間も、読み込みに失敗しても、元の予約の情報は見られるよう、ここだけを出さない。
+// 読み込みを外側で待つと、開いている番組の詳細が消え、競合の比較では試算の完了が遅れる。
 export function AlternativeBroadcasts(props: Props) {
   return (
     <ErrorBoundary fallback={() => null}>
-      <Alternatives {...props} />
+      <Suspense fallback={null}>
+        <Alternatives {...props} />
+      </Suspense>
     </ErrorBoundary>
   );
 }
@@ -76,9 +79,21 @@ function Alternatives({ programId, canEdit }: Props) {
   );
   const [commit, reserving] = useMutation<AlternativeBroadcastsReserveMutation>(graphql`
     mutation AlternativeBroadcastsReserveMutation($program: ID!) {
+      # 番組に結び付けた後に、同じ番組の詳細が読む項目を、すべて返す。返さないと、ストアにない項目を読んで落ちる。
       createProgramReservation(input: { program: $program }) {
         id
         enabled
+        kind
+        assignment {
+          state
+          plannedStartAt
+          plannedEndAt
+          ...ReservationPeers_assignment
+        }
+        rules {
+          id
+          name
+        }
       }
     }
   `);
@@ -137,7 +152,7 @@ function Alternatives({ programId, canEdit }: Props) {
                         name: nameOf(t('reservations.untitled'), name),
                       }),
                     )
-                    .join(''),
+                    .join(t('reservations.peerSeparator')),
                 })}
               </Text>
             )}
