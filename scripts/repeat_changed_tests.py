@@ -54,6 +54,8 @@ WEB_FAILED = re.compile(r"Tests .*\d+ failed")
 # 1 回にかけてよい時間 (秒)。止まったままのテストも、失敗として見つける
 # DB を使うテストの多いパッケージは、負荷をかけると 1 回に 5 分を超えることがある
 RUN_TIMEOUT = 900
+# 1 回に流す Go のテストの関数の数の上限。DB を使うテストが数百件あるパッケージは、まとめて流すと負荷の下で RUN_TIMEOUT を超える
+GO_TESTS_PER_RUN = 40
 # CI の Vitest は、出力に色を付ける
 COLOR = re.compile(r"\x1b\[[0-9;]*m")
 # Go のテストが時間切れになったときの出力の始まり。止まっていたテストの名前が続き、その後ろにすべての goroutine の長い出力がある
@@ -159,6 +161,12 @@ def all_web_tests(root: Path) -> list[str]:
     return sorted(path for path in (f.relative_to(root / "frontend").as_posix() for f in files) if WEB_FILE.search(f"frontend/{path}"))
 
 
+def split(names: Sequence[str]) -> list[Sequence[str]]:
+    """テストの名前を、GO_TESTS_PER_RUN 件までの組に分ける。遅いテストは同じファイルに並ぶことが多いので、1 件ずつ順に別の組へ入れる。"""
+    count = -(-len(names) // GO_TESTS_PER_RUN)
+    return [names[i::count] for i in range(count)]
+
+
 def go_targets(root: Path, selection: dict[str, list[str]], binaries: Path) -> list[Target]:
     targets = []
     for index, (package, names) in enumerate(selection.items()):
@@ -168,8 +176,11 @@ def go_targets(root: Path, selection: dict[str, list[str]], binaries: Path) -> l
         if not binary.exists():
             print(f"{package}: no tests on this OS")
             continue
-        command = [str(binary), f"-test.run=^({'|'.join(names)})$", f"-test.timeout={RUN_TIMEOUT}s"]
-        targets.append(Target(package, command, root / "backend" / package))
+        parts = split(names)
+        for number, part in enumerate(parts, 1):
+            command = [str(binary), f"-test.run=^({'|'.join(part)})$", f"-test.timeout={RUN_TIMEOUT}s"]
+            name = package if len(parts) == 1 else f"{package} ({number}/{len(parts)})"
+            targets.append(Target(name, command, root / "backend" / package))
     return targets
 
 

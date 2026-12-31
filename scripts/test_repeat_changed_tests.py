@@ -10,6 +10,7 @@ import repeat_changed_tests
 from checklib.gitdiff import read_diff
 from checklib.testing import RepositoryTestCase
 from repeat_changed_tests import (
+    GO_TESTS_PER_RUN,
     Target,
     all_go_tests,
     all_web_tests,
@@ -18,6 +19,7 @@ from repeat_changed_tests import (
     go_tests,
     repeat,
     report,
+    split,
     web_selection,
 )
 
@@ -100,6 +102,15 @@ class SelectionTest(RepositoryTestCase):
         })
         self.assertEqual({"a": ["TestFirst", "TestEmpty", "TestLast"]}, all_go_tests(self.root))
         self.assertEqual(["src/a/b.test.ts", "src/c.test.tsx"], all_web_tests(self.root))
+
+    def test_split(self) -> None:
+        for count, parts in ((1, 1), (GO_TESTS_PER_RUN, 1), (GO_TESTS_PER_RUN + 1, 2), (3 * GO_TESTS_PER_RUN, 3)):
+            with self.subTest(count=count):
+                names = [f"Test{i}" for i in range(count)]
+                result = split(names)
+                self.assertEqual(parts, len(result))
+                self.assertLessEqual(max(map(len, result)), GO_TESTS_PER_RUN)
+                self.assertEqual(sorted(names), sorted(name for part in result for name in part))
 
     def test_helper_without_tests(self) -> None:
         base = self.commit({"backend/a/a_test.go": GO, "backend/a/helper_test.go": "package a\n"})
