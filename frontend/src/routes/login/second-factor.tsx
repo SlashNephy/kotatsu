@@ -9,6 +9,7 @@ import { AuthCard } from '../../auth/AuthCard';
 import { afterLoginURL } from '../../auth/returnTo';
 import { authErrorMessage } from '../../auth/messages';
 import { passkeyAvailable, verifyWithPasskey } from '../../auth/passkey';
+import { isCompleteTotpCode } from '../../auth/totpCode';
 
 const allMethods: readonly Method[] = ['totp', 'passkey', 'recovery_code'];
 
@@ -156,10 +157,6 @@ function SecondFactor() {
                   // 説明を、欄を包むグループの説明として結び付ける。欄へフォーカスを移すと、上の説明が読み上げられないため。
                   // 欄の aria-describedby は Mantine が上書きするので、グループに付ける。
                   aria-describedby={totpDescriptionId}
-                  // 6 つの欄を見分けられるよう、何桁目かを名前にする。付けなければ、どの欄も Mantine の既定の「PinInput」になる。
-                  getInputProps={(index) => ({
-                    'aria-label': t('auth.secondFactor.totpDigit', { index: index + 1 }),
-                  })}
                   // パスキーがなければ、この画面ですることはコードを打つことだけなので、最初の欄へフォーカスを移す (#2626)。
                   // oxlint-disable-next-line jsx-a11y/no-autofocus -- パスワードの直後にコードを打つ画面で、打つ欄が決まっているため
                   autoFocus={!hasPasskey}
@@ -174,7 +171,10 @@ function SecondFactor() {
             <Button
               type="submit"
               loading={submitting === 'code'}
-              disabled={(useRecovery ? code.trim() === '' : code.length < 6) || submitting !== null}
+              disabled={
+                (useRecovery ? code.trim() === '' : !isCompleteTotpCode(code)) ||
+                submitting !== null
+              }
             >
               {t('auth.secondFactor.submit')}
             </Button>

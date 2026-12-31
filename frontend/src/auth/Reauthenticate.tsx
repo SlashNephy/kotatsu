@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { authApi, type OIDCStatus } from './api';
 import { authErrorMessage } from './messages';
 import { passkeyAvailable, verifyWithPasskey } from './passkey';
+import { isCompleteTotpCode } from './totpCode';
 
 // ReauthenticationMethods は、ユーザーが再認証に使える方法。
 export type ReauthenticationMethods = {
@@ -202,7 +203,7 @@ export function Reauthenticate({ methods, returnTo, description, onDone }: Props
               loading={submitting === 'code'}
               disabled={
                 password === '' ||
-                (useRecovery ? code.trim() === '' : code.length < 6) ||
+                (useRecovery ? code.trim() === '' : !isCompleteTotpCode(code)) ||
                 submitting !== null
               }
             >

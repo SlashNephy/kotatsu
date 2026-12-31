@@ -141,7 +141,7 @@ mise run e2e:recording -shard 1/4
 
 ## Storybookの表示の検査
 
-ビルドしたStorybookをPlaywrightで開いて検査します（`frontend/e2e/storybook`、`mise run //frontend:storybook:layout`）。検査は長い文字列での崩れ、`play`の関数、再生のStoryの3つです。
+ビルドしたStorybookをPlaywrightで開いて検査します（`frontend/e2e/storybook`、`mise run //frontend:storybook:layout`）。検査は長い文字列での崩れ、テーマの色と操作、`play`の関数、再生のStoryの4つです。
 
 ### 長い文字列での崩れ
 
@@ -163,6 +163,17 @@ mise run e2e:recording -shard 1/4
 
 検査する部品を増やすときは、長い文字列のStoryを作り、`layout.spec.ts`の一覧に足します。
 一覧にないStoryでは崩れを検査しません。
+
+### テーマの色と操作
+
+Mantineを更新すると、部品が使う変数や既定の動作が変わり、futonのテーマで決めた色や操作に影響することがあります。
+jsdomはCSSの変数を計算しないので、ブラウザで部品を開いて検査します（`theme.spec.ts`、#3114）。
+
+- ダークのカードがページの背景より明るいことと、メニューの項目にポインターを載せると色が変わることを検査します。
+- 赤いボタンの文字が白いことと、押せない部品がどれも同じ灰色になることを、ライトとダークで検査します。
+- 番組の詳細の文字をマウスで選べることと、プレイヤーの右クリックメニューをEscで閉じられることを検査します。
+
+テーマやfutonのCSSでMantineの既定を上書きし、見た目や操作を保つときは、ここに検査を足します。
 
 ### `play`の関数
 

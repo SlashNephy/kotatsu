@@ -24,6 +24,7 @@ import { TotpSecret } from '../../auth/TotpSecret';
 import { authApi, type OIDCStatus } from '../../auth/api';
 import { settingsErrorMessage } from '../../settings/errors';
 import { PasskeyCancelledError, passkeyAvailable, registerPasskey } from '../../auth/passkey';
+import { isCompleteTotpCode } from '../../auth/totpCode';
 import { ApiTokens } from '../../settings/ApiTokens';
 import { CalendarFeed } from '../../settings/CalendarFeed';
 import { IptvFeed } from '../../settings/IptvFeed';
@@ -443,7 +444,7 @@ function TwoFactor({
               aria-label={t('auth.enroll.code')}
             />
             <Group gap="xs">
-              <Button size="compact-sm" disabled={code.length !== 6} onClick={confirm}>
+              <Button size="compact-sm" disabled={!isCompleteTotpCode(code)} onClick={confirm}>
                 {t('settings.account.confirmTotp')}
               </Button>
               <Button size="compact-sm" variant="subtle" onClick={() => setEnrollment(null)}>
