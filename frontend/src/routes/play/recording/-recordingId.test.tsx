@@ -39,6 +39,7 @@ vi.mock('../../../yunomi/TsPlayer', () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   device.convert = false;
   localStorage.clear();
   cleanup();
@@ -159,6 +160,7 @@ describe('recordings PlayPage', () => {
         }),
       };
     });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { router } = await renderRoute(
       Route,
       '/play/recording/$recordingId',
@@ -173,10 +175,12 @@ describe('recordings PlayPage', () => {
     };
     fireEvent.click(await openSleepTimer());
     fireEvent.click(await screen.findByRole('option', { name: '30 分後に止める' }));
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
 
     fireEvent.keyDown(window, { key: 'N', shiftKey: true });
     await waitFor(() => expect(path()).toBe(`/play/recording/${ids[1]}`));
     expect((await openSleepTimer()).value).toBe('30 分後に止める');
+    expect(screen.getByText('あと 20 分で止めます')).toBeTruthy();
 
     act(() => router.history.back());
     await waitFor(() => expect(path()).toBe(`/play/recording/${ids[0]}`));

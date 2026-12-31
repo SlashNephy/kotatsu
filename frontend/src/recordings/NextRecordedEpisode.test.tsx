@@ -39,11 +39,13 @@ async function open({
   episodes = [],
   role = 'MEMBER',
   failing = false,
+  onMove = () => {},
 }: {
   next?: object | null;
   episodes?: object[];
   role?: string;
   failing?: boolean;
+  onMove?: (nextId: string) => void;
 }) {
   const environment = createTestEnvironment((operation) =>
     operation.name === 'NextEpisodesReserveMutation'
@@ -65,7 +67,7 @@ async function open({
 
   const view = await renderWithRouter(
     <>
-      <NextRecordedEpisode recordingId="Recording:3" />
+      <NextRecordedEpisode recordingId="Recording:3" onMove={onMove} />
       <p>読み込み済み</p>
     </>,
     environment,
@@ -88,6 +90,19 @@ describe('録画を見終えたときの、次のエピソードの案内 (#3273
         '/play/recording/Recording:4',
       ),
     );
+  });
+
+  test.each([
+    { name: '「再生する」を押したら、移る先を渡す', modifier: {}, want: [['Recording:4']] },
+    // 今のタブは移らないので、移った先に引き継ぐものを残さない。
+    { name: '新しいタブで開いたら、渡さない', modifier: { ctrlKey: true }, want: [] },
+  ])('$name', async ({ modifier, want }) => {
+    const onMove = vi.fn();
+    await open({ next: recorded, onMove });
+
+    fireEvent.click(await screen.findByRole('link', { name: '再生する' }), modifier);
+
+    expect(onMove.mock.calls).toEqual(want);
   });
 
   test('視聴済みのエピソードも出し、視聴済みであることを示す', async () => {
@@ -164,7 +179,8 @@ describe('見終えたら自動で次のエピソードへ移る設定 (#3273)',
   test('設定を入れていれば、残りの秒数を出し、10 秒待ってから移る', async () => {
     enable();
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { router } = await open({ next: recorded });
+    const onMove = vi.fn();
+    const { router } = await open({ next: recorded, onMove });
     await screen.findByText('10秒後に再生します');
 
     await wait(5);
@@ -173,6 +189,7 @@ describe('見終えたら自動で次のエピソードへ移る設定 (#3273)',
 
     await wait(6);
     await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(nextPath));
+    expect(onMove.mock.calls).toEqual([['Recording:4']]);
   });
 
   test.each([

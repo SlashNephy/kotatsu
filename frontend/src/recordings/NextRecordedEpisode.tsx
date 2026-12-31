@@ -123,7 +123,12 @@ export function NextRecordedEpisode({
               params={{ recordingId: next.id }}
               // 移った先の「戻る」でも、同じ絞り込みの一覧に戻す (#2146)。
               state={listState}
-              onClick={() => onMove?.(next.id)}
+              onClick={(event) => {
+                // 新しいタブやウィンドウで開いたときは、このタブは移らない。
+                if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                  onMove?.(next.id);
+                }
+              }}
             />
           )}
         >
@@ -196,7 +201,11 @@ function Countdown({ onEnd }: { onEnd: () => void }) {
     return () => clearInterval(timer);
   }, []);
 
-  return <Text size="sm">{t('player.nextEpisode.countdown', { seconds: remaining })}</Text>;
+  return (
+    <Text size="sm" className={classes.countdown}>
+      {t('player.nextEpisode.countdown', { seconds: remaining })}
+    </Text>
+  );
 }
 
 // Panel は、映像を暗くして、その中央に、エピソード episode と操作 (children) を出す。
@@ -233,7 +242,7 @@ function Panel({
           <Text fw={700} lineClamp={2} className={classes.name}>
             <ProgramTitle name={episode.name} />
           </Text>
-          <Text size="sm" truncate>
+          <Text size="sm" truncate className={classes.time}>
             {dateTimeFormat.format(Date.parse(episode.startAt))}・{episode.service.name}
           </Text>
           <Group gap="xs" className={classes.actions}>
