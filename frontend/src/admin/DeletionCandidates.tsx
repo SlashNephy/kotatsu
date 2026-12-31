@@ -38,6 +38,9 @@ const protectMutation = graphql`
 
 type Candidate = DeletionCandidatesQuery$data['deletionCandidates'][number];
 
+// Loaded は、読み終えた候補。limit は、そのときに出すことにしていた件数で、続きを読み終えるまでは前の件数のまま出す。
+type Loaded = { candidates: readonly Candidate[]; limit: number; hasMore: boolean };
+
 // collapsed は、はじめに出す件数。step は、「もっと見る」で増やす件数。
 const collapsed = 3;
 const step = 10;
@@ -69,11 +72,11 @@ export function DeletionCandidates({
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const changes = useDataChanges(['RECORDINGS']);
-  const [candidates, setCandidates] = useState<readonly Candidate[] | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [limit, setLimit] = useState(collapsed);
   const [failed, setFailed] = useState<'load' | 'protect' | null>(null);
   const [protecting, setProtecting] = useState<string | null>(null);
-  // reloads は、保護した後に読み直すたびに増やす。
+  // reloads は、保護した後と、続きを読めずにもう一度試すときに増やす。
   const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
@@ -85,7 +88,11 @@ export function DeletionCandidates({
       { fetchPolicy: 'network-only' },
     ).subscribe({
       next: (data) => {
-        setCandidates(data.deletionCandidates);
+        setLoaded({
+          candidates: data.deletionCandidates,
+          limit,
+          hasMore: data.deletionCandidates.length > limit,
+        });
         setFailed((prev) => (prev === 'load' ? null : prev));
       },
       error: () => setFailed('load'),
@@ -99,13 +106,27 @@ export function DeletionCandidates({
     setFailed(null);
     try {
       await mutate<DeletionCandidatesProtectMutation>(environment, protectMutation, { id });
-      setCandidates((prev) => prev?.filter((c) => c.recording.id !== id) ?? null);
+      setLoaded(
+        (prev) =>
+          prev && { ...prev, candidates: prev.candidates.filter((c) => c.recording.id !== id) },
+      );
       setReloads((n) => n + 1);
     } catch {
       setFailed('protect');
     } finally {
       setProtecting(null);
     }
+  };
+
+  const showMore = () => {
+    if (loaded !== null && limit > loaded.limit) {
+      // 前に続きを読めなかったので、同じ件数でもう一度読む。
+      setFailed(null);
+      setReloads((n) => n + 1);
+
+      return;
+    }
+    setLimit(Math.min(limit + step, maxCandidates));
   };
 
   return (
@@ -123,15 +144,15 @@ export function DeletionCandidates({
           )}
         </Alert>
       )}
-      {candidates === null && failed === null && (
+      {loaded === null && failed === null && (
         <Text size="sm" c="dimmed">
           {t('admin.deletionCandidates.loading')}
         </Text>
       )}
-      {candidates !== null && candidates.length === 0 && (
+      {loaded !== null && loaded.candidates.length === 0 && (
         <Text size="sm">{t('admin.deletionCandidates.none')}</Text>
       )}
-      {candidates !== null && candidates.length > 0 && (
+      {loaded !== null && loaded.candidates.length > 0 && (
         <Stack
           component="ol"
           gap={6}
@@ -140,7 +161,7 @@ export function DeletionCandidates({
           style={{ listStyle: 'none' }}
           aria-label={t('admin.deletionCandidates.title')}
         >
-          {candidates.slice(0, limit).map(({ recording, size }, i) => (
+          {loaded.candidates.slice(0, loaded.limit).map(({ recording, size }, i) => (
             <Group key={recording.id} component="li" gap="xs" wrap="nowrap">
               <Text size="sm" c="dimmed" miw={20} ta="right" aria-hidden>
                 {i + 1}
@@ -184,12 +205,13 @@ export function DeletionCandidates({
           ))}
         </Stack>
       )}
-      {candidates !== null && candidates.length > limit && (
+      {loaded?.hasMore === true && (
         <Group>
           <Button
             size="compact-sm"
             variant="subtle"
-            onClick={() => setLimit((n) => Math.min(n + step, maxCandidates))}
+            loading={limit > loaded.limit && failed !== 'load'}
+            onClick={showMore}
           >
             {t('admin.deletionCandidates.more')}
           </Button>

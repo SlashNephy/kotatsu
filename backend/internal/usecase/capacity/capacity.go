@@ -150,16 +150,18 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 	}
 	waiting := state.waiting(m.clock.Now())
 	// skipped は、録画ファイルが見つからないか、消せずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
-	skipped := int32(0)
+	skipped := 0
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
 	for attempts := 0; !waiting && free < threshold && m.clock.Now().Before(deadline) && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
-		candidate, err := m.finder.at(ctx, row.ID, mounted, skipped)
+		// 消すと並びがずれ、空きが足りればそこでやめるので、1 件ずつ読む。
+		page, err := m.finder.page(ctx, row.ID, mounted, skipped, 1)
 		if err != nil {
 			return nil, err
 		}
-		if candidate == nil {
+		if len(page) == 0 {
 			break
 		}
+		candidate := page[0]
 		if candidate.skip != nil {
 			m.logger.WarnContext(ctx, "skipped a recording that cannot free up the storage pool; check that the pool is mounted, the permissions and the mount options",
 				slog.String("recording_id", candidate.RecordingID.String()), slog.String("pool_id", row.ID), slog.Any("error", candidate.skip))

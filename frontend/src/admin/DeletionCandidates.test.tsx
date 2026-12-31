@@ -86,6 +86,35 @@ describe('削除候補 (#3274)', () => {
     expect(screen.queryByRole('button', { name: 'もっと見る' })).toBeNull();
   });
 
+  test('続きを読めなければ、出している件数と「もっと見る」を残し、もう一度押せば続きを出す', async () => {
+    const { environment, server } = serve(5);
+    await open(environment);
+    const more = await screen.findByRole('button', { name: 'もっと見る' });
+
+    server.failing = 'DeletionCandidatesQuery';
+    fireEvent.click(more);
+    expect(await screen.findByText(/^削除候補を読み込めませんでした/)).toBeTruthy();
+    expect(names()).toEqual(['録画1', '録画2', '録画3']);
+
+    server.failing = '';
+    fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
+    await waitFor(() => expect(names()).toHaveLength(5));
+    expect(screen.queryByText(/^削除候補を読み込めませんでした/)).toBeNull();
+  });
+
+  test('続きは、一度に読める 50 件まで出す', async () => {
+    const { environment, requested } = serve(60);
+    await open(environment);
+
+    for (const shown of [3, 13, 23, 33, 43]) {
+      await waitFor(() => expect(names()).toHaveLength(shown));
+      fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
+    }
+    await waitFor(() => expect(names()).toHaveLength(50));
+    expect(screen.queryByRole('button', { name: 'もっと見る' })).toBeNull();
+    expect(Math.max(...requested)).toBe(50);
+  });
+
   test('保護すると一覧から外れ、次の候補が繰り上がる', async () => {
     const { environment } = serve(4);
     await open(environment);

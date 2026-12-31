@@ -56,6 +56,23 @@ func TestFinderListMatchesDeletion(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{third}, f.candidateIDs(t, poolID, 10))
 }
 
+// TestFinderListReadsPastSkipped は、消せない録画を飛ばした分だけ続きを読み、求めた件数まで返すことを確認する (#3274)。
+func TestFinderListReadsPastSkipped(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	for _, name := range []string{"ファイルのない録画1", "ファイルのない録画2", "ファイルのない録画3"} {
+		f.recording(t, name, "completed", false)
+		require.NoError(t, os.Remove(filepath.Join(f.dir, name+".m2ts")))
+	}
+	first := f.recording(t, "録画1", "completed", false)
+	second := f.recording(t, "録画2", "completed", false)
+	f.recording(t, "録画3", "completed", false)
+	f.setThreshold(t, 1<<20)
+
+	assert.Equal(t, []uuid.UUID{first, second}, f.candidateIDs(t, poolID, 2))
+}
+
 // TestFinderListWithoutDeletion は、録画を自動で消さないプールでは、削除候補を返さないことを確認する (#3274)。
 func TestFinderListWithoutDeletion(t *testing.T) {
 	t.Parallel()

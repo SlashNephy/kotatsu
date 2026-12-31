@@ -54,26 +54,39 @@ func (f *Finder) List(ctx context.Context, poolID string, limit int) ([]*Candida
 	candidates := []*Candidate{}
 	mounted := f.store.PoolIDs()
 	enabled, err := f.enabled(ctx, poolID, mounted)
-	if err != nil || !enabled {
-		return candidates, err
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return candidates, nil
 	}
 	limit = min(limit, MaxCandidates)
+	// 続きを読むまでに録画の保護を外すなどして並びがずれると、同じ録画をもう一度読むことがあるので、読んだ録画を覚えておく。
+	seen := map[uuid.UUID]struct{}{}
 	// 消す処理 (Manager.check) と同じく、飛ばした録画が上限に達したら、プールの実体がマウントされていないとみなしてやめる。
-	skipped := 0
-	for index := int32(0); len(candidates) < limit && skipped < maxDeletionsPerPool; index++ {
-		candidate, err := f.at(ctx, poolID, mounted, index)
+	offset, skipped := 0, 0
+	for len(candidates) < limit && skipped < maxDeletionsPerPool {
+		count := limit - len(candidates)
+		page, err := f.page(ctx, poolID, mounted, offset, count)
 		if err != nil {
 			return nil, err
 		}
-		if candidate == nil {
+		for _, candidate := range page {
+			if _, ok := seen[candidate.RecordingID]; ok {
+				continue
+			}
+			seen[candidate.RecordingID] = struct{}{}
+			if candidate.skip != nil {
+				skipped++
+
+				continue
+			}
+			candidates = append(candidates, candidate)
+		}
+		if len(page) < count {
 			break
 		}
-		if candidate.skip != nil {
-			skipped++
-
-			continue
-		}
-		candidates = append(candidates, candidate)
+		offset += count
 	}
 
 	return candidates, nil
@@ -94,30 +107,28 @@ func (f *Finder) enabled(ctx context.Context, poolID string, mounted []string) (
 	return false, nil
 }
 
-// at は、プール poolID で消せる録画のうち、古いほうから index 番目 (0 から数える) を返す。なければ nil を返す。
+// page は、プール poolID で消せる録画を、古い順に offset 件飛ばして count 件まで返す。count 件より少なければ、その先に録画はない。
 //
 // このプールに録画ファイルが 1 つも見つからない録画は、消してもこのプールの空きが増えないので、飛ばす理由を付けて返す。プールの実体が
 // マウントされず、空のディレクトリを計測しているときに、録画の記録を消し続けないようにするためである (#513)。
 // 録画ファイルを消せない録画も、記録だけを消すことになるので、同じく飛ばす。
-func (f *Finder) at(ctx context.Context, poolID string, mounted []string, index int32) (*Candidate, error) {
+func (f *Finder) page(ctx context.Context, poolID string, mounted []string, offset, count int) ([]*Candidate, error) {
 	rows, err := sqlc.New(f.db).ListDeletableRecordings(ctx, sqlc.ListDeletableRecordingsParams{
-		PoolID: poolID, Mounted: mounted, MaxCount: 1, Skip: index,
+		PoolID: poolID, Mounted: mounted, MaxCount: int32(count), Skip: int32(offset),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list deletable recordings: %w", err)
 	}
-	if len(rows) == 0 {
-		return nil, nil //nolint:nilnil // 候補がなくなったことを表す。
-	}
-	size, err := f.size(ctx, rows[0].ID, poolID)
-	if errors.Is(err, errNotRemovable) || errors.Is(err, errNotFound) {
-		return &Candidate{RecordingID: rows[0].ID, Size: 0, skip: err}, nil
-	}
-	if err != nil {
-		return nil, err
+	page := make([]*Candidate, 0, len(rows))
+	for i := range rows {
+		size, err := f.size(ctx, rows[i].ID, poolID)
+		if err != nil && !errors.Is(err, errNotRemovable) && !errors.Is(err, errNotFound) {
+			return nil, err
+		}
+		page = append(page, &Candidate{RecordingID: rows[i].ID, Size: size, skip: err})
 	}
 
-	return &Candidate{RecordingID: rows[0].ID, Size: size, skip: nil}, nil
+	return page, nil
 }
 
 // size は、録画の録画ファイル (セグメントと、TS 以外のファイル) のうち、プール poolID に見つかるものの大きさの合計を返す。
