@@ -42,23 +42,196 @@ body {
   padding-bottom: calc(var(--mb-padding, var(--mantine-spacing-md)) + env(safe-area-inset-bottom));
 }
 
-/* 入力欄、チェックボックス、ラジオの枠は、背景との境が見えるよう 3:1 を満たす色にする (設計書 10.2)。 */
-/* 入力欄の変数は、Mantine が外側の要素 (wrapper) にテーマごとの属性を付けたセレクターで決めるので、同じ要素に同じ詳細度で後から上書きする。 */
-/* 内側の input に書くと、エラーのときに wrapper で決める赤い枠を隠してしまう。 */
-:root .mantine-Input-wrapper[data-variant='default'] {
-  --input-bd: var(--kotatsu-control-border);
-  --input-bd-focus: var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
+/* メニューと選択肢の一覧で、ポインターを載せた項目の色。Mantine の既定は、ダークテーマでメニューの面と同じ色になり、見えない。 */
+.mantine-Menu-dropdown {
+  --mantine-color-hover: var(--kotatsu-menu-hover);
 }
 
-.mantine-Checkbox-input,
-.mantine-Radio-radio {
-  border-color: var(--kotatsu-control-border);
+.mantine-Menu-label {
+  color: var(--mantine-color-dimmed);
 }
 
-/* フォーカスの輪。ライトテーマでは、みかん色が生成りの上で 3:1 に届かないので、濃いみかん色にする。 */
-.mantine-focus-auto:focus-visible,
-.mantine-focus-always:focus {
-  outline-color: var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
+[data-combobox-option] {
+  --mantine-color-hover: var(--kotatsu-option-hover);
+}
+
+.mantine-Slider-root,
+.mantine-Progress-root {
+  --mantine-color-track: var(--kotatsu-track);
+}
+
+/* スライダーのつまみは溝を塗る色で縁取り、溝から浮いて見えるようにする。 */
+.mantine-Slider-thumb {
+  --slider-thumb-shadow: 0 0 transparent;
+  border-width: 4px;
+  border-color: var(--slider-color);
+  background-color: var(--mantine-color-white);
+  color: var(--slider-color);
+}
+
+:where([data-mantine-color-scheme='dark']) .mantine-Slider-thumb {
+  border-color: var(--mantine-color-white);
+  background-color: var(--slider-color);
+  color: var(--mantine-color-white);
+}
+
+/* 選んでいないチップと、入力欄の中で選んだ項目の地。 */
+:where([data-mantine-color-scheme='light']) .mantine-Chip-label:where(:not([data-checked])),
+:where([data-mantine-color-scheme='light']) .mantine-Pill-root {
+  --mantine-color-neutral-3: var(--mantine-color-gray-1);
+  --mantine-color-neutral-4: var(--mantine-color-gray-2);
+}
+
+/* 角丸、余白、行の高さは、Mantine 10 の既定に寄せず、ほかの部品とそろえた今の値を保つ (#3114)。 */
+.mantine-Menu-dropdown {
+  --menu-item-radius: var(--mantine-radius-default);
+}
+
+.mantine-Alert-root {
+  --alert-lh: var(--mantine-line-height);
+}
+
+.mantine-Alert-body {
+  gap: 10px;
+}
+
+.mantine-Alert-closeButton {
+  color: var(--alert-title-color);
+}
+
+.mantine-PasswordInput-root {
+  --psi-icon-size: 20px;
+}
+
+/* 入力欄の中で選んだ項目は、欄の行の高さに収め、離して並べる。 */
+.mantine-Pill-root[data-within-input] {
+  --pill-fz: 12px;
+  --pill-height: 22px;
+  --pill-radius: 1000rem;
+}
+
+.mantine-Input-input[data-pills] {
+  padding: 5.5px 12px;
+}
+
+[class*='-pillsList'][data-within-input] {
+  --pg-gap: 8px;
+  min-height: 0;
+}
+
+.mantine-PillsInputField-field {
+  height: 1.6em;
+  padding-inline: 0;
+}
+
+.mantine-Breadcrumbs-separator {
+  color: var(--mantine-color-dimmed);
+}
+
+.mantine-ComboboxChevron-chevron {
+  color: var(--kotatsu-control-border);
+}
+
+/* キーの表示。面、枠、文字を futon の色にする。Mantine は、テーマの属性を付けたセレクターで色を決めるので、同じ詳細度で上書きする。 */
+:root .mantine-Kbd-root {
+  padding: 0.12em 0.45em;
+  border: 1px solid var(--mantine-color-border);
+  border-bottom-width: 3px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-surface-muted);
+  color: var(--mantine-color-subtle-color);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+:root:where([data-mantine-color-scheme='dark']) .mantine-Kbd-root {
+  color: var(--mantine-color-dark-0);
+}
+
+/* 設定のメニューのアイコンは項目の文字と同じ色にする。 */
+.mantine-NavLink-section {
+  color: inherit;
+}
+
+/* 押せない部品は、灰色で描く。Mantine の既定は、元の色のまま薄くするので、押せる薄い色の部品と見分けにくい (設計書 10.2)。 */
+/* 読み込み中のボタンは、元の色のままにする。 */
+.mantine-Button-root:where(:disabled, [data-disabled]):not([data-loading]),
+.mantine-ActionIcon-root:where(:disabled, [data-disabled]):not([data-loading]) {
+  border: 1px solid transparent;
+  background: var(--kotatsu-disabled);
+  color: var(--kotatsu-disabled-color);
+  opacity: 1;
+}
+
+.mantine-Input-input:is(:disabled, [data-disabled], :has(input:disabled)) {
+  background-color: var(--kotatsu-disabled);
+  color: var(--kotatsu-disabled-color);
+}
+
+.mantine-Menu-item:is(:disabled, [data-disabled]),
+.mantine-NumberInput-control:disabled {
+  color: var(--kotatsu-disabled-color);
+}
+
+[data-combobox-option][data-combobox-disabled] {
+  opacity: 0.35;
+}
+
+:is(.mantine-Checkbox-root, .mantine-Radio-root, .mantine-Switch-root)[data-disabled],
+fieldset:disabled :is(.mantine-Checkbox-root, .mantine-Radio-root, .mantine-Switch-root),
+.mantine-CheckboxIndicator-indicator[data-disabled],
+.mantine-RadioIndicator-indicator[data-disabled],
+.mantine-SegmentedControl-root[data-disabled],
+fieldset:disabled .mantine-SegmentedControl-root,
+.mantine-Slider-trackContainer[data-disabled],
+fieldset:disabled .mantine-Slider-trackContainer {
+  opacity: 1;
+}
+
+:is(.mantine-Checkbox-label, .mantine-Radio-label, .mantine-Switch-label)[data-disabled],
+fieldset:disabled :is(.mantine-Checkbox-label, .mantine-Radio-label, .mantine-Switch-label) {
+  color: var(--kotatsu-disabled-color);
+}
+
+.mantine-Checkbox-input:disabled,
+.mantine-Radio-radio:disabled,
+.mantine-CheckboxIndicator-indicator[data-disabled],
+.mantine-RadioIndicator-indicator[data-disabled] {
+  border-color: var(--kotatsu-disabled-border);
+  background-color: var(--kotatsu-disabled);
+}
+
+.mantine-Checkbox-input:disabled + .mantine-Checkbox-icon,
+.mantine-Radio-radio:disabled + .mantine-Radio-icon,
+.mantine-CheckboxIndicator-indicator[data-disabled][data-checked] > .mantine-CheckboxIndicator-icon,
+.mantine-RadioIndicator-indicator[data-disabled][data-checked] > .mantine-RadioIndicator-icon {
+  color: var(--kotatsu-disabled-color);
+}
+
+.mantine-Switch-input:disabled + .mantine-Switch-track {
+  --switch-bg: var(--kotatsu-disabled);
+}
+
+.mantine-Switch-input:disabled + .mantine-Switch-track > .mantine-Switch-thumb {
+  --switch-thumb-bg: var(--kotatsu-disabled-thumb);
+}
+
+.mantine-Chip-label[data-disabled] {
+  background-color: var(--kotatsu-disabled);
+  color: var(--kotatsu-disabled-color);
+  opacity: 1;
+}
+
+.mantine-SegmentedControl-label:is([data-disabled], fieldset:disabled *) {
+  opacity: 1;
+}
+
+.mantine-SegmentedControl-label:is([data-disabled], fieldset:disabled *):not([data-active]) {
+  color: var(--kotatsu-disabled-color);
+}
+
+.mantine-Slider-bar:is([data-disabled], fieldset:disabled *) {
+  background-color: var(--kotatsu-disabled-color);
 }
 
 /* 強制配色 (Windows のハイコントラストなど) では、背景色がシステムの色に置き換わる。 */

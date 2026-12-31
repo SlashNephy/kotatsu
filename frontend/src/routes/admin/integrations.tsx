@@ -145,6 +145,9 @@ const kinds = (Object.keys(notificationKinds) as NotificationKindName[]).filter(
 
 // IntegrationsPage は、外部のサービスとの連携 (MCP のクライアント、データ放送の通信の中継、外部プレイヤーと IPTV のクライアントの URL、ニコニコ実況、しょぼいカレンダー、Annict、AniList、
 // 通知を送る Webhook) を変える、管理者向けの画面 (設計書 3.8、6.2、7.4、10.3)。
+// kindCheckboxVars は、文字を小さくしたグループの中でも、チェックボックスの箱を押しやすい大きさに保つ。
+const kindCheckboxVars = () => ({ root: { '--checkbox-size': 'var(--checkbox-size-sm)' } });
+
 function IntegrationsPage() {
   const { t } = useTranslation();
 
@@ -1555,7 +1558,12 @@ function WebhookEditor({
       >
         <Group gap="sm" mt={4}>
           {kinds.map((kind) => (
-            <Checkbox key={kind} value={kind} label={t(notificationKinds[kind])} />
+            <Checkbox
+              key={kind}
+              value={kind}
+              label={t(notificationKinds[kind])}
+              vars={kindCheckboxVars}
+            />
           ))}
         </Group>
       </Checkbox.Group>
@@ -1662,7 +1670,12 @@ function WebhookForm({
         >
           <Group gap="sm" mt={4}>
             {kinds.map((kind) => (
-              <Checkbox key={kind} value={kind} label={t(notificationKinds[kind])} />
+              <Checkbox
+                key={kind}
+                value={kind}
+                label={t(notificationKinds[kind])}
+                vars={kindCheckboxVars}
+              />
             ))}
           </Group>
         </Checkbox.Group>

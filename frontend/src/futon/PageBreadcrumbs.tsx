@@ -1,4 +1,4 @@
-import { Anchor, Box, Breadcrumbs, Text, type BoxProps } from '@mantine/core';
+import { Anchor, Breadcrumbs, Text, type BoxProps } from '@mantine/core';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,20 +16,23 @@ export function PageBreadcrumbs({ items, ...props }: { items: readonly Crumb[] }
   const { t } = useTranslation();
 
   return (
-    <Box component="nav" aria-label={t('breadcrumbs.label')} {...props}>
-      <Breadcrumbs separator={<ChevronRight size={14} aria-hidden />} separatorMargin={4}>
-        {items.map((item, index) =>
-          item.renderRoot === undefined ? (
-            <Text key={index} size="sm" c="dimmed" aria-current="page">
-              {item.label}
-            </Text>
-          ) : (
-            <Anchor key={index} size="sm" renderRoot={item.renderRoot}>
-              {item.label}
-            </Anchor>
-          ),
-        )}
-      </Breadcrumbs>
-    </Box>
+    <Breadcrumbs
+      aria-label={t('breadcrumbs.label')}
+      separator={<ChevronRight size={14} aria-hidden />}
+      separatorMargin={4}
+      {...props}
+    >
+      {items.map((item, index) =>
+        item.renderRoot === undefined ? (
+          <Text key={index} size="sm" c="dimmed" aria-current="page">
+            {item.label}
+          </Text>
+        ) : (
+          <Anchor key={index} size="sm" renderRoot={item.renderRoot}>
+            {item.label}
+          </Anchor>
+        ),
+      )}
+    </Breadcrumbs>
   );
 }
