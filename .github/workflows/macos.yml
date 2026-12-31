@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.0
       - uses: $/.github/actions/archives
 
   # ランナーは CI (ci.yml の smoke-os) と同じ、最新の macOS にする。
