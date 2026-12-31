@@ -656,7 +656,7 @@ func TestWorkerStopKeepsProgress(t *testing.T) {
 	require.NoError(t, os.Symlink(self, filepath.Join(bin, "ffmpeg")))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_FFMPEG_DIR", marks)
-	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())

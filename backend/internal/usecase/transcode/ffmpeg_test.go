@@ -51,7 +51,9 @@ func TestFFmpegArgs(t *testing.T) {
 	}{
 		{name: "x264", encoder: "", preset: preset720p, want: []string{"libx264", x264Preset, bitrate720p}, notWant: []string{hwaccel, "hvc1"}, wantVF: "bwdif=0:-1:1,scale=-2:720,format=yuv420p"},
 		{name: "x265", encoder: "", preset: "1080p-hevc", want: []string{"libx265", "hvc1"}, notWant: []string{hwaccel}, wantVF: "bwdif=0:-1:1,scale=-2:1080,format=yuv420p"},
-		{name: "nvenc", encoder: config.EncoderNVENC, preset: "540p", want: []string{"h264_nvenc", hwaccel, "cuda"}, notWant: []string{x264Preset}, wantVF: "bwdif=0:-1:1,scale=-2:540,format=yuv420p"},
+		// NVENC では、復号から縮小までを GPU (CUDA) でし、縮めたフレームを CPU のメモリへ戻してエンコーダーに渡す (#3434)。
+		{name: "nvenc", encoder: config.EncoderNVENC, preset: "540p", want: []string{"h264_nvenc", hwaccel, "cuda"}, notWant: []string{x264Preset}, wantVF: "format=nv12|cuda,hwupload,bwdif_cuda=0:-1:1,scale_cuda=w=-2:h=540:format=nv12,hwdownload,format=nv12"},
+		{name: "nvenc fields", encoder: config.EncoderNVENC, preset: "1080p-hevc", fields: true, want: []string{"hevc_nvenc", "5600k", hwaccel, "cuda"}, notWant: []string{x264Preset}, wantVF: "format=nv12|cuda,hwupload,bwdif_cuda=1:-1:1,fps=60000/1001,scale_cuda=w=-2:h=1080:format=nv12,hwdownload,format=nv12"},
 		// VAAPI では、復号から縮小までを GPU でし、bwdif の代わりに deinterlace_vaapi で解除する (#1970)。
 		// QSV でも、復号から縮小までは VAAPI でし、hwmap で QSV のフレームにしてエンコーダーに渡す (#1999)。
 		{name: "vaapi", encoder: config.EncoderVAAPI, preset: "360p", want: []string{"h264_vaapi", "vaapi=va:/dev/dri/renderD128", hwaccel}, notWant: []string{x264Preset}, wantVF: "format=nv12|vaapi,hwupload,deinterlace_vaapi=rate=frame:auto=1,scale_vaapi=w=-2:h=360:format=nv12"},

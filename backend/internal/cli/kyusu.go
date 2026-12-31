@@ -40,7 +40,7 @@ func newKyusu(ctx context.Context, logger *slog.Logger, deps *Deps) (*kyusu.Live
 		}
 		opener = client
 	}
-	transcoder, err := kyusu.NewTranscoder(&deps.Config.Kyusu)
+	transcoder, err := kyusu.NewTranscoder(&deps.Config.Kyusu, (*slog.Logger)(logger))
 	switch {
 	case errors.Is(err, kyusu.ErrToolNotFound):
 		logger.WarnContext(ctx, "FFmpeg or tsreadex is not found; server-side transcoding is disabled", slog.Any("error", err))

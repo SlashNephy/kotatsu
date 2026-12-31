@@ -41,7 +41,7 @@ func newChapterer(t *testing.T) *transcode.FFmpegChapterer {
 func encodeMP4(t *testing.T, src, dir string) string {
 	t.Helper()
 
-	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 	require.NoError(t, err)
 	preset, ok := kyusu.PresetByName("360p")
 	require.True(t, ok)
@@ -60,7 +60,7 @@ func TestFFmpegEncoderProgress(t *testing.T) {
 	t.Parallel()
 
 	newChapterer(t)
-	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 	require.NoError(t, err)
 	preset, ok := kyusu.PresetByName("360p")
 	require.True(t, ok)
