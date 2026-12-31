@@ -75,6 +75,10 @@ func setHeavyFieldComplexity(c *generated.ComplexityRoot) {
 	c.Query.Guide = func(childComplexity int, _, _ time.Time, _ []string, _ *string) int {
 		return listComplexity(heavyFieldComplexity, childComplexity, unpagedListItems)
 	}
+	// 同じエピソードの別の放送は、これから放送する番組から候補を探し、放送ごとに割り当てを試算する (#3275)。
+	c.Query.AlternativeBroadcasts = func(childComplexity int, _ string) int {
+		return heavyFieldComplexity + childComplexity
+	}
 	// ヘッダーの検索の番組と録画は、searchPrograms とキーワードで探す recordings と同じ検索を走らせる。
 	searchField := func(childComplexity int, first int) int {
 		return listComplexity(heavyFieldComplexity, childComplexity, first)

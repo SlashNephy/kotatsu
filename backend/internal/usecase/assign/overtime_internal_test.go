@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
@@ -99,7 +100,7 @@ func TestAddOvertimes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			in := &Inputs{Rows: []sqlc.ListAssignableReservationsRow{}, Reservations: []*Reservation{}, Tuners: []*Tuner{}}
+			in := &Inputs{Rows: []sqlc.ListAssignableReservationsRow{}, Reservations: []*Reservation{}, Tuners: []*Tuner{}, Defaults: domain.DefaultRecordingSettings(), ShareByService: false}
 			for i, channelType := range tt.types {
 				in.Tuners = append(in.Tuners, &Tuner{Index: i, Types: []string{channelType}, Blocks: []Block{}, Overtimes: []*Overtime{}})
 			}

@@ -1,0 +1,299 @@
+// Package alternative は、番組と同じエピソードの、これから始まる別の放送 (#3275、設計書 4.4) を探す。
+package alternative
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
+)
+
+const (
+	// MaxBroadcasts は、返す別の放送の最大の数 (付録 A)。
+	MaxBroadcasts = 10
+	// maxCandidates は、DB から読む候補の最大の数。候補には、話数だけが同じ番組も入るので、多めに読む。
+	maxCandidates = 2000
+)
+
+// Broadcast は、同じエピソードの別の放送。
+type Broadcast struct {
+	ServiceID int64
+	EventID   int64
+	// Forecast は、録れる見込み。予約を無効にした放送では nil。
+	Forecast *Forecast
+}
+
+// Forecast は、放送を録れる見込み。予約があれば今の割り当て、予約がなければ、録画設定の既定値で仮に予約した割り当て。
+type Forecast struct {
+	State domain.AssignmentState
+	// Worsened は、仮に予約すると割り当ての状態が悪くなる予約。予約のある放送では空。
+	Worsened []uuid.UUID
+}
+
+// programKey は、番組 (サービス, eventId)。
+type programKey struct {
+	serviceID int64
+	eventID   int64
+}
+
+// candidate は、別の放送の候補。
+type candidate struct {
+	row    *sqlc.ListAlternativeCandidatesRow
+	shared []*domain.SharedProgram
+	// reservation は、放送の予約。なければ nil。
+	reservation *sqlc.Reservation
+}
+
+func (c *candidate) key() programKey {
+	return programKey{serviceID: c.row.ServiceID, eventID: c.row.EventID}
+}
+
+// Find は、番組 (serviceID, eventID) と同じエピソードの、now より後に始まる別の放送を、放送の早い順に MaxBroadcasts まで返す。
+// 番組表に番組がないか、エピソードを読めなければ、空を返す。DB には書かない。
+// defaults と shareByService は、assign.Load に渡すもの。
+func Find(
+	ctx context.Context, db sqlc.DBTX, defaults assign.DefaultsFunc, serviceID, eventID int64, now time.Time, shareByService bool,
+) ([]*Broadcast, error) {
+	q := sqlc.New(db)
+	source, err := q.GetAlternativeSource(ctx, sqlc.GetAlternativeSourceParams{ServiceID: serviceID, EventID: eventID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return []*Broadcast{}, nil
+	case err != nil:
+		return nil, fmt.Errorf("failed to get the program: %w", err)
+	}
+	candidates, err := sameEpisodes(ctx, q, &source, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(candidates) == 0 {
+		return []*Broadcast{}, nil
+	}
+	if err := attachReservations(ctx, q, candidates); err != nil {
+		return nil, err
+	}
+	candidates = unshared(&source, candidates)
+	candidates = candidates[:min(len(candidates), MaxBroadcasts)]
+
+	in, err := assign.Load(ctx, db, defaults, now, shareByService)
+	if err != nil {
+		return nil, err
+	}
+	simulation := assign.Simulate(in)
+	broadcasts := make([]*Broadcast, 0, len(candidates))
+	for _, c := range candidates {
+		broadcasts = append(broadcasts, &Broadcast{ServiceID: c.row.ServiceID, EventID: c.row.EventID, Forecast: forecast(simulation, c)})
+	}
+
+	return broadcasts, nil
+}
+
+// sameEpisodes は、番組 source と同じエピソードの放送を、放送の早い順に返す。
+func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternativeSourceRow, now time.Time) ([]*candidate, error) {
+	keys := []programKey{{serviceID: source.ServiceID, eventID: source.EventID}}
+	starts := map[programKey]time.Time{keys[0]: source.StartAt}
+	anime, err := animeEpisodes(ctx, q, keys, starts)
+	if err != nil {
+		return nil, err
+	}
+	target := &episode.Broadcast{
+		Episode: episode.Parse(&episode.Source{
+			Name: source.Name, Description: source.DescriptionNormalized, Extended: deref(source.ExtendedNormalized),
+			SeriesEpisode: source.SeriesEpisode, Anime: anime[keys[0]],
+		}),
+		ServiceID: source.ServiceID, EventID: source.EventID, StartAt: source.StartAt, EndAt: source.EndAt,
+		Captioned: false, Satellite: false, Rejected: false,
+	}
+	if !target.Episode.Known() {
+		return []*candidate{}, nil
+	}
+
+	params := sqlc.ListAlternativeCandidatesParams{
+		Now: now, EpisodeNumber: nil, Work: nil, TargetStartAt: source.StartAt, TargetEndAt: source.EndAt,
+		SyobocalTid: nil, AnimeCount: nil, MaxRows: maxCandidates,
+	}
+	if number := target.Episode.Number; number > 0 && number <= math.MaxInt32 {
+		params.EpisodeNumber = new(int32(number))
+	}
+	if target.Episode.Work != "" {
+		params.Work = &target.Episode.Work
+	}
+	if target.Episode.Anime != nil {
+		params.SyobocalTid, params.AnimeCount = &target.Episode.Anime.TID, &target.Episode.Anime.Count
+	}
+	rows, err := q.ListAlternativeCandidates(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the candidates of the same episode: %w", err)
+	}
+	keys = make([]programKey, 0, len(rows))
+	for i := range rows {
+		key := programKey{serviceID: rows[i].ServiceID, eventID: rows[i].EventID}
+		keys, starts[key] = append(keys, key), rows[i].StartAt
+	}
+	anime, err = animeEpisodes(ctx, q, keys, starts)
+	if err != nil {
+		return nil, err
+	}
+	broadcasts := make([]*episode.Broadcast, 0, len(rows))
+	byKey := make(map[programKey]*sqlc.ListAlternativeCandidatesRow, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		byKey[keys[i]] = row
+		broadcasts = append(broadcasts, &episode.Broadcast{
+			Episode: episode.Parse(&episode.Source{
+				Name: row.Name, Description: row.DescriptionNormalized, Extended: deref(row.ExtendedNormalized),
+				SeriesEpisode: row.SeriesEpisode, Anime: anime[keys[i]],
+			}),
+			ServiceID: row.ServiceID, EventID: row.EventID, StartAt: row.StartAt, EndAt: row.EndAt,
+			Captioned: false, Satellite: false, Rejected: false,
+		})
+	}
+
+	candidates := []*candidate{}
+	for _, b := range episode.Alternatives(target, broadcasts) {
+		row := byKey[programKey{serviceID: b.ServiceID, eventID: b.EventID}]
+		candidates = append(candidates, &candidate{row: row, shared: sharedPrograms(row.ServiceID, row.RelatedItems), reservation: nil})
+	}
+
+	return candidates, nil
+}
+
+// animeEpisodes は、番組 keys のうち、1 つのエピソードに結びついたものの、しょぼいカレンダーの作品と話数を返す。starts は、番組の開始の時刻。
+func animeEpisodes(ctx context.Context, q *sqlc.Queries, keys []programKey, starts map[programKey]time.Time) (map[programKey]*episode.Anime, error) {
+	serviceIDs, startAts := make([]int64, 0, len(keys)), make([]time.Time, 0, len(keys))
+	for _, key := range keys {
+		serviceIDs, startAts = append(serviceIDs, key.serviceID), append(startAts, starts[key])
+	}
+	rows, err := q.ListProgramAnimeEpisodesForBundling(ctx, sqlc.ListProgramAnimeEpisodesForBundlingParams{ServiceIds: serviceIDs, StartAts: startAts})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the anime episodes of the programs: %w", err)
+	}
+	type slot struct {
+		serviceID int64
+		startAt   int64
+	}
+	bySlot := make(map[slot]*episode.Anime, len(rows))
+	for _, row := range rows {
+		bySlot[slot{serviceID: row.ServiceID, startAt: row.StartAt.UnixNano()}] = &episode.Anime{TID: row.SyobocalTid, Count: row.Count}
+	}
+	result := make(map[programKey]*episode.Anime, len(rows))
+	for _, key := range keys {
+		if anime, ok := bySlot[slot{serviceID: key.serviceID, startAt: starts[key].UnixNano()}]; ok {
+			result[key] = anime
+		}
+	}
+
+	return result, nil
+}
+
+// attachReservations は、候補に、番組の予約を書く。無効にした予約も書く。
+func attachReservations(ctx context.Context, q *sqlc.Queries, candidates []*candidate) error {
+	serviceIDs, eventIDs := make([]int64, 0, len(candidates)), make([]int64, 0, len(candidates))
+	for _, c := range candidates {
+		serviceIDs, eventIDs = append(serviceIDs, c.row.ServiceID), append(eventIDs, c.row.EventID)
+	}
+	rows, err := q.ListReservationsByPrograms(ctx, sqlc.ListReservationsByProgramsParams{ServiceIds: serviceIDs, EventIds: eventIDs})
+	if err != nil {
+		return fmt.Errorf("failed to list the reservations of the programs: %w", err)
+	}
+	byKey := make(map[programKey]*sqlc.Reservation, len(rows))
+	for i := range rows {
+		if rows[i].EventID != nil {
+			byKey[programKey{serviceID: rows[i].ServiceID, eventID: *rows[i].EventID}] = &rows[i]
+		}
+	}
+	for _, c := range candidates {
+		c.reservation = byKey[c.key()]
+	}
+
+	return nil
+}
+
+// unshared は、候補から、元の番組 source と同じイベントを共有する放送を外し、候補どうしで同じイベントを共有する放送は 1 つだけを残す。
+// 有効な予約のある放送、無効にした予約のある放送、サービス ID の小さい放送の順に選ぶ。候補の並びは変えない。
+func unshared(source *sqlc.GetAlternativeSourceRow, candidates []*candidate) []*candidate {
+	kept := map[programKey]bool{{serviceID: source.ServiceID, eventID: source.EventID}: true}
+	// taken は、残した放送とイベントを共有する番組。
+	taken := map[programKey]bool{}
+	take := func(shared []*domain.SharedProgram) {
+		for _, p := range shared {
+			taken[programKey{serviceID: p.ServiceID, eventID: p.EventID}] = true
+		}
+	}
+	take(sharedPrograms(source.ServiceID, source.RelatedItems))
+
+	preferred := slices.Clone(candidates)
+	slices.SortStableFunc(preferred, func(a, b *candidate) int {
+		return cmp.Or(cmp.Compare(reservationRank(a.reservation), reservationRank(b.reservation)), cmp.Compare(a.row.ServiceID, b.row.ServiceID))
+	})
+	chosen := map[*candidate]bool{}
+	for _, c := range preferred {
+		if taken[c.key()] || slices.ContainsFunc(c.shared, func(p *domain.SharedProgram) bool {
+			return kept[programKey{serviceID: p.ServiceID, eventID: p.EventID}]
+		}) {
+			continue
+		}
+		chosen[c], kept[c.key()] = true, true
+		take(c.shared)
+	}
+
+	return slices.DeleteFunc(candidates, func(c *candidate) bool { return !chosen[c] })
+}
+
+func reservationRank(r *sqlc.Reservation) int {
+	switch {
+	case r == nil:
+		return 2
+	case r.Enabled:
+		return 0
+	default:
+		return 1
+	}
+}
+
+// forecast は、候補を録れる見込みを返す。
+func forecast(simulation *assign.Simulation, c *candidate) *Forecast {
+	if c.reservation == nil {
+		assignment, worsened := simulation.Reserve(&assign.Program{
+			ServiceID: c.row.ServiceID, ChannelType: c.row.ChannelType, Channel: c.row.Channel, StartAt: c.row.StartAt, EndAt: c.row.EndAt,
+		})
+
+		return &Forecast{State: assignment.State, Worsened: worsened}
+	}
+	// 無効にした予約は、割り当ての対象ではない。
+	assignment := simulation.Current(c.reservation.ID)
+	if assignment == nil {
+		return nil
+	}
+
+	return &Forecast{State: assignment.State, Worsened: []uuid.UUID{}}
+}
+
+// sharedPrograms は、番組と同じイベントを共有する番組を返す。読めなければ、共有していないものとする。
+func sharedPrograms(serviceID int64, relatedItems []byte) []*domain.SharedProgram {
+	shared, err := domain.SharedPrograms(serviceID, relatedItems)
+	if err != nil {
+		return []*domain.SharedProgram{}
+	}
+
+	return shared
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
+}

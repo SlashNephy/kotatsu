@@ -42,6 +42,22 @@ type ARIBCaptionBackfill struct {
 	ExtractorVersion int `json:"extractorVersion"`
 }
 
+// 番組と同じエピソードの、これから始まる別の放送 (#3275、設計書 4.4)。
+type AlternativeBroadcast struct {
+	// 別の放送の番組。予約があるかどうかは、番組の reservation で分かる。
+	Program *Program `json:"program"`
+	// 録れる見込み。人が無効にした予約のある放送では null。
+	Forecast *AlternativeBroadcastForecast `json:"forecast,omitempty"`
+}
+
+// 別の放送を録れる見込み。予約があれば今の割り当て、なければ、録画設定の既定値で 1 件だけ仮に予約した割り当て (設計書 4.5)。
+type AlternativeBroadcastForecast struct {
+	// PENDING にはならない。
+	State domain.AssignmentState `json:"state"`
+	// 仮に予約すると、割り当ての状態が悪くなる予約。今の割り当てで録画する予定の始まりの早い順に並べる。予約のある放送では空。
+	Worsened []*Reservation `json:"worsened"`
+}
+
 // サービスと、しょぼいカレンダーのチャンネル (ChID)、Annict のチャンネルの対応 (設計書 3.8)。
 // チャンネルの定義 (#1589) から取り込んだ対応に、管理者の上書きを重ねる。
 type AnimeChannel struct {

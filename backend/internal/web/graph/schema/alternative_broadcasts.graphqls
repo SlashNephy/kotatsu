@@ -1,0 +1,27 @@
+"""
+番組と同じエピソードの、これから始まる別の放送 (#3275、設計書 4.4)。
+"""
+type AlternativeBroadcast {
+  "別の放送の番組。予約があるかどうかは、番組の reservation で分かる。"
+  program: Program!
+  "録れる見込み。人が無効にした予約のある放送では null。"
+  forecast: AlternativeBroadcastForecast
+}
+
+"""
+別の放送を録れる見込み。予約があれば今の割り当て、なければ、録画設定の既定値で 1 件だけ仮に予約した割り当て (設計書 4.5)。
+"""
+type AlternativeBroadcastForecast {
+  "PENDING にはならない。"
+  state: AssignmentState!
+  "仮に予約すると、割り当ての状態が悪くなる予約。今の割り当てで録画する予定の始まりの早い順に並べる。予約のある放送では空。"
+  worsened: [Reservation!]!
+}
+
+extend type Query {
+  """
+  番組 program と同じエピソードの、これから始まる別の放送を、放送の早い順に 10 件まで返す (#3275、設計書 4.4)。
+  同じイベントを共有する放送は含めない。番組表に番組がないか、同じエピソードの放送を判定できなければ空。DB には書かない。
+  """
+  alternativeBroadcasts(program: ID!): [AlternativeBroadcast!]!
+}
