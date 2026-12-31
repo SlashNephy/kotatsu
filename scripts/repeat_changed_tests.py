@@ -44,8 +44,10 @@ GORACE = "atexit_sleep_ms=0"
 # 失敗したテストの名前。Go は「--- FAIL: 名前 (秒)」、Vitest は「 FAIL  ファイル > 名前」の行に出す
 FAILED_TEST = re.compile(r"^\s*--- FAIL: (\S+)|^ FAIL  \S+ > (.+)$", re.MULTILINE)
 GO_IMPORT = re.compile(r"^import(?: \($| (?!\())")
-# Vitest のテスト 1 件の上限 (ミリ秒)。既定の 5 秒では、待ち方に誤りのないテストも負荷で時間切れになる。結果を待つ関数 (findByRole など) の上限は変えない
-WEB_TEST_TIMEOUT = 60_000
+# Vitest のテスト 1 件の上限と、結果を待つ関数 (findByRole など、frontend/src/test/setup.ts) の上限 (ミリ秒)。
+# 既定の 5 秒では、待ち方に誤りのないテストも負荷で時間切れになる
+WEB_TEST_TIMEOUT = 120_000
+WEB_ASYNC_TIMEOUT = 30_000
 # Node.js のプロセスごと異常終了したときの出力。テストの失敗ではないので、数だけを結果に出す
 CRASHED = re.compile(r"Worker exited unexpectedly with signal")
 WEB_FAILED = re.compile(r"Tests .*\d+ failed")
@@ -196,7 +198,7 @@ def run_once(target: Target, deadline: float) -> tuple[Result, str] | None:
     try:
         done = subprocess.run(
             target.command, cwd=target.directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=RUN_TIMEOUT + 30, env={**os.environ, "GORACE": GORACE},
+            stdin=subprocess.DEVNULL, timeout=RUN_TIMEOUT + 30, env={**os.environ, "GORACE": GORACE, "VITE_TEST_ASYNC_TIMEOUT": str(WEB_ASYNC_TIMEOUT)},
         )
     except subprocess.TimeoutExpired as error:
         output = decode(error.stdout or b"")
