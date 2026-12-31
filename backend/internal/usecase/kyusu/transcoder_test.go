@@ -649,6 +649,26 @@ func gpuDevice(t *testing.T, encoder string) string {
 	return ""
 }
 
+// synthesizeTS は、FFmpeg の lavfi の映像 source と正弦波の音声から、seconds 秒の TS をつくる。codec は、映像のフィルターとエンコーダーの引数。
+func synthesizeTS(t *testing.T, source string, seconds int, codec ...string) []byte {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "in.ts")
+	args := make([]string, 0, 32)
+	args = append(args,
+		"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", source,
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", strconv.Itoa(seconds),
+	)
+	args = append(args, codec...)
+	args = append(args, "-c:a", "aac", "-ac", "2", "-f", "mpegts", path)
+	out, err := exec.CommandContext(t.Context(), "ffmpeg", args...).CombinedOutput()
+	require.NoError(t, err, string(out))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	return data
+}
+
 // nvencAvailable は、このマシンの GPU の NVENC で H.264 をエンコードできるかを返す。
 func nvencAvailable(t *testing.T) bool {
 	t.Helper()
@@ -675,15 +695,9 @@ func TestTranscoderNVENCKeepsPictureOnSizeChange(t *testing.T) {
 
 	var input bytes.Buffer
 	for i, size := range []string{"1440x1080", "1920x1080"} {
-		path := filepath.Join(t.TempDir(), "in.ts")
-		out, err := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error",
-			"-f", "lavfi", "-i", "color=black:size="+size+":rate=30000/1001", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "4",
+		input.Write(synthesizeTS(t, "color=black:size="+size+":rate=30000/1001", 4,
 			"-vf", "drawbox=x=iw/2:w=iw/2:h=ih:color=white:t=fill,setfield=tff", "-c:v", "mpeg2video", "-flags", "+ilme+ildct", "-b:v", "8M",
-			"-c:a", "aac", "-ac", "2", "-output_ts_offset", strconv.Itoa(i*4), "-f", "mpegts", path).CombinedOutput()
-		require.NoError(t, err, string(out))
-		data, err := os.ReadFile(path)
-		require.NoError(t, err)
-		input.Write(data)
+			"-output_ts_offset", strconv.Itoa(i*4)))
 	}
 	preset, ok := kyusu.PresetByName(preset720p)
 	require.True(t, ok)
@@ -744,19 +758,7 @@ func TestTranscoderHardwareDecode(t *testing.T) {
 		mpeg2:   {"-vf", "setfield=tff", "-c:v", "mpeg2video", "-flags", "+ilme+ildct", "-b:v", "15M"},
 		h264444: {"-c:v", "libx264", "-pix_fmt", "yuv444p", "-preset", "ultrafast"},
 	} {
-		input := filepath.Join(t.TempDir(), name+".ts")
-		args := make([]string, 0, 32)
-		args = append(args,
-			"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=30000/1001",
-			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "10",
-		)
-		args = append(args, codec...)
-		args = append(args, "-c:a", "aac", "-ac", "2", "-f", "mpegts", input)
-		out, err := exec.CommandContext(t.Context(), "ffmpeg", args...).CombinedOutput()
-		require.NoError(t, err, string(out))
-		data, err := os.ReadFile(input)
-		require.NoError(t, err)
-		inputs[name] = data
+		inputs[name] = synthesizeTS(t, "testsrc2=size=1440x1080:rate=30000/1001", 10, codec...)
 	}
 
 	const frames30, frames60 = "30000/1001", "60000/1001"
