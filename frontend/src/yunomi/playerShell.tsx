@@ -23,6 +23,7 @@ import { PipPlaceholder } from './PipPlaceholder';
 import {
   BigPlayButton,
   FullscreenButton,
+  WindowFillButton,
   PlayerAlert,
   playerControlsClasses,
   PlayerFlash,
@@ -236,6 +237,9 @@ export function usePlayerShell(): PlayerShell {
       showFlash(t(current.muted ? 'player.flash.muted' : 'player.flash.unmuted'));
     },
     toggleFullscreen: fullscreen.toggle,
+    ...(fullscreen.toggleWindowFill === null
+      ? {}
+      : { toggleWindowFill: fullscreen.toggleWindowFill }),
     volumeUp: () => changeVolume(volumeStep),
     volumeDown: () => changeVolume(-volumeStep),
     showShortcuts: () => setShortcutsOpen(true),
@@ -553,7 +557,12 @@ export function PlayerToolButtons({
         channelNumbers={channelNumbers}
       />
       <PipButton pip={shell.pip} />
-      <FullscreenButton active={shell.fullscreen.active} commands={commands} />
+      <WindowFillButton active={shell.fullscreen.windowFilled} commands={commands} />
+      {/* ウィンドウいっぱいに広げている間は、全画面のボタンで全画面に移る (#3327)。 */}
+      <FullscreenButton
+        active={shell.fullscreen.active && !shell.fullscreen.windowFilled}
+        commands={commands}
+      />
     </>
   );
 }
