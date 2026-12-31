@@ -169,6 +169,15 @@ func TestFind(t *testing.T) {
 			want: []int64{},
 		},
 		{
+			// サブチャンネルの番組には、主サービスの番組だけが書かれる。
+			name: "対象と同じ番組とイベントを共有する放送は、互いに書いていなくても返さない",
+			programs: []*faketuner.Program{
+				sharing(airing(gr1Sub(), target, 2*hour, title), gr1(), 501), sharing(airing(gr2(), 502, 2*hour, title), gr1(), 501),
+				airing(gr1(), 501, 2*hour, title),
+			},
+			want: []int64{},
+		},
+		{
 			name: "候補どうしがイベントを共有していれば、サービス ID の小さいほうだけを返す",
 			programs: []*faketuner.Program{
 				airing(bs(), target, 2*hour, title),
@@ -194,9 +203,10 @@ func TestFind(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t, tt.programs...)
+			// 番組表にない場合を除き、対象は先頭の番組にする。
 			targetService := gr1()
-			if tt.programs[0].EventID == target && tt.programs[0].NetworkID == bs().network {
-				targetService = bs()
+			if tt.programs[0].EventID == target {
+				targetService = service{tt.programs[0].NetworkID, tt.programs[0].ServiceID}
 			}
 			assert.Equal(t, tt.want, eventIDs(f.find(t, targetService, 0)))
 		})

@@ -13,7 +13,15 @@ import (
 // alternativeBroadcasts は、番組 id と同じエピソードの、これから始まる別の放送を、録れる見込みを添えて返す (#3275、設計書 4.4)。
 // 探してから引くまでの間に番組表から消えた番組は、飛ばす。
 func (r *Resolver) alternativeBroadcasts(ctx context.Context, id string) ([]*model.AlternativeBroadcast, error) {
-	serviceID, eventID, err := parseProgramID(id)
+	typeName, raw, err := ParseGlobalID(id)
+	if err == nil && typeName == archiveType {
+		// アーカイブした番組は放送を終えている。番組表にない番組と同じく、何も返さない。
+		return []*model.AlternativeBroadcast{}, nil
+	}
+	if err != nil || typeName != programType {
+		return nil, NewError(CodeBadUserInput, "invalid program ID")
+	}
+	serviceID, eventID, err := parseProgramID(raw)
 	if err != nil {
 		return nil, err
 	}

@@ -49,8 +49,7 @@ type programKey struct {
 
 // candidate は、別の放送の候補。
 type candidate struct {
-	row    *sqlc.ListAlternativeCandidatesRow
-	shared []*domain.SharedProgram
+	row *sqlc.ListAlternativeCandidatesRow
 	// reservation は、放送の予約。なければ nil。
 	reservation *sqlc.Reservation
 }
@@ -163,7 +162,7 @@ func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternat
 	candidates := []*candidate{}
 	for _, b := range episode.Alternatives(target, broadcasts) {
 		row := byKey[programKey{serviceID: b.ServiceID, eventID: b.EventID}]
-		candidates = append(candidates, &candidate{row: row, shared: sharedPrograms(row.ServiceID, row.RelatedItems), reservation: nil})
+		candidates = append(candidates, &candidate{row: row, reservation: nil})
 	}
 
 	return candidates, nil
@@ -222,16 +221,16 @@ func attachReservations(ctx context.Context, q *sqlc.Queries, candidates []*cand
 
 // unshared は、候補から、元の番組 source と同じイベントを共有する放送を外し、候補どうしで同じイベントを共有する放送は 1 つだけを残す。
 // 有効な予約のある放送、無効にした予約のある放送、サービス ID の小さい放送の順に選ぶ。候補の並びは変えない。
+// サブチャンネルの番組には主サービスの番組だけが書かれるので、同じ番組とイベントを共有する放送どうしも、共有しているとみなす。
 func unshared(source *sqlc.GetAlternativeSourceRow, candidates []*candidate) []*candidate {
-	kept := map[programKey]bool{{serviceID: source.ServiceID, eventID: source.EventID}: true}
-	// taken は、残した放送とイベントを共有する番組。
+	// taken は、元の番組と、残した放送と、それらがイベントを共有する番組。
 	taken := map[programKey]bool{}
-	take := func(shared []*domain.SharedProgram) {
-		for _, p := range shared {
-			taken[programKey{serviceID: p.ServiceID, eventID: p.EventID}] = true
+	take := func(event []programKey) {
+		for _, key := range event {
+			taken[key] = true
 		}
 	}
-	take(sharedPrograms(source.ServiceID, source.RelatedItems))
+	take(sharedEvent(programKey{serviceID: source.ServiceID, eventID: source.EventID}, source.RelatedItems))
 
 	preferred := slices.Clone(candidates)
 	slices.SortStableFunc(preferred, func(a, b *candidate) int {
@@ -239,13 +238,12 @@ func unshared(source *sqlc.GetAlternativeSourceRow, candidates []*candidate) []*
 	})
 	chosen := map[*candidate]bool{}
 	for _, c := range preferred {
-		if taken[c.key()] || slices.ContainsFunc(c.shared, func(p *domain.SharedProgram) bool {
-			return kept[programKey{serviceID: p.ServiceID, eventID: p.EventID}]
-		}) {
+		event := sharedEvent(c.key(), c.row.RelatedItems)
+		if slices.ContainsFunc(event, func(key programKey) bool { return taken[key] }) {
 			continue
 		}
-		chosen[c], kept[c.key()] = true, true
-		take(c.shared)
+		chosen[c] = true
+		take(event)
 	}
 
 	return slices.DeleteFunc(candidates, func(c *candidate) bool { return !chosen[c] })
@@ -280,14 +278,18 @@ func forecast(simulation *assign.Simulation, c *candidate) *Forecast {
 	return &Forecast{State: assignment.State, Worsened: []uuid.UUID{}}
 }
 
-// sharedPrograms は、番組と同じイベントを共有する番組を返す。読めなければ、共有していないものとする。
-func sharedPrograms(serviceID int64, relatedItems []byte) []*domain.SharedProgram {
-	shared, err := domain.SharedPrograms(serviceID, relatedItems)
+// sharedEvent は、番組 key と、同じイベントを共有する番組を返す。relatedItems を読めなければ、共有していないものとする。
+func sharedEvent(key programKey, relatedItems []byte) []programKey {
+	event := []programKey{key}
+	shared, err := domain.SharedPrograms(key.serviceID, relatedItems)
 	if err != nil {
-		return []*domain.SharedProgram{}
+		return event
+	}
+	for _, p := range shared {
+		event = append(event, programKey{serviceID: p.ServiceID, eventID: p.EventID})
 	}
 
-	return shared
+	return event
 }
 
 func deref(s *string) string {

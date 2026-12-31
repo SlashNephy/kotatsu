@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 const alternativeBroadcastsQuery = `query($program: ID!) {
@@ -87,7 +89,7 @@ func TestAlternativeBroadcasts(t *testing.T) {
 	reserve(other, 9002, 0)
 
 	var got alternativeBroadcastsResult
-	require.Empty(t, f.query(t, alternativeBroadcastsQuery, map[string]any{varProgram: fmt.Sprintf("%d.%d", target, 9000)}, &got))
+	require.Empty(t, f.query(t, alternativeBroadcastsQuery, map[string]any{varProgram: graph.GlobalID("Program", fmt.Sprintf("%d.%d", target, 9000))}, &got))
 	require.Len(t, got.AlternativeBroadcasts, 2)
 	free, reserved := got.AlternativeBroadcasts[0], got.AlternativeBroadcasts[1]
 	assert.Equal(t, "こたつテスト2", free.Program.Service.Name)
@@ -101,10 +103,21 @@ func TestAlternativeBroadcasts(t *testing.T) {
 	assert.Equal(t, stateOK, reserved.Forecast.State)
 	assert.Empty(t, reserved.Forecast.Worsened)
 
-	assert.Equal(t, []string{codeBadUserInput}, f.query(t, alternativeBroadcastsQuery, map[string]any{varProgram: "x"}, nil))
+	// 番組表にない番組と、放送を終えてアーカイブした番組では、何も返さない。
+	for _, id := range []string{
+		graph.GlobalID("Program", fmt.Sprintf("%d.%d", target, 9999)),
+		graph.GlobalID("ProgramArchive", fmt.Sprintf("%d.%d.%d", target, 9000, testNow().Unix())),
+	} {
+		var none alternativeBroadcastsResult
+		require.Empty(t, f.query(t, alternativeBroadcastsQuery, map[string]any{varProgram: id}, &none))
+		assert.Empty(t, none.AlternativeBroadcasts)
+	}
+	for _, id := range []string{"x", graph.GlobalID("Service", "1"), graph.GlobalID("Program", "1")} {
+		assert.Equal(t, []string{codeBadUserInput}, f.query(t, alternativeBroadcastsQuery, map[string]any{varProgram: id}, nil))
+	}
 	// 重いフィールドとして数えるので、エイリアスで 4 つ並べると、複雑度の上限を超える。
 	assert.NotEmpty(t, f.query(t, `query($p: ID!) {
 		a: alternativeBroadcasts(program: $p) { __typename } b: alternativeBroadcasts(program: $p) { __typename }
 		c: alternativeBroadcasts(program: $p) { __typename } d: alternativeBroadcasts(program: $p) { __typename }
-	}`, map[string]any{"p": fmt.Sprintf("%d.%d", target, 9000)}, nil))
+	}`, map[string]any{"p": graph.GlobalID("Program", fmt.Sprintf("%d.%d", target, 9000))}, nil))
 }
