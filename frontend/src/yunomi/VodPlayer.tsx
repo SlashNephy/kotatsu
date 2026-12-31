@@ -83,6 +83,7 @@ import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { type CmOpening, useCmSkip } from './useCmSkip';
 import { usePictureInPictureReturn } from './usePictureInPictureReturn';
 import { usePlaybackRoute } from './usePlaybackRoute';
+import { usePlayedToEnd } from './usePlayedToEnd';
 import { usePlayerAudio } from './usePlayerAudio';
 import { usePlayerSettings } from './usePlayerSettings';
 import { useAutoCaptionEntries, useRecordedCaptions } from './useRecordedCaptions';
@@ -191,6 +192,8 @@ export type VodSource = {
   libraryFile?: string | null;
   // stop は、スリープタイマーと「再生を停止」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
+  // endScreen は、終わりまで再生して止まっている間、映像に重ねるもの (#3273)。もう一度再生するか、シークしたら外す。
+  endScreen?: ReactNode;
   // side は、右の欄の下に足す、再生元ごとの部品。
   side?: ReactNode;
   // dataBroadcast は、データ放送 (設計書 7.4) を出せる再生元か (#2270)。HD の映像で、サーバーの配信のときだけ出す。
@@ -804,6 +807,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       }
     />
   );
+  const playedToEnd = usePlayedToEnd(media, currentPosition, duration);
   // underlay は、CM を飛ぶ間の蓋 (#1512) より下に重ねるもの。データ放送を出すと、映像はデータ放送の層の中へ移るので、
   // 蓋をその層より上に重ねて、小さなウィンドウの中の映像も隠す。自動生成の字幕も、放送の字幕と同じく、蓋を出している間は見せない。
   const underlay = (
@@ -834,6 +838,8 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
         loadingHidden={error !== null}
       />
       {skipButton}
+      {/* 録画中は、録り終えた所まで追いついて止まることがあるので、出さない。 */}
+      {playedToEnd && !source.growing && error === null && source.endScreen}
       <PlayerErrorOverlay shell={shell} error={error} onRetry={retry} />
       {/* 全画面と別のウィンドウでは、映像の下が見えないので、データ放送のリモコンを映像に重ねる (#435)。 */}
       {overlaid && dataBroadcast.enabled && (

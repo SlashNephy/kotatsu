@@ -283,6 +283,8 @@ export function createRecordings(options: {
       dramaTitleKey: program.name,
       // デモの録画は番組表の番組と結び付けないので、続きの放送 (#1564) は出さない。
       nextEpisodes: [],
+      // デモの録画には話数がないので、録ってある次のエピソード (#3273) も出さない。
+      nextRecordedEpisode: null,
       rule: () => (recording.rule === undefined ? null : ruleView(recording.rule.id)),
       // ruleName は、ルールを消しても残る、録画したときのルールの名前。
       ruleName: recording.rule?.name ?? null,

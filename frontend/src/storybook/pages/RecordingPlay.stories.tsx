@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { demoStreamURL } from '../../demo/streamURL';
 import { endedRecording, recordingsWith, withStorage } from '../conditions';
 import { firstRecordingPath, PageStory } from '../PageStory';
 
@@ -42,5 +43,26 @@ export const WithoutRule: Story = {
 export const OtherFilesOnly: Story = {
   args: {
     overrides: recordingsWith({ ...endedRecording, files: [{ kind: 'OTHER', size: 1_000_000 }] }),
+  },
+};
+
+// 終わりまで再生した録画。終わりの近くから再生を始め、再生が終わると、録ってある次のエピソードを映像に重ねる (#3273)。
+export const NextEpisode: Story = {
+  args: {
+    url: firstRecordingPath('/play/recording/:id?t=1797'),
+    overrides: recordingsWith({
+      ...endedRecording,
+      // 映像も、差し替えた録画の長さ (30 分) で終わらせる。
+      streamUrl: `${demoStreamURL}?length=1800`,
+      nextRecordedEpisode: {
+        __typename: 'Recording',
+        id: 'Recording:next',
+        name: 'こたつ探偵 #4「猫の証言」',
+        startAt: endedRecording.startAt,
+        thumbnailUrl: null,
+        watched: true,
+        service: { __typename: 'Service', id: 'Service:next', name: 'こたつテレビ' },
+      },
+    }),
   },
 };

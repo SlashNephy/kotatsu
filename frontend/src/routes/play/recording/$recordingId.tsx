@@ -21,6 +21,7 @@ import {
   CaptionModelsLink,
   type AutoCaptionsControl,
 } from '../../../recordings/AutoCaptions';
+import { NextRecordedEpisode } from '../../../recordings/NextRecordedEpisode';
 import { RuleRecordingList } from '../../../recordings/RuleRecordingList';
 import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
 import { toVideoFormat } from '../../../yunomi/route';
@@ -472,6 +473,14 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
             params: { recordingId },
             state: listState,
           }),
+        // 読み込めなくても、見終えた映像のままにする。次のエピソードは、見終えた後の案内にすぎないからである。
+        endScreen: (
+          <ErrorBoundary resetKey={recordingId} fallback={() => null}>
+            <Suspense fallback={null}>
+              <NextRecordedEpisode recordingId={recordingId} />
+            </Suspense>
+          </ErrorBoundary>
+        ),
         side: recording.rule != null && (
           // 一覧は読み込みを待たず、映像を先に出す。
           <Suspense fallback={null}>
