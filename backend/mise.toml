@@ -3,7 +3,7 @@ golangci-lint = "2.16.0" # go より先に置かないと、go/bin/ のバイナ
 # ルートと同じバージョン。golangci-lint より後に置くため、ここでも書く。
 go = "1.27.5"
 atlas-community = "1.4.0"
-sqlc = "1.31.1"
+sqlc = "v1.32.0"
 
 # origin/main から変えたファイルに関わる、Go の検査をまとめて流す (#3104、docs/testing.md)。
 [tasks.check]
