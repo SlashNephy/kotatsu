@@ -153,8 +153,10 @@ func newCaptionModelWorker(deps *Deps, pool *pgxpool.Pool, clk clock.Clock, logg
 func newTranscodeWorker(
 	deps *Deps, pool *pgxpool.Pool, store *kago.Store, clk clock.Clock, inserter *jobs.Client, lowerer *procprio.Lowerer, logger *slog.Logger,
 ) *transcode.Worker {
-	return transcode.NewWorker(pool, store, clk, inserter, logger.With(slog.String("component", "transcode")), func() (transcode.Encoder, error) {
-		return transcode.NewFFmpegEncoder(&deps.Config.Kyusu, lowerer)
+	logger = logger.With(slog.String("component", "transcode"))
+
+	return transcode.NewWorker(pool, store, clk, inserter, logger, func() (transcode.Encoder, error) {
+		return transcode.NewFFmpegEncoder(&deps.Config.Kyusu, lowerer, logger)
 	})
 }
 
