@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
@@ -57,6 +57,26 @@ describe('認証アプリのコードの欄 (#2626)', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '1桁目' }));
     expect(screen.getByRole('textbox', { name: '6桁目' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'PinInput' })).toBeNull();
+  });
+
+  test('6 桁の数字がそろっている間だけ、ログインのボタンを押せる (#3114)', async () => {
+    await open(['totp']);
+    const digit = (n: number) => screen.getByRole('textbox', { name: `${n}桁目` });
+    const disabled = () =>
+      screen.getByRole('button', { name: 'ログイン' }).hasAttribute('disabled');
+
+    for (const n of [1, 2, 3, 4, 5]) {
+      fireEvent.change(digit(n), { target: { value: String(n) } });
+    }
+    expect(disabled()).toBe(true);
+    fireEvent.change(digit(6), { target: { value: '6' } });
+    expect(disabled()).toBe(false);
+
+    // 途中の桁を消しても、後ろの桁は残る。
+    fireEvent.change(digit(3), { target: { value: '' } });
+    expect(disabled()).toBe(true);
+    fireEvent.change(digit(3), { target: { value: '3' } });
+    expect(disabled()).toBe(false);
   });
 });
 

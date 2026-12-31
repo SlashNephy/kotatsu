@@ -15,7 +15,7 @@ export function ProgramMark({ children }: { children: ReactNode }) {
       fz="xs"
       variant="default"
       radius="sm"
-      px={5}
+      px={4}
       fw={500}
       tt="none"
       // 番組名の文の中 (<p> など) に置くので、インラインの要素にする。

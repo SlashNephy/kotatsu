@@ -8,7 +8,6 @@ import {
   Modal,
   Stack,
   Text,
-  Title,
   Tooltip,
 } from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -38,7 +37,7 @@ import type { ChangeChannel } from '../changes/dataChanges';
 import { conditionsFromProgram } from '../conditions/form';
 import { conditionsSearch } from '../conditions/urlSearch';
 import { defaultArchiveDays, startSearchState } from '../search/searchParams';
-import { ErrorBoundary, LinkifiedText, ProgramTitle, toHalfWidth } from '../futon';
+import { ErrorBoundary, LinkifiedText, ProgramTitle, toHalfWidth, SectionTitle } from '../futon';
 import { programGenreLabels } from './genreOptions';
 import type { ProgramDetailCancelMutation } from './__generated__/ProgramDetailCancelMutation.graphql';
 import type {
@@ -365,9 +364,9 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       <Stack gap={4}>
         {/* 作品名でほかのサイトを探すリンクは、番組名の横のメニューにまとめる。 */}
         <Group gap="xs" wrap="nowrap" align="flex-start" justify="space-between">
-          <Title order={3} size="h4">
+          <SectionTitle>
             <ProgramTitle name={program.name} />
-          </Title>
+          </SectionTitle>
           <TitleMenu
             genres={program.genres}
             workTitle={program.workTitle}
@@ -466,7 +465,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
                 // ルールで入った予約は「ルール録画予約済み」とし、もとになったルールは ▾ のメニューから開く。
                 <Tooltip label={t('reservations.settings.open')}>
                   <Button
-                    variant="outline"
+                    variant="light"
                     flex={1}
                     onClick={() => setEditing(true)}
                     leftSection={<CalendarCheck size={16} aria-hidden />}
@@ -489,8 +488,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               <Menu position="bottom-end">
                 <Menu.Target>
                   <Button
-                    variant={reserved ? 'outline' : 'filled'}
-                    px={8}
+                    variant={reserved ? 'light' : 'filled'}
+                    px="xs"
                     disabled={inFlight}
                     aria-label={t('guide.detail.moreActions')}
                   >

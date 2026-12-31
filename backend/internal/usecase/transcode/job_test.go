@@ -321,7 +321,7 @@ func TestWorkerLongName(t *testing.T) {
 	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $2 WHERE recording_id = $1", recordingID, long)
 	require.NoError(t, err)
 
-	require.NoError(t, work(t, f, new(copyEncoder), recordingID, "1080p-hevc"))
+	require.NoError(t, work(t, f, new(copyEncoder), recordingID, preset1080pHEVC))
 	files := f.otherFiles(t, recordingID)
 	require.Len(t, files, 1)
 	written, err := os.ReadFile(filepath.Join(f.dir, files[0].path))
@@ -656,7 +656,7 @@ func TestWorkerStopKeepsProgress(t *testing.T) {
 	require.NoError(t, os.Symlink(self, filepath.Join(bin, "ffmpeg")))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_FFMPEG_DIR", marks)
-	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())

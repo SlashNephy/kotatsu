@@ -1,4 +1,4 @@
-import { Stack, Title } from '@mantine/core';
+import { Stack } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,13 @@ import { graphql, useFragment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../../changes/DataChanges';
-import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../../futon';
+import {
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+  PageTitle,
+} from '../../../futon';
 import { graphQLErrorDetails } from '../../../relay/environment';
 import { WatchRuleEditor, watchRuleEditorFragment } from '../../../watch/WatchRuleEditor';
 import type { WatchRuleEditor_watchRule$key } from '../../../watch/__generated__/WatchRuleEditor_watchRule.graphql';
@@ -54,9 +60,9 @@ function WatchRulePage() {
           },
         ]}
       />
-      <Title order={2}>
+      <PageTitle>
         {watchRuleId === newWatchRuleId ? t('watchRules.createTitle') : t('watchRules.editTitle')}
-      </Title>
+      </PageTitle>
       {/* 同じルートのまま別の視聴ルールへ移ったときは、前の視聴ルールのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={watchRuleId}

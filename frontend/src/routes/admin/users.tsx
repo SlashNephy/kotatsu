@@ -350,7 +350,7 @@ function UserRow({
             <Text size="sm" c="dimmed">
               @{user.username}
             </Text>
-            <Badge size="sm" variant="light" color={user.role === 'ADMIN' ? 'orange' : 'gray'}>
+            <Badge size="sm" variant="light" color={user.role === 'ADMIN' ? 'mikan' : 'gray'}>
               {knownRole === undefined ? user.role : t(`admin.users.roles.${knownRole}`)}
             </Badge>
             {self && (
@@ -456,7 +456,8 @@ function UserRow({
               return role === undefined ? Promise.resolve(false) : onUpdate({ role });
             }}
           />
-          <Button size="compact-sm" variant="default" mt={22} onClick={close}>
+          {/* 名前の付いた欄と、上下の位置をそろえる。 */}
+          <Button size="compact-sm" variant="default" style={{ marginTop: 22 }} onClick={close}>
             {t('admin.users.close')}
           </Button>
         </Group>

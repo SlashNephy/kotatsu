@@ -1,12 +1,17 @@
 import i18next from 'i18next';
 import {
+  Alert,
   Anchor,
   Autocomplete,
+  Breadcrumbs,
   createTheme,
   defaultVariantColorsResolver,
+  Drawer,
+  LoadingOverlay,
   Modal,
   MultiSelect,
   NumberInput,
+  PinInput,
   Popover,
   Select,
   Table,
@@ -14,6 +19,10 @@ import {
   Textarea,
   TextInput,
   rem,
+  Slider,
+  V9_DEFAULT_COLORS,
+  v9CssVariablesResolver,
+  type CSSVariablesResolver,
   type MantineColorsTuple,
   type VariantColorsResolver,
 } from '@mantine/core';
@@ -94,10 +103,15 @@ const variantColorResolver: VariantColorsResolver = (input) => {
 export const theme = createTheme({
   primaryColor: 'mikan',
   primaryShade: { light: 6, dark: 5 },
-  colors: { mikan, amber, gray: hai, dark: kogecha },
+  // 赤や青などの既定の色は、Mantine 9 の値のまま使う。10 で変わった値では、エラーの文字がダークテーマで AA に届かない (#3114)。
+  colors: { ...V9_DEFAULT_COLORS, mikan, amber, gray: hai, dark: kogecha },
   // filled の部品の文字は地の明るさで黒か白にする。みかん色と琥珀色の地には黒い文字を載せる (設計書 10.2)。
   autoContrast: true,
+  // 黒い文字に替える明るさ。Mantine 10 の既定 (0.2) では、白い文字で読めている地まで黒い文字になるので、9 の値にする。
+  luminanceThreshold: 0.3,
   variantColorResolver,
+  // 押せない部品の濃さ。色は global.css で灰色にする。
+  disabledOpacity: 0.6,
   // 角丸は大きめにする。
   defaultRadius: 'lg',
   // OS で動きを減らす設定にしていれば、Mantine の部品の動きを止める (設計書 10.2)。
@@ -120,8 +134,73 @@ export const theme = createTheme({
   // パスワードの欄 (PasswordInput) と、ワンタイムパスワードの欄 (PinInput) は除く。
   // ログインのユーザー名は、CredentialTextInput で描いて、この既定を外す。
   components: {
+    // 薄い塗りの Alert は地に警告やエラーの薄い色をそのまま敷き、見出しとアイコンをその色の文字にする。
+    // Mantine 10 の既定は地をさらに薄めて枠を付け、見出しを本文の色にするので、見出しで種類を見分けにくい。
+    Alert: Alert.extend({
+      defaultProps: {
+        get closeButtonLabel() {
+          return i18next.t('app.close');
+        },
+      },
+      vars: (mantineTheme, { color, variant = 'light', autoContrast }) => {
+        if (variant !== 'light') {
+          return { root: {} };
+        }
+        const colors = mantineTheme.variantColorResolver({
+          color: color ?? mantineTheme.primaryColor,
+          theme: mantineTheme,
+          variant,
+          autoContrast,
+        });
+        return {
+          root: {
+            '--alert-bg': colors.background,
+            '--alert-bd': colors.border,
+            '--alert-color': 'var(--mantine-color-bright)',
+            '--alert-title-color': colors.color,
+            '--alert-icon-color': colors.color,
+          },
+        };
+      },
+    }),
     // 縦に並べたとき、文字の右の空きまで押せるようにならないよう、文字の幅にとどめる。
     Anchor: Anchor.extend({ styles: { root: { width: 'fit-content', maxWidth: '100%' } } }),
+    // Mantine の既定の名前は英語なので、支援技術で日本語の名前を読むようにする。文言を描くときに読む理由は Modal と同じ。
+    Breadcrumbs: Breadcrumbs.extend({
+      defaultProps: {
+        get 'aria-label'() {
+          return i18next.t('breadcrumbs.label');
+        },
+      },
+    }),
+    LoadingOverlay: LoadingOverlay.extend({
+      defaultProps: {
+        get loadingLabel() {
+          return i18next.t('viewer.loading');
+        },
+      },
+    }),
+    // コードの欄を見分けられるよう、何桁目かを名前にする (#2626)。
+    PinInput: PinInput.extend({
+      defaultProps: {
+        getInputProps: (index) => ({
+          'aria-label': i18next.t('auth.secondFactor.totpDigit', { index: index + 1 }),
+        }),
+      },
+    }),
+    // ドロワーはスワイプでは閉じない。Mantine 10 の既定ではマウスのドラッグもスワイプとして扱うので、
+    // 番組の説明を選んでコピーしようとすると、選べずに閉じる (#3114)。
+    // × のボタンに名前を付ける理由は Modal と同じ。
+    Drawer: Drawer.extend({
+      defaultProps: {
+        withSwipe: false,
+        closeButtonProps: {
+          get 'aria-label'() {
+            return i18next.t('app.close');
+          },
+        },
+      },
+    }),
     // ポップオーバー (メニュー、選択肢の一覧を含む) は、押した部品が画面の外に出たと判定しても隠さない (#1663)。
     // 開き直すと、閉じたときの位置で一度描き、画面の右へはみ出す。スマートフォンのブラウザはレイアウトの幅を広げるので、
     // ヘッダーの部品が画面の外に出たと判定して隠す。隠すと幅 0 で位置を計り直して、またはみ出す。これを繰り返し、2 回目からは開かない。
@@ -146,19 +225,29 @@ export const theme = createTheme({
     TagsInput: TagsInput.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
     Textarea: Textarea.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
     TextInput: TextInput.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
+    // つまみは溝の太さの 2 倍にとどめ、プレイヤーの細い音量のスライダーで目立ちすぎないようにする。
+    Slider: Slider.extend({
+      vars: () => ({ root: { '--slider-thumb-size': 'calc(var(--slider-size) * 2)' } }),
+    }),
     // 縞模様の行の色。Mantine の既定は、ダークテーマで dark[6] になり、カードの面と同じ色で縞が見えない。
-    Table: Table.extend({ defaultProps: { stripedColor: 'var(--kotatsu-table-striped)' } }),
+    Table: Table.extend({
+      defaultProps: {
+        stripedColor: 'var(--kotatsu-table-striped)',
+        // ポインターを載せた行の色。Mantine の既定は、ダークテーマでカードの面と同じ色になり、見えない。
+        highlightOnHoverColor: 'var(--mantine-color-hover-strong)',
+      },
+    }),
   },
 });
 
-export const cssVariablesResolver = () => ({
-  variables: {},
+const futonVariables = {
   light: {
     '--mantine-color-body': '#fbf7ef',
-    // 押せない部品の色。Mantine の既定は青みのある灰色で、生成りの背景から浮くので、生成りに寄せた暖かい灰色にする。
-    '--mantine-color-disabled': '#efe8dd',
-    '--mantine-color-disabled-color': '#a89c8f',
-    '--mantine-color-disabled-border': '#ddd3c5',
+    // 押せない部品の色。生成りに寄せた暖かい灰色にする。
+    '--kotatsu-disabled': '#efe8dd',
+    '--kotatsu-disabled-color': '#a89c8f',
+    '--kotatsu-disabled-border': '#ddd3c5',
+    '--kotatsu-disabled-thumb': hai[0],
     // 文字の色は生成りとカードの白の上で 4.5:1 を満たす濃さにする (設計書 10.2)。
     '--mantine-color-dimmed': kogecha[3],
     '--mantine-color-anchor': mikan[9],
@@ -177,16 +266,38 @@ export const cssVariablesResolver = () => ({
     '--mantine-color-gray-filled-hover': hai[8],
     '--mantine-color-gray-outline': hai[7],
     '--kotatsu-control-border': hai[6],
+    // 入力欄、チェックボックス、ラジオの枠。
+    '--mantine-color-border-input': 'var(--kotatsu-control-border)',
+    '--mantine-color-default-border': hai[4],
     // フォーカスの輪。みかん色は生成りの上で 3:1 に届かないので、濃いみかん色にする。
     '--kotatsu-focus-ring': mikan[9],
+    '--mantine-color-focus-ring': 'var(--kotatsu-focus-ring)',
+    '--kotatsu-track': hai[2],
+    '--kotatsu-menu-hover': hai[1],
+    '--kotatsu-option-hover': hai[0],
     '--kotatsu-table-striped': 'var(--mantine-color-gray-0)',
     // テーブルの見出しの行は、縞模様の行と色の濃さを変えて見分ける。
     '--kotatsu-table-header': hai[2],
   },
   dark: {
     '--mantine-color-body': kogecha[7],
-    // Mantine の既定では、押せないボタンの背景が dark[6] で、カードの面と同じ色になり、ボタンに見えない。一段明るくする。
-    '--mantine-color-disabled': kogecha[5],
+    // カード、ポップオーバー、通知の面と、入力欄の地は、背景より一段明るくする。
+    '--mantine-color-surface-page': kogecha[6],
+    '--mantine-color-surface-input': kogecha[6],
+    '--mantine-color-surface-sunken': kogecha[8],
+    '--mantine-color-border': kogecha[4],
+    '--mantine-color-default-border': kogecha[4],
+    // 押せない部品の地は、カードの面 (dark[6]) と見分けられるよう、一段明るくする。
+    '--kotatsu-disabled': kogecha[5],
+    '--kotatsu-disabled-color': kogecha[3],
+    '--kotatsu-disabled-border': kogecha[4],
+    '--kotatsu-disabled-thumb': kogecha[3],
+    // スライダーと進み具合の溝。
+    '--kotatsu-track': kogecha[4],
+    // メニューの項目のホバー。メニューの面 (dark[6]) より明るくする。
+    '--kotatsu-menu-hover': kogecha[4],
+    // 選択肢の一覧のホバー。一覧の面 (dark[6]) より暗くする。
+    '--kotatsu-option-hover': kogecha[7],
     '--mantine-color-error': 'var(--mantine-color-red-5)',
     '--mantine-color-success': 'var(--mantine-color-teal-4)',
     '--mantine-color-red-filled': 'var(--mantine-color-red-9)',
@@ -198,9 +309,33 @@ export const cssVariablesResolver = () => ({
     '--mantine-color-gray-light': kogecha[6],
     '--mantine-color-gray-light-hover': kogecha[5],
     '--kotatsu-control-border': '#8a7b70',
+    '--mantine-color-border-input': 'var(--kotatsu-control-border)',
     // 縞模様の行は、カードの面 (dark[6]) より一段明るくする。
     '--kotatsu-table-striped': kogecha[5],
     // ダークテーマの見出しの行は、カードの面より一段暗くする。
     '--kotatsu-table-header': kogecha[7],
   },
-});
+};
+
+// Mantine 10 の既定では、面、枠、薄い塗りの濃さが変わり、カードが背景より暗くなる。
+// Mantine に付属する 9 の配色をもとに、変える色だけを futon の値で上書きする (#3114)。
+// この配色 (V9_DEFAULT_COLORS と v9CssVariablesResolver) は Mantine 11 で消えるので、11 に上げるときは、使っている値を futon にコピーする。
+export const cssVariablesResolver: CSSVariablesResolver = (mantineTheme) => {
+  const base = v9CssVariablesResolver(mantineTheme);
+  const light: Record<string, string> = { ...base.light };
+  const dark: Record<string, string> = { ...base.dark };
+  for (const color of Object.keys(mantineTheme.colors)) {
+    const prefix = `--mantine-color-${color}`;
+    // 薄い塗りと背景のない部品 (subtle、transparent) で、文字の色を揃える。
+    light[`${prefix}-subtle-color`] = `var(${prefix}-light-color)`;
+    dark[`${prefix}-subtle-color`] = `var(${prefix}-light-color)`;
+    // filled の文字の黒と白は、ライトテーマの濃さで決めて、ダークテーマでも同じにする。
+    dark[`${prefix}-contrast`] = light[`${prefix}-contrast`] ?? 'var(--mantine-color-white)';
+  }
+
+  return {
+    variables: base.variables,
+    light: { ...light, ...futonVariables.light },
+    dark: { ...dark, ...futonVariables.dark },
+  };
+};

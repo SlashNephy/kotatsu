@@ -1,11 +1,11 @@
-import { Card, Group, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { Card, Group, Stack, Text, ThemeIcon } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
-import { ErrorBoundary, useDocumentTitle } from '../../futon';
+import { ErrorBoundary, useDocumentTitle, PageTitle, SectionTitle, SubTitle } from '../../futon';
 import {
   useAdminLinkGroups,
   useSettingsLinks,
@@ -27,7 +27,7 @@ function SettingsPage() {
   // 各画面の左に出す設定の一覧は、この画面には出さない。メニューは中央に置く (__root.module.css)。
   return (
     <Stack>
-      <Title order={2}>{t('settings.title')}</Title>
+      <PageTitle>{t('settings.title')}</PageTitle>
       <Links links={links} />
       {/* 管理者かどうかを確認できなければ、管理者向けのリンクは出さない。画面を使えるかは、サーバーが確認する。 */}
       <ErrorBoundary fallback={() => null}>
@@ -58,14 +58,10 @@ function AdminLinks() {
 
   return (
     <>
-      <Title order={3} size="h5" mt="sm">
-        {t('settings.adminSection')}
-      </Title>
+      <SectionTitle mt="sm">{t('settings.adminSection')}</SectionTitle>
       {groups.map((group) => (
         <Stack key={group.title}>
-          <Title order={4} size="h6" c="dimmed" mt="xs">
-            {group.title}
-          </Title>
+          <SubTitle>{group.title}</SubTitle>
           <Links links={group.links} />
         </Stack>
       ))}

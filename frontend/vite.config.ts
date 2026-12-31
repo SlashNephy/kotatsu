@@ -496,6 +496,8 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
+    // 画面を描くテストは、並べて走らせて重いと、既定の 5 秒を超えることがある。テストごとに上限を書くと、--testTimeout で延ばせなくなるので、ここで決める。
+    testTimeout: 20_000,
     // カバレッジは --coverage を付けたとき (mise run //frontend:test:coverage) だけ計測する。
     // 生成物、テスト、Storybook、デモ、テスト用の補助は数えない。
     coverage: {

@@ -1,16 +1,4 @@
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Box,
-  Button,
-  Group,
-  Modal,
-  Paper,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Group, Modal, Paper, Stack, Text } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { CircleDot, History } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -26,6 +14,7 @@ import {
   useDocumentTitle,
   zonedFormat,
   PageBreadcrumbs,
+  PageTitle,
 } from '../../futon';
 import { ServiceLabel } from '../../guide/ServiceLabel';
 import { graphQLErrorDetails } from '../../relay/environment';
@@ -125,15 +114,13 @@ function ProgramList({ serviceId }: { serviceId: string }) {
   return (
     <Stack gap="sm">
       <Stack gap={4}>
-        <Title order={2} size="h3">
-          {t('timeshift.title')}
-        </Title>
-        <Text size="sm" fw={500}>
+        <PageTitle>{t('timeshift.title')}</PageTitle>
+        <Text size="sm" fw={700}>
           <ServiceLabel name={node.name} logoUrl={node.logoUrl} />
         </Text>
       </Stack>
       {programs.length === 0 ? (
-        <EmptyState icon={History} title={t('timeshift.empty')} />
+        <EmptyState icon={History} title={t('timeshift.empty')} hint={t('timeshift.emptyHint')} />
       ) : (
         programs.map((program) => (
           <Paper key={program.startAt} withBorder p="sm" className={rowLink.row}>
@@ -149,7 +136,7 @@ function ProgramList({ serviceId }: { serviceId: string }) {
                   })}
                 </Text>
                 <Group gap="xs" wrap="wrap">
-                  <Text fw={500}>
+                  <Text fw={700}>
                     {/* 行のどこを押しても、再生の画面を開く。 */}
                     <Link
                       to="/play/timeshift/$serviceId"

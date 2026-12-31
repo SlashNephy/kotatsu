@@ -1,6 +1,7 @@
-import { Card, Group, Stack, Switch, Table, Text, Title } from '@mantine/core';
+import { Card, Group, Stack, Switch, Table, Text } from '@mantine/core';
 import { notifySaveFailed, useSaveNotice } from '../../settings/saveNotice';
 import { useAutoSave } from '../../settings/useAutoSave';
+import { BellRing, Smartphone } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,8 +17,12 @@ import {
   ErrorBoundary,
   PageLoader,
   useDocumentTitle,
+  CardTitle,
   DataTable,
+  InfoPopover,
+  InfoSwitch,
   PageBreadcrumbs,
+  PageTitle,
 } from '../../futon';
 import {
   currentSubscription,
@@ -57,7 +62,7 @@ function NotificationSettingsPage() {
           { label: t('notifications.settingsTitle') },
         ]}
       />
-      <Title order={2}>{t('notifications.settingsTitle')}</Title>
+      <PageTitle>{t('notifications.settingsTitle')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Settings />
@@ -238,19 +243,23 @@ function Settings() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Text fw={700}>{t('notifications.webPush')}</Text>
+          <CardTitle icon={Smartphone}>{t('notifications.webPush')}</CardTitle>
           {supported ? (
-            <Switch
-              label={t('notifications.thisDevice')}
-              description={
-                permission === 'denied' && !subscribed
-                  ? t('notifications.permissionDenied')
-                  : undefined
-              }
-              checked={subscribed}
-              disabled={busy || endpoint === undefined}
-              onChange={(event) => void toggle(event.currentTarget.checked)}
-            />
+            <>
+              <InfoSwitch
+                name={t('notifications.thisDevice')}
+                info={t('notifications.preferenceNote')}
+                checked={subscribed}
+                disabled={busy || endpoint === undefined}
+                onChange={(event) => void toggle(event.currentTarget.checked)}
+              />
+              {/* 受け取れない理由は、押さなくても読めるように出しておく。 */}
+              {permission === 'denied' && !subscribed && (
+                <Text size="xs" c="dimmed">
+                  {t('notifications.permissionDenied')}
+                </Text>
+              )}
+            </>
           ) : (
             <Text size="sm" c="dimmed">
               {t('notifications.pushUnsupported')}
@@ -259,112 +268,116 @@ function Settings() {
         </Stack>
       </Card>
       <WatchReminderSettings minutesBefore={data.watchReminderSettings.minutesBefore} />
-      <DataTable>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>{t('notifications.kindColumn')}</Table.Th>
-            <Table.Th>{t('notifications.inApp')}</Table.Th>
-            <Table.Th>{t('notifications.webPush')}</Table.Th>
-            <Table.Th>{t('notifications.ruleReservations')}</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {data.notificationPreferences.map((preference) => {
-            const kind = preference.kind as keyof typeof notificationKinds;
-            const label = notificationKinds[kind];
-            // 管理者にだけ届く種類は、ほかのユーザーには届かないので、設定にも出さない (#1517)。
-            if (
-              label === undefined ||
-              (adminKinds.includes(kind) && data.viewer.role !== 'ADMIN')
-            ) {
-              return null;
-            }
-            // NotificationPreference は ID を持たず、Relay が一覧の行と結び付けられないので、種類で探して書き換える。
-            const set = (
-              change: Partial<{ inApp: boolean; webPush: boolean; ruleReservations: boolean }>,
-            ) => {
-              const input = {
-                inApp: preference.inApp,
-                webPush: preference.webPush,
-                ruleReservations: preference.ruleReservations,
-                ...change,
-              };
-              const write = (store: RecordSourceSelectorProxy) => {
-                const row = store
-                  .getRoot()
-                  .getLinkedRecords('notificationPreferences')
-                  ?.find((record) => record?.getValue('kind') === preference.kind);
-                row?.setValue(input.inApp, 'inApp');
-                row?.setValue(input.webPush, 'webPush');
-                row?.setValue(input.ruleReservations, 'ruleReservations');
-              };
-              const variables = { input: { kind: preference.kind, ...input } };
-              // 種類ごとに 3 つの値をまるごと送るので、前の保存を待ってから送る (設計書 10.2)。待つ間も、変えた値をすぐに画面に出し、
-              // 続けて変えたときは、その値に足して送る。
-              const shown = applyOptimisticMutation(environment, {
-                mutation: preferenceMutation,
-                variables,
-                optimisticUpdater: write,
-              });
-              void save(
-                () =>
-                  new Promise<void>((resolve, reject) =>
-                    updatePreference({
-                      variables,
-                      updater: write,
-                      onCompleted: settle(resolve, (error) => {
-                        // サーバーが拒否したときも updater は値を書くので、読み直して戻す。
-                        refresh();
-                        reject(error);
-                      }),
-                      onError: reject,
-                    }),
-                  ),
-              ).then(() => shown.dispose());
-            };
-
-            return (
-              <Table.Tr key={preference.kind}>
-                <Table.Td>
-                  <Text size="sm">{t(label)}</Text>
-                </Table.Td>
-                <Table.Td>
-                  <Switch
-                    aria-label={`${t(label)} ${t('notifications.inApp')}`}
-                    checked={preference.inApp}
-                    onChange={(event) => set({ inApp: event.currentTarget.checked })}
-                  />
-                </Table.Td>
-                <Table.Td>
-                  <Switch
-                    aria-label={`${t(label)} ${t('notifications.webPush')}`}
-                    checked={preference.webPush}
-                    onChange={(event) => set({ webPush: event.currentTarget.checked })}
-                  />
-                </Table.Td>
-                <Table.Td>
-                  {/* ルール予約の切り替えは、予約にまつわる通知でだけ意味がある。 */}
-                  {reservationKinds.has(preference.kind) && (
-                    <Switch
-                      aria-label={`${t(label)} ${t('notifications.ruleReservations')}`}
-                      checked={preference.ruleReservations}
-                      onChange={(event) => set({ ruleReservations: event.currentTarget.checked })}
-                    />
-                  )}
-                </Table.Td>
+      <Card withBorder>
+        <Stack gap="xs">
+          <Group gap={4} wrap="nowrap">
+            <CardTitle icon={BellRing}>{t('notifications.kinds')}</CardTitle>
+            <InfoPopover name={t('notifications.kinds')}>
+              {t('notifications.recipientsNote')}
+            </InfoPopover>
+          </Group>
+          <DataTable>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t('notifications.kindColumn')}</Table.Th>
+                <Table.Th>{t('notifications.inApp')}</Table.Th>
+                <Table.Th>{t('notifications.webPush')}</Table.Th>
+                <Table.Th>{t('notifications.ruleReservations')}</Table.Th>
               </Table.Tr>
-            );
-          })}
-        </Table.Tbody>
-      </DataTable>
-      <Group>
-        <Text size="xs" c="dimmed">
-          {t('notifications.preferenceNote')}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {t('notifications.recipientsNote')}
-        </Text>
-      </Group>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.notificationPreferences.map((preference) => {
+                const kind = preference.kind as keyof typeof notificationKinds;
+                const label = notificationKinds[kind];
+                // 管理者にだけ届く種類は、ほかのユーザーには届かないので、設定にも出さない (#1517)。
+                if (
+                  label === undefined ||
+                  (adminKinds.includes(kind) && data.viewer.role !== 'ADMIN')
+                ) {
+                  return null;
+                }
+                // NotificationPreference は ID を持たず、Relay が一覧の行と結び付けられないので、種類で探して書き換える。
+                const set = (
+                  change: Partial<{ inApp: boolean; webPush: boolean; ruleReservations: boolean }>,
+                ) => {
+                  const input = {
+                    inApp: preference.inApp,
+                    webPush: preference.webPush,
+                    ruleReservations: preference.ruleReservations,
+                    ...change,
+                  };
+                  const write = (store: RecordSourceSelectorProxy) => {
+                    const row = store
+                      .getRoot()
+                      .getLinkedRecords('notificationPreferences')
+                      ?.find((record) => record?.getValue('kind') === preference.kind);
+                    row?.setValue(input.inApp, 'inApp');
+                    row?.setValue(input.webPush, 'webPush');
+                    row?.setValue(input.ruleReservations, 'ruleReservations');
+                  };
+                  const variables = { input: { kind: preference.kind, ...input } };
+                  // 種類ごとに 3 つの値をまるごと送るので、前の保存を待ってから送る (設計書 10.2)。待つ間も、変えた値をすぐに画面に出し、
+                  // 続けて変えたときは、その値に足して送る。
+                  const shown = applyOptimisticMutation(environment, {
+                    mutation: preferenceMutation,
+                    variables,
+                    optimisticUpdater: write,
+                  });
+                  void save(
+                    () =>
+                      new Promise<void>((resolve, reject) =>
+                        updatePreference({
+                          variables,
+                          updater: write,
+                          onCompleted: settle(resolve, (error) => {
+                            // サーバーが拒否したときも updater は値を書くので、読み直して戻す。
+                            refresh();
+                            reject(error);
+                          }),
+                          onError: reject,
+                        }),
+                      ),
+                  ).then(() => shown.dispose());
+                };
+
+                return (
+                  <Table.Tr key={preference.kind}>
+                    <Table.Td>
+                      <Text size="sm">{t(label)}</Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Switch
+                        aria-label={`${t(label)} ${t('notifications.inApp')}`}
+                        checked={preference.inApp}
+                        onChange={(event) => set({ inApp: event.currentTarget.checked })}
+                      />
+                    </Table.Td>
+                    <Table.Td>
+                      <Switch
+                        aria-label={`${t(label)} ${t('notifications.webPush')}`}
+                        checked={preference.webPush}
+                        onChange={(event) => set({ webPush: event.currentTarget.checked })}
+                      />
+                    </Table.Td>
+                    <Table.Td>
+                      {/* ルール予約の切り替えは、予約にまつわる通知でだけ意味がある。 */}
+                      {reservationKinds.has(preference.kind) && (
+                        <Switch
+                          aria-label={`${t(label)} ${t('notifications.ruleReservations')}`}
+                          checked={preference.ruleReservations}
+                          onChange={(event) =>
+                            set({ ruleReservations: event.currentTarget.checked })
+                          }
+                        />
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </DataTable>
+        </Stack>
+      </Card>
     </Stack>
   );
 }

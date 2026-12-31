@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
@@ -20,6 +21,11 @@ func (v *VOD) Reap(now time.Time) {
 // PrepareWorkDirAs は prepareWorkDir を、uid のユーザーが Kotatsu を動かしているものとしてテストから呼ぶ。
 func PrepareWorkDirAs(workDir, name string, uid int, logger *slog.Logger) (string, error) {
 	return prepareWorkDir(workDir, name, uid, logger)
+}
+
+// CUDACacheEnvAs は cudaCacheEnv を、uid のユーザーが Kotatsu を動かしているものとしてテストから呼ぶ。
+func CUDACacheEnvAs(cfg *config.Kyusu, uid int, logger *slog.Logger) []string {
+	return cudaCacheEnv(cfg, uid, logger)
 }
 
 // VODPlaylist は vodPlaylist をテストから呼ぶ。タイムシフトのように、I フレームの時間が 0 から始まらない場合を確認するのに使う。

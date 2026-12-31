@@ -217,7 +217,8 @@ RUN <<EOF
   dpkg --add-architecture "$TARGETARCH"
   apt-get update
   # configure は、ビルドするマシン向けのコンパイラ (gcc と libc6-dev) でも、小さなプログラムを作る。
-  apt-get install -y --no-install-recommends gcc libc6-dev nasm pkgconf $(printf "%s:$TARGETARCH " $dependencies)
+  # clang は、CUDA のフィルター (bwdif_cuda、scale_cuda) の GPU で動く部分をコンパイルする (#3434)。
+  apt-get install -y --no-install-recommends clang gcc libc6-dev nasm pkgconf $(printf "%s:$TARGETARCH " $dependencies)
   rm -rf /var/lib/apt/lists/*
 EOF
 COPY --from=source-nv-codec-headers /src/ /build/nv-codec-headers/
@@ -235,7 +236,7 @@ RUN <<EOF
       enable+=("--enable-$kind=$name")
     fi
   done < /build/components
-  libraries=(--enable-libx264 --enable-libx265 --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda --enable-nvdec --enable-nvenc)
+  libraries=(--enable-libx264 --enable-libx265 --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda --enable-cuda-llvm --enable-nvdec --enable-nvenc)
   if [ "$TARGETARCH" = amd64 ]; then
     libraries+=(--enable-libvpl)
   fi
@@ -316,7 +317,7 @@ RUN <<EOF
   apt-get install -y --no-install-recommends git libatomic1
   rm -rf /var/lib/apt/lists/*
 EOF
-COPY --from=docker.io/jdxcode/mise:2026.12.15@sha256:a91c955b883f6ea1f24d595685e2e5d5b59e5c664b90fa9145f309e596ce16e2 /usr/local/bin/mise /usr/local/bin/mise
+COPY --from=docker.io/jdxcode/mise:2026.12.16@sha256:56408e625c655ac0a9ae581fbfc88f986ac84c2493baa4ece90601d526d872e9 /usr/local/bin/mise /usr/local/bin/mise
 ARG UID="1000"
 ARG GID="1000"
 # 名前付きボリュームは、最初にマウントしたときに、イメージのディレクトリの持ち主を引き継ぐ。

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -52,6 +53,8 @@ type Encoder interface {
 type FFmpegEncoder struct {
 	cfg     *config.Kyusu
 	lowerer *procprio.Lowerer
+	// env は、変換する FFmpeg に渡す環境変数。nil なら、Kotatsu の環境変数を引き継ぐ (kyusu.CUDACacheEnv)。
+	env []string
 }
 
 var _ Encoder = new(FFmpegEncoder)
@@ -59,18 +62,19 @@ var _ Encoder = new(FFmpegEncoder)
 // NewFFmpegEncoder は FFmpegEncoder を返す。FFmpeg がなければ ErrFFmpegNotFound を返す。
 // ffprobe は、進み具合の見込みにしか使わないので、なくても変換する。
 // lowerer は、FFmpeg を最低の優先度で動かす。nil なら、優先度を変えない。
-func NewFFmpegEncoder(cfg *config.Kyusu, lowerer *procprio.Lowerer) (*FFmpegEncoder, error) {
+func NewFFmpegEncoder(cfg *config.Kyusu, lowerer *procprio.Lowerer, logger *slog.Logger) (*FFmpegEncoder, error) {
 	if _, err := exec.LookPath(ffmpegCommand); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFFmpegNotFound, err)
 	}
 
-	return &FFmpegEncoder{cfg: cfg, lowerer: lowerer}, nil
+	return &FFmpegEncoder{cfg: cfg, lowerer: lowerer, env: kyusu.CUDACacheEnv(cfg, logger)}, nil
 }
 
 // Encode は、src の TS を、preset の画質の MP4 にして out に書く。-progress の出力は、標準出力から progress に書く。
 func (e *FFmpegEncoder) Encode(ctx context.Context, src io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error {
 	// コマンドは定数で、引数は設定のエンコーダーと固定のテーブルの画質、録画のセグメントから作った出力のパスから組み立てる。
 	cmd := exec.CommandContext(ctx, ffmpegCommand, FFmpegArgs(e.cfg, preset, fields, out)...) //nolint:gosec // G204 の誤検知。理由は上のとおり。
+	cmd.Env = e.env
 	// 録画をディスクから読むのはこのプロセスなので、読む I/O も最低の優先度にする (設計書 6.1)。
 	cmd.Stdin = e.lowerer.Reader(src)
 	cmd.Stdout = progress
@@ -136,8 +140,8 @@ func parseRate(s string) float64 {
 }
 
 // FFmpegArgs は、標準入力の TS を、preset の画質の MP4 にして out に書く FFmpeg の引数を返す。
-// 映像は、kyusu と同じく、VAAPI と QSV のほかは、CPU の bwdif でインターレースを解除してから縮め、8 ビットにする (設計書 7.3)。
-// VAAPI と QSV では、kyusu と同じく、復号から縮小までを GPU でする (kyusu.VAAPIVideo と kyusu.QSVVideo、#1970、#1999)。
+// 映像は、kyusu と同じく、x264 と x265 では、CPU の bwdif でインターレースを解除してから縮め、8 ビットにする (設計書 7.3)。
+// VAAPI、QSV、NVENC では、kyusu と同じく、復号から縮小までを GPU でする (kyusu.VAAPIVideo、kyusu.QSVVideo、kyusu.NVENCVideo、#1970、#1999、#3434)。
 // bwdif は、インターレースのフラグのあるフレームだけを解除する (deint=interlaced)。fields なら、フィールドごとに 1 フレームにし (send_field)、
 // kyusu の 60fps の画質と同じく 59.94 fps に固定して、ビットレートを 1.4 倍にする (#1509)。そうでなければ、フレームごとに解除する (send_frame)。
 // 音声は、最初の音声を AAC にする。MP4 は、先頭にインデックスを置き (faststart)、読み込み終える前から再生できるようにする。
@@ -161,7 +165,7 @@ func FFmpegArgs(cfg *config.Kyusu, preset *kyusu.Preset, fields bool, out string
 		device, filter = kyusu.QSVVideo(cfg.VAAPIDevice, preset.Height, fields)
 		encoder = map[kyusu.Codec]string{kyusu.CodecH264: "h264_qsv", kyusu.CodecHEVC: "hevc_qsv"}[preset.Codec]
 	case config.EncoderNVENC:
-		device = []string{"-hwaccel", "cuda"}
+		device, filter = kyusu.NVENCVideo(preset.Height, fields)
 		encoder = map[kyusu.Codec]string{kyusu.CodecH264: "h264_nvenc", kyusu.CodecHEVC: "hevc_nvenc"}[preset.Codec]
 	default:
 		// ファイルに残すので、ライブ視聴 (veryfast) より、速さより大きさを優先する。

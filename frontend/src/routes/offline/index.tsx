@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Group, Progress, Stack, Text, Title, Menu } from '@mantine/core';
+import { Alert, Button, Card, Group, Progress, Stack, Text, Menu } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { HardDrive, Play, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -13,6 +13,7 @@ import {
   zonedFormat,
   toHalfWidth,
   MoreMenu,
+  PageTitle,
 } from '../../futon';
 import { progressRatio } from '../../offline/offline';
 import { useConfirmRemove } from '../../offline/useConfirmRemove';
@@ -45,7 +46,7 @@ function OfflinePage() {
   return (
     <Stack>
       {modal}
-      <Title order={2}>{t('offline.title')}</Title>
+      <PageTitle>{t('offline.title')}</PageTitle>
       <Text size="sm" c="dimmed">
         {t('offline.description')}
       </Text>
@@ -90,7 +91,7 @@ function OfflinePage() {
             <Card key={meta.id} withBorder>
               <Group justify="space-between" wrap="nowrap" gap="sm">
                 <Stack gap={2} miw={0}>
-                  <Text fw={500}>
+                  <Text fw={700}>
                     <ProgramTitle name={meta.name} />
                   </Text>
                   <Text size="sm" c="dimmed">

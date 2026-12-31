@@ -58,12 +58,15 @@ filter hwmap
 # QSV。libvpl は amd64 にしかない。
 encoder h264_qsv amd64
 encoder hevc_qsv amd64
-# NVENC と、CUDA (NVDEC) での復号。
+# NVENC と、CUDA (NVDEC) での復号、解除、縮小。フィルターは --enable-cuda-llvm で組み込む (Dockerfile)。
 hwaccel mpeg2_nvdec
 hwaccel h264_nvdec
 hwaccel hevc_nvdec
 encoder h264_nvenc
 encoder hevc_nvenc
+filter bwdif_cuda
+filter scale_cuda
+filter hwdownload
 
 # フィルター。ffmpeg の CLI が自分で挟むもの (buffer、format、scale、aresample、trim など) も要る。
 filter buffer

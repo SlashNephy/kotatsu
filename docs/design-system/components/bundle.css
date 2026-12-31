@@ -1,4 +1,4 @@
-/* Kotatsu の部品の静的な再現。Mantine 9 の寸法と、tokens.json の変数で描く。アプリは Mantine の部品をそのまま使う。 */
+/* Kotatsu の部品の静的な再現。Mantine 10 の寸法と、tokens.json の変数で描く。アプリは Mantine の部品をそのまま使う。 */
 body {
   margin: 0;
   background: var(--body);

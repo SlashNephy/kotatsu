@@ -15,7 +15,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
   Tooltip,
   UnstyledButton,
   Badge,
@@ -64,6 +63,7 @@ import {
   type HighlightKeyword,
   LoadMore,
   StartLoading,
+  PageTitle,
 } from '../../futon';
 import { genreKey } from '../../guide/genres';
 import { CaptionMatchList } from '../../recordings/CaptionMatchList';
@@ -183,7 +183,8 @@ type Filter = NonNullable<recordingsListQuery$variables['filter']>;
 type Update = (search: RecordingListSearch) => void;
 
 // RecordingsPage は、サムネイル付きの録画のグリッドの画面 (設計書 10.3)。タグと条件で絞り込める。
-// 狭い画面では、絞り込みのフォームを一覧の上に置かず、見出しの右のボタンから、下から出るシートで開く。
+// 録画をすぐに見つけられるよう、絞り込みのフォームは既定で畳み、見出しの右のボタンで開く。
+// 広い画面では一覧の上のカードに、狭い画面では下から出るシートに出す。
 function RecordingsPage() {
   const { t } = useTranslation();
   useDocumentTitle([t('recordings.title')]);
@@ -192,28 +193,48 @@ function RecordingsPage() {
   // 絞り込みは、URL のクエリから決める。最初は絞り込まない。
   const filter: Filter = recordingFilter(search);
   const update: Update = (next) => void navigate({ replace: true, search: next });
-  const [filtersOpened, setFiltersOpened] = useState(false);
+  // sheetOpened は狭い画面のシート、cardOpened は広い画面のカードを開いているかどうか。
+  // カードは一覧を下に押すので、録画の詳細から戻ったときも開いたままにする。
+  const [sheetOpened, setSheetOpened] = useState(false);
+  const [cardOpened, setCardOpened] = useEntryState('filters', false);
   // 閉じていても絞り込み中だと分かるよう、ボタンに、使っている条件の数を出す。
   const activeFilters = activeFilterCount(filter);
+  const filtersLabel =
+    activeFilters === 0
+      ? t('recordings.filters')
+      : t('recordings.filtersActive', { count: activeFilters });
 
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <Title order={2}>{t('recordings.title')}</Title>
+        <PageTitle>{t('recordings.title')}</PageTitle>
         <Indicator label={activeFilters} size={16} disabled={activeFilters === 0} hiddenFrom="sm">
           <ActionIcon
             variant="default"
             size="lg"
-            aria-label={
-              activeFilters === 0
-                ? t('recordings.filters')
-                : t('recordings.filtersActive', { count: activeFilters })
-            }
-            onClick={() => setFiltersOpened(true)}
+            aria-label={filtersLabel}
+            onClick={() => setSheetOpened(true)}
           >
             <ListFilter size={18} aria-hidden />
           </ActionIcon>
         </Indicator>
+        <Button
+          visibleFrom="sm"
+          variant={cardOpened ? 'light' : 'default'}
+          leftSection={<ListFilter size={16} aria-hidden />}
+          rightSection={
+            activeFilters > 0 && (
+              <Badge size="sm" circle>
+                {activeFilters}
+              </Badge>
+            )
+          }
+          aria-label={filtersLabel}
+          aria-expanded={cardOpened}
+          onClick={() => setCardOpened(!cardOpened)}
+        >
+          {t('recordings.filters')}
+        </Button>
       </Group>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
@@ -224,8 +245,9 @@ function RecordingsPage() {
             search={search}
             filter={filter}
             onUpdate={update}
-            filtersOpened={filtersOpened}
-            onFiltersClose={() => setFiltersOpened(false)}
+            cardOpened={cardOpened}
+            sheetOpened={sheetOpened}
+            onSheetClose={() => setSheetOpened(false)}
           />
           {/* フォームだけを先に出さないよう、一覧も待つ。 */}
           <ErrorBoundary fallback={() => null}>
@@ -259,19 +281,21 @@ function FirstRecordings({ filter }: { filter: Filter }) {
 }
 
 // Recordings は、絞り込みのフォーム。結果は、絞り込みを決めてから RecordingGrid で読む。
-// フォームは、広い画面では一覧の上のカードに、狭い画面では下から出るシートに出す。入力中の値は両方で共有する。
+// 入力中の値は、広い画面のカードと狭い画面のシートで共有し、畳んでも残す。
 function Recordings({
   search,
   filter,
   onUpdate,
-  filtersOpened,
-  onFiltersClose,
+  cardOpened,
+  sheetOpened,
+  onSheetClose,
 }: {
   search: RecordingListSearch;
   filter: Filter;
   onUpdate: Update;
-  filtersOpened: boolean;
-  onFiltersClose: () => void;
+  cardOpened: boolean;
+  sheetOpened: boolean;
+  onSheetClose: () => void;
 }) {
   const { t } = useTranslation();
   // タグごとの録画の数も、録画が変わったら読み直す (#868)。
@@ -339,7 +363,7 @@ function Recordings({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onUpdate(searchFromForm(form, search));
-    onFiltersClose();
+    onSheetClose();
   };
 
   // keywordFields は、キーワードの欄 (#966)。番組の検索と同じ入力で、録画は詳細では探さないので、番組名と概要だけを選べる。
@@ -463,17 +487,19 @@ function Recordings({
 
   return (
     <Stack>
-      <Card withBorder component="form" onSubmit={submit} visibleFrom="sm">
-        <Stack>
-          {keywordFields}
-          <Group align="flex-end" wrap="wrap">
-            {fields(true)}
-          </Group>
-        </Stack>
-      </Card>
+      {cardOpened && (
+        <Card withBorder component="form" onSubmit={submit} visibleFrom="sm">
+          <Stack>
+            {keywordFields}
+            <Group align="flex-end" wrap="wrap">
+              {fields(true)}
+            </Group>
+          </Stack>
+        </Card>
+      )}
       <Drawer
-        opened={filtersOpened}
-        onClose={onFiltersClose}
+        opened={sheetOpened}
+        onClose={onSheetClose}
         position="bottom"
         title={t('recordings.filters')}
         styles={{

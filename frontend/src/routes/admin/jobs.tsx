@@ -355,7 +355,7 @@ function Jobs() {
         </ScrollArea>
       </Tabs>
       {rows.length === 0 ? (
-        <EmptyState icon={ListChecks} title={t('admin.jobs.empty')} />
+        <EmptyState icon={ListChecks} title={t('admin.jobs.empty')} noHint="no-action" />
       ) : (
         <Card withBorder p={0}>
           <ScrollArea type="auto">

@@ -11,11 +11,13 @@ set -euo pipefail
 
 go=false generate=false web=false deploy=false mpeg2toh264=false mpeg2_decoder=false ffmpeg=false
 image=false pnpm_audit=false kube_linter=false mutation=false tuner_servers=false
+repeat_go=false repeat_web=false
 codeql_actions=false codeql_go=false codeql_js=false codeql_python=false codeql_cpp=false
 
 all() {
   go=true generate=true web=true deploy=true mpeg2toh264=true mpeg2_decoder=true ffmpeg=true
   image=true pnpm_audit=true kube_linter=true mutation=true tuner_servers=true
+  repeat_go=true repeat_web=true
   codeql_actions=true codeql_go=true codeql_js=true codeql_python=true codeql_cpp=true
 }
 
@@ -42,7 +44,12 @@ else
         [[ "$file" == *.py ]] && codeql_python=true
         continue
         ;;
-      # 決まりの検査は、いつも走る checks のジョブだけが使う。check_local.py は手元だけで使い、テストを checks のジョブで流す。
+      # 変えたテストを繰り返し流すスクリプトは、そのジョブだけに関わる。
+      scripts/repeat_changed_tests.py | scripts/test_repeat_changed_tests.py)
+        repeat_go=true repeat_web=true codeql_python=true
+        continue
+        ;;
+      # 決まりの検査は、いつも走る checks のジョブが使う。checklib は、変えたテストを繰り返し流すスクリプトも使い、そのテストも checks のジョブで流す。check_local.py は手元だけで使い、テストを checks のジョブで流す。
       scripts/check.py | scripts/test_check.py | scripts/check_local.py | scripts/test_check_local.py | scripts/checklib/* | scripts/checks/*)
         [[ "$file" == *.py ]] && codeql_python=true
         continue
@@ -123,6 +130,12 @@ else
       backend/internal/domain/*.go | backend/internal/usecase/assign/*.go | backend/internal/usecase/rule/*.go) mutation=true ;;
     esac
 
+    # 変えたテストの繰り返し (#3457)。対象は scripts/repeat_changed_tests.py の GO_FILE と WEB_FILE と揃える。
+    case "$file" in
+      backend/*_test.go) repeat_go=true ;;
+      frontend/src/*.test.ts | frontend/src/*.test.tsx) repeat_web=true ;;
+    esac
+
     # 実物のチューナーサーバーに向けるテスト (#2966)。クライアントと、放送波の代わりの TS を流すモックのアンテナに関わる。
     case "$file" in
       backend/internal/infra/mirakurun/* | backend/internal/domain/tunerserver/* | backend/internal/cmd/fakeantenna/* | \
@@ -168,4 +181,6 @@ echo "pnpm-audit=$pnpm_audit"
 echo "kube-linter=$kube_linter"
 echo "mutation=$mutation"
 echo "tuner-servers=$tuner_servers"
+echo "repeat-go=$repeat_go"
+echo "repeat-web=$repeat_web"
 echo "codeql=[$(IFS=,; echo "${codeql[*]}")]"

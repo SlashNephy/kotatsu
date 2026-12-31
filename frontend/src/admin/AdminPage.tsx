@@ -1,9 +1,9 @@
-import { Stack, Title } from '@mantine/core';
+import { Stack } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs, PageTitle } from '../futon';
 import { graphQLErrorDetails } from '../relay/environment';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
@@ -23,7 +23,7 @@ export function AdminPage({ title, children }: { title: string; children: ReactN
           { label: title },
         ]}
       />
-      <Title order={2}>{title}</Title>
+      <PageTitle>{title}</PageTitle>
       <ErrorBoundary
         fallback={(error, retry) => (
           <LoadErrorAlert

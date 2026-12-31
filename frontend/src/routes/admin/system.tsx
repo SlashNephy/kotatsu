@@ -272,7 +272,11 @@ function SystemStatus() {
 
       <Section icon={Antenna} title={t('admin.system.tuners')}>
         {status.tuners.length === 0 ? (
-          <EmptyState icon={Antenna} title={t('admin.system.noTuners')} />
+          <EmptyState
+            icon={Antenna}
+            title={t('admin.system.noTuners')}
+            hint={t('admin.system.noTunersHint')}
+          />
         ) : (
           <TunerTables tuners={status.tuners} channelTypes={data.channelTypes} />
         )}
@@ -316,7 +320,7 @@ function SystemStatus() {
               </Text>,
               instance.address,
               formatTime(instance.startedAt),
-              <Group key="heartbeat" justify="space-between" gap="0 12px" wrap="nowrap">
+              <Group key="heartbeat" justify="space-between" gap="sm" wrap="nowrap">
                 {formatTime(instance.heartbeatAt)}
                 {!instance.alive && <Problem icon={Ban}>{t('admin.system.stopped')}</Problem>}
               </Group>,
@@ -341,7 +345,7 @@ function SystemStatus() {
                 {lease.holderInstanceId}
               </Text>,
               lease.generation,
-              <Group key="expires" justify="space-between" gap="0 12px" wrap="nowrap">
+              <Group key="expires" justify="space-between" gap="sm" wrap="nowrap">
                 {formatTime(lease.expiresAt)}
                 {!lease.valid && <Problem icon={Ban}>{t('admin.system.expired')}</Problem>}
               </Group>,
@@ -425,7 +429,7 @@ function TunerTable({
                 </Text>
               </Table.Td>
               <Table.Td>
-                <Group justify="space-between" gap="0 12px">
+                <Group justify="space-between" gap="sm" style={{ rowGap: 0 }}>
                   <Text
                     inherit
                     c={problem ? 'dimmed' : undefined}

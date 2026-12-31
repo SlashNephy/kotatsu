@@ -1,4 +1,5 @@
-import { Alert, Anchor, Card, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Card, Stack, Text, TextInput } from '@mantine/core';
+import { Database, Package } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +17,16 @@ import {
   sourceURL,
   type SoftwareEntry,
 } from '../about/licenses';
-import { ErrorBoundary, PageLoader, parseUrlText, useDocumentTitle, useUrlText } from '../futon';
+import {
+  CardTitle,
+  ErrorBoundary,
+  PageLoader,
+  parseUrlText,
+  useDocumentTitle,
+  useUrlText,
+  PageTitle,
+  SectionTitle,
+} from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type { aboutQuery } from './__generated__/aboutQuery.graphql';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
@@ -27,6 +37,7 @@ type AboutSearch = {
 };
 
 export const Route = createFileRoute('/about')({
+  staticData: { narrow: true },
   validateSearch: (search: Record<string, unknown>): AboutSearch => {
     const q = parseUrlText(search['q']);
 
@@ -58,8 +69,8 @@ function AboutPage() {
   useDocumentTitle([t('about.title')]);
 
   return (
-    <Stack gap="lg" maw={960}>
-      <Title order={2}>{t('about.title')}</Title>
+    <Stack gap="lg">
+      <PageTitle>{t('about.title')}</PageTitle>
       <ErrorBoundary
         fallback={(error, retry) => (
           <LoadErrorAlert error={error} retry={retry} message={t('about.loadFailed')} />
@@ -130,7 +141,7 @@ function AboutContent() {
     <Stack gap="lg">
       <Card withBorder>
         <Stack gap="xs">
-          <Text fw={700}>Kotatsu</Text>
+          <CardTitle icon={Package}>Kotatsu</CardTitle>
           <Text size="sm">{t('about.version', { version: data.version.version })}</Text>
           <Text size="sm">
             {t('about.license')}{' '}
@@ -151,7 +162,7 @@ function AboutContent() {
       {/* TMDB の API の利用規約は、このアプリについての画面に、帰属の表示 (ロゴと注記) を求める (#1651)。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Text fw={700}>{t('about.dataSources')}</Text>
+          <CardTitle icon={Database}>{t('about.dataSources')}</CardTitle>
           <Text size="sm">{t('about.tmdb')}</Text>
           <TMDBAttribution />
           <Anchor
@@ -213,9 +224,7 @@ function Section({
 }) {
   return (
     <Stack gap="xs">
-      <Title order={3} size="h4">
-        {title}
-      </Title>
+      <SectionTitle>{title}</SectionTitle>
       <Text size="sm" c="dimmed">
         {description}
       </Text>

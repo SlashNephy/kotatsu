@@ -159,7 +159,7 @@ function RecordingSettings() {
           <AutoSaveSelect
             size="xs"
             label={t('admin.settings.pool')}
-            description={t('admin.settings.poolHelp')}
+            info={t('admin.settings.poolHelp')}
             data={[
               { value: autoPool, label: t('admin.settings.poolAuto') },
               ...data.systemStatus.pools.map((pool) => ({ value: pool.id, label: pool.id })),
@@ -169,7 +169,7 @@ function RecordingSettings() {
           />
           <FileNameTemplateField
             label={t('admin.settings.fileNameTemplate')}
-            description={t('admin.settings.fileNameTemplateHelp')}
+            info={t('admin.settings.fileNameTemplateHelp')}
             value={template.draft}
             onChange={template.setDraft}
             onCommit={template.commit}
@@ -199,7 +199,7 @@ function RecordingSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.priority')}
-            description={t('admin.settings.priorityHelp')}
+            info={t('admin.settings.priorityHelp')}
             min={-10}
             max={10}
             allowDecimal={false}
@@ -209,21 +209,21 @@ function RecordingSettings() {
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.joinSegments')}
-            description={t('admin.settings.joinSegmentsHelp')}
+            info={t('admin.settings.joinSegmentsHelp')}
             checked={defaults.joinSegments}
             onSave={(joinSegments) => saveDefaults({ joinSegments })}
           />
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.detectCm')}
-            description={t('admin.settings.detectCmHelp')}
+            info={t('admin.settings.detectCmHelp')}
             checked={defaults.detectCm}
             onSave={(detectCm) => saveDefaults({ detectCm })}
           />
           <AutoSaveSelect
             size="sm"
             label={t('admin.settings.cmDetector')}
-            description={t('admin.settings.cmDetectorHelp')}
+            info={t('admin.settings.cmDetectorHelp')}
             data={[
               { value: 'FFMPEG', label: t('admin.settings.cmDetectorFfmpeg') },
               { value: 'LOGO', label: t('admin.settings.cmDetectorLogo') },
@@ -236,21 +236,21 @@ function RecordingSettings() {
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.tvtplayChapters')}
-            description={t('admin.settings.tvtplayChaptersHelp')}
+            info={t('admin.settings.tvtplayChaptersHelp')}
             checked={settings.tvtplayChaptersEnabled}
             onSave={(tvtplayChaptersEnabled) => saveSettings({ tvtplayChaptersEnabled })}
           />
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.generateCaptions')}
-            description={t('admin.settings.generateCaptionsHelp')}
+            info={t('admin.settings.generateCaptionsHelp')}
             checked={defaults.generateCaptions}
             onSave={(generateCaptions) => saveDefaults({ generateCaptions })}
           />
           <AutoSaveSelect
             size="sm"
             label={t('rules.transcode')}
-            description={t('admin.settings.transcodeHelp')}
+            info={t('admin.settings.transcodeHelp')}
             data={transcodeOptions(t, transcodePresets)}
             value={optionOfPreset(defaults.transcodePreset ?? noTranscode)}
             onSave={(value) => saveDefaults({ transcodePreset: presetOfOption(value) })}
@@ -258,7 +258,7 @@ function RecordingSettings() {
           <AutoSaveSelect
             size="sm"
             label={t('rules.transcodeFrameRate')}
-            description={t('admin.settings.transcodeFrameRateHelp')}
+            info={t('admin.settings.transcodeFrameRateHelp')}
             data={frameRateOptions(t)}
             value={defaults.transcodeFrameRate}
             onSave={(transcodeFrameRate) => saveDefaults({ transcodeFrameRate })}
@@ -323,7 +323,7 @@ function RecordingSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.historyMaxDrops')}
-            description={t('admin.settings.historyMaxDropsHelp')}
+            info={t('admin.settings.historyMaxDropsHelp')}
             min={0}
             max={1000}
             allowDecimal={false}
@@ -341,7 +341,7 @@ function RecordingSettings() {
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.thumbnailPreviews')}
-            description={t('admin.settings.thumbnailPreviewsHelp')}
+            info={t('admin.settings.thumbnailPreviewsHelp')}
             checked={settings.thumbnailPreviewsEnabled}
             onSave={(thumbnailPreviewsEnabled) => saveSettings({ thumbnailPreviewsEnabled })}
           />
@@ -349,7 +349,7 @@ function RecordingSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.captionThreads')}
-            description={t('admin.settings.captionThreadsHelp')}
+            info={t('admin.settings.captionThreadsHelp')}
             min={0}
             max={256}
             allowDecimal={false}
@@ -372,7 +372,7 @@ function RecordingSettings() {
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.sleepControl')}
-            description={t('admin.settings.sleepControlHelp')}
+            info={t('admin.settings.sleepControlHelp')}
             checked={settings.sleepControlEnabled}
             onSave={(sleepControlEnabled) => saveSettings({ sleepControlEnabled })}
           />

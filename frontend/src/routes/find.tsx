@@ -1,11 +1,11 @@
-import { Stack, Text, TextInput, Title } from '@mantine/core';
+import { Stack, Text, TextInput } from '@mantine/core';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageTitle } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -44,7 +44,7 @@ function FindPage() {
 
   return (
     <Stack gap="md">
-      <Title order={2}>{t('search.site.title')}</Title>
+      <PageTitle>{t('search.site.title')}</PageTitle>
       {/* 語を変えたら、新しい語で探し直す。key で、URL の語が変わったときに入力を始め直す。 */}
       <FindInput
         key={query}

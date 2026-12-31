@@ -12,7 +12,6 @@ import {
   Stack,
   Tabs,
   Text,
-  Title,
   Tooltip,
 } from '@mantine/core';
 import {
@@ -54,6 +53,7 @@ import {
   useDocumentTitle,
   useEntryState,
   LoadMore,
+  PageTitle,
 } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
@@ -284,7 +284,7 @@ function ReservationsPage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('reservations.title')}</Title>
+      <PageTitle>{t('reservations.title')}</PageTitle>
       {/* 録画予約は家族で共有し、視聴予約はユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
       <Tabs
         value={tab}
@@ -809,26 +809,25 @@ function Reservations({
           })}
         </Text>
       )}
-      {reservations.length === 0 && (
+      {reservations.length === 0 && problems && (
+        <EmptyState icon={CalendarX} title={t('reservations.noProblems')} noHint="no-action" />
+      )}
+      {reservations.length === 0 && !problems && (
         <EmptyState
           icon={CalendarX}
-          title={
-            problems
-              ? t('reservations.noProblems')
-              : kinds === undefined
-                ? t('reservations.empty')
-                : t('reservations.timeEmpty')
-          }
-          // 視聴者ロールのユーザーは予約を作れないので、作成を勧めない (#2546)。
-          hint={
-            problems
-              ? undefined
-              : kinds !== undefined
-                ? canEdit
-                  ? t('reservations.timeEmptyHint')
-                  : undefined
-                : t(canEdit ? 'reservations.emptyHint' : 'reservations.emptyHintViewer')
-          }
+          title={t(kinds === undefined ? 'reservations.empty' : 'reservations.timeEmpty')}
+          // 視聴者ロールのユーザーは予約を作れないので、作成を勧めない (#2546)。時刻予約は、ないことだけを伝える (#2980)。
+          {...(kinds !== undefined && !canEdit
+            ? { noHint: 'no-action' }
+            : {
+                hint: t(
+                  kinds !== undefined
+                    ? 'reservations.timeEmptyHint'
+                    : canEdit
+                      ? 'reservations.emptyHint'
+                      : 'reservations.emptyHintViewer',
+                ),
+              })}
         />
       )}
       {reservations.length > 0 && (

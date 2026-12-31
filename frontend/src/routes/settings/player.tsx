@@ -1,4 +1,4 @@
-import { Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
+import { Card, Group, Select, Stack, Switch } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import {
   PageLoader,
   useDocumentTitle,
   PageBreadcrumbs,
+  PageTitle,
 } from '../../futon';
 import { CommentSettingsCard } from '../../jikkyo/CommentSettingsCard';
 import { AutoSaveTextInput } from '../../settings/AutoSaveFields';
@@ -78,7 +79,7 @@ function PlayerSettingsPage() {
           { label: t('settings.pages.player.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.player.title')}</Title>
+      <PageTitle>{t('settings.pages.player.title')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <PlayerSettings />

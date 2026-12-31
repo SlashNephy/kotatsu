@@ -1,7 +1,7 @@
-import { Card, Center, Stack, Text, Title } from '@mantine/core';
+import { Card, Center, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
-import { useDocumentTitle } from '../futon';
+import { useDocumentTitle, PageTitle } from '../futon';
 
 type Props = {
   title: string;
@@ -17,9 +17,7 @@ export function AuthCard({ title, description, children }: Props) {
     <Center py="xl">
       <Card withBorder w="100%" maw={440} padding="lg">
         <Stack>
-          <Title order={2} ta="center">
-            {title}
-          </Title>
+          <PageTitle ta="center">{title}</PageTitle>
           {description !== undefined && (
             <Text size="sm" c="dimmed">
               {description}
