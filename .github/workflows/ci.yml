@@ -438,6 +438,14 @@ jobs:
       # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないこと (#2967) と、Story の play を最後まで実行できることを検査する。
       - run: mise run //frontend:storybook:layout
       - run: mise run //frontend:e2e
+      # 時々失敗する検査の原因を調べられるように、失敗したときのトレースを残す。
+      - if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-traces
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # モックのチューナーサーバーと Kotatsu を立てて、主な流れを E2E で確認する (#508、docs/testing.md)。
   # 画面と Go のどちらが変わっても流す。web のジョブと並べて走らせ、CI の待ち時間を延ばさない。
