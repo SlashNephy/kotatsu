@@ -88,6 +88,10 @@ func (h *OtherCommentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	// 取れなかった放送があれば、欠けた応答をブラウザーに使い回させない (#2727)。
 	fetched, complete := h.fetchOthers(r.Context(), recordingID, broadcasts)
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		// 画面が要求を取り消しているので、応答を書いても届かない。
+		return
+	}
 	h.writeOthers(w, r, &otherCommentsResponse{Broadcasts: fetched}, complete)
 }
 
@@ -149,11 +153,12 @@ func (h *OtherCommentsHandler) fetchOthers(
 		start, end := broadcast.StartAt, broadcast.EndAt
 		channel := channelName(broadcast.JikkyoChannelID)
 		comments, err := h.client.Comments(ctx, channel, start, end)
+		if abandoned(ctx, err) {
+			return result, false
+		}
 		if err != nil {
-			if !abandoned(ctx, err) {
-				h.logger.WarnContext(ctx, "failed to fetch the jikkyo comments of another broadcast",
-					slog.String("recording_id", recordingID.String()), slog.String("channel", channel), slog.Any("error", err))
-			}
+			h.logger.WarnContext(ctx, "failed to fetch the jikkyo comments of another broadcast",
+				slog.String("recording_id", recordingID.String()), slog.String("channel", channel), slog.Any("error", err))
 			complete = false
 
 			continue
