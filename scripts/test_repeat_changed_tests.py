@@ -1,0 +1,150 @@
+import contextlib
+import io
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import repeat_changed_tests
+from checklib.gitdiff import read_diff
+from checklib.testing import RepositoryTestCase
+from repeat_changed_tests import Target, go_selection, go_tests, repeat, web_selection
+
+GO = """package a
+
+import "os"
+import (
+\t"testing"
+)
+
+const limit = 1
+
+func TestFirst(t *testing.T) {
+\tif true {
+\t}
+}
+
+func helper() {
+}
+
+func TestEmpty(t *testing.T) {}
+
+// TestLast は最後のテスト。
+func TestLast(t *testing.T) {
+}
+"""
+
+
+class GoTestsTest(unittest.TestCase):
+    def test_functions_of_lines(self) -> None:
+        every = ["TestFirst", "TestEmpty", "TestLast"]
+        for name, lines, want in [
+            ("関数の中", {11}, ["TestFirst"]),
+            ("最初の行と最後の行", {10, 22}, ["TestFirst", "TestLast"]),
+            ("1 行の関数", {18}, ["TestEmpty"]),
+            ("補助の関数", {15}, every),
+            ("関数の中と外", {11, 8}, every),
+            ("足したテストと、その前の空行とコメント", {19, 20, 21, 22}, ["TestLast"]),
+            ("import だけ", {3, 5}, []),
+            ("import と関数の中", {3, 4, 5, 6, 11}, ["TestFirst"]),
+            ("行を消しただけ", {0}, every),
+        ]:
+            with self.subTest(name):
+                self.assertEqual(want, go_tests(GO, lines))
+
+    def test_build_constraint(self) -> None:
+        text = "//go:build linux\n\nfunc TestA(t *testing.T) {\n}\n"
+        self.assertEqual(["TestA"], go_tests(text, {1}))
+
+    def test_test_main(self) -> None:
+        text = "func TestMain(m *testing.M) {\n}\nfunc TestA(t *testing.T) {\n}\n"
+        self.assertEqual(["TestA"], go_tests(text, {1}))
+
+
+class SelectionTest(RepositoryTestCase):
+    def test_changed_tests(self) -> None:
+        base = self.commit({
+            "backend/a/a_test.go": GO, "backend/a/gone_test.go": GO, "frontend/src/gone.test.ts": "1\n",
+            "frontend/src/same.test.ts": "1\n",
+        })
+        self.commit({
+            "backend/a/a_test.go": GO.replace("if true", "if false"),
+            "backend/a/gone_test.go": None,
+            "backend/a/a.go": "package a\n",
+            "backend/b/b_test.go": "func TestB(t *testing.T) {\n}\n",
+            "backend/b/mock_c_test.go": "func TestC(t *testing.T) {\n}\n",
+            "frontend/src/gone.test.ts": None,
+            "frontend/src/routes/-a.test.tsx": "1\n",
+            "frontend/src/a.tsx": "1\n",
+            "frontend/e2e/stack/a.spec.ts": "1\n",
+        })
+        diff = read_diff(self.root, base)
+        self.assertEqual({"a": ["TestFirst"], "b": ["TestB"]}, go_selection(self.root, diff))
+        self.assertEqual(["src/routes/-a.test.tsx"], web_selection(self.root, diff))
+
+
+    def test_helper_without_tests(self) -> None:
+        base = self.commit({"backend/a/a_test.go": GO, "backend/a/helper_test.go": "package a\n"})
+        for name, text in [("補助の関数", "package a\n\nfunc help() {\n}\n"), ("TestMain", "package a\n\nfunc TestMain(m *testing.M) {\n}\n")]:
+            with self.subTest(name):
+                self.commit({"backend/a/helper_test.go": text})
+                selected = go_selection(self.root, read_diff(self.root, base))
+                self.assertEqual({"a": ["TestEmpty", "TestFirst", "TestLast"]}, selected)
+
+
+class RepeatTest(unittest.TestCase):
+    def target(self, code: str) -> Target:
+        return Target("target", [sys.executable, "-c", code], Path.cwd())
+
+    def test_counts_failures(self) -> None:
+        passing, failing = self.target("pass"), self.target("print('reason'); exit(1)")
+        repeat([passing, failing], runs=3, seconds=60, jobs=2)
+        self.assertEqual((3, []), (passing.runs, passing.outputs))
+        self.assertEqual((3, ["reason\n"] * 3), (failing.runs, failing.outputs))
+
+    def test_crash_is_not_a_failure(self) -> None:
+        crash = "Worker exited unexpectedly with signal SIGSEGV"
+        crashed = self.target(f"print({crash!r}); exit(1)")
+        failed = self.target(f"print({crash!r}); print('      Tests  1 failed | 2 passed (3)'); exit(1)")
+        repeat([crashed, failed], runs=1, seconds=60, jobs=1)
+        self.assertEqual((1, 0), (crashed.crashes, len(crashed.outputs)))
+        self.assertEqual((0, 1), (failed.crashes, len(failed.outputs)))
+
+    def test_hang_after_crash_is_a_failure(self) -> None:
+        target = self.target("print('Worker exited unexpectedly with signal SIGSEGV', flush=True); import time; time.sleep(60)")
+        with mock.patch.object(repeat_changed_tests, "RUN_TIMEOUT", -29):
+            repeat([target], runs=1, seconds=60, jobs=1)
+        self.assertEqual((0, 1), (target.crashes, len(target.outputs)))
+        self.assertIn("did not finish in time", target.outputs[0])
+
+    def test_stops_at_the_time_limit(self) -> None:
+        target = self.target("exit(1)")
+        repeat([target], runs=3, seconds=0, jobs=1)
+        self.assertEqual((0, []), (target.runs, target.outputs))
+
+
+class MainTest(RepositoryTestCase):
+    def run_main(self, code: str) -> tuple[int, str]:
+        target = Target("target", [sys.executable, "-c", code], Path.cwd())
+        out = io.StringIO()
+        with (
+            mock.patch.object(repeat_changed_tests, "web_targets", return_value=[target]),
+            mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
+            contextlib.redirect_stdout(out),
+        ):
+            return repeat_changed_tests.main(["web", "--base", "HEAD", "--runs", "2", "--jobs", "1"], self.root), out.getvalue()
+
+    def test_exit_code(self) -> None:
+        self.assertEqual(0, self.run_main("pass")[0])
+        code, output = self.run_main("print('reason'); exit(1)")
+        self.assertEqual(1, code)
+        self.assertIn("reason", output)
+        self.assertIn("| target | 2 | 2 | 0 |", output)
+
+    def test_every_run_crashes(self) -> None:
+        self.assertEqual(1, self.run_main("print('Worker exited unexpectedly with signal SIGSEGV'); exit(1)")[0])
+
+    def test_no_changed_tests(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, repeat_changed_tests.main(["web", "--base", "HEAD"], self.root))
