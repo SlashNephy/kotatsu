@@ -13,7 +13,7 @@ import (
 )
 
 // candidateIDs は、プール id の削除候補の録画の ID を、消す順に返す。
-func (f *fixture) candidateIDs(t *testing.T, id string, limit int) []uuid.UUID {
+func (f *fixture) candidateIDs(t *testing.T, id string, limit int32) []uuid.UUID {
 	t.Helper()
 
 	candidates, err := capacity.NewFinder(f.pool, f.store).List(t.Context(), id, limit)

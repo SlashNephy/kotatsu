@@ -17,7 +17,7 @@ func (r *Resolver) deletionCandidates(ctx context.Context, poolID string, first 
 	if first < 1 || first > capacity.MaxCandidates {
 		return nil, NewError(CodeBadUserInput, fmt.Sprintf("first must be between 1 and %d", capacity.MaxCandidates))
 	}
-	candidates, err := capacity.NewFinder(r.db, r.store).List(ctx, poolID, first)
+	candidates, err := capacity.NewFinder(r.db, r.store).List(ctx, poolID, int32(first))
 	if err != nil {
 		return nil, err
 	}

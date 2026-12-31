@@ -150,7 +150,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 	}
 	waiting := state.waiting(m.clock.Now())
 	// skipped は、録画ファイルが見つからないか、消せずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
-	skipped := 0
+	skipped := int32(0)
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
 	for attempts := 0; !waiting && free < threshold && m.clock.Now().Before(deadline) && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
 		// 消すと並びがずれ、空きが足りればそこでやめるので、1 件ずつ読む。

@@ -50,7 +50,7 @@ func NewFinder(db sqlc.DBTX, store *kago.Store) *Finder {
 
 // List は、プール poolID の空き容量が足りなくなったときに消す録画を、消す順に、limit 件まで返す。limit は MaxCandidates で頭打ちにする。
 // 容量の閾値を設定していないプールと、マウントしていないプールでは、録画を消さないので、空の一覧を返す。
-func (f *Finder) List(ctx context.Context, poolID string, limit int) ([]*Candidate, error) {
+func (f *Finder) List(ctx context.Context, poolID string, limit int32) ([]*Candidate, error) {
 	candidates := []*Candidate{}
 	mounted := f.store.PoolIDs()
 	enabled, err := f.enabled(ctx, poolID, mounted)
@@ -60,18 +60,21 @@ func (f *Finder) List(ctx context.Context, poolID string, limit int) ([]*Candida
 	if !enabled {
 		return candidates, nil
 	}
-	limit = min(limit, MaxCandidates)
-	// 続きを読むまでに録画の保護を外すなどして並びがずれると、同じ録画をもう一度読むことがあるので、読んだ録画を覚えておく。
+	// remaining は、limit までに足りない件数。
+	remaining := min(limit, MaxCandidates)
+	// 続きを読むまでに録画の保護を外すなどして並びがずれると、同じ録画をもう一度読むことがあるので、読んだ録画の ID を残し、2 度目は飛ばす。
 	seen := map[uuid.UUID]struct{}{}
 	// 消す処理 (Manager.check) と同じく、飛ばした録画が上限に達したら、プールの実体がマウントされていないとみなしてやめる。
-	offset, skipped := 0, 0
-	for len(candidates) < limit && skipped < maxDeletionsPerPool {
-		count := limit - len(candidates)
+	offset, skipped := int32(0), 0
+	for remaining > 0 && skipped < maxDeletionsPerPool {
+		count := remaining
 		page, err := f.page(ctx, poolID, mounted, offset, count)
 		if err != nil {
 			return nil, err
 		}
+		next := offset + count
 		for _, candidate := range page {
+			offset++
 			if _, ok := seen[candidate.RecordingID]; ok {
 				continue
 			}
@@ -82,11 +85,12 @@ func (f *Finder) List(ctx context.Context, poolID string, limit int) ([]*Candida
 				continue
 			}
 			candidates = append(candidates, candidate)
+			remaining--
 		}
-		if len(page) < count {
+		// 頼んだ件数より少なければ、その先に録画はない。
+		if offset < next {
 			break
 		}
-		offset += count
 	}
 
 	return candidates, nil
@@ -112,9 +116,9 @@ func (f *Finder) enabled(ctx context.Context, poolID string, mounted []string) (
 // このプールに録画ファイルが 1 つも見つからない録画は、消してもこのプールの空きが増えないので、飛ばす理由を付けて返す。プールの実体が
 // マウントされず、空のディレクトリを計測しているときに、録画の記録を消し続けないようにするためである (#513)。
 // 録画ファイルを消せない録画も、記録だけを消すことになるので、同じく飛ばす。
-func (f *Finder) page(ctx context.Context, poolID string, mounted []string, offset, count int) ([]*Candidate, error) {
+func (f *Finder) page(ctx context.Context, poolID string, mounted []string, offset, count int32) ([]*Candidate, error) {
 	rows, err := sqlc.New(f.db).ListDeletableRecordings(ctx, sqlc.ListDeletableRecordingsParams{
-		PoolID: poolID, Mounted: mounted, MaxCount: int32(count), Skip: int32(offset),
+		PoolID: poolID, Mounted: mounted, MaxCount: count, Skip: offset,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list deletable recordings: %w", err)
