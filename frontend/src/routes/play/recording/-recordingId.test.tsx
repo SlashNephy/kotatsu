@@ -118,8 +118,12 @@ describe('recordings PlayPage', () => {
     );
     await screen.findByRole('radiogroup', { name: '右側に出す一覧' });
 
+    const navigate = vi.spyOn(router, 'navigate');
+
     fireEvent.keyDown(window, { key: 'N', shiftKey: true });
 
+    // 移らないことは、移る前の画面を見ても区別できないので、移る処理を呼んだ回数で確認する。
+    expect(navigate).toHaveBeenCalledTimes(hasNext ? 1 : 0);
     await waitFor(() =>
       expect(decodeURIComponent(router.state.location.pathname)).toBe(
         `/play/recording/${ids[hasNext ? 1 : 0]}`,
