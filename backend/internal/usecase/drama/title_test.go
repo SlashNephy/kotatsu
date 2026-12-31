@@ -16,6 +16,7 @@ const (
 	// 番組名の波ダッシュは、正規化で ~ になる (#2041)。
 	titleBanshaku = "晩酌の流儀5~秋冬篇~"
 	titleSukeban  = "スケバン刑事II"
+	titleTodai    = "灯台の捜査官"
 )
 
 func TestWorkTitle(t *testing.T) {
@@ -60,6 +61,18 @@ func TestSearchQueries(t *testing.T) {
 		{name: "wave subtitle and sequel number", title: titleBanshaku, want: []string{titleBanshaku, "晩酌の流儀5", "晩酌の流儀"}},
 		{name: "sequel number", title: titleHagure2, want: []string{titleHagure2, "はぐれ刑事純情派"}},
 		{name: "roman numeral", title: titleSukeban, want: []string{titleSukeban, "スケバン刑事"}},
+		{name: "season in katakana", title: "灯台の捜査官 シーズン10", want: []string{"灯台の捜査官 シーズン10", titleTodai}},
+		{name: "season without a space", title: "灯台の捜査官シーズン3", want: []string{"灯台の捜査官シーズン3", titleTodai}},
+		{name: "season in English", title: "灯台の捜査官 Season4", want: []string{"灯台の捜査官 Season4", titleTodai}},
+		{name: "season in lower case", title: "灯台の捜査官 season 24", want: []string{"灯台の捜査官 season 24", titleTodai}},
+		{name: "season in parentheses", title: "灯台の捜査官(シーズン8)", want: []string{"灯台の捜査官(シーズン8)", titleTodai}},
+		{name: "wave subtitle and season", title: "灯台の捜査官〜霧笛の夜〜 シーズン2", want: []string{"灯台の捜査官〜霧笛の夜〜 シーズン2", "灯台の捜査官〜霧笛の夜〜", titleTodai}},
+		{name: "season before a wave subtitle", title: "灯台の捜査官 シーズン2〜霧笛の夜〜", want: []string{"灯台の捜査官 シーズン2〜霧笛の夜〜", "灯台の捜査官 シーズン2", titleTodai}},
+		{name: "season inside an English word", title: "Offseason 2", want: []string{"Offseason 2", "Offseason"}},
+		{name: "season without a number", title: "灯台の捜査官 シーズン", want: []string{"灯台の捜査官 シーズン"}},
+		{name: "season alone", title: "シーズン2", want: []string{"シーズン2"}},
+		// 同じ名前のリメイクがある作品を、新しいほうに結びつけないよう、「第1シリーズ」は除かない。
+		{name: "numbered series is kept", title: "灯台の捜査官 第1シリーズ", want: []string{"灯台の捜査官 第1シリーズ"}},
 		{name: "number that is part of the title", title: titleKyumei, want: []string{titleKyumei}},
 		{name: "too short", title: "X", want: []string{}},
 	}
@@ -67,6 +80,32 @@ func TestSearchQueries(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tt.want, drama.SearchQueries(tt.title))
+		})
+	}
+}
+
+func TestSeasonNumber(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		input string
+		want  int32
+	}{
+		{name: "katakana", input: "灯台の捜査官　シーズン１０　＃３", want: 10},
+		{name: "English", input: "灯台の捜査官Ｓｅａｓｏｎ４", want: 4},
+		{name: "lower case with a space", input: "灯台の捜査官 season 24 #1", want: 24},
+		{name: "parentheses", input: "灯台の捜査官（シーズン８）　＃１", want: 8},
+		{name: "zero padded", input: "灯台の捜査官 シーズン02", want: 2},
+		{name: "sequel number", input: "晩酌の流儀５　＃３", want: 0},
+		{name: "no number", input: "灯台の捜査官　シーズン　＃３", want: 0},
+		{name: "year", input: "灯台の捜査官 シーズン2026", want: 0},
+		{name: "inside an English word", input: "Offseason 2 #3", want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, drama.SeasonNumber(tt.input))
 		})
 	}
 }
