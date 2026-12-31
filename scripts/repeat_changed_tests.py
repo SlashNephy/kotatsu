@@ -50,7 +50,12 @@ WEB_TEST_TIMEOUT = 60_000
 CRASHED = re.compile(r"Worker exited unexpectedly with signal")
 WEB_FAILED = re.compile(r"Tests .*\d+ failed")
 # 1 回にかけてよい時間 (秒)。止まったままのテストも、失敗として見つける
-RUN_TIMEOUT = 300
+# DB を使うテストの多いパッケージは、負荷をかけると 1 回に 5 分を超えることがある
+RUN_TIMEOUT = 900
+# CI の Vitest は、出力に色を付ける
+COLOR = re.compile(r"\x1b\[[0-9;]*m")
+# Go のテストが時間切れになったときの出力の始まり。止まっていたテストの名前が続き、その後ろにすべての goroutine の長い出力がある
+GO_TIMED_OUT = "panic: test timed out"
 # 対象ごとに出す、失敗したときの出力の数と行数
 SHOWN_FAILURES = 2
 SHOWN_LINES = 80
@@ -173,6 +178,17 @@ def web_targets(root: Path, selection: Sequence[str]) -> list[Target]:
     ]
 
 
+def decode(output: bytes) -> str:
+    return COLOR.sub("", output.decode("utf-8", errors="replace"))
+
+
+def excerpt(output: str) -> str:
+    """失敗した原因の分かる部分だけを返す。"""
+    if (start := output.find(GO_TIMED_OUT)) >= 0:
+        return "\n".join(output[start:].splitlines()[:SHOWN_LINES])
+    return "\n".join(output.splitlines()[-SHOWN_LINES:])
+
+
 def run_once(target: Target, deadline: float) -> tuple[Result, str] | None:
     """target を 1 回流し、結果と出力を返す。時間が足りなければ、流さずに None を返す。"""
     if time.monotonic() >= deadline:
@@ -183,9 +199,9 @@ def run_once(target: Target, deadline: float) -> tuple[Result, str] | None:
             stdin=subprocess.DEVNULL, timeout=RUN_TIMEOUT + 30, env={**os.environ, "GORACE": GORACE},
         )
     except subprocess.TimeoutExpired as error:
-        output = (error.stdout or b"").decode("utf-8", errors="replace")
+        output = decode(error.stdout or b"")
         return Result.FAILED, f"{output}\nThe test did not finish in time"
-    output = done.stdout.decode("utf-8", errors="replace")
+    output = decode(done.stdout)
     if done.returncode == 0:
         return Result.PASSED, output
     crashed = CRASHED.search(output) and not WEB_FAILED.search(output)
@@ -246,7 +262,7 @@ def main(argv: Sequence[str], root: Path = ROOT) -> int:
 
     for target in targets:
         for output in target.outputs[:SHOWN_FAILURES]:
-            print(f"== {target.name}", *output.splitlines()[-SHOWN_LINES:], sep="\n")
+            print(f"== {target.name}", excerpt(output), sep="\n")
     table = report(targets)
     print(table)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

@@ -9,7 +9,17 @@ from unittest import mock
 import repeat_changed_tests
 from checklib.gitdiff import read_diff
 from checklib.testing import RepositoryTestCase
-from repeat_changed_tests import Target, all_go_tests, all_web_tests, go_selection, go_tests, repeat, report, web_selection
+from repeat_changed_tests import (
+    Target,
+    all_go_tests,
+    all_web_tests,
+    excerpt,
+    go_selection,
+    go_tests,
+    repeat,
+    report,
+    web_selection,
+)
 
 GO = """package a
 
@@ -124,6 +134,22 @@ class RepeatTest(unittest.TestCase):
             repeat([target], runs=1, seconds=60, jobs=1)
         self.assertEqual((0, 1), (target.crashes, len(target.outputs)))
         self.assertIn("did not finish in time", target.outputs[0])
+
+    def test_removes_colors(self) -> None:
+        target = self.target("print('\\x1b[41m\\x1b[1m FAIL \\x1b[22m\\x1b[49m src/a.test.ts'); exit(1)")
+        repeat([target], runs=1, seconds=60, jobs=1)
+        self.assertEqual([" FAIL  src/a.test.ts\n"], target.outputs)
+
+    def test_excerpt(self) -> None:
+        dump = "goroutine 1 [running]:\n" * 200
+        for name, output, first in [
+            ("時間切れ", f"ok\npanic: test timed out after 15m0s\n\trunning tests:\n\t\tTestA (15m0s)\n{dump}", "panic: test timed out after 15m0s"),
+            ("ほかの失敗", f"{dump}--- FAIL: TestA (0.10s)\n", "goroutine 1 [running]:"),
+        ]:
+            with self.subTest(name):
+                lines = excerpt(output).splitlines()
+                self.assertEqual((80, first), (len(lines), lines[0]))
+                self.assertIn("TestA", "".join(lines))
 
     def test_stops_at_the_time_limit(self) -> None:
         target = self.target("exit(1)")
