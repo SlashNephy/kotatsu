@@ -44,6 +44,21 @@ func TestParseTitle(t *testing.T) {
 			want: &anime.ParsedTitle{Title: testTitle, CountStart: 1, CountEnd: 1, Subtitle: ""},
 		},
 		{
+			name: "a music sharp before the episode number",
+			in:   "🈟テスト作品　♯０１【深夜アニメ枠】",
+			want: &anime.ParsedTitle{Title: testTitle, CountStart: 1, CountEnd: 1, Subtitle: ""},
+		},
+		{
+			name: "a music sharp in the title",
+			in:   "♯テスト作品 #2",
+			want: &anime.ParsedTitle{Title: "♯" + testTitle, CountStart: 2, CountEnd: 2, Subtitle: ""},
+		},
+		{
+			name: "multiple episodes with music sharps",
+			in:   "テスト作品 ♯3-♯4",
+			want: &anime.ParsedTitle{Title: testTitle, CountStart: 3, CountEnd: 4, Subtitle: ""},
+		},
+		{
 			name: "multiple episodes",
 			in:   "テスト作品 #3-#4",
 			want: &anime.ParsedTitle{Title: testTitle, CountStart: 3, CountEnd: 4, Subtitle: ""},

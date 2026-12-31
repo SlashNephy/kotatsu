@@ -23,13 +23,13 @@ var (
 	keywordLeadingPattern = regexp.MustCompile(`^(?:\s+|【[^】]*】|<[^>]*>|\[[^\[\]]{1,3}\]|` + keywordMark() + `|[^\s◆◇「『]{1,4}[◆◇]|(?:TV|テレビ)?アニメ(?:\s+|[:：]|([「『])))`)
 	// keywordQuotedPattern は、「TVアニメ『作品名』」のように、かぎ括弧で囲んだ作品名。前置きを除いた後の先頭にあるものだけを読む。
 	keywordQuotedPattern = regexp.MustCompile(`^[「『]([^」』]+)[」』]`)
-	// keywordEpisodePattern は、話数 (#1、第1話、第六話、第1回、(15)、CHAPTER:5、Episode: 5)。(1971) のような 4 桁の年は、話数とみなさない。
-	keywordEpisodePattern = regexp.MustCompile(`#\s*[0-9]|第[0-9〇一二三四五六七八九十百]+[話回]|\([0-9]{1,3}\)|(?i:\bchapter\s*[:.]?\s*[0-9]|\bep(?:isode)?\s*[:.]?\s*[0-9])`)
+	// keywordEpisodePattern は、話数 (#1、♯1、第1話、第六話、第1回、(15)、CHAPTER:5、Episode: 5)。(1971) のような 4 桁の年は、話数とみなさない。
+	keywordEpisodePattern = regexp.MustCompile(`[#♯]\s*[0-9]|第[0-9〇一二三四五六七八九十百]+[話回]|\([0-9]{1,3}\)|(?i:\bchapter\s*[:.]?\s*[0-9]|\bep(?:isode)?\s*[:.]?\s*[0-9])`)
 	// keywordInnerQuotePattern は、話数の前にある、かぎ括弧で囲んだ部分。「作品名「題」 第3話」の括弧は、作品名の一部とする。
 	keywordInnerQuotePattern = regexp.MustCompile(`「[^「」]+」`)
 	// keywordEndPattern は、作品名の終わりを示すもの。話数、サブタイトルのかぎ括弧、マーク (keywordMark)、
 	// 注記の山括弧、▽のようなサブタイトルの区切り、出演者の案内。
-	keywordEndPattern = regexp.MustCompile(`#\s*[0-9]|第[0-9〇一二三四五六七八九十百]+[話回]|\([0-9]{1,3}\)|(?i:\bchapter\s*[:.]?\s*[0-9]|\bep(?:isode)?\s*[:.]?\s*[0-9])|「|<|[▽▼]|\s出演[:：]|` +
+	keywordEndPattern = regexp.MustCompile(`[#♯]\s*[0-9]|第[0-9〇一二三四五六七八九十百]+[話回]|\([0-9]{1,3}\)|(?i:\bchapter\s*[:.]?\s*[0-9]|\bep(?:isode)?\s*[:.]?\s*[0-9])|「|<|[▽▼]|\s出演[:：]|` +
 		keywordMark())
 	// keywordMarkSplitPattern は、作品名が読めないときに、番組名を区切るマーク。
 	keywordMarkSplitPattern = regexp.MustCompile(keywordMark())

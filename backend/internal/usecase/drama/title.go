@@ -86,9 +86,9 @@ func Excluded(name string) bool {
 	return excludedPattern.MatchString(domain.Normalize(name))
 }
 
-// EpisodeNumber は、番組名に書いた話数 (#7、第7話、(4)) を返す。書いていなければ 0 を返す。いくつも書いてあれば、最初のものを使う。
+// EpisodeNumber は、番組名に書いた話数 (#7、♯7、第7話、(4)) を返す。書いていなければ 0 を返す。いくつも書いてあれば、最初のものを使う。
 func EpisodeNumber(name string) int32 {
-	for _, match := range episodePattern.FindAllStringSubmatch(domain.Normalize(name), -1) {
+	for _, match := range episodePattern.FindAllStringSubmatch(domain.FoldEpisodeSharp(domain.Normalize(name)), -1) {
 		for _, group := range match[1:] {
 			if group == "" {
 				continue

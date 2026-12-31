@@ -50,6 +50,17 @@ func TestParse(t *testing.T) {
 			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 5, Key: "<深夜アニメ枠>" + work + "#5"},
 		},
 		{
+			// 局によっては、# の代わりに音楽のシャープ (U+266F) で話数を書く。
+			name: "a music sharp before the episode number",
+			src:  &episode.Source{Name: "🈟" + work + "　♯０１【深夜アニメ枠】"},
+			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 1, Key: work + "#01【深夜アニメ枠】"},
+		},
+		{
+			name: "a music sharp before the episode number in the summary",
+			src:  &episode.Source{Name: work, Description: "♯６「潮騒」"},
+			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 6, Subtitle: "潮騒", Key: work},
+		},
+		{
 			name: "a quoted work followed by an arc",
 			src:  &episode.Source{Name: "『" + work + "』霧の港編　第３話"},
 			want: &episode.Episode{

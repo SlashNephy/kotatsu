@@ -144,6 +144,7 @@ func TestEpisodeNumber(t *testing.T) {
 	}{
 		{name: "hash", input: "もうパパ！　＃７", want: 7},
 		{name: "zero padded hash", input: "救命病棟２４時　＃０６🈑🈖", want: 6},
+		{name: "music sharp", input: "灯台の地図　♯０７", want: 7},
 		{name: "kanji", input: "晩酌の流儀５〜秋冬篇〜第７話「ブーリンチー」", want: 7},
 		{name: "parenthesized", input: "ゴーストライター２（１０）「時間旅行のゴースト　その３」", want: 10},
 		{name: "year is not an episode", input: "名作ドラマ（１９７１）", want: 0},

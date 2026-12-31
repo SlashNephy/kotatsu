@@ -191,6 +191,7 @@ func normalizeName(name string) string {
 //
 // NFKC は全角チルダ (U+FF5E) を ~ に、全角ハイフンマイナス (U+FF0D) を - にするが、波ダッシュ (U+301C) とダッシュの類は残す。
 // 波ダッシュは、EPGStation (StrUtil.toHalf) と同じく ~ にする。ダッシュの類は - にする。
+// 話数の前の音楽のシャープ (♯01) は # にする。
 // 長音符 (U+30FC) は、ダッシュの代わりにも書かれるが、ここでは揃えない。「シーズン」のような語を読む正規表現が当たらなくなるからである。
 // 読み終えた後に、比較するための値を作る canon で揃える。
 func normalizeText(s string) string {
@@ -203,7 +204,7 @@ func normalizeText(s string) string {
 		default:
 			return r
 		}
-	}, domain.Normalize(s))
+	}, domain.FoldEpisodeSharp(domain.Normalize(s)))
 }
 
 // canon は、小文字にし、空白をすべて除き、長音符 (U+30FC) を - にする (#2039)。
