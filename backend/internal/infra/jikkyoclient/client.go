@@ -170,12 +170,14 @@ func (c *Client) Channel(ctx context.Context, id string) (*Channel, error) {
 		c.refreshing, c.waitOver = true, over
 	}
 	waitOver := c.waitOver
-	c.mu.Unlock()
-
+	// 再取得は、ロックを放す前に始める。放した後に始めると、その間に別の再取得が終わったときに、相乗りできずにもう一度問い合わせる。
+	// 取得そのものは別の goroutine で進むので、ロックしたまま応答を待つことはない。
 	var refreshed <-chan singleflight.Result
 	if refresh {
 		refreshed = c.refreshChannels(ctx)
 	}
+	c.mu.Unlock()
+
 	// 直前の取得に失敗していれば、再取得は裏で進め、待たずに返す。
 	if refreshed != nil && fetchErr == nil {
 		fresh, err := awaitRefresh(ctx, refreshed, waitOver)
