@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Anchor,
-  Button,
-  Card,
-  Group,
-  Menu,
-  Stack,
-  Switch,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Anchor, Button, Card, Group, Menu, Stack, Switch, Text } from '@mantine/core';
 import { Clapperboard, Unlink, SlidersHorizontal } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
@@ -19,7 +8,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import { animeRecordCallbackError } from '../animeRecords/destinations';
 import { useRecordOnDevice } from '../animeRecords/recordOnDevice';
 import { useDataChanges } from '../changes/DataChanges';
-import { zonedFormat, CardTitle, MoreMenu, useConfirm } from '../futon';
+import { zonedFormat, CardTitle, MoreMenu, useConfirm, SectionTitle } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { mutate } from '../settings/mutate';
 import { AutoSaveNumberInput } from '../settings/AutoSaveFields';
@@ -208,9 +197,7 @@ export function DramaRecords({
   return (
     <Stack gap="md">
       {modal}
-      <Title order={3} size="h4">
-        {t('dramaRecords.title')}
-      </Title>
+      <SectionTitle>{t('dramaRecords.title')}</SectionTitle>
       <Text size="sm" c="dimmed">
         {t('dramaRecords.description')}
       </Text>

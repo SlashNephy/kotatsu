@@ -1,4 +1,4 @@
-import { Button, Group, Stack, Title } from '@mantine/core';
+import { Button, Group, Stack } from '@mantine/core';
 import { LayoutGrid, Tv } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useState } from 'react';
@@ -15,6 +15,7 @@ import {
   PageLoader,
   useDocumentTitle,
   useWakeAt,
+  PageTitle,
 } from '../../futon';
 import type { liveServicesQuery } from './__generated__/liveServicesQuery.graphql';
 import { NowPlayingGrid } from '../../guide/NowPlayingGrid';
@@ -39,7 +40,7 @@ function LivePage() {
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <Title order={2}>{t('live.title')}</Title>
+        <PageTitle>{t('live.title')}</PageTitle>
         {/* 複数の局を 1 つの画面に並べて見る (#2925)。 */}
         <Button
           component={Link}

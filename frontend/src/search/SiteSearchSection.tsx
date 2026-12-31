@@ -90,7 +90,7 @@ export function Row({ link, leading, title, meta, badges, dimmed = false }: RowP
       <Group gap="sm" wrap="nowrap">
         {leading}
         <Box miw={0} style={{ flex: 1 }}>
-          <Text size="sm" fw={500} truncate>
+          <Text size="sm" fw={700} truncate>
             {title}
           </Text>
           <Box className={classes.meta}>{meta}</Box>

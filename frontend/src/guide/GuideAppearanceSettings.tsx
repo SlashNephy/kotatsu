@@ -43,7 +43,7 @@ export function GuideAppearanceSettings() {
       <Stack gap="sm">
         <CardTitle icon={CalendarDays}>{t('settings.guide.title')}</CardTitle>
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
+          <Text size="sm" fw={700}>
             {t('settings.guide.density')}
           </Text>
           <SegmentedControl
@@ -64,7 +64,7 @@ export function GuideAppearanceSettings() {
           onChange={(event) => save({ ...appearance, grayShopping: event.currentTarget.checked })}
         />
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
+          <Text size="sm" fw={700}>
             {t('settings.guide.genreColors')}
           </Text>
           <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="xs" verticalSpacing="xs">

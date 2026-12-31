@@ -1,4 +1,4 @@
-import { Box, Group, Input, Switch, type MantineSize, type SwitchProps } from '@mantine/core';
+import { Box, Group, Input, Switch, type InputLabelProps, type SwitchProps } from '@mantine/core';
 import { useId, type ReactNode } from 'react';
 
 import { InfoPopover } from './InfoPopover';
@@ -13,7 +13,7 @@ type LabelProps = {
 };
 
 type InfoFieldProps = LabelProps & {
-  size?: MantineSize;
+  size?: InputLabelProps['size'];
   // children は、受け取った ID を付けた入力欄を返す。欄の名前を、この ID の入力欄に結びつける。
   children: (id: string) => ReactNode;
 };

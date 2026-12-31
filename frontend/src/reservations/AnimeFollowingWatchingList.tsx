@@ -107,7 +107,9 @@ export function AnimeFollowingWatchingList() {
   useAnimeWishlistImportOnOpen(following.enabled && connected);
 
   if (!following.enabled) {
-    return <EmptyState icon={Users} title={t('reservations.wishlist.disabled')} />;
+    return (
+      <EmptyState icon={Users} title={t('reservations.wishlist.disabled')} noHint="in-title" />
+    );
   }
   if (!connected) {
     return (
@@ -179,7 +181,7 @@ export function AnimeFollowingWatchingList() {
         </Alert>
       )}
       {following.works.length === 0 ? (
-        <EmptyState icon={Users} title={t('reservations.following.empty')} />
+        <EmptyState icon={Users} title={t('reservations.following.empty')} noHint="no-action" />
       ) : (
         following.works.map((work) => (
           <AnimeCandidateCard

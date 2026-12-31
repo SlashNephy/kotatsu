@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Badge,
-  Card,
-  Group,
-  List,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Badge, Card, Group, List, SimpleGrid, Stack, Text } from '@mantine/core';
 import { ChartColumn, Info, Activity } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
@@ -19,12 +8,15 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import {
   ErrorBoundary,
   formatBytes,
+  InfoSwitch,
   PageBreadcrumbs,
   PageLoader,
   useDocumentTitle,
   zonedFormat,
   CardTitle,
   EmptyState,
+  PageTitle,
+  SectionTitle,
 } from '../futon';
 import { useDataChanges } from '../changes/DataChanges';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -98,7 +90,7 @@ function NetworkActivityPage() {
           { label: t('networkActivity.title') },
         ]}
       />
-      <Title order={2}>{t('networkActivity.title')}</Title>
+      <PageTitle>{t('networkActivity.title')}</PageTitle>
       <Text c="dimmed" size="sm">
         {t('networkActivity.description')}
       </Text>
@@ -175,9 +167,9 @@ function NetworkActivityContent() {
     <Stack gap="md">
       {data.viewer.role === 'ADMIN' && (
         <Card withBorder>
-          <Switch
-            label={t('networkActivity.adminLabel')}
-            description={t('networkActivity.adminHelp')}
+          <InfoSwitch
+            name={t('networkActivity.adminLabel')}
+            info={t('networkActivity.adminHelp')}
             checked={activity.enabled}
             disabled={saving}
             onChange={(event) => setEnabled(event.currentTarget.checked)}
@@ -240,9 +232,7 @@ function NetworkActivityContent() {
 
       {groupByDay(activity.entries).map(([day, entries]) => (
         <Stack key={day} gap="xs">
-          <Title order={3} size="h5">
-            {day}
-          </Title>
+          <SectionTitle>{day}</SectionTitle>
           {entries.map((entry) => (
             <EntryRow
               key={`${entry.hour}/${entry.purpose}/${entry.host ?? ''}/${entry.initiator}/${String(entry.success)}`}

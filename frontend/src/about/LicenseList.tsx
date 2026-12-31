@@ -27,7 +27,7 @@ export function LicenseList({ entries }: { entries: readonly SoftwareEntry[] }) 
           <Accordion.Item key={key} value={key}>
             <Accordion.Control>
               <Group gap="xs" wrap="wrap">
-                <Text size="sm" fw={500}>
+                <Text size="sm" fw={700}>
                   {entry.name}
                 </Text>
                 {entry.version !== null && (

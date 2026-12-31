@@ -13,8 +13,10 @@ import {
   type SwitchProps,
   type TextInputProps,
 } from '@mantine/core';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { InfoField, InfoSwitch } from '../futon';
 
 // Parsed は、欄の入力を読んだ結果。読めなければ、欄の下に出す理由 error を持つ。
 type Parsed<V> = { value: V; error?: undefined } | { error: string };
@@ -321,13 +323,30 @@ export function useNumberError() {
   };
 }
 
+// InfoLabelProps は、欄の名前。info を渡すと、名前の横の info のアイコンを押したときに説明を出す。
+type InfoLabelProps =
+  | { label?: ReactNode; info?: undefined }
+  | {
+      label: string;
+      info: Exclude<ReactNode, null | undefined | boolean>;
+      description?: undefined;
+    };
+
 type AutoSaveNumberInputProps = Omit<
   NumberInputProps,
-  'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'onKeyDown' | 'error' | 'clampBehavior'
+  | 'label'
+  | 'value'
+  | 'defaultValue'
+  | 'onChange'
+  | 'onBlur'
+  | 'onKeyDown'
+  | 'error'
+  | 'clampBehavior'
 > & {
   // validate は、範囲のほかに確認することがあれば、理由を返す。
   validate?: (value: number) => string | null;
-} & (
+} & InfoLabelProps &
+  (
     | {
         // nullable は、空の欄を、値がない (null) として保存してよいかどうか。
         nullable?: false;
@@ -355,6 +374,8 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
     max,
     allowDecimal = true,
     onSave: _onSave,
+    label,
+    info,
     ...props
   } = allProps;
   const { t } = useTranslation();
@@ -383,20 +404,28 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
           : allProps.onSave(next),
   });
 
+  const input = {
+    ...props,
+    min,
+    max,
+    allowDecimal,
+    clampBehavior: 'none',
+    value: field.draft,
+    onChange: field.setDraft,
+    onBlur: () => field.commit(),
+    onKeyDown: field.onKeyDown,
+    error: field.error,
+  } as const;
+
   return (
     <>
-      <NumberInput
-        {...props}
-        min={min}
-        max={max}
-        allowDecimal={allowDecimal}
-        clampBehavior="none"
-        value={field.draft}
-        onChange={field.setDraft}
-        onBlur={() => field.commit()}
-        onKeyDown={field.onKeyDown}
-        error={field.error}
-      />
+      {allProps.info === undefined ? (
+        <NumberInput {...input} label={label} />
+      ) : (
+        <InfoField name={allProps.label} info={info} size={props.size}>
+          {(id) => <NumberInput {...input} id={id} />}
+        </InfoField>
+      )}
       {field.conflictModal}
     </>
   );
@@ -404,7 +433,7 @@ export function AutoSaveNumberInput(allProps: AutoSaveNumberInputProps) {
 
 type AutoSaveTextInputProps = Omit<
   TextInputProps,
-  'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'onKeyDown' | 'error'
+  'label' | 'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'onKeyDown' | 'error'
 > & {
   value: string;
   onSave: (value: string) => Promise<boolean>;
@@ -416,18 +445,21 @@ type AutoSaveTextInputProps = Omit<
   trim?: boolean;
   // normalize は、確認した値を、保存する形 (郵便番号の数字だけなど) にする。保存してある値とは、この形で比較する。
   normalize?: (value: string) => string;
-};
+} & InfoLabelProps;
 
 // AutoSaveTextInput は、欄を離れたときか Enter で保存する文字の欄 (#1740)。
-export function AutoSaveTextInput({
-  value,
-  onSave,
-  required = false,
-  validate,
-  trim = true,
-  normalize = (text) => text,
-  ...props
-}: AutoSaveTextInputProps) {
+export function AutoSaveTextInput(allProps: AutoSaveTextInputProps) {
+  const {
+    value,
+    onSave,
+    required = false,
+    validate,
+    trim = true,
+    normalize = (text) => text,
+    label,
+    info,
+    ...props
+  } = allProps;
   const { t } = useTranslation();
   const field = useAutoSaveField<string, string>({
     value,
@@ -444,16 +476,24 @@ export function AutoSaveTextInput({
     onSave,
   });
 
+  const input = {
+    ...props,
+    value: field.draft,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => field.setDraft(event.currentTarget.value),
+    onBlur: () => field.commit(),
+    onKeyDown: field.onKeyDown,
+    error: field.error,
+  };
+
   return (
     <>
-      <TextInput
-        {...props}
-        value={field.draft}
-        onChange={(event) => field.setDraft(event.currentTarget.value)}
-        onBlur={() => field.commit()}
-        onKeyDown={field.onKeyDown}
-        error={field.error}
-      />
+      {allProps.info === undefined ? (
+        <TextInput {...input} label={label} />
+      ) : (
+        <InfoField name={allProps.label} info={info} size={props.size}>
+          {(id) => <TextInput {...input} id={id} />}
+        </InfoField>
+      )}
       {field.conflictModal}
     </>
   );
@@ -504,48 +544,61 @@ export function useAutoSavedValue<V>(
   return [current, change];
 }
 
-type AutoSaveSwitchProps = Omit<SwitchProps, 'checked' | 'defaultChecked' | 'onChange'> & {
+type AutoSaveSwitchProps = Omit<
+  SwitchProps,
+  'label' | 'checked' | 'defaultChecked' | 'onChange'
+> & {
   // checked は、保存してある値。
   checked: boolean;
   onSave: (checked: boolean) => Promise<boolean>;
-};
+} & InfoLabelProps;
 
 // AutoSaveSwitch は、切り替えたらすぐ保存する切り替え (#1740)。保存できなかったら、切り替える前に戻す。
-export function AutoSaveSwitch({ checked, onSave, ...props }: AutoSaveSwitchProps) {
+export function AutoSaveSwitch(allProps: AutoSaveSwitchProps) {
+  const { checked, onSave, label, info, ...props } = allProps;
   const [current, change] = useAutoSavedValue(checked, onSave);
+  const input = {
+    ...props,
+    checked: current,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => change(event.currentTarget.checked),
+  };
 
-  return (
-    <Switch
-      {...props}
-      checked={current}
-      onChange={(event) => change(event.currentTarget.checked)}
-    />
+  return allProps.info === undefined ? (
+    <Switch {...input} label={label} />
+  ) : (
+    <InfoSwitch {...input} name={allProps.label} info={info} />
   );
 }
 
 type AutoSaveSelectProps = Omit<
   SelectProps,
-  'value' | 'defaultValue' | 'onChange' | 'allowDeselect'
+  'label' | 'value' | 'defaultValue' | 'onChange' | 'allowDeselect'
 > & {
   // value は、保存してある値。
   value: string;
   onSave: (value: string) => Promise<boolean>;
-};
+} & InfoLabelProps;
 
 // AutoSaveSelect は、選んだらすぐ保存する選ぶ項目 (#1740)。保存できなかったら、選ぶ前に戻す。選んだ項目は外せない。
-export function AutoSaveSelect({ value, onSave, ...props }: AutoSaveSelectProps) {
+export function AutoSaveSelect(allProps: AutoSaveSelectProps) {
+  const { value, onSave, label, info, ...props } = allProps;
   const [current, change] = useAutoSavedValue(value, onSave);
+  const input = {
+    ...props,
+    allowDeselect: false,
+    value: current,
+    onChange: (next: string | null) => {
+      if (next !== null && next !== current) {
+        change(next);
+      }
+    },
+  };
 
-  return (
-    <Select
-      {...props}
-      allowDeselect={false}
-      value={current}
-      onChange={(next) => {
-        if (next !== null && next !== current) {
-          change(next);
-        }
-      }}
-    />
+  return allProps.info === undefined ? (
+    <Select {...input} label={label} />
+  ) : (
+    <InfoField name={allProps.label} info={info} size={props.size}>
+      {(id) => <Select {...input} id={id} />}
+    </InfoField>
   );
 }

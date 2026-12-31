@@ -78,9 +78,8 @@ function createHoldingEnvironment() {
 }
 
 // sourceSwitch は、実況のソースの切り替えを返す。デモでは、ニコニコ実況が有効で、NICOLOG が無効。
-// 切り替えのラベルは説明の文を含むので、先頭で探す。
 async function sourceSwitch(label: 'ニコニコ実況を使う' | 'NICOLOG のコメントを使う') {
-  return screen.findByLabelText<HTMLInputElement>(new RegExp(`^${label}`));
+  return screen.findByRole<HTMLInputElement>('switch', { name: label });
 }
 
 // held は、index 番目の保存が送られるまで待って返す。

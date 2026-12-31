@@ -10,7 +10,6 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Cloud, FileVideo, Folder, FolderOpen, HardDrive, Search } from 'lucide-react';
@@ -26,6 +25,7 @@ import {
   useDocumentTitle,
   zonedFormat,
   DataTable,
+  PageTitle,
 } from '../../futon';
 import rowLink from '../../futon/rowLink.module.css';
 import { graphQLErrorDetails } from '../../relay/environment';
@@ -64,7 +64,7 @@ function LibraryPage() {
 
   return (
     <Stack gap="md">
-      <Title order={2}>{t('library.title')}</Title>
+      <PageTitle>{t('library.title')}</PageTitle>
       <ErrorBoundary
         resetKey={`${library ?? ''}:${path}:${q ?? ''}`}
         fallback={(error, retry) => {
@@ -180,7 +180,7 @@ function LibraryList() {
               <HardDrive size={18} aria-hidden style={{ flexShrink: 0 }} />
             )}
             <Stack gap={0} miw={0}>
-              <Text fw={500} style={{ wordBreak: 'break-all' }}>
+              <Text fw={700} style={{ wordBreak: 'break-all' }}>
                 {library.name}
               </Text>
               <Text size="xs" c="dimmed">
@@ -226,7 +226,7 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
         </FolderLink>
         {crumbs.map((crumb, i) =>
           i === crumbs.length - 1 ? (
-            <Text key={crumb.path} size="sm" fw={500}>
+            <Text key={crumb.path} size="sm" fw={700}>
               {crumb.name}
             </Text>
           ) : (

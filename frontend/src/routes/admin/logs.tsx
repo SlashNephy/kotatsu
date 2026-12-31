@@ -345,7 +345,11 @@ function LogsView({ refresh }: { refresh: () => void }) {
               </Alert>
             ))}
           {filtered.length === 0 ? (
-            <EmptyState icon={ScrollText} title={t('admin.logs.empty')} />
+            <EmptyState
+              icon={ScrollText}
+              title={t('admin.logs.empty')}
+              hint={t('admin.logs.emptyHint')}
+            />
           ) : (
             <ScrollArea.Autosize mah="70vh" type="auto" overscrollBehavior="contain">
               <Stack gap={0} data-testid="log-lines">

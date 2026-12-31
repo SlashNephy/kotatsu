@@ -134,7 +134,7 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
           </Alert>
         )}
         {tokens.length === 0 && (
-          <EmptyState icon={KeyRound} title={t('settings.account.noApiTokens')} />
+          <EmptyState icon={KeyRound} title={t('settings.account.noApiTokens')} noHint="add-form" />
         )}
         {tokens.map((token) => (
           <Group key={token.id} justify="space-between" wrap="nowrap">

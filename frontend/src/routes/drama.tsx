@@ -1,4 +1,4 @@
-import { Group, SegmentedControl, Select, Stack, Title } from '@mantine/core';
+import { Group, SegmentedControl, Select, Stack } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,7 @@ import { periods } from '../anime/library';
 import { libraryStatuses, type LibraryStatus } from '../anime/status';
 import { DramaLibrary } from '../drama/DramaLibrary';
 import { dramaFiltersOf, parseDramaSearch, type DramaSearch } from '../drama/library';
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageTitle } from '../futon';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/drama')({
@@ -40,7 +40,7 @@ function DramaPage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('drama.library.title')}</Title>
+      <PageTitle>{t('drama.library.title')}</PageTitle>
       <Group gap="sm" align="flex-end">
         <SegmentedControl
           size="xs"

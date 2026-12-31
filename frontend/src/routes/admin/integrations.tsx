@@ -923,13 +923,7 @@ function SwitchSetting({
   // 切り替えたらすぐ保存する (#1740)。
   return (
     <Section icon={icon} title={title}>
-      <AutoSaveSwitch
-        size="sm"
-        label={label}
-        description={help}
-        checked={enabled}
-        onSave={onSave}
-      />
+      <AutoSaveSwitch size="sm" label={label} info={help} checked={enabled} onSave={onSave} />
     </Section>
   );
 }
@@ -954,7 +948,7 @@ function WebPushSubjectSetting({
         size="xs"
         w="100%"
         label={t('admin.settings.webPushSubject')}
-        description={t('admin.settings.webPushSubjectHelp')}
+        info={t('admin.settings.webPushSubjectHelp')}
         placeholder="mailto:admin@example.com"
         validate={(value) =>
           value === '' || webPushSubjectPattern.test(value)
@@ -989,12 +983,16 @@ function AnimeLinkingSettings({
         <AutoSaveSwitch
           size="sm"
           label={t('admin.settings.animeEnabled')}
-          description={t('admin.settings.animeHelp')}
+          info={t('admin.settings.animeHelp')}
           checked={enabled}
           onSave={onSave}
         />
         {imports.length === 0 ? (
-          <EmptyState icon={Clapperboard} title={t('admin.settings.animeNotImported')} />
+          <EmptyState
+            icon={Clapperboard}
+            title={t('admin.settings.animeNotImported')}
+            noHint="in-title"
+          />
         ) : (
           <AnimeImports imports={imports} />
         )}
@@ -1057,7 +1055,7 @@ function DramaLinkingSettings({
         <AutoSaveSwitch
           size="sm"
           label={t('admin.settings.dramaEnabled')}
-          description={t('admin.settings.dramaHelp')}
+          info={t('admin.settings.dramaHelp')}
           checked={enabled}
           onSave={onSave}
         />
@@ -1108,7 +1106,11 @@ function DramaLinkingSettings({
           </Group>
         </form>
         {overrides.length === 0 ? (
-          <EmptyState icon={Drama} title={t('admin.settings.dramaOverridesEmpty')} />
+          <EmptyState
+            icon={Drama}
+            title={t('admin.settings.dramaOverridesEmpty')}
+            noHint="add-form"
+          />
         ) : (
           <Stack gap={4} data-testid="drama-overrides">
             {overrides.map((override) => (

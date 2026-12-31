@@ -282,7 +282,7 @@ export function RecordingCard({
       {/* タグは、ハッシュタグの形で並べる。 */}
       <Box px="xs" pb="xs">
         {tags.length > 0 && (
-          <Group gap={8} mt="xs">
+          <Group gap="xs" mt="xs">
             {tags.map((tag) => (
               <Text key={tag.id} span size="xs" c="dimmed">
                 #{tag.name}

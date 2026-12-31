@@ -83,7 +83,7 @@ export function CaptionMatchList({
                 {position}
               </Text>
               {/* 狭い画面で文が細切れにならないよう、文に 8 文字分の幅が取れなければ、「自動生成」を文の下に回す。 */}
-              <Group gap="0 6px" align="flex-start" flex={1} miw={0}>
+              <Group gap={6} style={{ rowGap: 0 }} align="flex-start" flex={1} miw={0}>
                 <Text size="xs" lineClamp={2} flex="1 1 8em" style={{ whiteSpace: 'pre-line' }}>
                   <HighlightedText text={text} keywords={keywords} />
                 </Text>

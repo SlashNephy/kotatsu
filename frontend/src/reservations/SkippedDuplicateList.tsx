@@ -134,7 +134,7 @@ export function SkippedDuplicateList() {
         {t(canEdit ? 'reservations.skipped.description' : 'reservations.skipped.descriptionViewer')}
       </Text>
       {data.skippedDuplicates.length === 0 ? (
-        <EmptyState icon={CopyCheck} title={t('reservations.skipped.empty')} />
+        <EmptyState icon={CopyCheck} title={t('reservations.skipped.empty')} noHint="no-action" />
       ) : (
         data.skippedDuplicates.map(
           ({ program, rules, reason, lastRecordedAt, recorded, instead, laterEpisode }) => {

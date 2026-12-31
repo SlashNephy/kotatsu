@@ -8,7 +8,6 @@ import {
   Slider,
   Stack,
   Text,
-  Title,
   Skeleton,
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
@@ -28,7 +27,14 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment, useSubscription } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
-import { EmptyState, ErrorBoundary, PageLoader, ProgramTitle, useDocumentTitle } from '../futon';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  ProgramTitle,
+  useDocumentTitle,
+  PageTitle,
+} from '../futon';
 import { estimatedPosition, remoteKeyName } from '../remote/remote';
 import { RemoteOpen } from '../remote/RemoteOpen';
 import { settingsErrorMessage } from '../settings/errors';
@@ -64,7 +70,7 @@ function RemotePage() {
 
   return (
     <Stack gap="md" maw={560} w="100%" mx="auto">
-      <Title order={2}>{t('remote.title')}</Title>
+      <PageTitle>{t('remote.title')}</PageTitle>
       <ErrorBoundary
         fallback={(error, retry) => (
           <LoadErrorAlert error={error} retry={retry} message={t('remote.error')} />

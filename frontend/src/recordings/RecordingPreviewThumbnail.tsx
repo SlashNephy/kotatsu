@@ -70,7 +70,7 @@ export function RecordingPreviewThumbnail({
           pos="absolute"
           bottom={8}
           left={6}
-          px={8}
+          px="xs"
           py={2}
           wrap="nowrap"
           style={{ background: 'rgb(0 0 0 / 0.6)', borderRadius: 'var(--mantine-radius-xl)' }}

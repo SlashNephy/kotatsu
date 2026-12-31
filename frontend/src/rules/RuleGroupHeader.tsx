@@ -7,7 +7,6 @@ import {
   Modal,
   Stack,
   Text,
-  Title,
   UnstyledButton,
 } from '@mantine/core';
 import {
@@ -24,7 +23,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
-import { MoreMenu, NameDialog } from '../futon';
+import { MoreMenu, NameDialog, SectionTitle } from '../futon';
 import { graphQLErrorDetails } from '../relay/environment';
 import type { RuleGroupHeaderCreateMutation } from './__generated__/RuleGroupHeaderCreateMutation.graphql';
 import type { RuleGroupHeaderDeleteMutation } from './__generated__/RuleGroupHeaderDeleteMutation.graphql';
@@ -155,7 +154,7 @@ export function RuleGroupHeader({
 
   return (
     <Group justify="space-between" wrap="nowrap" gap="xs" mt="xs">
-      <Title order={3} size="h5" style={{ minWidth: 0, flex: 1 }}>
+      <SectionTitle style={{ minWidth: 0, flex: 1 }}>
         {collapsible ? (
           <UnstyledButton
             onClick={onToggle}
@@ -180,7 +179,7 @@ export function RuleGroupHeader({
             </Badge>
           </Group>
         )}
-      </Title>
+      </SectionTitle>
       {canEdit && group !== null && (
         <>
           <Menu position="bottom-end" withinPortal>

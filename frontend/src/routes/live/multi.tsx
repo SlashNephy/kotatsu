@@ -1,4 +1,4 @@
-import { Button, Group, Select, Stack, Title } from '@mantine/core';
+import { Button, Group, Select, Stack } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { LayoutGrid } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -11,6 +11,7 @@ import {
   PageLoader,
   useDocumentTitle,
   PageBreadcrumbs,
+  PageTitle,
 } from '../../futon';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -61,7 +62,7 @@ function MultiPage() {
           { label: t('live.multi.title') },
         ]}
       />
-      <Title order={2}>{t('live.multi.title')}</Title>
+      <PageTitle>{t('live.multi.title')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Multi />

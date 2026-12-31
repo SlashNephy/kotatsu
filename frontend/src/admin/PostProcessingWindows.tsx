@@ -2,7 +2,7 @@ import { Group, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { SubTitle } from '../futon';
+import { InfoPopover, SubTitle } from '../futon';
 
 // PostProcessingKind は、時間帯を決められる後処理の種類 (#2613)。
 export type PostProcessingKind = 'TRANSCODE' | 'CM_DETECT' | 'AUTO_CAPTIONS';
@@ -44,12 +44,12 @@ export function PostProcessingWindows({ windows, onSave }: Props) {
 
   return (
     <Stack gap="xs">
-      <div>
+      <Group gap={4} wrap="nowrap">
         <SubTitle>{t('admin.settings.postProcessingWindow.title')}</SubTitle>
-        <Text size="xs" c="dimmed">
+        <InfoPopover name={t('admin.settings.postProcessingWindow.title')}>
           {t('admin.settings.postProcessingWindow.help')}
-        </Text>
-      </div>
+        </InfoPopover>
+      </Group>
       {kinds.map((kind) => {
         const window = windows.find((candidate) => candidate.kind === kind) ?? null;
 

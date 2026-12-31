@@ -11,7 +11,6 @@ import {
   Select,
   Stack,
   TextInput,
-  Title,
 } from '@mantine/core';
 import { CalendarDays, CalendarX2, ChevronLeft, ChevronRight, Clock, Sunrise } from 'lucide-react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -29,6 +28,7 @@ import {
   PageLoader,
   useDocumentTitle,
   useNow,
+  PageTitle,
 } from '../../futon';
 import { useExtendedHours } from '../../guide/hourNotation';
 import { GuideGrid, type GuideColumn } from '../../guide/GuideGrid';
@@ -127,7 +127,7 @@ function GuidePage() {
 
   return (
     <Stack gap="sm" className={pageClasses.page}>
-      <Title order={2}>{t('guide.title')}</Title>
+      <PageTitle>{t('guide.title')}</PageTitle>
       {/* ビューを外したら、エラーの表示を消して読み直す。key で作り直すと、ビューを変えるたびに、見ていた時刻を失う。 */}
       <ErrorBoundary
         resetKey={view}

@@ -9,7 +9,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
   Menu,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -32,6 +31,7 @@ import {
   LoadMore,
   MoreMenu,
   useConfirm,
+  PageTitle,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
@@ -118,7 +118,7 @@ function CapturesPage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('captures.title')}</Title>
+      <PageTitle>{t('captures.title')}</PageTitle>
       <TextInput
         leftSection={<Search size={16} aria-hidden />}
         aria-label={t('captures.search')}

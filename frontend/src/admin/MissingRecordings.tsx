@@ -182,6 +182,7 @@ export function MissingRecordings() {
           <EmptyState
             icon={FileQuestionMark}
             title={t(unavailable.length > 0 ? 'admin.missing.noneInOthers' : 'admin.missing.none')}
+            noHint="no-action"
           />
         )}
         {found !== null && found.length > 0 && (

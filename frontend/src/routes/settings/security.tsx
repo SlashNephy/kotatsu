@@ -10,7 +10,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
   Menu,
 } from '@mantine/core';
 import { LockKeyhole, LogIn, ScanFace, ShieldCheck, RefreshCw, Trash2, Pencil } from 'lucide-react';
@@ -40,6 +39,7 @@ import {
   clearActionNotice,
   notifyActionFailed,
   useConfirm,
+  PageTitle,
 } from '../../futon';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
@@ -99,7 +99,7 @@ function SecurityPage() {
           { label: t('settings.pages.security.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.security.title')}</Title>
+      <PageTitle>{t('settings.pages.security.title')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <SudoCheck>
           <Suspense fallback={<PageLoader />}>
@@ -575,7 +575,7 @@ function Passkeys({
           </Text>
         )}
         {passkeys.length === 0 && (
-          <EmptyState icon={ScanFace} title={t('settings.account.noPasskeys')} />
+          <EmptyState icon={ScanFace} title={t('settings.account.noPasskeys')} noHint="add-form" />
         )}
         {passkeys.map((passkey) => (
           <Group key={passkey.id} justify="space-between" wrap="nowrap">
