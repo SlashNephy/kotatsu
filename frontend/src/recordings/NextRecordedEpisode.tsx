@@ -75,8 +75,8 @@ export function NextRecordedEpisode({ recordingId }: { recordingId: string }) {
   }
 
   const dismiss = (
-    <Button size="sm" variant="outline" color="gray.0" onClick={() => setDismissed(true)}>
-      {t('player.nextEpisode.dismiss')}
+    <Button size="sm" variant="subtle" color="gray.0" onClick={() => setDismissed(true)}>
+      {t('app.close')}
     </Button>
   );
   const next = recording.nextRecordedEpisode;

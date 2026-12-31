@@ -1970,8 +1970,7 @@
     "exitFullscreen": "Exit full screen",
     "nextEpisode": {
       "title": "Next episode",
-      "play": "Play",
-      "dismiss": "Dismiss"
+      "play": "Play"
     },
     "quality": "Quality",
     "captions": "Captions",

@@ -89,10 +89,10 @@ describe('録画を見終えたときの、次のエピソードの案内 (#3273
     expect(screen.getByRole('link', { name: '再生する' })).toBeTruthy();
   });
 
-  test('「やめる」で、案内を消す', async () => {
+  test('「閉じる」で、案内を消す', async () => {
     await open({ next: recorded });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'やめる' }));
+    fireEvent.click(await screen.findByRole('button', { name: '閉じる' }));
     expect(screen.queryByRole('region', { name: '次のエピソード' })).toBeNull();
   });
 
@@ -143,6 +143,6 @@ describe('録画を見終えたときの、次のエピソードの案内 (#3273
 
     expect(await screen.findByText('読み込み済み')).toBeTruthy();
     expect(screen.queryByRole('region')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'やめる' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
   });
 });

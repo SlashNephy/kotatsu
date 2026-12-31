@@ -1897,8 +1897,7 @@
     "exitFullscreen": "全画面を終える",
     "nextEpisode": {
       "title": "次のエピソード",
-      "play": "再生する",
-      "dismiss": "やめる"
+      "play": "再生する"
     },
     "quality": "画質",
     "captions": "字幕",
