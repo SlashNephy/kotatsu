@@ -150,6 +150,21 @@ func (o *overtime) reassign(t *testing.T) {
 	o.f.assign(t)
 }
 
+// waitForLeftAir は、放送中だった番組が放送中でなくなる場面なら、録画がそれを EIT[p/f] から読んで記録するまで待つ。
+// 読む前にテストが上限まで時計を進めると、録画は上限で放送が終わったとみなし、後ろのマージンの分だけ待つ。時計は進まないので、終わらなくなる。
+func (o *overtime) waitForLeftAir(t *testing.T, tt *movedCase) {
+	t.Helper()
+
+	if !tt.aired || tt.after[0] == overtimeEvent {
+		return
+	}
+	require.Eventually(t, func() bool {
+		_, ended := o.f.broadcastTimes(t, o.reservationID)
+
+		return ended != nil
+	}, waitTimeout, 10*time.Millisecond)
+}
+
 // assertStoppedAtLimit は、録画が上限で終わり、tt のとおりの状態になったことを確認する。
 func (o *overtime) assertStoppedAtLimit(t *testing.T, tt *movedCase) {
 	t.Helper()
@@ -196,6 +211,7 @@ func TestRecorderStopsMovedProgramAtLimit(t *testing.T) {
 					require.NoError(t, err)
 				}
 				o.stream.next(t, o.section(tt.after[0], tt.after[1]))
+				o.waitForLeftAir(t, &tt)
 				f.clock.Advance(extensionLimit().Add(-time.Minute).Sub(f.clock.Now()))
 				o.stream.next(t, o.section(tt.after[0], tt.after[1]))
 				assertRunning(t, o.done, "the recording stopped before the limit")
@@ -252,6 +268,7 @@ func TestRecorderStopsMovedProgramAtLimitAfterTakeOver(t *testing.T) {
 					f.clock.Advance(time.Minute)
 					stream, done := o.takeOver(t, false)
 					stream.next(t, o.section(tt.after[0], tt.after[1]))
+					o.waitForLeftAir(t, &tt)
 					f.clock.Advance(extensionLimit().Add(-time.Minute).Sub(f.clock.Now()))
 					stream.next(t, o.section(tt.after[0], tt.after[1]))
 					assertRunning(t, done, "the recording stopped before the limit")
@@ -334,6 +351,7 @@ func TestMovedProgramIsNotRecordedAgain(t *testing.T) {
 	o := movedRecording(t, f, &tt)
 	o.reassign(t)
 	o.stream.next(t, o.section(tt.after[0], tt.after[1]))
+	o.waitForLeftAir(t, &tt)
 	f.clock.Advance(extensionLimit().Add(-time.Minute).Sub(f.clock.Now()))
 	o.stream.next(t, o.section(tt.after[0], tt.after[1]))
 	assertRunning(t, o.done, "the recording stopped before the limit")
