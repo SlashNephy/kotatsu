@@ -505,6 +505,41 @@ func TestClientOpenChannelStream(t *testing.T) {
 	assert.Equal(t, "-1", req.Header.Get(mirakurun.PriorityHeader))
 }
 
+// TestClientDropsNUL は、番組とサービスの文字列から、PostgreSQL に保存できない NUL を除くことを確認する。
+func TestClientDropsNUL(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/programs":
+			_, _ = w.Write([]byte(`[{"id":1,"eventId":1,"serviceId":2,"networkId":3,"name":"\u0000番組\u0000名","description":"概要\u0000",` +
+				`"extended":{"出\u0000演者":"俳優\u0000A"},"audios":[{"componentType":2,"isMain":true,"samplingRate":48000,"langs":["\u0000\u0000\u0000","eng"]}]}]`))
+		case "/api/services":
+			_, _ = w.Write([]byte(`[{"id":300002,"serviceId":2,"networkId":3,"name":"サービス\u0000","type":1}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
+	require.NoError(t, err)
+
+	programs, err := client.Programs(t.Context(), nil)
+	require.NoError(t, err)
+	require.Len(t, programs, 1)
+	assert.Equal(t, "番組名", programs[0].Name)
+	assert.Equal(t, "概要", programs[0].Description)
+	assert.Equal(t, map[string]string{"出演者": "俳優A"}, programs[0].Extended)
+	require.Len(t, programs[0].Audios, 1)
+	assert.Equal(t, []string{"", "eng"}, programs[0].Audios[0].Langs)
+
+	services, err := client.Services(t.Context())
+	require.NoError(t, err)
+	require.Len(t, services, 1)
+	assert.Equal(t, "サービス", services[0].Name)
+}
+
 // TestClientProgramsBody は、/api/programs の配列を 1 件ずつ読んでも、encoding/json (v1) と同じに解釈することを確認する (#2226)。
 func TestClientProgramsBody(t *testing.T) {
 	t.Parallel()
