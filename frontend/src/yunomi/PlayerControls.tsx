@@ -549,7 +549,8 @@ export function WindowFillButton({
       label={active ? t('player.exitWindowFill') : t('player.windowFill')}
       icon={active ? Shrink : Expand}
       // 狭い画面では、広げても大きさがほとんど変わらない。右クリック (Android では長押し) のメニューと w のキーは残す。
-      optional
+      // 広げている間は、戻すボタンを出しておく。
+      optional={!active}
     />
   );
 }

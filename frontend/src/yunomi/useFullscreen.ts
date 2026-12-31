@@ -56,12 +56,15 @@ export function useFullscreen(
   const chosen = useSyncExternalStore(subscribeWindowFill, windowFillChosen);
   const mini = useWatchMini();
 
+  const detached = doc !== document;
   useEffect(() => {
-    // 小さなプレイヤーに移ったら、全画面と同じく、広げた表示を戻す。
-    if (mini) {
+    // 小さなプレイヤーに移ったら、全画面と同じく、広げた表示を戻す。別のウィンドウに出したときも戻す。戻さないと、元のウィンドウに
+    // 残った外枠が、画面を黒く覆ったままになる (#3327)。並べた画面で、ほかの枚を広げていれば、そのままにする。
+    const element = windowFillElement();
+    if (mini || (detached && element !== null && (!scoped || element === target))) {
       unfillWindow();
     }
-  }, [mini]);
+  }, [mini, detached, scoped, target]);
 
   useEffect(() => {
     // 戻るボタンや Esc で抜けたときも、固定した向きを戻す。
@@ -91,14 +94,15 @@ export function useFullscreen(
   };
   // 全画面の API が使えないときは、全画面の操作で広げるので、同じ操作を 2 つ出さない。別のウィンドウは、いつもウィンドウいっぱいに映す。
   const fillable =
-    doc === document && doc.fullscreenEnabled !== false && typeof doc.exitFullscreen === 'function';
+    !detached && doc.fullscreenEnabled !== false && typeof doc.exitFullscreen === 'function';
 
   return {
     active: fullscreen || filled,
     windowFilled: filled && chosen,
     toggleWindowFill: fillable
       ? () => {
-          if (owns(windowFillElement())) {
+          // 全画面の代わりに広げていれば、縮めずに、利用者が選んだ表示にする。
+          if (owns(windowFillElement()) && windowFillChosen()) {
             unfillWindow();
 
             return;

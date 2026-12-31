@@ -33,10 +33,11 @@ function onWindowFillKey(event: KeyboardEvent) {
 }
 
 // fillWindow は、element をウィンドウいっぱいに広げる。全画面の API と違ってブラウザの枠は消えないが、映像と操作バーを大きく出せる。
-// すでに広げていれば、何もしない (広げる前の style を上書きしない)。
+// すでに広げていれば、何もしない (広げる前の style を上書きしない)。画面から外れた要素も広げない。全画面を抜けるか拒まれるのを待つ間に
+// 画面を離れると、戻す機会がなく、ページをスクロールできないままになるからである。
 // ページのスクロールバーが残ると、映像の右端に重なるので、広げている間は隠す。
 export function fillWindow(element: HTMLElement, chosen = false) {
-  if (windowFill !== null) {
+  if (windowFill !== null || !element.isConnected) {
     return;
   }
   const root = element.ownerDocument.documentElement;
