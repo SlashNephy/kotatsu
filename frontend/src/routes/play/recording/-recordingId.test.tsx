@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -86,6 +86,45 @@ describe('recordings PlayPage', () => {
     const guide = await screen.findByRole('radio', { name: '番組表' });
 
     expect((guide as HTMLInputElement).checked).toBe(true);
+  });
+
+  test.each([
+    { name: '録ってある次のエピソードがあれば、その再生へ移る', hasNext: true },
+    { name: '次のエピソードを録っていなければ、移らない', hasNext: false },
+  ])('Shift+n で、$name (#3273)', async ({ hasNext }) => {
+    const ids: string[] = [];
+    const environment = createDemoEnvironment((root) => {
+      const { recordings, node } = root as {
+        recordings: (args: { first: number }) => { edges: { node: { id: string } }[] };
+        node: (args: { id: string }) => Record<string, unknown> | null;
+      };
+      ids.push(...recordings({ first: 2 }).edges.map((edge) => edge.node.id));
+
+      return {
+        node: (args: { id: string }) => {
+          const found = node(args);
+
+          return args.id === ids[0]
+            ? { ...found, nextRecordedEpisode: hasNext ? node({ id: ids[1]! }) : null }
+            : found;
+        },
+      };
+    });
+    const { router } = await renderRoute(
+      Route,
+      '/play/recording/$recordingId',
+      `/play/recording/${encodeURIComponent(ids[0]!)}`,
+      environment,
+    );
+    await screen.findByRole('radiogroup', { name: '右側に出す一覧' });
+
+    fireEvent.keyDown(window, { key: 'N', shiftKey: true });
+
+    await waitFor(() =>
+      expect(decodeURIComponent(router.state.location.pathname)).toBe(
+        `/play/recording/${ids[hasNext ? 1 : 0]}`,
+      ),
+    );
   });
 
   // 自動生成の字幕がないまま放送の字幕も止めると、字幕が何も出なくなる (設計書 7.4、#3067)。

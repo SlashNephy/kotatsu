@@ -192,6 +192,8 @@ export type VodSource = {
   libraryFile?: string | null;
   // stop は、スリープタイマーと「再生を停止」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
+  // onNextEpisode は、録ってある次のエピソードの再生へ移る (#3273)。録っていなければ undefined。
+  onNextEpisode?: (() => void) | undefined;
   // endScreen は、終わりまで再生して止まっている間、映像に重ねるもの (#3273)。もう一度再生するか、シークしたら外す。
   endScreen?: ReactNode;
   // side は、右の欄の下に足す、再生元ごとの部品。
@@ -623,6 +625,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     ...(jikkyoSource === null ? {} : { toggleJikkyo: () => setJikkyoEnabled(!jikkyoEnabled) }),
     capture: () => void saveCapture(),
     selectAudio: audio.remote.select,
+    ...(source.onNextEpisode === undefined ? {} : { nextEpisode: source.onNextEpisode }),
     stop: source.stop,
     ...dataBroadcast.commands,
   };

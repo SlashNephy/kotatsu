@@ -1821,6 +1821,7 @@
       "previousChannel": "前の放送局へ移る",
       "nextChannel": "次の放送局へ移る",
       "lastChannel": "直前の放送局へ戻る",
+      "nextEpisode": "録ってある次のエピソードへ移る",
       "pictureInPicture": "別のウィンドウに出す",
       "capture": "今の場面を画像に保存する",
       "copyPositionUrl": "今の位置のURLをコピーする",

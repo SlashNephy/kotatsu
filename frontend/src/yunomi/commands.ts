@@ -39,6 +39,8 @@ export type PlayerCommandArgs = {
   nextChannel: [];
   // lastChannel は、直前に見ていた局へ戻る (#816)。
   lastChannel: [];
+  // nextEpisode は、録ってある次のエピソードの再生へ移る (#3273)。
+  nextEpisode: [];
   pictureInPicture: [];
   capture: [];
   // copyPositionUrl は、今の再生位置から始まる URL をクリップボードに入れる。
@@ -101,6 +103,7 @@ export const playerCommands: Readonly<Record<PlayerCommandId, PlayerCommandDefin
   previousChannel: { repeatable: false },
   nextChannel: { repeatable: false },
   lastChannel: { repeatable: false },
+  nextEpisode: { repeatable: false },
   pictureInPicture: { repeatable: false },
   capture: { repeatable: false },
   copyPositionUrl: { repeatable: false },
