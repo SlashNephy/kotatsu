@@ -26,7 +26,15 @@ class DesignPartsTest(RepositoryTestCase):
         self.check({"<Title order={1} />": False}, "frontend/src/routes/__root.tsx")
 
     def test_weight(self) -> None:
-        self.check({"<Text fw={500} />": True, "<Text fw={700} />": False})
+        self.check(
+            {
+                "<Text fw={500} />": True,
+                '<Text fw="600" />': True,
+                "<Text fw={marked ? 700 : 500} />": True,
+                "<Text fw={700} />": False,
+                "<Text fw={marked ? 700 : undefined} />": False,
+            }
+        )
         self.check({"<Badge fw={500} />": False}, "frontend/src/futon/ProgramMarks.tsx")
 
     def test_spacing(self) -> None:
@@ -49,6 +57,8 @@ class DesignPartsTest(RepositoryTestCase):
                 '<Button variant="outline" />': True,
                 "<Button variant={on ? 'light' : 'outline'} />": True,
                 '<Button variant="white" />': True,
+                "<Button variant={count < 0 ? 'outline' : 'default'} />": True,
+                '<Button aria-label="a > b" variant="outline" />': True,
                 "<Button variant={kind === 'outline' ? 'light' : 'default'} />": False,
                 '<Button variant="subtle" />': False,
                 "<Button />": False,

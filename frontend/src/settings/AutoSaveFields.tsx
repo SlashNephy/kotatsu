@@ -326,7 +326,11 @@ export function useNumberError() {
 // InfoLabelProps は、欄の名前。info を渡すと、名前の横の info のアイコンを押したときに説明を出す。
 type InfoLabelProps =
   | { label?: ReactNode; info?: undefined }
-  | { label: string; info: ReactNode; description?: undefined };
+  | {
+      label: string;
+      info: Exclude<ReactNode, null | undefined | boolean>;
+      description?: undefined;
+    };
 
 type AutoSaveNumberInputProps = Omit<
   NumberInputProps,

@@ -86,7 +86,7 @@ describe('RecordingsPage', () => {
     await renderRoute(Route, '/recordings/', '/recordings', environment);
     await waitFor(() => expect(listed).toHaveLength(1));
     // フォームのデータが来ないうちは、一覧だけを出さない。
-    expect(screen.queryByRole('button', { name: '絞り込む' })).toBeNull();
+    expect(document.querySelector('[data-recording-id]')).toBeNull();
   });
 
   test('読めない正規表現で探しても、絞り込みのフォームを残し、修正して探し直せる (#2391)', async () => {

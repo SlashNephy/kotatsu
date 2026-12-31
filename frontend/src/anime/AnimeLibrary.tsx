@@ -435,7 +435,7 @@ function WorkCard({
           <Stack gap={4}>
             <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
               {/* タイトルは 2 行までにし、1 行でも 2 行分の高さを取って、カードの高さをそろえる (#2629)。 */}
-              <CardTitle icon={null} lineClamp={2} mih="2lh" style={{ minWidth: 0 }}>
+              <CardTitle icon={null} lineClamp={2} mih="2lh" miw={0}>
                 {work.title}
               </CardTitle>
               <Group gap={4} wrap="nowrap" flex="none">

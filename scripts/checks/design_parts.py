@@ -17,7 +17,8 @@ LOGO = "frontend/src/routes/__root.tsx"
 OVER_VIDEO = "frontend/src/yunomi/"
 
 TITLE = re.compile(r"<Title(?=[\s/>])")
-WEIGHT = re.compile(r"\sfw=\{500\}")
+WEIGHT = re.compile(r"""\sfw=(?:["'](\d+)["']|(?=\{))""")
+WEIGHTS = {"400", "700"}
 SPACING = re.compile(
     r"\s(?:gap|rowGap|columnGap|spacing|verticalSpacing|horizontalSpacing|padding|[mp][tblrxyse]?)=(?=\{)"
 )
@@ -25,6 +26,7 @@ SPACING = re.compile(
 NUMBER = re.compile(r"(?:^\{|[?:])\s*(-?\d+(?:\.\d+)?)(?=\s*[,:}])")
 STEPS = {"0", "2", "4", "6"}
 BUTTON = re.compile(r"<Button(?=[\s/>])")
+ELEMENT = re.compile(r"<[A-Za-z>]")
 VARIANT = re.compile(r"""\svariant=(?:["'](\w+)["']|(?=\{))""")
 # 三項演算子の条件にある文字列は、種類ではない
 VARIANT_VALUE = re.compile(r"""(?:^\{|[?:])\s*["'](\w+)["']""")
@@ -46,16 +48,20 @@ def braces(text: str, start: int) -> str:
 
 def own_attributes(text: str, start: int) -> str:
     """start から始まるタグを、その終わりの > まで返す。属性の値に書いた別の部品は、同じ長さの空白に替える。"""
-    depth = 0
     index = start
+    quote = ""
     out = []
     while index < len(text):
         char = text[index]
-        if char == ">" and depth == 0:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == ">":
             break
-        if char == "{":
+        elif char == "{":
             value = braces(text, index)
-            out.append(re.sub(r"[^\n]", " ", value) if "<" in value else value)
+            out.append(re.sub(r"[^\n]", " ", value) if ELEMENT.search(value) else value)
             index += len(value)
             continue
         out.append(char)
@@ -79,7 +85,9 @@ def problems(path: str, text: str) -> Iterator[tuple[int, str]]:
             for match in TITLE.finditer(text):
                 yield match.start(), "Use PageTitle, SectionTitle, CardTitle or SubTitle instead of Title"
         for match in WEIGHT.finditer(text):
-            yield match.start() + 1, "Use the weight 700 or the default; 500 is only for the program marks"
+            for weight in [match[1]] if match[1] else NUMBER.findall(braces(text, match.end())):
+                if weight not in WEIGHTS:
+                    yield match.start() + 1, f"Use the weight 700 or the default instead of {weight}; 500 is only for the program marks"
     for match in SPACING.finditer(text):
         for number in NUMBER.findall(braces(text, match.end())):
             if number not in STEPS:

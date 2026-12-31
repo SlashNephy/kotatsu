@@ -102,7 +102,7 @@ export function ServiceGuideRows({
                 <Group gap={6} wrap="nowrap" align="flex-start">
                   <Text
                     size="sm"
-                    fw={isMarked ? 700 : 500}
+                    fw={isMarked ? 700 : undefined}
                     flex="none"
                     miw="7em"
                     style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -114,7 +114,7 @@ export function ServiceGuideRows({
                         : timeFormat.format(Date.parse(program.endAt)),
                     })}
                   </Text>
-                  <Text size="sm" fw={isMarked ? 700 : 500} miw={0}>
+                  <Text size="sm" fw={isMarked ? 700 : undefined} miw={0}>
                     {program.recorded && (
                       <CircleDot
                         size={11}

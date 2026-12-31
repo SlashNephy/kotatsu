@@ -8,8 +8,8 @@ type Props = {
   title: ReactNode;
 } & (
   | {
-      // hint は、次にどうすればよいかの手がかり。
-      hint: ReactNode;
+      // hint は、次にどうすればよいかの手がかり。空の値を渡して省けないようにする。
+      hint: Exclude<ReactNode, null | undefined | boolean>;
       noHint?: never;
     }
   | {
