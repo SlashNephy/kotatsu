@@ -61,21 +61,23 @@ JOIN channel_types ct ON ct.type = s.channel_type AND ct.enabled
 WHERE p.start_at > $1::timestamptz AND NOT p.end_undecided AND (
   p.episode_number = $2::integer
   OR p.series ^@ $3::text
-  OR (p.start_at < $4::timestamptz AND p.end_at > $5::timestamptz)
+  OR p.description_normalized = $4::text
+  OR (p.start_at < $5::timestamptz AND p.end_at > $6::timestamptz)
   OR EXISTS (
     SELECT 1 FROM program_anime_episodes e
     WHERE e.service_id = p.service_id AND e.start_at = p.start_at
-      AND e.syobocal_tid = $6::integer AND e.count_start = $7::double precision
+      AND e.syobocal_tid = $7::integer AND e.count_start = $8::double precision
   )
 )
 ORDER BY p.start_at, ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id, p.event_id
-LIMIT $8::integer
+LIMIT $9::integer
 `
 
 type ListAlternativeCandidatesParams struct {
 	Now           time.Time
 	EpisodeNumber *int32
 	Work          *string
+	Description   *string
 	TargetEndAt   time.Time
 	TargetStartAt time.Time
 	SyobocalTid   *int32
@@ -102,6 +104,7 @@ type ListAlternativeCandidatesRow struct {
 //   - しょぼいカレンダーの作品と話数が同じ。
 //   - 話数が同じ。局によって番組名の飾りが違うので、シリーズ名では絞らない。
 //   - シリーズ名が、元の番組の作品名 work で始まる。話数が違う放送も、毎週同じ概要を見分けるのに要る。
+//   - 概要が元の番組と同じ。シリーズ名の前に飾りの付いた放送の話数からも、毎週同じ概要を見分ける。
 //   - 元の番組と時間が重なる。サブタイトルだけが読める番組は、時間が重なるときだけ同じエピソードとみなす。
 //
 // 同じ時刻に始まる番組は、番組表と同じサービスの並び順 (#2501) にする。
@@ -110,6 +113,7 @@ func (q *Queries) ListAlternativeCandidates(ctx context.Context, arg ListAlterna
 		arg.Now,
 		arg.EpisodeNumber,
 		arg.Work,
+		arg.Description,
 		arg.TargetEndAt,
 		arg.TargetStartAt,
 		arg.SyobocalTid,

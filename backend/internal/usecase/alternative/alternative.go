@@ -76,13 +76,13 @@ func Find(
 	if err != nil {
 		return nil, err
 	}
-	if len(candidates) == 0 {
-		return []*Broadcast{}, nil
-	}
 	if err := attachReservations(ctx, q, candidates); err != nil {
 		return nil, err
 	}
 	candidates = unshared(&source, candidates)
+	if len(candidates) == 0 {
+		return []*Broadcast{}, nil
+	}
 	candidates = candidates[:min(len(candidates), MaxBroadcasts)]
 
 	in, err := assign.Load(ctx, db, defaults, now, shareByService)
@@ -119,7 +119,7 @@ func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternat
 	}
 
 	params := sqlc.ListAlternativeCandidatesParams{
-		Now: now, EpisodeNumber: nil, Work: nil, TargetStartAt: source.StartAt, TargetEndAt: source.EndAt,
+		Now: now, EpisodeNumber: nil, Work: nil, Description: nil, TargetStartAt: source.StartAt, TargetEndAt: source.EndAt,
 		SyobocalTid: nil, AnimeCount: nil, MaxRows: maxCandidates,
 	}
 	if number := target.Episode.Number; number > 0 && number <= math.MaxInt32 {
@@ -127,6 +127,9 @@ func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternat
 	}
 	if target.Episode.Work != "" {
 		params.Work = &target.Episode.Work
+	}
+	if source.DescriptionNormalized != "" {
+		params.Description = &source.DescriptionNormalized
 	}
 	if target.Episode.Anime != nil {
 		params.SyobocalTid, params.AnimeCount = &target.Episode.Anime.TID, &target.Episode.Anime.Count

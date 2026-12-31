@@ -13102,7 +13102,7 @@ extend type Query {
 type AlternativeBroadcast {
   "別の放送の番組。予約があるかどうかは、番組の reservation で分かる。"
   program: Program!
-  "録れる見込み。人が無効にした予約のある放送では null。"
+  "録れる見込み。無効にした予約のある放送では null。"
   forecast: AlternativeBroadcastForecast
 }
 

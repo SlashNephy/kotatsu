@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/usecase/alternative"
@@ -35,6 +36,16 @@ func (r *Resolver) alternativeBroadcasts(ctx context.Context, id string) ([]*mod
 	}
 	programs, err := r.programsByKeys(ctx, serviceIDs, eventIDs)
 	if err != nil {
+		return nil, err
+	}
+	// 放送ごとに読むと、放送の数だけ問い合わせるので、押し出される予約を先にまとめて読んでおく。
+	worsened := []uuid.UUID{}
+	for _, b := range broadcasts {
+		if b.Forecast != nil {
+			worsened = append(worsened, b.Forecast.Worsened...)
+		}
+	}
+	if _, err := loadAll(ctx, loadersFrom(ctx).Reservations, worsened); err != nil {
 		return nil, err
 	}
 	result := make([]*model.AlternativeBroadcast, 0, len(broadcasts))

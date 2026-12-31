@@ -60,6 +60,13 @@ func sharing(p *faketuner.Program, s service, eventID int) *faketuner.Program {
 	return p
 }
 
+// described は、番組 p に、毎週同じ番組紹介の概要を付ける。
+func described(p *faketuner.Program) *faketuner.Program {
+	p.Description = "港町の灯台を守る一家が、霧の夜に訪れる旅人を迎え、それぞれの悩みに耳を傾けながら朝を待つ、心温まる人情ドラマ。"
+
+	return p
+}
+
 type fixture struct{ pool *pgxpool.Pool }
 
 // newFixture は、番組表に programs だけを足し、地上波を受けられるチューナーを 1 本にする。
@@ -184,6 +191,15 @@ func TestFind(t *testing.T) {
 				sharing(airing(gr1Sub(), 502, 24*hour, title), gr1(), 501), airing(gr1(), 501, 24*hour, title),
 			},
 			want: []int64{501},
+		},
+		{
+			// 対象のシリーズのほかの話数が番組表になくても、名前の違う同じ概要の放送から、毎週同じ概要だと分かる。
+			name: "毎週同じ概要は、シリーズ名の違う放送の話数からも見分ける",
+			programs: []*faketuner.Program{
+				described(airing(gr1(), target, 2*hour, "夜の霧笛の港 #4")), described(airing(gr2(), 501, 24*hour, title)),
+				described(airing(gr2(), 502, 48*hour, "霧笛の港 #5")),
+			},
+			want: []int64{},
 		},
 		{
 			name: "エピソードの分からない番組では、何も返さない",

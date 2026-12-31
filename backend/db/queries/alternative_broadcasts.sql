@@ -11,6 +11,7 @@ WHERE service_id = @service_id AND event_id = @event_id;
 --   - しょぼいカレンダーの作品と話数が同じ。
 --   - 話数が同じ。局によって番組名の飾りが違うので、シリーズ名では絞らない。
 --   - シリーズ名が、元の番組の作品名 work で始まる。話数が違う放送も、毎週同じ概要を見分けるのに要る。
+--   - 概要が元の番組と同じ。シリーズ名の前に飾りの付いた放送の話数からも、毎週同じ概要を見分ける。
 --   - 元の番組と時間が重なる。サブタイトルだけが読める番組は、時間が重なるときだけ同じエピソードとみなす。
 SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.description_normalized, p.extended_normalized, p.series_episode, p.related_items,
   s.channel_type, s.channel
@@ -20,6 +21,7 @@ JOIN channel_types ct ON ct.type = s.channel_type AND ct.enabled
 WHERE p.start_at > @now::timestamptz AND NOT p.end_undecided AND (
   p.episode_number = sqlc.narg(episode_number)::integer
   OR p.series ^@ sqlc.narg(work)::text
+  OR p.description_normalized = sqlc.narg(description)::text
   OR (p.start_at < @target_end_at::timestamptz AND p.end_at > @target_start_at::timestamptz)
   OR EXISTS (
     SELECT 1 FROM program_anime_episodes e
