@@ -380,7 +380,7 @@ export function SiteSearchResults({
       {t('search.site.empty')}
     </Text>
   ) : (
-    <EmptyState icon={SearchX} title={t('search.site.empty')} />
+    <EmptyState icon={SearchX} title={t('search.site.empty')} hint={t('search.site.emptyHint')} />
   );
   // 保存先プールのファイルは録画と重なるので、tenban はほかのライブラリだけを探す。
   const searchesLibraries = libraries.some((library) => library.kind !== 'POOL');

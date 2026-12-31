@@ -76,7 +76,7 @@ func loadTS(t *testing.T, name string) []byte {
 func newTranscoder(t *testing.T) *kyusu.Transcoder {
 	t.Helper()
 
-	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderX264, VAAPIDevice: "", WorkDir: ""})
+	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderX264, VAAPIDevice: "", WorkDir: ""}, nil)
 	if errors.Is(err, kyusu.ErrToolNotFound) {
 		t.Skip("FFmpeg or tsreadex is not installed")
 	}
@@ -277,7 +277,7 @@ func TestTranscoderReportsEncoderFailure(t *testing.T) {
 
 	newTranscoder(t)
 	// VAAPI のデバイスがないので、FFmpeg は起動してすぐに失敗する。
-	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderVAAPI, VAAPIDevice: "/nonexistent/renderD128", WorkDir: ""})
+	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderVAAPI, VAAPIDevice: "/nonexistent/renderD128", WorkDir: ""}, nil)
 	require.NoError(t, err)
 	preset, ok := kyusu.PresetByName("360p")
 	require.True(t, ok)
@@ -452,7 +452,7 @@ func TestTranscoderRunVODDiscardsThePartialSegment(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nexec cat\n"), 0o755)) //nolint:gosec // G306: PATH から実行するスクリプトなので、実行権限が要る。
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderX264, VAAPIDevice: "", WorkDir: ""})
+	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderX264, VAAPIDevice: "", WorkDir: ""}, nil)
 	require.NoError(t, err)
 	preset, ok := kyusu.PresetByName(kyusu.PassthroughPreset)
 	require.True(t, ok)
@@ -528,14 +528,12 @@ func TestTranscoderKeepsBroadcastPTS(t *testing.T) {
 func TestTranscoderNVENCSplitsSegmentsEvery2s(t *testing.T) {
 	t.Parallel()
 
-	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderNVENC, VAAPIDevice: "", WorkDir: ""})
+	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderNVENC, VAAPIDevice: "", WorkDir: ""}, nil)
 	if errors.Is(err, kyusu.ErrToolNotFound) {
 		t.Skip("FFmpeg or tsreadex is not installed")
 	}
 	require.NoError(t, err)
-	check := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "0.1", "-c:v", "h264_nvenc", "-f", "null", "-")
-	if err := check.Run(); err != nil {
+	if !nvencAvailable(t) {
 		t.Skip("NVENC is not available")
 	}
 
@@ -573,7 +571,7 @@ func TestTranscoderQSVSplitsSegmentsEvery2s(t *testing.T) {
 	if device == "" {
 		t.Skip("QSV is not available")
 	}
-	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderQSV, VAAPIDevice: device, WorkDir: ""})
+	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderQSV, VAAPIDevice: device, WorkDir: ""}, nil)
 	if errors.Is(err, kyusu.ErrToolNotFound) {
 		t.Skip("FFmpeg or tsreadex is not installed")
 	}
@@ -651,23 +649,102 @@ func gpuDevice(t *testing.T, encoder string) string {
 	return ""
 }
 
-// TestTranscoderHardwareDecode は、VAAPI と QSV で、復号から縮小までを GPU でして、画質のプリセットどおりの 8 ビットの映像の HLS を書き、
-// セグメントを 2 秒ごとに区切ることを確認する (#1970、#1999)。インターレースの MPEG-2 は、60fps の画質ではフィールドごとに 1 フレームにし、
+// synthesizeTS は、FFmpeg の lavfi の映像 source と正弦波の音声から、seconds 秒の TS をつくる。codec は、映像のフィルターとエンコーダーの引数。
+func synthesizeTS(t *testing.T, source string, seconds int, codec ...string) []byte {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "in.ts")
+	args := make([]string, 0, 32)
+	args = append(args,
+		"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", source,
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", strconv.Itoa(seconds),
+	)
+	args = append(args, codec...)
+	args = append(args, "-c:a", "aac", "-ac", "2", "-f", "mpegts", path)
+	out, err := exec.CommandContext(t.Context(), "ffmpeg", args...).CombinedOutput()
+	require.NoError(t, err, string(out))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	return data
+}
+
+// nvencAvailable は、このマシンの GPU の NVENC で H.264 をエンコードできるかを返す。
+func nvencAvailable(t *testing.T) bool {
+	t.Helper()
+
+	return exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "0.1", "-c:v", "h264_nvenc", "-f", "null", "-").Run() == nil
+}
+
+// TestTranscoderNVENCKeepsPictureOnSizeChange は、NVENC で、番組の境目で映像の大きさが変わっても (1440x1080 から 1920x1080)、
+// 映像の端を切らないことを確認する (#3434)。エンコーダーの大きさは最初のフレームで決まるので、後の映像はその大きさに縮める。
+// 左半分が黒、右半分が白の映像を入れ、変わった後も、左の 4 分の 1 が黒く、右の 4 分の 1 が白いままで、境目が真ん中にあることを見る。
+// NVENC の使える GPU がなければ、テストを飛ばす。
+func TestTranscoderNVENCKeepsPictureOnSizeChange(t *testing.T) {
+	t.Parallel()
+
+	if !nvencAvailable(t) {
+		t.Skip("NVENC is not available")
+	}
+	transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: config.EncoderNVENC, VAAPIDevice: "", WorkDir: ""}, nil)
+	if errors.Is(err, kyusu.ErrToolNotFound) {
+		t.Skip("FFmpeg or tsreadex is not installed")
+	}
+	require.NoError(t, err)
+
+	var input bytes.Buffer
+	for i, size := range []string{"1440x1080", "1920x1080"} {
+		input.Write(synthesizeTS(t, "color=black:size="+size+":rate=30000/1001", 4,
+			"-vf", "drawbox=x=iw/2:w=iw/2:h=ih:color=white:t=fill,setfield=tff", "-c:v", "mpeg2video", "-flags", "+ilme+ildct", "-b:v", "8M",
+			"-output_ts_offset", strconv.Itoa(i*4)))
+	}
+	preset, ok := kyusu.PresetByName(preset720p)
+	require.True(t, ok)
+	dir := t.TempDir()
+	require.NoError(t, transcoder.Run(t.Context(), &input, preset, kyusu.AudioFirst, dir))
+
+	segments, err := filepath.Glob(filepath.Join(dir, "segment*.ts"))
+	require.NoError(t, err)
+	sort.Strings(segments)
+	require.GreaterOrEqual(t, len(segments), 4)
+	for _, segment := range []string{segments[0], segments[3]} {
+		// 最初のフレームを、横 8 画素、縦 1 画素の白黒に縮めて読む。
+		pixels, err := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", segment,
+			"-frames:v", "1", "-vf", "scale=8:1:flags=area,format=gray", "-f", "rawvideo", "-").Output()
+		require.NoError(t, err)
+		require.Len(t, pixels, 8)
+		for x, v := range pixels {
+			if x < 4 {
+				assert.Less(t, v, byte(64), "%s: %v", filepath.Base(segment), pixels)
+			} else {
+				assert.Greater(t, v, byte(192), "%s: %v", filepath.Base(segment), pixels)
+			}
+		}
+	}
+}
+
+// TestTranscoderHardwareDecode は、VAAPI、QSV、NVENC で、復号から縮小までを GPU でして、画質のプリセットどおりの 8 ビットの映像の HLS を書き、
+// セグメントを 2 秒ごとに区切ることを確認する (#1970、#1999、#3434)。インターレースの MPEG-2 は、60fps の画質ではフィールドごとに 1 フレームにし、
 // BS4K に似せた 10 ビットの HEVC のプログレッシブの映像は、デインターレースを通さずに 59.94fps のまま送る。
 // GPU が復号できない形式 (H.264 の 4:4:4) の入力でも、CPU で復号して、同じく変換する。
 // そのエンコーダーを使える GPU がなければ、そのエンコーダーのテストを飛ばす。
 func TestTranscoderHardwareDecode(t *testing.T) {
 	t.Parallel()
 
-	// 入力をつくる前に、使える GPU を確認する。どちらも使えなければ (FFmpeg がないときを含む)、テストを飛ばす。
+	// 入力をつくる前に、使える GPU を確認する。どれも使えなければ (FFmpeg がないときを含む)、テストを飛ばす。
 	devices := map[string]string{}
 	for _, encoder := range []string{config.EncoderVAAPI, config.EncoderQSV} {
 		if device := gpuDevice(t, encoder); device != "" {
 			devices[encoder] = device
 		}
 	}
+	// NVENC は、デバイスを選ばない。
+	if nvencAvailable(t) {
+		devices[config.EncoderNVENC] = ""
+	}
 	if len(devices) == 0 {
-		t.Skip("neither VAAPI nor QSV is available")
+		t.Skip("no hardware encoder is available")
 	}
 
 	// 放送と同じ 1080i の MPEG-2 と、GPU が復号できない H.264 の 4:4:4 を、それぞれ 10 秒つくる。
@@ -681,19 +758,7 @@ func TestTranscoderHardwareDecode(t *testing.T) {
 		mpeg2:   {"-vf", "setfield=tff", "-c:v", "mpeg2video", "-flags", "+ilme+ildct", "-b:v", "15M"},
 		h264444: {"-c:v", "libx264", "-pix_fmt", "yuv444p", "-preset", "ultrafast"},
 	} {
-		input := filepath.Join(t.TempDir(), name+".ts")
-		args := make([]string, 0, 32)
-		args = append(args,
-			"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=30000/1001",
-			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "10",
-		)
-		args = append(args, codec...)
-		args = append(args, "-c:a", "aac", "-ac", "2", "-f", "mpegts", input)
-		out, err := exec.CommandContext(t.Context(), "ffmpeg", args...).CombinedOutput()
-		require.NoError(t, err, string(out))
-		data, err := os.ReadFile(input)
-		require.NoError(t, err)
-		inputs[name] = data
+		inputs[name] = synthesizeTS(t, "testsrc2=size=1440x1080:rate=30000/1001", 10, codec...)
 	}
 
 	const frames30, frames60 = "30000/1001", "60000/1001"
@@ -705,7 +770,7 @@ func TestTranscoderHardwareDecode(t *testing.T) {
 		{input: bs4k, preset: preset720p60, wantCodec: string(kyusu.CodecH264), wantHeight: 720, wantFrameRate: frames60},
 		{input: h264444, preset: preset720p, wantCodec: string(kyusu.CodecH264), wantHeight: 720, wantFrameRate: frames30},
 	}
-	for _, encoder := range []string{config.EncoderVAAPI, config.EncoderQSV} {
+	for _, encoder := range []string{config.EncoderVAAPI, config.EncoderQSV, config.EncoderNVENC} {
 		t.Run(encoder, func(t *testing.T) {
 			t.Parallel()
 
@@ -713,7 +778,7 @@ func TestTranscoderHardwareDecode(t *testing.T) {
 			if !ok {
 				t.Skip(encoder + " is not available")
 			}
-			transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: encoder, VAAPIDevice: device, WorkDir: ""})
+			transcoder, err := kyusu.NewTranscoder(&config.Kyusu{Encoder: encoder, VAAPIDevice: device, WorkDir: ""}, nil)
 			if errors.Is(err, kyusu.ErrToolNotFound) {
 				t.Skip("FFmpeg or tsreadex is not installed")
 			}

@@ -23,6 +23,7 @@ import {
 } from 'relay-runtime';
 
 import '../i18n';
+import { theme } from '../futon/theme';
 import type { DemoRoot } from '../demo';
 import { documentText } from '../demo/documents';
 import { createRootValue } from '../demo/data';
@@ -179,7 +180,7 @@ async function mount(routeTree: AnyRoute, url: string, environment: Environment)
   });
   // env="test" は、Mantine の動きの遷移とポータルを止め、開いたメニューをすぐに描く。
   const result = render(
-    <MantineProvider env="test">
+    <MantineProvider env="test" theme={theme}>
       <Notifications />
       <RelayEnvironmentProvider environment={environment}>
         <RouterProvider router={router} />

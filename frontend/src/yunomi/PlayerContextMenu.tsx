@@ -93,6 +93,8 @@ export function usePlayerContextMenu(commands: PlayerCommands): {
         offset={0}
         // 全画面と別のウィンドウでも見えるよう、プレイヤーの中に描く。
         withinPortal={false}
+        // Esc は、メニューの中で受けて閉じる。Mantine の既定は document で受けるので、上で伝わりを止めたキーが届かない (#3114)。
+        dismissMode="legacy"
         shadow="md"
       >
         <Menu.Target>

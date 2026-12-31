@@ -9,6 +9,7 @@ import { AuthError, authApi, type TOTPEnrollment } from '../../auth/api';
 import { AuthCard } from '../../auth/AuthCard';
 import { afterLoginURL } from '../../auth/returnTo';
 import { authErrorMessage } from '../../auth/messages';
+import { isCompleteTotpCode } from '../../auth/totpCode';
 
 export const Route = createFileRoute('/login/enroll')({
   component: Enroll,
@@ -102,7 +103,7 @@ function Enroll() {
                   onChange={setCode}
                 />
               </Stack>
-              <Button type="submit" loading={submitting} disabled={code.length !== 6}>
+              <Button type="submit" loading={submitting} disabled={!isCompleteTotpCode(code)}>
                 {t('auth.enroll.submit')}
               </Button>
             </Stack>

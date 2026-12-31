@@ -1,7 +1,7 @@
 import { Badge, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramTitle, type HighlightKeyword } from '../futon';
+import { DateText, ProgramTitle, type HighlightKeyword } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import classes from './ProgramList.module.css';
 import { zonedFormat } from '../futon';
@@ -32,7 +32,7 @@ type Props = {
 };
 
 // ProgramList は、条件に一致した番組の一覧。番組の検索の結果と、ルールのプレビューで使う。
-// 日時は、番組名の先頭が揃うよう、いちばん長い日時 (12/28(月) 00:00) が収まる幅に固定する。
+// 日時は、番組名の先頭が揃うよう DateText で書く。
 // 狭い画面では、番組名が読めるよう、日時とチャンネルの下の行に回す。
 export function ProgramList({ programs, onSelect, highlights = [] }: Props) {
   const { t } = useTranslation();
@@ -46,9 +46,7 @@ export function ProgramList({ programs, onSelect, highlights = [] }: Props) {
           onClick={() => onSelect(program.id)}
         >
           <div className={classes.line}>
-            <Text size="sm" c="dimmed" w="8.5em" style={{ flexShrink: 0 }}>
-              {dateTimeFormat.format(Date.parse(program.startAt))}
-            </Text>
+            <DateText>{dateTimeFormat.format(Date.parse(program.startAt))}</DateText>
             <Text size="xs" c="dimmed" truncate className={classes.service}>
               <ServiceLabel name={program.service.name} logoUrl={program.service.logoUrl} />
             </Text>

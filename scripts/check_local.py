@@ -246,7 +246,7 @@ def main(argv: Sequence[str], root: Path = ROOT) -> int:
             steps += [
                 # 生成は済んでいるので、依存するタスクを流さない。同時に流すと、生成物を消して作り直す間に、ほかの検査が読む
                 Step("frontend: lint", ["mise", "run", "--skip-deps", "//frontend:lint"]),
-                Step("frontend: test", in_project(root, "frontend", "pnpm", "exec", "vp", "test", "run", "--testTimeout=20000")),
+                Step("frontend: test", in_project(root, "frontend", "pnpm", "exec", "vp", "test", "run")),
                 Step("frontend: demo", in_project(
                     root, "frontend", "pnpm", "exec", "vp", "build", "--mode", "demo", "--outDir", f"{dist}/demo")),
             ]

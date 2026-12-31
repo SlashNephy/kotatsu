@@ -395,7 +395,7 @@ kyusuが、ライブ視聴と録画の再生のために、サーバー側でト
 | --- | --- | --- | --- |
 | `kyusu.encoder` | `KOTATSU_KYUSU_ENCODER` | `x264` | 映像のエンコーダー |
 | `kyusu.vaapi_device` | `KOTATSU_KYUSU_VAAPI_DEVICE` | `/dev/dri/renderD128` | VAAPIとQSVで使うデバイス。QSVでも、映像の復号と縮小はVAAPIでします |
-| `kyusu.work_dir` | `KOTATSU_KYUSU_WORK_DIR` | OSの一時ディレクトリ | HLSのセグメントを置くディレクトリ |
+| `kyusu.work_dir` | `KOTATSU_KYUSU_WORK_DIR` | OSの一時ディレクトリ | HLSのセグメントと、NVENCで使うCUDAのキャッシュを置くディレクトリ |
 
 `kyusu.encoder`には、次のどれかを書きます。
 
@@ -405,6 +405,10 @@ kyusuが、ライブ視聴と録画の再生のために、サーバー側でト
 | `vaapi` | VAAPI（IntelとAMDのGPU） |
 | `qsv` | Intel Quick Sync Video |
 | `nvenc` | NVIDIA NVENC |
+
+`nvenc`では、FFmpegに`bwdif_cuda`と`scale_cuda`のフィルターが要ります。
+`-ffmpeg`のイメージには入っています。
+自分で用意したFFmpegを使うときは、`ffmpeg -filters`の出力に2つともあるかを確認してください。
 
 KubernetesでPodを動かすときは、`kyusu.work_dir`にemptyDirのパスを渡してください。
 

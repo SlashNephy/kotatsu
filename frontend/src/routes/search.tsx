@@ -7,7 +7,6 @@ import {
   Stack,
   Switch,
   Text,
-  Title,
   VisuallyHidden,
 } from '@mantine/core';
 import { createFileRoute, useLocation, useRouter } from '@tanstack/react-router';
@@ -44,6 +43,7 @@ import {
   useEntryState,
   CardTitle,
   LoadMore,
+  PageTitle,
 } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { graphQLErrorDetails, type InvalidKeyword } from '../relay/environment';
@@ -122,7 +122,7 @@ function SearchPage() {
 
   return (
     <Stack gap="sm" className={classes.page}>
-      <Title order={2}>{t('search.title')}</Title>
+      <PageTitle>{t('search.title')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Search />

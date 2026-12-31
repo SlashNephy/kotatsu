@@ -1,8 +1,8 @@
-import { Stack, Title } from '@mantine/core';
+import { Stack } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
-import { useDocumentTitle, PageBreadcrumbs } from '../../futon';
+import { useDocumentTitle, PageBreadcrumbs, PageTitle } from '../../futon';
 import { GuideAppearanceSettings } from '../../guide/GuideAppearanceSettings';
 
 export const Route = createFileRoute('/settings/guide')({
@@ -25,7 +25,7 @@ function GuideSettingsPage() {
           { label: t('settings.pages.guide.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.guide.title')}</Title>
+      <PageTitle>{t('settings.pages.guide.title')}</PageTitle>
       <GuideAppearanceSettings />
     </Stack>
   );

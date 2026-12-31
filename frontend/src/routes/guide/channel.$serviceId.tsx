@@ -1,4 +1,4 @@
-import { Alert, Anchor, Group, Stack, Text, Title, Box } from '@mantine/core';
+import { Alert, Anchor, Group, Stack, Text, Box } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { CalendarX2 } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -16,6 +16,7 @@ import {
   useDocumentTitle,
   zonedFormat,
   PageBreadcrumbs,
+  PageTitle,
 } from '../../futon';
 import { channelWeekColumns, channelWeekDays, type ChannelDay } from '../../guide/channelWeek';
 import { GuideGrid } from '../../guide/GuideGrid';
@@ -161,9 +162,9 @@ function ChannelGuide() {
   return (
     <>
       <Group gap="xs" align="baseline">
-        <Title order={2}>
+        <PageTitle>
           <ServiceLabel name={row.service.name} logoUrl={row.service.logoUrl ?? null} />
-        </Title>
+        </PageTitle>
         <Text c="dimmed" size="sm">
           {t('guide.channel.title')}
         </Text>

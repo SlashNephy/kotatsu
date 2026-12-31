@@ -309,7 +309,7 @@ function MarkChips({
   return (
     <Stack gap={6} role="group" aria-label={t('rules.marks')}>
       <div>
-        <Text size="sm" fw={500}>
+        <Text size="sm" fw={700}>
           {t('rules.marks')}
         </Text>
         <Text size="xs" c="dimmed">
@@ -452,11 +452,11 @@ export function KeywordRows({
   }, [rows]);
 
   return (
-    <Stack gap={12} ref={container}>
+    <Stack gap="sm" ref={container}>
       <div>
         <Group justify="space-between" gap="xs" wrap="wrap">
           <Group gap={4} wrap="nowrap">
-            <Text size="sm" fw={500}>
+            <Text size="sm" fw={700}>
               {label}
             </Text>
             <InfoPopover name={label}>{description}</InfoPopover>
@@ -478,7 +478,7 @@ export function KeywordRows({
       </div>
       {rows.map((row, index) => (
         // 狭い幅にも収まるよう、1 行目に語と消すボタン、2 行目に照合のしかたを並べる。
-        <Stack key={index} gap={8}>
+        <Stack key={index} gap="xs">
           {/* 誤りを欄の下に出すと行が高くなるので、消すボタンは上に寄せ、欄の高さ (36px) の中央に置く (#2545)。 */}
           <Group gap="xs" wrap="nowrap" align="flex-start">
             <TextInput
@@ -578,7 +578,7 @@ function TimeRangeRows({ rows, onChange }: TimeRangeRowsProps) {
   return (
     <Stack gap={6}>
       <Group gap={4} wrap="nowrap">
-        <Text size="sm" fw={500}>
+        <Text size="sm" fw={700}>
           {t('rules.timeRanges')}
         </Text>
         <InfoPopover name={t('rules.timeRanges')}>{t('rules.timeRangesDescription')}</InfoPopover>

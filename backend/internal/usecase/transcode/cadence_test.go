@@ -237,7 +237,7 @@ func synthesize(t *testing.T, dir, name, source, filter string) string {
 func TestFFmpegEncoderMeasureFields(t *testing.T) {
 	t.Parallel()
 
-	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 	if errors.Is(err, transcode.ErrFFmpegNotFound) {
 		t.Skip("FFmpeg is not installed")
 	}

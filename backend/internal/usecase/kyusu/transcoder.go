@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,10 +42,12 @@ type Transcoder struct {
 	cfg      *config.Kyusu
 	ffmpeg   string
 	tsreadex string
+	// env は、FFmpeg に渡す環境変数。nil なら、Kotatsu の環境変数を引き継ぐ (CUDACacheEnv)。
+	env []string
 }
 
 // NewTranscoder は Transcoder を返す。FFmpeg と tsreadex が PATH になければ、ErrToolNotFound を返す。
-func NewTranscoder(cfg *config.Kyusu) (*Transcoder, error) {
+func NewTranscoder(cfg *config.Kyusu, logger *slog.Logger) (*Transcoder, error) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrToolNotFound, err)
@@ -54,7 +57,7 @@ func NewTranscoder(cfg *config.Kyusu) (*Transcoder, error) {
 		return nil, fmt.Errorf("%w: %w", ErrToolNotFound, err)
 	}
 
-	return &Transcoder{cfg: cfg, ffmpeg: ffmpeg, tsreadex: tsreadex}, nil
+	return &Transcoder{cfg: cfg, ffmpeg: ffmpeg, tsreadex: tsreadex, env: CUDACacheEnv(cfg, logger)}, nil
 }
 
 // RunOptions は、録画の仮想 HLS のセグメントを書くときの設定 (設計書 7.3)。
@@ -176,6 +179,7 @@ func (t *Transcoder) run(ctx context.Context, src io.Reader, args []string, stdo
 	// 利用者の入力 (URL の画質や音声) は、テーブルを参照するのに使うだけで、そのまま渡さない。
 	// gosec の taint 解析は、入力を受け取った関数の戻り値をまとめて汚染されたものとみなすので、G204 と G702 をここで外す。
 	encoder := exec.CommandContext(runCtx, t.ffmpeg, args...) //nolint:gosec // G204 と G702 の誤検知。理由は上のとおり。
+	encoder.Env = t.env
 	normalizerErr, encoderErr := newTailBuffer(stderrLimit), newTailBuffer(stderrLimit)
 	for _, cmd := range []*exec.Cmd{normalizer, encoder} {
 		cmd.WaitDelay = stopDelay
@@ -270,12 +274,12 @@ func liveTimestampArgs() []string { return []string{"-copyts"} }
 
 func liveMuxArgs() []string { return []string{"-muxdelay", "0", "-muxpreload", "0"} }
 
-// ffmpegArgs は、FFmpeg の引数を返す。音声は、audio で選んだ tsreadex の出力の音声を 1 つだけ入れる。映像は、VAAPI と QSV のほかは、CPU の bwdif でインターレースを解除してから縮める (設計書 7.3)。
+// ffmpegArgs は、FFmpeg の引数を返す。音声は、audio で選んだ tsreadex の出力の音声を 1 つだけ入れる。映像は、x264 と x265 では、CPU の bwdif でインターレースを解除してから縮める (設計書 7.3)。
 // bwdif は、インターレースのマークのあるフレームだけを解除するので、BS4K のプログレッシブの映像は、そのまま通す。
 // 縮めた後は 8 ビットにする。BS4K の 10 ビットの映像 (HEVC Main10) をそのまま渡すと、x264 は High 10 で書き、
 // ブラウザで再生できない。NVENC は 10 ビットの入力を受け付けない (#806)。
 // VAAPI と QSV では、復号から縮小までを GPU でする (VAAPIVideo と QSVVideo、#1970、#1999)。
-// NVENC では、映像の復号を GPU (CUDA) でする。BS4K の 2160p の HEVC を CPU で復号すると重いため。
+// NVENC でも、復号から縮小までを GPU (CUDA) でする (NVENCVideo、#3434)。
 // vod が nil でなければ、録画の仮想 HLS のセグメントを書く。
 // 映像を変換しないプリセットは、passthroughArgs で組み立てる。
 func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod *RunOptions) []string {
@@ -310,8 +314,7 @@ func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod 
 		// 複製したので、-fps_mode passthrough も渡していた (#1848)。scale_vaapi で縮めるようにしてからは起きないので、渡さない (#1999)。
 		options = []string{"-forced_idr", "1"}
 	case config.EncoderNVENC:
-		// 復号したフレームは CPU のメモリへ戻し、bwdif と縮小は CPU でする。
-		device = []string{"-hwaccel", "cuda"}
+		device, filter = NVENCVideo(preset.Height, preset.Fields)
 		encoder = map[Codec]string{CodecH264: "h264_nvenc", CodecHEVC: "hevc_nvenc"}[preset.Codec]
 		// -force_key_frames で置くキーフレームを IDR にする。NVENC の既定では IDR でない I フレームになり、
 		// HLS の muxer は IDR でしか区切らないので、セグメントが 2 秒ごとに区切られない (#1845)。
@@ -405,6 +408,33 @@ func QSVVideo(vaapiDevice string, height int, fields bool) ([]string, string) {
 	device, filter := VAAPIVideo(vaapiDevice, height, fields)
 
 	return device, filter + ",hwmap=derive_device=qsv,format=qsv"
+}
+
+// NVENCVideo は、NVENC でエンコードするために、映像を復号し、インターレースを解除して、height の高さの 8 ビット (nv12) に縮める
+// FFmpeg の引数を返す (#3434)。返す値は、入力の前に置く引数と、-vf の値。録画の MP4 への変換 (transcode) も使う。
+//
+// 復号から縮小までを、GPU のメモリのまま CUDA で行う。GPU が入力の形式を復号できなければ (10 ビットの H.264 など)、
+// VAAPIVideo と同じく、CPU で復号したフレームを hwupload で GPU へ送る。
+//
+// bwdif_cuda は、CPU の bwdif と同じ方式で、引数も同じ (mode、parity、deint)。scale_cuda の format=nv12 で、BS4K の 10 ビットの映像を
+// 8 ビットにする。NVENC は 10 ビットの入力を受け付けない (#806)。
+//
+// 縮めたフレームは、GPU のメモリのままエンコーダーに渡さず、CPU のメモリへ戻す。番組の境目で映像の大きさが変わると
+// (1440x1080 から 1920x1080 など)、縮めた後の幅も変わるが、エンコーダーの大きさは最初のフレームで決まる。CPU のメモリにあれば、
+// FFmpeg が最初の大きさに合わせて縮めるが、GPU のメモリのままでは合わせず、映像の右端が切れるため。
+func NVENCVideo(height int, fields bool) ([]string, string) {
+	device := []string{
+		"-init_hw_device", "cuda=cu",
+		"-hwaccel", "cuda", "-hwaccel_device", "cu", "-hwaccel_output_format", "cuda",
+		"-filter_hw_device", "cu",
+	}
+	deinterlace := "bwdif_cuda=0:-1:1"
+	if fields {
+		deinterlace = "bwdif_cuda=1:-1:1,fps=60000/1001"
+	}
+	filter := "format=nv12|cuda,hwupload," + deinterlace + ",scale_cuda=w=-2:h=" + strconv.Itoa(height) + ":format=nv12,hwdownload,format=nv12"
+
+	return device, filter
 }
 
 // passthroughArgs は、映像を変換しないプリセットの FFmpeg の引数を返す (#806)。音声と字幕は、ほかのプリセットと同じく扱う。

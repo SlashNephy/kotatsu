@@ -219,7 +219,7 @@ describe('SearchPage', () => {
     act(() => router.history.back());
     await waitFor(() => expect(router.state.location.search).toEqual(opened));
     await waitFor(async () => expect(await keyword()).toBe('ニュース'));
-  }, 20_000);
+  });
 
   test('戻った後に、戻る前と同じ語をもう一度入力すると、検索し直す', async () => {
     // searches は、番組の検索を問い合わせた回数。
@@ -267,7 +267,7 @@ describe('SearchPage', () => {
     await screen.findAllByRole('button', { name: /アニメ/ });
     expect(screen.queryByRole('button', { name: /こたつニュース/ })).toBeNull();
     expect(searches).toBe(before + 1);
-  }, 20_000);
+  });
 
   test('打った条件で探す前に戻った先が、同じ条件の結果を残していたら、探さずにその結果を出す (#2342)', async () => {
     // searches は、番組の検索を問い合わせた回数。
@@ -320,7 +320,7 @@ describe('SearchPage', () => {
 
     expect(input().value).toBe('ニュース');
     expect(searches).toBe(searchesBeforeBack);
-  }, 20_000);
+  });
 });
 
 describe('条件を変えた後の検索の失敗 (#2554)', () => {

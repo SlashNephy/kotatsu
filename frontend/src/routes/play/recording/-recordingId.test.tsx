@@ -62,7 +62,7 @@ describe('recordings PlayPage', () => {
     expect(requested.some((variables) => variables.includes('Recording:2'))).toBe(true);
   });
 
-  test('右の枠に番組表の見出しを出し、先頭で開く', { timeout: 20000 }, async () => {
+  test('右の枠に番組表の見出しを出し、先頭で開く', async () => {
     // 録画の ID は、デモで録画済みの最初のもの。
     let recordingId = '';
     const environment = createDemoEnvironment((root) => {
@@ -100,7 +100,7 @@ describe('recordings PlayPage', () => {
       count: 1,
       want: '放送の字幕を重ねない',
     },
-  ])('字幕の種類が「自動生成」でも、$name', { timeout: 20000 }, async ({ count, want }) => {
+  ])('字幕の種類が「自動生成」でも、$name', async ({ count, want }) => {
     device.convert = true;
     saveCaptionTrack(localStorage, 'auto');
     let recordingId = '';

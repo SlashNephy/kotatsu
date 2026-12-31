@@ -248,7 +248,7 @@ function DRCSReplacements() {
             </Button>
           </Group>
           {rows.length === 0 ? (
-            <EmptyState icon={Replace} title={t('admin.captions.empty')} />
+            <EmptyState icon={Replace} title={t('admin.captions.empty')} noHint="add-form" />
           ) : (
             <DataTable>
               <Table.Thead>
@@ -409,7 +409,11 @@ function CollectedDRCS() {
           {t('admin.captions.collectedHelp')}
         </Text>
         {glyphs.length === 0 ? (
-          <EmptyState icon={ListPlus} title={t('admin.captions.collectedEmpty')} />
+          <EmptyState
+            icon={ListPlus}
+            title={t('admin.captions.collectedEmpty')}
+            noHint="no-action"
+          />
         ) : (
           // 登録しない外字 (ロゴなど) が溜まっても、画面を押し下げすぎないよう、高さを抑える。
           <Box mah={480} style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}>

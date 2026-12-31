@@ -1,9 +1,9 @@
-import { Badge, Button, Group, Modal, Stack, Table, Tabs, Text, Title } from '@mantine/core';
+import { Badge, Button, Group, Modal, Stack, Table, Tabs, Text } from '@mantine/core';
 import { Tv, Network as NetworkIcon, RadioTower } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { DataTable } from '../futon';
+import { DataTable, SubTitle } from '../futon';
 import { streamTypeName } from './streamQuality';
 
 // StreamStructure は、録画した TS のストリームの構成 (#2790)。GraphQL の StreamStructure と同じ形。
@@ -215,7 +215,7 @@ function Services({ structure }: { structure: StreamStructure }) {
         return (
           <Stack key={number} gap={4}>
             <Group gap="xs">
-              <Title order={5}>{service?.name || idText(number)}</Title>
+              <SubTitle>{service?.name || idText(number)}</SubTitle>
               {service?.name && (
                 <Text size="sm" c="dimmed" ff="monospace">
                   {idText(number)}
@@ -413,7 +413,7 @@ function Broadcaster({ structure }: { structure: StreamStructure }) {
       {bit.broadcasters.map((broadcaster) => (
         <Stack key={broadcaster.broadcasterId} gap={4}>
           <Group gap="xs">
-            <Title order={5}>{broadcaster.name || '-'}</Title>
+            <SubTitle>{broadcaster.name || '-'}</SubTitle>
             <Text size="sm" c="dimmed" ff="monospace">
               broadcaster_id {broadcaster.broadcasterId}
             </Text>

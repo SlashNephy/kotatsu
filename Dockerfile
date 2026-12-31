@@ -217,7 +217,8 @@ RUN <<EOF
   dpkg --add-architecture "$TARGETARCH"
   apt-get update
   # configure は、ビルドするマシン向けのコンパイラ (gcc と libc6-dev) でも、小さなプログラムを作る。
-  apt-get install -y --no-install-recommends gcc libc6-dev nasm pkgconf $(printf "%s:$TARGETARCH " $dependencies)
+  # clang は、CUDA のフィルター (bwdif_cuda、scale_cuda) の GPU で動く部分をコンパイルする (#3434)。
+  apt-get install -y --no-install-recommends clang gcc libc6-dev nasm pkgconf $(printf "%s:$TARGETARCH " $dependencies)
   rm -rf /var/lib/apt/lists/*
 EOF
 COPY --from=source-nv-codec-headers /src/ /build/nv-codec-headers/
@@ -235,7 +236,7 @@ RUN <<EOF
       enable+=("--enable-$kind=$name")
     fi
   done < /build/components
-  libraries=(--enable-libx264 --enable-libx265 --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda --enable-nvdec --enable-nvenc)
+  libraries=(--enable-libx264 --enable-libx265 --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda --enable-cuda-llvm --enable-nvdec --enable-nvenc)
   if [ "$TARGETARCH" = amd64 ]; then
     libraries+=(--enable-libvpl)
   fi

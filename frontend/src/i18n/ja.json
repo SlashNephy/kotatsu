@@ -80,6 +80,7 @@
     "watchReminderUnit": "分前",
     "webPush": "Web Push",
     "inApp": "画面内",
+    "kinds": "受け取る通知",
     "kindColumn": "通知の種類",
     "thisDevice": "この端末でWeb Pushの通知を受け取る",
     "pushUnsupported": "この端末のブラウザは、Web Pushに対応していません",
@@ -955,6 +956,7 @@
       "watchRules": "視聴ルール",
       "disabled": "無効",
       "empty": "一致するものはありません",
+      "emptyHint": "別の語で検索してください。",
       "count": "{{count}}件",
       "countMore": "{{count}}件以上",
       "all": "すべて見る",
@@ -1011,6 +1013,7 @@
       "refreshStarted": "取り込みを始めました。少し待つと、一覧が新しくなります",
       "viewerNote": "視聴者ロールのアカウントでは、ルールも予約も作れません。録りたい作品は、家族に頼んでください",
       "empty": "見たいリストの作品の放送は、これから1週間にはありません",
+      "emptyHint": "AnnictかAniListで作品を「見たい」「見てる」にすると、その放送がここに並びます。",
       "source": "{{destination}}で{{status}}",
       "status": {
         "WANNA_WATCH": "見たい",
@@ -1236,6 +1239,7 @@
       },
       "count": "{{total}}件中{{shown}}件",
       "empty": "条件に合うルールはありません",
+      "emptyHint": "検索条件を変えて、もう一度絞り込んでみてください。",
       "clear": "絞り込みを解除"
     },
     "sort": {
@@ -2091,6 +2095,7 @@
     "untitled": "番組名なし",
     "title": "タイムシフト",
     "empty": "バッファから再生できる番組はありません",
+    "emptyHint": "録り始めた後に放送された番組が、ここに並びます。",
     "onAir": "放送中",
     "partial": "途中から",
     "list": "タイムシフトの番組",
@@ -2241,6 +2246,7 @@
       "checkedAt": "最後に確認した日時 {{at}}",
       "tuners": "チューナー",
       "noTuners": "チューナーの情報がありません",
+      "noTunersHint": "チューナーサーバーにつながっているかを、上の「チューナーサーバー」で確認してください。",
       "tunerName": "名前",
       "tunerTypes": "放送波",
       "tunerPhysical": "物理",
@@ -2548,6 +2554,7 @@
       "problemsOnly": "警告とエラーだけ",
       "search": "ログを検索",
       "empty": "出す行がありません",
+      "emptyHint": "検索する語を変えるか、「警告とエラーだけ」をオフにしてください。",
       "showing": "{{count}} 行のうち {{shown}} 行を出しています",
       "levelWarn": "警告",
       "levelError": "エラー",
@@ -3141,6 +3148,7 @@
     },
     "work": "作品",
     "emptyHint": "AnnictかAniListで「見てる」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
+    "noMatchHint": "検索条件を変えて、もう一度絞り込んでみてください。",
     "notConnectedHint": "連携すると、「見てる」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。"
   },
   "animeRecords": {

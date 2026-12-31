@@ -315,10 +315,14 @@ func TestClientChannelRetriesAfterCanceledRequest(t *testing.T) {
 	client := jikkyoclient.NewClient(&jikkyoclient.ClientOptions{NXJikkyoURL: server.URL, KakologURL: server.URL, HTTPClient: httpclienttest.New(t), Clock: clk})
 
 	// 取りやめた要求で取れなかったことは、NX-Jikkyo が落ちているとはみなさない。次の要求では、すぐに再取得する。
+	// 取りやめる前に一覧が届かないように、応答を止めておく。
+	hold := make(chan struct{})
+	fake.hold.Store(&hold)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := client.Channel(ctx, jkNHK)
-	require.Error(t, err)
+	require.ErrorIs(t, err, context.Canceled)
+	close(hold)
 	got, err := client.Channel(t.Context(), jkNHK)
 	require.NoError(t, err)
 	assert.Equal(t, nameNHK, got.Name)

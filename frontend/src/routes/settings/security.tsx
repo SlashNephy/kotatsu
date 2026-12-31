@@ -10,7 +10,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
   Menu,
 } from '@mantine/core';
 import { LockKeyhole, LogIn, ScanFace, ShieldCheck, RefreshCw, Trash2, Pencil } from 'lucide-react';
@@ -24,6 +23,7 @@ import { TotpSecret } from '../../auth/TotpSecret';
 import { authApi, type OIDCStatus } from '../../auth/api';
 import { settingsErrorMessage } from '../../settings/errors';
 import { PasskeyCancelledError, passkeyAvailable, registerPasskey } from '../../auth/passkey';
+import { isCompleteTotpCode } from '../../auth/totpCode';
 import { ApiTokens } from '../../settings/ApiTokens';
 import { CalendarFeed } from '../../settings/CalendarFeed';
 import { IptvFeed } from '../../settings/IptvFeed';
@@ -39,6 +39,7 @@ import {
   clearActionNotice,
   notifyActionFailed,
   useConfirm,
+  PageTitle,
 } from '../../futon';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
@@ -98,7 +99,7 @@ function SecurityPage() {
           { label: t('settings.pages.security.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.security.title')}</Title>
+      <PageTitle>{t('settings.pages.security.title')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <SudoCheck>
           <Suspense fallback={<PageLoader />}>
@@ -443,7 +444,7 @@ function TwoFactor({
               aria-label={t('auth.enroll.code')}
             />
             <Group gap="xs">
-              <Button size="compact-sm" disabled={code.length !== 6} onClick={confirm}>
+              <Button size="compact-sm" disabled={!isCompleteTotpCode(code)} onClick={confirm}>
                 {t('settings.account.confirmTotp')}
               </Button>
               <Button size="compact-sm" variant="subtle" onClick={() => setEnrollment(null)}>
@@ -574,7 +575,7 @@ function Passkeys({
           </Text>
         )}
         {passkeys.length === 0 && (
-          <EmptyState icon={ScanFace} title={t('settings.account.noPasskeys')} />
+          <EmptyState icon={ScanFace} title={t('settings.account.noPasskeys')} noHint="add-form" />
         )}
         {passkeys.map((passkey) => (
           <Group key={passkey.id} justify="space-between" wrap="nowrap">

@@ -152,7 +152,7 @@ export function OrphanFiles() {
           </Alert>
         )}
         {found !== null && found.length === 0 && (
-          <EmptyState icon={FileX} title={t('admin.orphan.none')} />
+          <EmptyState icon={FileX} title={t('admin.orphan.none')} noHint="no-action" />
         )}
         {found !== null && found.length > 0 && (
           <>

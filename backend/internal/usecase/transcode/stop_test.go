@@ -88,7 +88,7 @@ func TestWorkerStopKeepsAttempts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ffmpeg, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+			ffmpeg, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 			if errors.Is(err, transcode.ErrFFmpegNotFound) {
 				t.Skip("FFmpeg is not installed")
 			}

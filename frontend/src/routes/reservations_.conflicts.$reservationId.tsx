@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
 import { Suspense, useDeferredValue, useEffect, useState, useTransition } from 'react';
@@ -15,6 +15,7 @@ import {
   useDocumentTitle,
   zonedFormat,
   notifyActionDone,
+  PageTitle,
 } from '../futon';
 import { readableParams } from '../futon/readableId';
 import { graphQLErrorDetails } from '../relay/environment';
@@ -87,7 +88,7 @@ function ConflictPage() {
           { label: t('reservations.conflict.title') },
         ]}
       />
-      <Title order={2}>{t('reservations.conflict.title')}</Title>
+      <PageTitle>{t('reservations.conflict.title')}</PageTitle>
       <ConflictLoader key={reservationId} reservationId={reservationId} />
     </Stack>
   );

@@ -480,7 +480,7 @@ func TestChaptersEndToEnd(t *testing.T) {
 	cm := cmSection(2*time.Second, 4*time.Second)
 	f.detect(t, recordingID, cm)
 
-	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, work(t, f, encoder, recordingID, "360p"))
 	require.Len(t, f.chaptersJobs(t), 1)
