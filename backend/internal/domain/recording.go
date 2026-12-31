@@ -23,10 +23,12 @@ type Recording struct {
 	// カラムを知らない古いバイナリが書いた録画では nil。
 	NameNormalized        *string
 	DescriptionNormalized *string
-	StartAt               time.Time
-	EndAt                 time.Time
-	State                 RecordingState
-	FailureReason         *RecordingFailureReason
+	// Series は、番組名から読んだシリーズ名 (設計書 4.4、#3273)。読めない番組名では空、カラムを知らない古いバイナリが書いた録画では nil。
+	Series        *string
+	StartAt       time.Time
+	EndAt         time.Time
+	State         RecordingState
+	FailureReason *RecordingFailureReason
 	// FailureDetail は、失敗した理由に至った、最後のエラーの本文 (#1467)。管理者にだけ見せる。
 	FailureDetail *string
 	Protected     bool

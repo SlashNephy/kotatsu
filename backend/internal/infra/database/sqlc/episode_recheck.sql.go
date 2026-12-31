@@ -268,9 +268,10 @@ UPDATE recordings SET
   description = coalesce($2::text, description),
   extended = coalesce($3::jsonb, extended),
   name_normalized = coalesce($4::text, name_normalized),
-  description_normalized = coalesce($5::text, description_normalized),
-  updated_at = $6
-WHERE id = $7
+  series = coalesce($5::text, series),
+  description_normalized = coalesce($6::text, description_normalized),
+  updated_at = $7
+WHERE id = $8
 `
 
 type RewriteRecordingProgramInfoParams struct {
@@ -278,6 +279,7 @@ type RewriteRecordingProgramInfoParams struct {
 	Description           *string
 	Extended              []byte
 	NameNormalized        *string
+	Series                *string
 	DescriptionNormalized *string
 	Now                   time.Time
 	ID                    uuid.UUID
@@ -290,6 +292,7 @@ func (q *Queries) RewriteRecordingProgramInfo(ctx context.Context, arg RewriteRe
 		arg.Description,
 		arg.Extended,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.Now,
 		arg.ID,

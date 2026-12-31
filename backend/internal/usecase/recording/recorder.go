@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
@@ -2271,7 +2272,7 @@ func (r *Recorder) start(
 		started, err := sqlc.New(tx).StartRecording(ctx, sqlc.StartRecordingParams{
 			ID: id.New(), ReservationID: reservation.ID, ServiceID: reservation.ServiceID, EventID: reservation.EventID,
 			Name: reservation.Name, Description: reservation.Description,
-			NameNormalized: new(domain.Normalize(reservation.Name)), DescriptionNormalized: new(domain.Normalize(reservation.Description)),
+			NameNormalized: new(domain.Normalize(reservation.Name)), Series: episode.SeriesOf(reservation.Name), DescriptionNormalized: new(domain.Normalize(reservation.Description)),
 			StartAt: reservation.StartAt, EndAt: reservation.EndAt,
 			RecordedFrom: maxTime(at, *reservation.PlannedStartAt), Now: at, ExtensionLimitAt: extensionLimitOf(reservation),
 		})

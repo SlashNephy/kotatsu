@@ -33,9 +33,9 @@ SELECT id FROM services ORDER BY id;
 -- name: InsertImportedRecording :exec
 -- インポートした、録画を終えた録画を記録する。予約とは結び付けない。
 -- PID ごとの内訳がないので、ドロップはすべて判定対象にする (設計書 5.3)。
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, genres, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, genres, name_normalized, series, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, judged_drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
-VALUES (@id, NULL, @service_id, sqlc.narg(event_id), @name, @description, @extended, @genres, @name_normalized, @description_normalized,
+VALUES (@id, NULL, @service_id, sqlc.narg(event_id), @name, @description, @extended, @genres, @name_normalized, @series::text, @description_normalized,
   @start_at, @end_at, @state, NULL,
   @protected, @drops, @drops, @errors, @scrambled, @start_at, @end_at, @now, @now);
 
@@ -50,9 +50,9 @@ SELECT EXISTS (SELECT 1 FROM recording_files WHERE pool_id = @pool_id AND path =
 
 -- name: InsertFileImportedRecording :exec
 -- プールにあった TS からインポートした録画を記録する (#1734)。予約とは結び付けない。録った範囲は、ファイルの中の TOT から求めたもの。
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, name_normalized, series, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
-VALUES (@id, NULL, @service_id, sqlc.narg(event_id), @name, @description, @extended, @name_normalized, @description_normalized,
+VALUES (@id, NULL, @service_id, sqlc.narg(event_id), @name, @description, @extended, @name_normalized, @series::text, @description_normalized,
   @start_at, @end_at, 'completed', NULL, false, 0, 0, 0, @recorded_from, @recorded_until, @now, @now);
 
 -- name: InsertExternalRecordingFile :exec

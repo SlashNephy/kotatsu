@@ -167,6 +167,11 @@ func (r *recordingResolver) NextEpisodes(ctx context.Context, obj *model.Recordi
 	return r.nextEpisodes(ctx, obj)
 }
 
+// NextRecordedEpisode is the resolver for the nextRecordedEpisode field.
+func (r *recordingResolver) NextRecordedEpisode(ctx context.Context, obj *model.Recording) (*model.Recording, error) {
+	return r.nextRecordedEpisode(ctx, obj)
+}
+
 // Recording returns generated.RecordingResolver implementation.
 func (r *Resolver) Recording() generated.RecordingResolver { return &recordingResolver{r} }
 

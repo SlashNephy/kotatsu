@@ -603,6 +603,58 @@ func (b *SetRecordingNormalizedBatchResults) Close() error {
 	return b.br.Close()
 }
 
+const setRecordingSeries = `-- name: SetRecordingSeries :batchexec
+UPDATE recordings SET series = $1::text WHERE id = $2 AND name = $3 AND series IS NULL
+`
+
+type SetRecordingSeriesBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type SetRecordingSeriesParams struct {
+	Series string
+	ID     uuid.UUID
+	Name   string
+}
+
+// 録画のシリーズ名を書く (#3273)。読んでから書くまでに番組名が変わった録画には書かない。
+func (q *Queries) SetRecordingSeries(ctx context.Context, arg []SetRecordingSeriesParams) *SetRecordingSeriesBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.Series,
+			a.ID,
+			a.Name,
+		}
+		batch.Queue(setRecordingSeries, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &SetRecordingSeriesBatchResults{br, len(arg), false}
+}
+
+func (b *SetRecordingSeriesBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *SetRecordingSeriesBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const setSyobocalTitleKey = `-- name: SetSyobocalTitleKey :batchexec
 UPDATE syobocal_titles SET title_key = $1 WHERE tid = $2
 `

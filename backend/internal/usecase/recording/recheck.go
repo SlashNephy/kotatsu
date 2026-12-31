@@ -252,9 +252,12 @@ func (c *episodeRecheck) rewrite(ctx context.Context, logger *slog.Logger, info 
 			return fmt.Errorf("failed to get the recording: %w", err)
 		}
 		recordingParams := sqlc.RewriteRecordingProgramInfoParams{
-			Name: nil, Description: nil, Extended: nil, NameNormalized: nil, DescriptionNormalized: nil, Now: now, ID: t.recordingID,
+			Name: nil, Description: nil, Extended: nil, NameNormalized: nil, Series: nil, DescriptionNormalized: nil, Now: now, ID: t.recordingID,
 		}
 		recordingParams.Name, recordingParams.NameNormalized = changedText(info.Name, recording.NameNormalized)
+		if recordingParams.Name != nil {
+			recordingParams.Series = new(episode.SeriesOf(*recordingParams.Name))
+		}
 		recordingParams.Description, recordingParams.DescriptionNormalized = changedText(info.Description, recording.DescriptionNormalized)
 		recordingParams.Extended, err = changedExtended(info.Extended, recording.Extended)
 		if err != nil {

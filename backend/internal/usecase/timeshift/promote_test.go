@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
@@ -146,6 +147,8 @@ func TestPromoteEndedProgram(t *testing.T) {
 	assert.Equal(t, programStart, rec.StartAt.UTC())
 	assert.Equal(t, programStart.Add(30*time.Minute), rec.EndAt.UTC())
 	assert.JSONEq(t, `{"出演者":"こたつ"}`, string(rec.Extended))
+	// 次のエピソードの録画を探せるよう、シリーズ名も書く (#3273)。
+	assert.Equal(t, new(episode.SeriesOf(rec.Name)), rec.Series)
 
 	require.Len(t, e.inserter.params, 1)
 	assert.Equal(t, recording.PromoteArgs{RecordingID: *promotion.RecordingID}, e.inserter.params[0].Args)

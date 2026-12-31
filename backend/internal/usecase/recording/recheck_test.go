@@ -653,6 +653,10 @@ func TestRecorderRecordsHistoryFromRewrittenName(t *testing.T) {
 	require.NotNil(t, series)
 	assert.Equal(t, episode.SeriesOf(recheckName), *series)
 	assert.NotEqual(t, episode.SeriesOf(placeholder), *series)
+	// 録画のシリーズ名も、書き直した後の番組名から作る (#3273)。
+	var recordingSeries *string
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT series FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordingSeries))
+	assert.Equal(t, series, recordingSeries)
 }
 
 // recordingName は、予約の録画の番組名を返す。録画がなければ空にする。

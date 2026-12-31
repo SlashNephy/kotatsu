@@ -682,6 +682,47 @@ func TestMigrateFillsRecordingHistorySeries(t *testing.T) {
 	}
 }
 
+// TestMigrateFillsRecordingsSeries は、kotatsu migrate が、シリーズ名のカラムがない録画のカラムを、番組名から読んで埋め、
+// 埋まっている録画は書き換えないことを確認する (#3273)。
+func TestMigrateFillsRecordingsSeries(t *testing.T) {
+	t.Parallel()
+
+	const filled = "書き換えない"
+
+	pool := open(t, databasetest.New(t))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
+
+	now := time.Now()
+	_, err := pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+		VALUES (3273601024, 32736, 1024, 'こたつテスト1', 'こたつテスト1', 1, 'GR', '27', $1, $1)`, now)
+	require.NoError(t, err)
+	// 1 回に埋める数より多い録画も、すべて埋める。
+	_, err = pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		SELECT gen_random_uuid(), 3273601024, 'ＡＢＣ探偵 ＃' || i, '', $1, $1, 'completed', $1, $1, $1 FROM generate_series(1, 501) AS i`, now)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, series, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		VALUES ($1, 3273601024, '埋まっている #1', $2, '', $3, $3, 'completed', $3, $3, $3),
+			($4, 3273601024, '＃１', NULL, '', $3, $3, 'completed', $3, $3, $3)`, id.New(), filled, now, id.New())
+	require.NoError(t, err)
+
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
+
+	rows, err := pool.Query(t.Context(), "SELECT coalesce(series, 'NULL'), count(*) FROM recordings GROUP BY series")
+	require.NoError(t, err)
+	got := map[string]int{}
+	var series string
+	var count int
+	_, err = pgx.ForEachRow(rows, []any{&series, &count}, func() error {
+		got[series] = count
+
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"abc探偵": 501, filled: 1, "": 1}, got)
+}
+
 func TestOpenScansTimeInUTCAndRoundTripsID(t *testing.T) {
 	t.Parallel()
 

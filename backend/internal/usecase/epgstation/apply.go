@@ -729,7 +729,7 @@ func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.
 	err = q.InsertImportedRecording(ctx, sqlc.InsertImportedRecordingParams{
 		ID: recordingID, ServiceID: r.ChannelID, EventID: eventID, Name: r.Name, Description: r.Description,
 		Extended: extended, Genres: genres,
-		NameNormalized: new(domain.Normalize(r.Name)), DescriptionNormalized: new(domain.Normalize(r.Description)),
+		NameNormalized: new(domain.Normalize(r.Name)), Series: episode.SeriesOf(r.Name), DescriptionNormalized: new(domain.Normalize(r.Description)),
 		StartAt: startAt, EndAt: endAt, State: state, Protected: r.IsProtected,
 		Drops: drop.DropCount, Errors: drop.ErrorCount, Scrambled: drop.ScramblingCount, Now: now,
 	})

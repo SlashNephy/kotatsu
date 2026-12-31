@@ -60,6 +60,7 @@ UPDATE recordings SET
   description = coalesce(sqlc.narg(description)::text, description),
   extended = coalesce(sqlc.narg(extended)::jsonb, extended),
   name_normalized = coalesce(sqlc.narg(name_normalized)::text, name_normalized),
+  series = coalesce(sqlc.narg(series)::text, series),
   description_normalized = coalesce(sqlc.narg(description_normalized)::text, description_normalized),
   updated_at = @now
 WHERE id = @id;

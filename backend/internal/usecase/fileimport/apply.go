@@ -22,6 +22,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
@@ -465,7 +466,7 @@ func (a *applier) insert(ctx context.Context, tx pgx.Tx, entry *kago.Entry, sour
 	recordedFrom, recordedUntil := r.recordedFrom.UTC(), r.recordedUntil.UTC()
 	err := q.InsertFileImportedRecording(ctx, sqlc.InsertFileImportedRecordingParams{
 		ID: recordingID, ServiceID: r.serviceID, EventID: eventID, Name: r.name, Description: r.description, Extended: extended,
-		NameNormalized: new(domain.Normalize(r.name)), DescriptionNormalized: new(domain.Normalize(r.description)),
+		NameNormalized: new(domain.Normalize(r.name)), Series: episode.SeriesOf(r.name), DescriptionNormalized: new(domain.Normalize(r.description)),
 		StartAt: r.startAt.UTC(), EndAt: r.endAt.UTC(), RecordedFrom: recordedFrom, RecordedUntil: &recordedUntil, Now: now,
 	})
 	if err != nil {

@@ -433,7 +433,7 @@ func (q *Queries) GetProgramEnd(ctx context.Context, arg GetProgramEndParams) (G
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, series, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
 `
 
 func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, error) {
@@ -451,6 +451,7 @@ func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, er
 		&i.Extended,
 		&i.NameNormalized,
 		&i.DescriptionNormalized,
+		&i.Series,
 		&i.StartAt,
 		&i.EndAt,
 		&i.State,
@@ -558,7 +559,7 @@ func (q *Queries) GetRecordingFileOwner(ctx context.Context, arg GetRecordingFil
 }
 
 const getRecordingInProgressByReservation = `-- name: GetRecordingInProgressByReservation :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, series, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
 `
 
 // 予約の、録画中のままの録画。予定の終わりの後に担当を取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
@@ -577,6 +578,7 @@ func (q *Queries) GetRecordingInProgressByReservation(ctx context.Context, reser
 		&i.Extended,
 		&i.NameNormalized,
 		&i.DescriptionNormalized,
+		&i.Series,
 		&i.StartAt,
 		&i.EndAt,
 		&i.State,
@@ -752,7 +754,7 @@ func (q *Queries) GetRecordingSID(ctx context.Context, id uuid.UUID) (int64, err
 }
 
 const getRecordingWithService = `-- name: GetRecordingWithService :one
-SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.extension_limit_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
+SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.series, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.extension_limit_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
 FROM recordings
 JOIN services s ON s.id = recordings.service_id
 WHERE recordings.id = $1
@@ -779,6 +781,7 @@ func (q *Queries) GetRecordingWithService(ctx context.Context, id uuid.UUID) (Ge
 		&i.Recording.Extended,
 		&i.Recording.NameNormalized,
 		&i.Recording.DescriptionNormalized,
+		&i.Recording.Series,
 		&i.Recording.StartAt,
 		&i.Recording.EndAt,
 		&i.Recording.State,
@@ -829,11 +832,11 @@ func (q *Queries) GetStoragePoolThreshold(ctx context.Context, id string) (int64
 
 const insertMissedRecording = `-- name: InsertMissedRecording :execrows
 WITH inserted AS (
-  INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, name_normalized, description_normalized,
+  INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, name_normalized, series, description_normalized,
     start_at, end_at, state, failure_reason, recorded_from, recorded_until, created_at, updated_at)
-  VALUES ($2, $3, $4, $5, $6, $7, $8, $9, $10,
-    $11, $12, 'failed', $13,
-    $14, $14, $1, $1)
+  VALUES ($2, $3, $4, $5, $6, $7, $8, $9, $10::text, $11,
+    $12, $13, 'failed', $14,
+    $15, $15, $1, $1)
   ON CONFLICT (reservation_id) DO NOTHING
   RETURNING failure_reason
 )
@@ -852,6 +855,7 @@ type InsertMissedRecordingParams struct {
 	Description           string
 	Extended              []byte
 	NameNormalized        *string
+	Series                string
 	DescriptionNormalized *string
 	StartAt               time.Time
 	EndAt                 time.Time
@@ -875,6 +879,7 @@ func (q *Queries) InsertMissedRecording(ctx context.Context, arg InsertMissedRec
 		arg.Description,
 		arg.Extended,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.StartAt,
 		arg.EndAt,
@@ -888,12 +893,12 @@ func (q *Queries) InsertMissedRecording(ctx context.Context, arg InsertMissedRec
 }
 
 const insertPromotedRecording = `-- name: InsertPromotedRecording :one
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, series, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at)
-VALUES ($1, NULL, $2, $3, $4, $5, $6, $7,
-  $8, $9, 'recording', NULL,
-  false, 0, 0, 0, $10, $11, $12, $13, NULL, NULL, $14, NULL, $15, $15)
-RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
+VALUES ($1, NULL, $2, $3, $4, $5, $6, $7::text, $8,
+  $9, $10, 'recording', NULL,
+  false, 0, 0, 0, $11, $12, $13, $14, NULL, NULL, $15, NULL, $16, $16)
+RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, series, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, extension_limit_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
 `
 
 type InsertPromotedRecordingParams struct {
@@ -903,6 +908,7 @@ type InsertPromotedRecordingParams struct {
 	Name                  string
 	Description           string
 	NameNormalized        *string
+	Series                string
 	DescriptionNormalized *string
 	StartAt               time.Time
 	EndAt                 time.Time
@@ -924,6 +930,7 @@ func (q *Queries) InsertPromotedRecording(ctx context.Context, arg InsertPromote
 		arg.Name,
 		arg.Description,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.StartAt,
 		arg.EndAt,
@@ -947,6 +954,7 @@ func (q *Queries) InsertPromotedRecording(ctx context.Context, arg InsertPromote
 		&i.Extended,
 		&i.NameNormalized,
 		&i.DescriptionNormalized,
+		&i.Series,
 		&i.StartAt,
 		&i.EndAt,
 		&i.State,
@@ -1757,6 +1765,39 @@ func (q *Queries) ListRecordingsWithoutNormalized(ctx context.Context, maxCount 
 	return items, nil
 }
 
+const listRecordingsWithoutSeries = `-- name: ListRecordingsWithoutSeries :many
+SELECT id, name FROM recordings
+WHERE series IS NULL
+ORDER BY id
+LIMIT $1
+`
+
+type ListRecordingsWithoutSeriesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// シリーズ名のカラムがまだない録画を、ID の順に max_count 件返す (#3273)。kotatsu migrate が埋める。
+func (q *Queries) ListRecordingsWithoutSeries(ctx context.Context, maxCount int32) ([]ListRecordingsWithoutSeriesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingsWithoutSeries, maxCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordingsWithoutSeriesRow{}
+	for rows.Next() {
+		var i ListRecordingsWithoutSeriesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTuningOutcomes = `-- name: ListTuningOutcomes :many
 SELECT outcomes.channel_type::text AS channel_type, outcomes.channel::text AS channel,
   outcomes.recorded_from::timestamptz AS recorded_from, outcomes.received::boolean AS received
@@ -2241,19 +2282,19 @@ func (q *Queries) SetRecordingVideoResolutionFromFile(ctx context.Context, arg S
 }
 
 const startRecording = `-- name: StartRecording :one
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, series, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at,
   reserved_name, extension_limit_at)
-SELECT $1, (SELECT res.id FROM reservations res WHERE res.id = $2), $3, $4, $5, $6, $7, $8,
-  $9, $10, 'recording', NULL,
+SELECT $1, (SELECT res.id FROM reservations res WHERE res.id = $2), $3, $4, $5, $6, $7, $8::text, $9,
+  $10, $11, 'recording', NULL,
   false, 0, 0, 0,
   COALESCE((SELECT p.audios FROM programs p WHERE p.service_id = $3 AND p.event_id = $4), '[]'::jsonb),
   (SELECT p.video_resolution FROM programs p WHERE p.service_id = $3 AND p.event_id = $4),
   COALESCE((SELECT r.genres FROM reservations r WHERE r.id = $2), '[]'::jsonb),
   COALESCE((SELECT r.extended FROM reservations r WHERE r.id = $2), '{}'::jsonb),
   m.id, m.name,
-  $11, NULL, $12, $12,
-  (SELECT r.reserved_name FROM reservations r WHERE r.id = $2), $13::timestamptz
+  $12, NULL, $13, $13,
+  (SELECT r.reserved_name FROM reservations r WHERE r.id = $2), $14::timestamptz
 FROM (SELECT 1) AS one
 LEFT JOIN LATERAL (
   SELECT ru.id, ru.name FROM reservation_rules rr JOIN rules ru ON ru.id = rr.rule_id
@@ -2263,7 +2304,7 @@ LEFT JOIN LATERAL (
 ) AS m ON true
 ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at,
   extension_limit_at = CASE WHEN recordings.state = 'recording' THEN coalesce(recordings.extension_limit_at, EXCLUDED.extension_limit_at) ELSE EXCLUDED.extension_limit_at END
-RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.extension_limit_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
+RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.series, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.extension_limit_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
 `
 
 type StartRecordingParams struct {
@@ -2274,6 +2315,7 @@ type StartRecordingParams struct {
 	Name                  string
 	Description           string
 	NameNormalized        *string
+	Series                string
 	DescriptionNormalized *string
 	StartAt               time.Time
 	EndAt                 time.Time
@@ -2304,6 +2346,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		arg.Name,
 		arg.Description,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.StartAt,
 		arg.EndAt,
@@ -2324,6 +2367,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.Recording.Extended,
 		&i.Recording.NameNormalized,
 		&i.Recording.DescriptionNormalized,
+		&i.Recording.Series,
 		&i.Recording.StartAt,
 		&i.Recording.EndAt,
 		&i.Recording.State,

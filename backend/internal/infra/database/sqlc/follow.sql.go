@@ -240,9 +240,10 @@ UPDATE recordings SET
   description = $4,
   extended = $5,
   name_normalized = $6,
-  description_normalized = $7,
-  updated_at = $8
-WHERE reservation_id = $9
+  series = $7::text,
+  description_normalized = $8,
+  updated_at = $9
+WHERE reservation_id = $10
 `
 
 type UpdateRecordingProgramParams struct {
@@ -252,6 +253,7 @@ type UpdateRecordingProgramParams struct {
 	Description           string
 	Extended              []byte
 	NameNormalized        *string
+	Series                string
 	DescriptionNormalized *string
 	Now                   time.Time
 	ReservationID         *uuid.UUID
@@ -266,6 +268,7 @@ func (q *Queries) UpdateRecordingProgram(ctx context.Context, arg UpdateRecordin
 		arg.Description,
 		arg.Extended,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.Now,
 		arg.ReservationID,
