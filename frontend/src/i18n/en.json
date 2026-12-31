@@ -1145,7 +1145,6 @@
     "timeTab": "Time reservations",
     "timeEmpty": "No upcoming time reservations",
     "timeEmptyHint": "Time reservations you create with \"Create time reservation\" appear here.",
-    "timeEmptyHintViewer": "Time reservations are made by admins and members.",
     "emptyHint": "Reserve a program from the guide or create a rule, and reservations will appear here.",
     "emptyHintViewer": "Recording reservations are made by admins and members. To get notified about a program, add a watch reminder from the program guide.",
     "noProblems": "No reservations are expected to be incomplete",

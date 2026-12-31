@@ -816,12 +816,18 @@ function Reservations({
         <EmptyState
           icon={CalendarX}
           title={t(kinds === undefined ? 'reservations.empty' : 'reservations.timeEmpty')}
-          // 視聴者ロールのユーザーは予約を作れないので、作成を勧めない (#2546)。
-          hint={
-            kinds === undefined
-              ? t(canEdit ? 'reservations.emptyHint' : 'reservations.emptyHintViewer')
-              : t(canEdit ? 'reservations.timeEmptyHint' : 'reservations.timeEmptyHintViewer')
-          }
+          // 視聴者ロールのユーザーは予約を作れないので、作成を勧めない (#2546)。時刻予約は、ないことだけを伝える (#2980)。
+          {...(kinds !== undefined && !canEdit
+            ? { noHint: 'no-action' }
+            : {
+                hint: t(
+                  kinds !== undefined
+                    ? 'reservations.timeEmptyHint'
+                    : canEdit
+                      ? 'reservations.emptyHint'
+                      : 'reservations.emptyHintViewer',
+                ),
+              })}
         />
       )}
       {reservations.length > 0 && (
