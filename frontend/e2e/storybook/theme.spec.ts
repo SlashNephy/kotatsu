@@ -81,6 +81,50 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+// textContrast は、部品の文字と地のコントラスト比を返す。
+// 透けた地は、下にある部品の地に重ねた色で計算する。
+async function textContrast(locator: Locator): Promise<number> {
+  return await locator.evaluate((element) => {
+    const context = document
+      .createElement('canvas')
+      .getContext('2d', { willReadFrequently: true })!;
+    const paint = (color: string) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0] = [...context.getImageData(0, 0, 1, 1).data].map((value) => {
+        const c = value / 255;
+
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const backgrounds: string[] = [];
+    for (let current: Element | null = element; current !== null; current = current.parentElement) {
+      backgrounds.unshift(getComputedStyle(current).backgroundColor);
+    }
+    const background = backgrounds.map(paint).at(-1)!;
+    const text = paint(getComputedStyle(element).color);
+
+    return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+  });
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`${colorScheme} のメニューの赤い項目は、選んでいるときも文字が 4.5:1 を満たす`, async ({
+    page,
+  }) => {
+    await open(page, 'ページ-ドラマ--status-menu', colorScheme);
+    const item = page.getByRole('menuitem', { name: '視聴管理から削除' });
+    expect(await textContrast(item)).toBeGreaterThanOrEqual(4.5);
+
+    const background = await item.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await item.hover();
+    await expect(item).not.toHaveCSS('background-color', background);
+    expect(await textContrast(item)).toBeGreaterThanOrEqual(4.5);
+  });
+}
+
 test('番組の詳細の文字を、マウスで選べる', async ({ page }) => {
   await open(page, 'ページ-番組表-番組の詳細--on-air');
   const drawer = page.getByRole('dialog');
