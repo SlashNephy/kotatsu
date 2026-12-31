@@ -122,6 +122,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await item.hover();
     await expect(item).not.toHaveCSS('background-color', background);
     expect(await textContrast(item)).toBeGreaterThanOrEqual(4.5);
+
+    // ポインターを外して元の地に戻してから、キーボードで選ぶ。
+    await page.mouse.move(0, 0);
+    await expect(item).toHaveCSS('background-color', background);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await expect(item).toBeFocused();
+    await expect(item).not.toHaveCSS('background-color', background);
+    expect(await textContrast(item)).toBeGreaterThanOrEqual(4.5);
   });
 }
 
