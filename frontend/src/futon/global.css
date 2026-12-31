@@ -47,6 +47,19 @@ body {
   --mantine-color-hover: var(--kotatsu-menu-hover);
 }
 
+/* 削除やログアウトなどの赤い項目 (color="red")。Mantine は文字を red-6 に固定し、選んだときの地も濃いので、文字が 4.5:1 に届かない (#3466)。 */
+/* Mantine が項目に直接書く変数の参照先を、項目の中だけで futon の色に替える。 */
+.mantine-Menu-item {
+  --mantine-color-red-6: var(--mantine-color-error);
+  --mantine-color-red-subtle-hover: var(--mantine-color-red-light);
+}
+
+.mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(
+    :not(:disabled, [data-disabled])
+  ) {
+  --mantine-color-red-6: var(--mantine-color-red-light-color);
+}
+
 .mantine-Menu-label {
   color: var(--mantine-color-dimmed);
 }
