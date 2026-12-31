@@ -7,7 +7,6 @@ import {
   SegmentedControl,
   Select,
   Stack,
-  Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Tv } from 'lucide-react';
@@ -25,7 +24,7 @@ import {
   type LibraryStatus,
 } from '../anime/status';
 import { useStreamingServices, streamingServices } from '../anime/streaming';
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageTitle } from '../futon';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/anime')({
@@ -57,7 +56,7 @@ function AnimePage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('anime.title')}</Title>
+      <PageTitle>{t('anime.title')}</PageTitle>
       <Anchor
         size="sm"
         renderRoot={(props) => <Link {...props} to="/reservations" search={{ wishlist: true }} />}

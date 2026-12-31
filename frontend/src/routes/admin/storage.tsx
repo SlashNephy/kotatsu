@@ -1,12 +1,4 @@
-import {
-  Box,
-  Group,
-  Progress,
-  Stack,
-  Text,
-  type InputWrapperProps,
-  SimpleGrid,
-} from '@mantine/core';
+import { Box, Group, Progress, Stack, Text, SimpleGrid } from '@mantine/core';
 import { Camera, HardDrive } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -90,7 +82,7 @@ function StorageSettings() {
 
       <Section icon={HardDrive} title={t('admin.system.pools')}>
         {pools.length === 0 ? (
-          <EmptyState icon={HardDrive} title={t('admin.system.noPools')} />
+          <EmptyState icon={HardDrive} title={t('admin.system.noPools')} noHint="no-action" />
         ) : (
           pools.map((pool) => (
             <PoolEditor
@@ -123,7 +115,7 @@ function StorageSettings() {
         <AutoSaveNumberInput
           size="xs"
           label={t('admin.storage.captureMinFree')}
-          description={t('admin.storage.captureMinFreeDescription')}
+          info={t('admin.storage.captureMinFreeDescription')}
           min={0}
           decimalScale={1}
           value={data.systemSettings.captureMinFreeBytes / bytesPerGB}
@@ -198,13 +190,6 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   );
 }
 
-const fieldOrder: InputWrapperProps['inputWrapperOrder'] = [
-  'label',
-  'input',
-  'description',
-  'error',
-];
-
 // PoolEditor は、保存先プールの優先順位と容量の閾値を変える。閾値は GB で入力する。
 // どちらも、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
 // 次の確認 (数分ごと) で古い録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
@@ -270,13 +255,11 @@ function PoolEditor({
       {pool.freeBytes != null && pool.totalBytes != null && pool.totalBytes > 0 && (
         <PoolUsage free={pool.freeBytes} total={pool.totalBytes} minFree={pool.minFreeBytes} />
       )}
-      {/* 説明の行の数が違っても欄の高さがそろうよう、説明は欄の下に出す。 */}
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         <AutoSaveNumberInput
           size="xs"
-          inputWrapperOrder={fieldOrder}
           label={t('admin.system.poolPriority')}
-          description={t('admin.system.poolPriorityDescription')}
+          info={t('admin.system.poolPriorityDescription')}
           min={-1000}
           max={1000}
           allowDecimal={false}
@@ -286,9 +269,8 @@ function PoolEditor({
         <AutoSaveNumberInput
           key={resetKey}
           size="xs"
-          inputWrapperOrder={fieldOrder}
           label={t('admin.system.poolMinFree')}
-          description={t('admin.system.poolMinFreeDescription')}
+          info={t('admin.system.poolMinFreeDescription')}
           min={0}
           decimalScale={1}
           value={pool.minFreeBytes / bytesPerGB}

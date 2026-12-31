@@ -1,10 +1,10 @@
-import { Anchor, Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { ListPlus, Star } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramTitle, zonedFormat, DateText } from '../futon';
+import { ProgramTitle, zonedFormat, DateText, CardTitle } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { ReserveButton, ReservedBadge } from './ReserveButton';
@@ -75,9 +75,7 @@ export function AnimeCandidateCard({
         <Group gap="sm" wrap="nowrap" justify="space-between" align="flex-start">
           <Stack gap={4} style={{ minWidth: 0 }}>
             <Group gap="xs">
-              <Title order={3} size="h5">
-                {work.title}
-              </Title>
+              <CardTitle icon={null}>{work.title}</CardTitle>
               {/* 予約のある作品は、録る放送が決まっているので、予約済みと示し、ルールを作らせない (#928)。 */}
               {work.covered && <ReservedBadge />}
             </Group>

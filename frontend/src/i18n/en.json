@@ -82,6 +82,7 @@
     "watchReminderUnit": "min before",
     "webPush": "Web Push",
     "inApp": "In-app",
+    "kinds": "Notifications to receive",
     "kindColumn": "Notification type",
     "thisDevice": "Receive Web Push notifications on this device",
     "pushUnsupported": "This device's browser does not support Web Push",
@@ -967,6 +968,7 @@
       "watchRules": "Watch rules",
       "disabled": "Disabled",
       "empty": "No matches",
+      "emptyHint": "Try a different search term.",
       "count": "{{count}}",
       "countMore": "{{count}}+",
       "all": "See all",
@@ -1023,6 +1025,7 @@
       "refreshStarted": "The import has started. The list will update in a moment",
       "viewerNote": "Viewer accounts cannot create rules or reservations. Ask your family to record the works you want",
       "empty": "No works on your wishlist air in the next week",
+      "emptyHint": "Mark works as watching or want to watch on Annict or AniList, and their broadcasts appear here.",
       "source": "{{status}} on {{destination}}",
       "status": {
         "WANNA_WATCH": "Want to watch",
@@ -1142,6 +1145,7 @@
     "timeTab": "Time reservations",
     "timeEmpty": "No upcoming time reservations",
     "timeEmptyHint": "Time reservations you create with \"Create time reservation\" appear here.",
+    "timeEmptyHintViewer": "Time reservations are made by admins and members.",
     "emptyHint": "Reserve a program from the guide or create a rule, and reservations will appear here.",
     "emptyHintViewer": "Recording reservations are made by admins and members. To get notified about a program, add a watch reminder from the program guide.",
     "noProblems": "No reservations are expected to be incomplete",
@@ -1266,6 +1270,7 @@
       },
       "count": "{{shown}} of {{total}}",
       "empty": "No rules match the filters",
+      "emptyHint": "Try changing the search conditions and filtering again.",
       "clear": "Clear filters"
     },
     "sort": {
@@ -2168,6 +2173,7 @@
     "untitled": "Untitled program",
     "title": "Time shift",
     "empty": "No programs in the buffer to play",
+    "emptyHint": "Programs broadcast after buffering starts appear here.",
     "onAir": "On air",
     "partial": "Joined midway",
     "list": "Time shift programs",
@@ -2334,6 +2340,7 @@
       "checkedAt": "Last checked {{at}}",
       "tuners": "Tuners",
       "noTuners": "No tuner information",
+      "noTunersHint": "Check the connection under \"Tuner server\" above.",
       "tunerName": "Name",
       "tunerTypes": "Channel types",
       "tunerPhysical": "Physical",
@@ -2642,6 +2649,7 @@
       "problemsOnly": "Warnings and errors only",
       "search": "Search logs",
       "empty": "No lines to show",
+      "emptyHint": "Change the search term or turn off \"Warnings and errors only\".",
       "showing": "Showing {{shown}} of {{count}} lines",
       "levelWarn": "Warning",
       "levelError": "Error",
@@ -3240,6 +3248,7 @@
     },
     "work": "Work",
     "emptyHint": "Works you mark as watching or want to watch on Annict or AniList appear here with the next episode, the next broadcast, and recordings you have not watched.",
+    "noMatchHint": "Try changing the search conditions and filtering again.",
     "notConnectedHint": "Once connected, works you mark as watching or want to watch appear here with the next episode, the next broadcast, and recordings you have not watched."
   },
   "animeRecords": {

@@ -366,6 +366,7 @@ CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}),
 | `mantine-test-env` | 画面のテストの`MantineProvider`に`env="test"`を付ける | 失敗 |
 | `pr-template` | PRの本文に、テンプレートの見出し、内容、チェックリストの項目がある。チェックの付いていない項目は失敗にしない | 失敗 |
 | `design-colors` | 画面の色に green と blue を使わない（[デザインシステム](design-system/README.md)）。変数を経由して渡した色は見つけられない | 失敗 |
+| `design-parts` | 見出しを futon の部品で書き、余白の数値、文字の太さ、ボタンの種類を決まったものから選ぶ（[デザインシステム](design-system/README.md)）。部品に直接書いた属性だけを見て、`style`やCSS、変数を経由した値は見つけられない | 失敗 |
 | `design-labels` | ボタンや状態の名前を「消す」「やめる」のような和語や説明調で書かない（[デザインシステム](design-system/README.md)）。短い文言だけを見て、スイッチの文言とは区別できない | 警告だけ |
 | `privacy-document` | 外部との通信を増やす変更では、`docs/privacy.md`も修正する | 警告だけ |
 

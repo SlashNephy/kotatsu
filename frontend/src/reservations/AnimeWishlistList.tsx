@@ -123,7 +123,9 @@ export function AnimeWishlistList() {
   const canEdit = data.viewer.role !== 'VIEWER';
 
   if (!wishlist.enabled) {
-    return <EmptyState icon={ListChecks} title={t('reservations.wishlist.disabled')} />;
+    return (
+      <EmptyState icon={ListChecks} title={t('reservations.wishlist.disabled')} noHint="in-title" />
+    );
   }
   if (wishlist.imports.length === 0) {
     return (
@@ -246,7 +248,11 @@ export function AnimeWishlistList() {
         </Alert>
       )}
       {wishlist.works.length === 0 ? (
-        <EmptyState icon={ListChecks} title={t('reservations.wishlist.empty')} />
+        <EmptyState
+          icon={ListChecks}
+          title={t('reservations.wishlist.empty')}
+          hint={t('reservations.wishlist.emptyHint')}
+        />
       ) : (
         wishlist.works.map((work) => (
           <AnimeCandidateCard

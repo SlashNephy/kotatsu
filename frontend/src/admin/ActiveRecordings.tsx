@@ -60,7 +60,9 @@ export function ActiveRecordings() {
   );
   const recordings = data.recordings.edges.map((edge) => edge.node);
   if (recordings.length === 0) {
-    return <EmptyState icon={Video} title={t('admin.system.noActiveRecordings')} />;
+    return (
+      <EmptyState icon={Video} title={t('admin.system.noActiveRecordings')} noHint="no-action" />
+    );
   }
 
   return (

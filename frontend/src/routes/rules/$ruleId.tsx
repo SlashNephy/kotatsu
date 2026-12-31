@@ -1,4 +1,4 @@
-import { Stack, Title } from '@mantine/core';
+import { Stack } from '@mantine/core';
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,13 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
-import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
+import {
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+  PageTitle,
+} from '../../futon';
 import { graphQLErrorDetails } from '../../relay/environment';
 import type { ConditionsForm } from '../../conditions/form';
 import { withSelectedServices } from '../../conditions/goneServices';
@@ -60,9 +66,7 @@ function RulePage() {
           { label: ruleId === newRuleId ? t('rules.createTitle') : t('rules.editTitle') },
         ]}
       />
-      <Title order={2}>
-        {ruleId === newRuleId ? t('rules.createTitle') : t('rules.editTitle')}
-      </Title>
+      <PageTitle>{ruleId === newRuleId ? t('rules.createTitle') : t('rules.editTitle')}</PageTitle>
       {/* 同じルートのまま別のルールへ移ったときは、前のルールのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={ruleId}

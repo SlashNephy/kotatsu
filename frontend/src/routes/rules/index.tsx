@@ -13,7 +13,6 @@ import {
   Tabs,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
 import {
   ArrowDownWideNarrow,
@@ -43,6 +42,7 @@ import {
   notifyActionDone,
   clearActionNotice,
   notifyActionFailed,
+  PageTitle,
 } from '../../futon';
 import { useCollapsedGroups } from '../../rules/collapsedGroups';
 import {
@@ -93,7 +93,7 @@ function RulesPage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('rules.title')}</Title>
+      <PageTitle>{t('rules.title')}</PageTitle>
       {/* 録画ルールは家族で共有し、視聴ルールはユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
       <Tabs
         value={tab}
@@ -698,7 +698,11 @@ function Rules() {
       )}
       {data.rules.length > 0 && visible.length === 0 && (
         <Stack gap="xs">
-          <EmptyState icon={Search} title={t('rules.filter.empty')} />
+          <EmptyState
+            icon={Search}
+            title={t('rules.filter.empty')}
+            hint={t('rules.filter.emptyHint')}
+          />
           <Button
             size="xs"
             variant="default"

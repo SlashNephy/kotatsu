@@ -189,7 +189,7 @@ function TimeshiftSettings() {
           onAdd={setTimeshift}
         />
         {data.timeshiftChannels.length === 0 && (
-          <EmptyState icon={Tv} title={t('admin.timeshift.empty')} />
+          <EmptyState icon={Tv} title={t('admin.timeshift.empty')} noHint="add-form" />
         )}
         {editors}
       </Section>
@@ -199,7 +199,7 @@ function TimeshiftSettings() {
         <AutoSaveSwitch
           size="sm"
           label={t('admin.timeshift.whileWatchingLabel')}
-          description={t('admin.timeshift.whileWatchingHelp')}
+          info={t('admin.timeshift.whileWatchingHelp')}
           checked={data.systemSettings.timeshiftWhileWatching}
           onSave={(timeshiftWhileWatching) => saveWhileWatching({ timeshiftWhileWatching })}
         />

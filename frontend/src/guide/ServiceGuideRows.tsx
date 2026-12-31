@@ -75,7 +75,7 @@ export function ServiceGuideRows({
   return (
     <ScrollArea h={height} type="auto" viewportRef={viewport}>
       {programs.length === 0 ? (
-        <EmptyState icon={CalendarX2} title={empty} />
+        <EmptyState icon={CalendarX2} title={empty} noHint="no-action" />
       ) : (
         <Stack gap={0}>
           {programs.map((program, index) => {

@@ -1,9 +1,9 @@
-import { Anchor, Group, Stack, Title } from '@mantine/core';
+import { Anchor, Group, Stack } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageTitle } from '../futon';
 import { NotificationList } from '../notifications/NotificationList';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
@@ -20,7 +20,7 @@ function NotificationsPage() {
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <Title order={2}>{t('notifications.title')}</Title>
+        <PageTitle>{t('notifications.title')}</PageTitle>
         <Anchor component={Link} to="/settings/notifications" size="sm">
           {t('notifications.settings')}
         </Anchor>

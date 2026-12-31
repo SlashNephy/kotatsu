@@ -84,7 +84,7 @@ export function GoogleDriveFolders({
         </Group>
       )}
       {folders.length === 0 ? (
-        <EmptyState icon={Folder} title={t('admin.googleDrive.folders.empty')} />
+        <EmptyState icon={Folder} title={t('admin.googleDrive.folders.empty')} noHint="add-form" />
       ) : (
         <Stack gap={6}>
           {folders.map((folder) => (
@@ -136,7 +136,7 @@ function FolderRow({
       <Group gap={6} wrap="nowrap" align="flex-start">
         <Folder size={16} aria-hidden style={{ marginTop: 4 }} />
         <Stack gap={0}>
-          <Text size="sm" fw={500}>
+          <Text size="sm" fw={700}>
             {folder.libraryName}
           </Text>
           <Text size="xs" c="dimmed" style={{ wordBreak: 'break-all' }}>

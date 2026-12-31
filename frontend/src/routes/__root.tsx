@@ -29,7 +29,13 @@ import {
   DataChangesSubscriber,
   useSessionChecks,
 } from '../changes/DataChanges';
-import { ColorSchemeToggle, ErrorBoundary, useDocumentTitle, useThemeColor } from '../futon';
+import {
+  ColorSchemeToggle,
+  ErrorBoundary,
+  useDocumentTitle,
+  useThemeColor,
+  PageTitle,
+} from '../futon';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { HeaderSearch } from '../search/HeaderSearch';
 import { useOfflineRecordings } from '../offline/store';
@@ -425,7 +431,7 @@ function NotFound() {
 
   return (
     <Stack gap="xs">
-      <Title order={2}>{t('notFound.title')}</Title>
+      <PageTitle>{t('notFound.title')}</PageTitle>
       <Anchor component={Link} to="/">
         {t('notFound.back')}
       </Anchor>

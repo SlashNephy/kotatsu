@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Fieldset, Group, Stack, Text, Title } from '@mantine/core';
+import { Badge, Button, Card, Fieldset, Group, Stack, Text } from '@mantine/core';
 import { MonitorSmartphone } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useState } from 'react';
@@ -17,6 +17,7 @@ import {
   notifyActionDone,
   notifyActionFailed,
   useConfirm,
+  PageTitle,
 } from '../../futon';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { deviceName } from '../../settings/device';
@@ -59,7 +60,7 @@ function SessionsPage() {
           { label: t('settings.pages.sessions.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.sessions.title')}</Title>
+      <PageTitle>{t('settings.pages.sessions.title')}</PageTitle>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Sessions />

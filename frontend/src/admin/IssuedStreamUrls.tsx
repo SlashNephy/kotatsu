@@ -42,7 +42,7 @@ export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
         {t('admin.issuedStreamUrls.description')}
       </Text>
       {urls.length === 0 ? (
-        <EmptyState icon={Link2} title={t('admin.issuedStreamUrls.empty')} />
+        <EmptyState icon={Link2} title={t('admin.issuedStreamUrls.empty')} noHint="no-action" />
       ) : (
         <Stack gap="xs">
           {urls.map((url) => (

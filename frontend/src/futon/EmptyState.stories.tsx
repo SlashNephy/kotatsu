@@ -21,5 +21,5 @@ export const WithHint: Story = {
 };
 
 export const TitleOnly: Story = {
-  args: { icon: ListChecks, title: 'ルールはまだありません' },
+  args: { icon: ListChecks, title: 'ルールはまだありません', noHint: 'no-action' },
 };

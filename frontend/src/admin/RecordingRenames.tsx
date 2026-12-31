@@ -169,7 +169,7 @@ export function RecordingRenames() {
           </Stack>
         )}
         {found !== null && found.length === 0 && (
-          <EmptyState icon={FilePen} title={t('admin.rename.none')} />
+          <EmptyState icon={FilePen} title={t('admin.rename.none')} noHint="no-action" />
         )}
         {found !== null && found.length > 0 && (
           <>

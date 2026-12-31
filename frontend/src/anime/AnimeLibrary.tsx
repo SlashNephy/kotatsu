@@ -1,15 +1,4 @@
-import {
-  Anchor,
-  Badge,
-  Button,
-  Card,
-  Group,
-  Menu,
-  SimpleGrid,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Anchor, Badge, Button, Card, Group, Menu, SimpleGrid, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink, ListChecks, ListPlus, Play, Search } from 'lucide-react';
 import { useState } from 'react';
@@ -28,6 +17,7 @@ import {
   MoreMenu,
   clearActionNotice,
   DateText,
+  CardTitle,
 } from '../futon';
 import { useBroadcastEnd } from './useBroadcastEnd';
 import { broadcastDay, dateOf } from '../guide/layout';
@@ -209,7 +199,7 @@ export function AnimeLibrary({
   useAnimeWishlistImportOnOpen(library.enabled && library.imports.length > 0);
   const canEdit = data.viewer.role !== 'VIEWER';
   if (!library.enabled) {
-    return <EmptyState icon={ListChecks} title={t('anime.disabled')} />;
+    return <EmptyState icon={ListChecks} title={t('anime.disabled')} noHint="in-title" />;
   }
   if (library.imports.length === 0) {
     return (
@@ -308,7 +298,7 @@ export function AnimeLibrary({
         <EmptyState
           icon={ListChecks}
           title={t('anime.empty')}
-          hint={library.works.length === 0 ? t('anime.emptyHint') : undefined}
+          hint={library.works.length === 0 ? t('anime.emptyHint') : t('anime.noMatchHint')}
         />
       ) : (
         <SimpleGrid
@@ -445,9 +435,9 @@ function WorkCard({
           <Stack gap={4}>
             <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
               {/* タイトルは 2 行までにし、1 行でも 2 行分の高さを取って、カードの高さをそろえる (#2629)。 */}
-              <Title order={3} size="h5" lineClamp={2} mih="2lh" style={{ minWidth: 0 }}>
+              <CardTitle icon={null} lineClamp={2} mih="2lh" style={{ minWidth: 0 }}>
                 {work.title}
-              </Title>
+              </CardTitle>
               <Group gap={4} wrap="nowrap" flex="none">
                 {/* 次の放送の行に「録画予約済み」が出ていれば、繰り返さない。 */}
                 {covered && broadcast?.program.reservation?.enabled !== true && <ReservedBadge />}

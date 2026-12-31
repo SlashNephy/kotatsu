@@ -1,8 +1,8 @@
-import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Group, Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { LinkifiedText, toHalfWidth, useNow, useTimeZone, zonedFormat } from '../futon';
+import { LinkifiedText, toHalfWidth, useNow, useTimeZone, zonedFormat, PageTitle } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useWatchMini } from './WatchHost';
 import classes from './WatchLayout.module.css';
@@ -165,12 +165,10 @@ export function WatchHeading({ title, serviceName, serviceLogoUrl, time, actions
 
   return (
     <Stack gap={4}>
-      <Title order={2} size="h3">
-        {title}
-      </Title>
+      <PageTitle program>{title}</PageTitle>
       <Group justify="space-between" wrap="nowrap" gap="xs">
         <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
-          <Text size="sm" fw={500}>
+          <Text size="sm" fw={700}>
             <ServiceLabel name={serviceName} logoUrl={serviceLogoUrl} />
           </Text>
           {time !== null && (

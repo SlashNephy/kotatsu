@@ -9,7 +9,6 @@ import {
   Stack,
   Switch,
   Text,
-  Title,
 } from '@mantine/core';
 import { SlidersHorizontal, Clapperboard, Unlink } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -36,6 +35,7 @@ import {
   MoreMenu,
   useConfirm,
   SubTitle,
+  PageTitle,
 } from '../../futon';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
@@ -103,7 +103,7 @@ function AccountPage() {
           { label: t('settings.pages.account.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.account.title')}</Title>
+      <PageTitle>{t('settings.pages.account.title')}</PageTitle>
       {/* スピナーを 2 つ並べないよう、アニメとドラマをまとめて待つ。 */}
       <Suspense fallback={<PageLoader />}>
         <StartLoading>

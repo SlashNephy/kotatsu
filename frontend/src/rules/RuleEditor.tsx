@@ -355,26 +355,30 @@ export function RuleEditor({
                     disabled={readOnly}
                   />
                   {/* 番組の開始時刻が、この期間に入る番組だけを予約する (設計書 4.2)。空なら区切らない。 */}
-                  <Group grow align="flex-start">
-                    <TextInput
-                      type="date"
-                      label={t('rules.validFrom')}
-                      value={validFromDate(form.validFrom)}
-                      onChange={(e) => set({ validFrom: fromValidFromDate(e.currentTarget.value) })}
-                    />
-                    <TextInput
-                      type="date"
-                      label={t('rules.validUntil')}
-                      value={validUntilDate(form.validUntil)}
-                      onChange={(e) =>
-                        set({ validUntil: fromValidUntilDate(e.currentTarget.value) })
-                      }
-                      error={validityInvalid ? t('rules.validityOrder') : undefined}
-                    />
-                  </Group>
-                  <Text size="xs" c="dimmed" mt={-8}>
-                    {t('rules.validityDescription', { zone: zoneLabel })}
-                  </Text>
+                  <Stack gap={6}>
+                    <Group grow align="flex-start">
+                      <TextInput
+                        type="date"
+                        label={t('rules.validFrom')}
+                        value={validFromDate(form.validFrom)}
+                        onChange={(e) =>
+                          set({ validFrom: fromValidFromDate(e.currentTarget.value) })
+                        }
+                      />
+                      <TextInput
+                        type="date"
+                        label={t('rules.validUntil')}
+                        value={validUntilDate(form.validUntil)}
+                        onChange={(e) =>
+                          set({ validUntil: fromValidUntilDate(e.currentTarget.value) })
+                        }
+                        error={validityInvalid ? t('rules.validityOrder') : undefined}
+                      />
+                    </Group>
+                    <Text size="xs" c="dimmed">
+                      {t('rules.validityDescription', { zone: zoneLabel })}
+                    </Text>
+                  </Stack>
                   {authorship !== undefined && <Authorship {...authorship} />}
                 </Stack>
               </Card>

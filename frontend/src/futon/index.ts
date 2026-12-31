@@ -3,6 +3,8 @@ export { Authorship } from './Authorship';
 export { ColorSchemeToggle } from './ColorSchemeToggle';
 export { cspNonce } from './nonce';
 export { CardTitle } from './CardTitle';
+export { PageTitle } from './PageTitle';
+export { SectionTitle } from './SectionTitle';
 export { StartLoading } from './StartLoading';
 export { SubTitle } from './SubTitle';
 export { ConfirmModal } from './ConfirmModal';

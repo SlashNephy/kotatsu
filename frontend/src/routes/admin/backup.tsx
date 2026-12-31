@@ -277,7 +277,7 @@ function BackupSettings() {
             </Button>
           </Group>
           {settings.recipients.length === 0 ? (
-            <EmptyState icon={KeyRound} title={t('admin.backup.noRecipients')} />
+            <EmptyState icon={KeyRound} title={t('admin.backup.noRecipients')} noHint="add-form" />
           ) : (
             settings.recipients.map((recipient) => (
               <Group key={recipient} gap="xs" wrap="nowrap">

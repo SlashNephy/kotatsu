@@ -14,7 +14,6 @@ import {
   Switch,
   TagsInput,
   Text,
-  Title,
   useMatches,
 } from '@mantine/core';
 import {
@@ -75,6 +74,7 @@ import {
   MoreMenu,
   clearActionNotice,
   notifyActionFailed,
+  PageTitle,
 } from '../../futon';
 import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
 import { useSetWatched } from '../../recordings/WatchedToggle';
@@ -760,7 +760,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
                       <Button
-                        px={8}
+                        px="xs"
                         loading={streamURL.creating}
                         aria-label={t('recordings.playOptions')}
                       >
@@ -894,9 +894,9 @@ function Recording({ recordingId }: { recordingId: string }) {
         <Stack>
           {/* 作品名でほかのサイトを探すリンクは、番組の詳細と同じく、番組名の横のメニューにまとめる。録画の削除もここに入れる。 */}
           <Group gap="xs" wrap="nowrap" align="flex-start" justify="space-between">
-            <Title order={2} size="h3">
+            <PageTitle program>
               <ProgramTitle name={recording.name} />
-            </Title>
+            </PageTitle>
             <TitleMenu
               genres={recording.genres}
               workTitle={recording.workTitle}
@@ -1560,7 +1560,7 @@ function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps
     <Button
       variant="default"
       flex={narrow ? undefined : 1}
-      px={narrow ? 10 : undefined}
+      px={narrow ? 'xs' : undefined}
       leftSection={narrow ? undefined : <Download size={16} aria-hidden />}
       component="a"
       href={downloadHref ?? undefined}
@@ -1598,7 +1598,7 @@ function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps
           <Button
             variant="default"
             flex={narrow ? undefined : 1}
-            px={narrow ? 10 : undefined}
+            px={narrow ? 'xs' : undefined}
             leftSection={narrow ? undefined : <HardDriveDownload size={16} aria-hidden />}
             disabled={offline.disabled}
             onClick={offline.save}
@@ -1610,7 +1610,7 @@ function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps
         {downloadHref !== null && (
           <Menu position="bottom-end" withinPortal>
             <Menu.Target>
-              <Button variant="default" px={8} aria-label={t('recordings.saveOptions')}>
+              <Button variant="default" px="xs" aria-label={t('recordings.saveOptions')}>
                 <ChevronDown size={16} aria-hidden />
               </Button>
             </Menu.Target>

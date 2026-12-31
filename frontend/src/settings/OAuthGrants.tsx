@@ -71,7 +71,11 @@ export function OAuthGrants({ grants, onChanged, run, fail, environment }: Props
           {t('settings.account.oauthGrantsDescription')}
         </Text>
         {grants.length === 0 && (
-          <EmptyState icon={Blocks} title={t('settings.account.noOAuthGrants')} />
+          <EmptyState
+            icon={Blocks}
+            title={t('settings.account.noOAuthGrants')}
+            noHint="no-action"
+          />
         )}
         {grants.map((grant) => (
           <Group key={grant.id} justify="space-between" wrap="nowrap">

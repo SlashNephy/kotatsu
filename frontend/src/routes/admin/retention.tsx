@@ -94,7 +94,7 @@ function RetentionSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.archiveRetentionDays')}
-            description={t('admin.settings.archiveRetentionHelp')}
+            info={t('admin.settings.archiveRetentionHelp')}
             min={0}
             allowDecimal={false}
             value={settings.archiveRetentionDays}
@@ -109,7 +109,7 @@ function RetentionSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.notificationRetentionDays')}
-            description={t('admin.settings.notificationRetentionHelp')}
+            info={t('admin.settings.notificationRetentionHelp')}
             min={0}
             allowDecimal={false}
             value={settings.notificationRetentionDays}
@@ -124,7 +124,7 @@ function RetentionSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.watchProgressRetentionDays')}
-            description={t('admin.settings.watchProgressRetentionHelp')}
+            info={t('admin.settings.watchProgressRetentionHelp')}
             min={0}
             allowDecimal={false}
             value={settings.watchProgressRetentionDays}
@@ -139,7 +139,7 @@ function RetentionSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.networkActivityRetentionDays')}
-            description={t('admin.settings.networkActivityRetentionHelp')}
+            info={t('admin.settings.networkActivityRetentionHelp')}
             min={1}
             allowDecimal={false}
             value={settings.networkActivityRetentionDays}
@@ -157,7 +157,7 @@ function RetentionSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.auditRetentionDays')}
-            description={t('admin.settings.auditRetentionHelp')}
+            info={t('admin.settings.auditRetentionHelp')}
             min={1}
             max={3650}
             allowDecimal={false}
@@ -168,7 +168,7 @@ function RetentionSettings() {
           <AutoSaveNumberInput
             size="xs"
             label={t('admin.settings.auditClientInfoRetentionDays')}
-            description={t('admin.settings.auditClientInfoRetentionHelp')}
+            info={t('admin.settings.auditClientInfoRetentionHelp')}
             min={1}
             max={3650}
             allowDecimal={false}

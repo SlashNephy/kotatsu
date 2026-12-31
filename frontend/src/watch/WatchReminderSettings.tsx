@@ -1,4 +1,6 @@
-import { Card, Stack, Text } from '@mantine/core';
+import { Card, Stack } from '@mantine/core';
+import { AlarmClock } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
@@ -49,10 +51,10 @@ export function WatchReminderSettings({ minutesBefore }: { minutesBefore: number
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Text fw={700}>{t('notifications.watchReminder')}</Text>
+        <CardTitle icon={AlarmClock}>{t('notifications.watchReminder')}</CardTitle>
         <AutoSaveNumberInput
           label={t('notifications.watchReminderMinutes')}
-          description={t('notifications.watchReminderHint')}
+          info={t('notifications.watchReminderHint')}
           value={minutesBefore}
           onSave={saveMinutes}
           min={0}

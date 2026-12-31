@@ -12,8 +12,16 @@ import {
   UnstyledButton,
   Skeleton,
 } from '@mantine/core';
-import { DataTable } from '../futon';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { DataTable, InfoField } from '../futon';
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -39,6 +47,8 @@ const previewQuery = graphql`
 type Props = {
   label: string;
   description?: string;
+  // info は、欄の名前の横の info のアイコンを押したときに出す説明。
+  info?: string;
   value: string;
   onChange: (value: string) => void;
   // fallback は、空のときに使うテンプレート。空を許さない入力欄では渡さない。
@@ -61,6 +71,7 @@ type Props = {
 export function FileNameTemplateField({
   label,
   description,
+  info,
   value,
   onChange,
   fallback,
@@ -111,25 +122,31 @@ export function FileNameTemplateField({
     });
   };
 
+  const input = {
+    ref: inputRef,
+    placeholder: fallback,
+    ff: 'monospace',
+    value,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(event.currentTarget.value),
+    onBlur: (event: FocusEvent<HTMLInputElement>) => commit(event.currentTarget.value),
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+        commit(event.currentTarget.value);
+      }
+    },
+    error: error ?? templateError,
+    disabled,
+  };
+
   return (
     <Stack gap={4}>
-      <TextInput
-        ref={inputRef}
-        label={label}
-        description={description}
-        placeholder={fallback}
-        ff="monospace"
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onBlur={(event) => commit(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-            commit(event.currentTarget.value);
-          }
-        }}
-        error={error ?? templateError}
-        disabled={disabled}
-      />
+      {info === undefined ? (
+        <TextInput {...input} label={label} description={description} />
+      ) : (
+        <InfoField name={label} info={info}>
+          {(id) => <TextInput {...input} id={id} />}
+        </InfoField>
+      )}
       {/* 例を求める間に下の欄がずれないよう、例の 1 行分の高さを空けておく。 */}
       <Group gap="xs" align="center" wrap="nowrap" mih={disabled ? undefined : 20}>
         {/* 変えられない利用者 (視聴者ロールのユーザー) は、プレビューを使えないので出さない。 */}

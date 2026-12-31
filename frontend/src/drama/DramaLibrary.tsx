@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Group, SimpleGrid, Stack, Text, Title, Menu } from '@mantine/core';
+import { Badge, Button, Card, Group, SimpleGrid, Stack, Text, Menu } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { ListChecks, Play, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { Broadcast } from '../anime/AnimeLibrary';
 import type { Period } from '../anime/library';
 import { useBroadcastEnd } from '../anime/useBroadcastEnd';
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState, useNow, MoreMenu, clearActionNotice } from '../futon';
+import { EmptyState, useNow, MoreMenu, clearActionNotice, CardTitle } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type {
   DramaLibraryQuery,
@@ -149,7 +149,7 @@ export function DramaLibrary({ filters }: { filters: DramaFilters }) {
   );
   const canEdit = data.viewer.role !== 'VIEWER';
   if (!library.enabled) {
-    return <EmptyState icon={ListChecks} title={t('drama.library.disabled')} />;
+    return <EmptyState icon={ListChecks} title={t('drama.library.disabled')} noHint="in-title" />;
   }
   const works = library.works.filter((work) => matchesDramaFilters(work, filters, now));
   const onReserve = (programId: string) => {
@@ -176,7 +176,7 @@ export function DramaLibrary({ filters }: { filters: DramaFilters }) {
         <EmptyState
           icon={ListChecks}
           title={t('drama.library.empty')}
-          hint={library.works.length === 0 ? t('drama.library.emptyHint') : undefined}
+          hint={library.works.length === 0 ? t('drama.library.emptyHint') : t('anime.noMatchHint')}
         />
       ) : (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
@@ -233,9 +233,9 @@ function WorkCard({
           {/* アニメのカードと同じく、作品のページへのリンクは、タイトルの右のメニューに置く。 */}
           <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
             <Group gap={4} style={{ minWidth: 0 }}>
-              <Title order={3} size="h5" lineClamp={2}>
+              <CardTitle icon={null} lineClamp={2}>
                 {title}
-              </Title>
+              </CardTitle>
               {periodColor !== undefined && (
                 <Badge size="sm" color={periodColor} variant="light" tt="none">
                   {t(`anime.period.${period}`)}

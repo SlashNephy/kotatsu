@@ -48,7 +48,27 @@ function recordingsRejectingBadRegexp(args: { filter?: { keywords?: KeywordFilte
   return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
 }
 
+// filterButton は、広い画面で絞り込みのカードを開くボタン。狭い画面のボタンは開閉の状態を持たない。
+const filterButton = () => screen.getByRole('button', { name: /^絞り込み/, expanded: false });
+
 describe('RecordingsPage', () => {
+  test('絞り込みは既定で畳み、ボタンで開く。畳んでも、使っている条件の数が分かる (#2980)', async () => {
+    const { router } = await renderRoute(
+      Route,
+      '/recordings/',
+      '/recordings',
+      createDemoEnvironment(),
+    );
+    await screen.findAllByRole('button', { name: /を視聴済みにする$/ });
+    expect(screen.queryByRole('button', { name: '絞り込む' })).toBeNull();
+
+    await act(() => router.navigate({ to: '/recordings', search: { from: '2020-01-01' } }));
+    expect(filterButton().getAttribute('aria-label')).toBe('絞り込み（1 件の条件）');
+
+    fireEvent.click(filterButton());
+    expect(screen.getByRole('button', { name: '絞り込む' })).toBeTruthy();
+  });
+
   test('一覧を、絞り込みのフォームのデータを待たずに読み始める', async () => {
     const listed: unknown[] = [];
     const environment = createDemoEnvironment(
@@ -83,6 +103,7 @@ describe('RecordingsPage', () => {
     );
 
     expect(await screen.findByText(/検索の条件を受け付けられませんでした/)).toBeTruthy();
+    fireEvent.click(filterButton());
     const input = screen.getByDisplayValue('(');
 
     fireEvent.change(input, { target: { value: 'ニュース' } });
