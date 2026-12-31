@@ -105,8 +105,13 @@ describe('ジョブの一覧の続き (#2544)', () => {
     expect(
       await screen.findByText('100件を出しています（この状態のジョブは全150件）'),
     ).toBeTruthy();
+    // 最新に戻すと、その場で 1 回読み直す。その分を数え終え、タイマーが動き出してから、間隔での読み直しを見る。
+    await vi.waitFor(() => {
+      expect(requests.filter((name) => name === 'jobsQuery')).toHaveLength(before + 1);
+      expect(vi.getTimerCount()).toBe(1);
+    }, 10_000);
     await act(async () => vi.advanceTimersByTime(6_000));
-    expect(requests.filter((name) => name === 'jobsQuery').length).toBeGreaterThan(before);
+    expect(requests.filter((name) => name === 'jobsQuery')).toHaveLength(before + 2);
   });
 
   test('続きの読み込みに失敗したら示し、同じボタンでやり直せる', async () => {
