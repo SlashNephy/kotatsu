@@ -807,7 +807,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       }
     />
   );
-  const playedToEnd = usePlayedToEnd(media, currentPosition, duration);
+  const playedToEnd = usePlayedToEnd(media, currentPosition, duration, source.growing);
   // underlay は、CM を飛ぶ間の蓋 (#1512) より下に重ねるもの。データ放送を出すと、映像はデータ放送の層の中へ移るので、
   // 蓋をその層より上に重ねて、小さなウィンドウの中の映像も隠す。自動生成の字幕も、放送の字幕と同じく、蓋を出している間は見せない。
   const underlay = (
@@ -838,8 +838,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
         loadingHidden={error !== null}
       />
       {skipButton}
-      {/* 録画中は、録り終えた所まで追いついて止まることがあるので、出さない。 */}
-      {playedToEnd && !source.growing && error === null && source.endScreen}
+      {playedToEnd && error === null && source.endScreen}
       <PlayerErrorOverlay shell={shell} error={error} onRetry={retry} />
       {/* 全画面と別のウィンドウでは、映像の下が見えないので、データ放送のリモコンを映像に重ねる (#435)。 */}
       {overlaid && dataBroadcast.enabled && (

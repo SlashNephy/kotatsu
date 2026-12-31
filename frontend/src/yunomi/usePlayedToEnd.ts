@@ -9,11 +9,13 @@ export function usePlayedToEnd(
   media: PlayerMedia | null,
   currentPosition: () => number,
   duration: number,
+  // growing は、録画中かどうか。録り終えた所まで追いついて止まっても、終わりまで再生したことにしない。
+  growing: boolean,
 ): boolean {
   // endedMedia は、終わりまで再生した要素。画質を変えて要素が作り直されたら、終わりまで再生したことにしない。
   const [endedMedia, setEndedMedia] = useState<PlayerMedia | null>(null);
   const markEnded = useEffectEvent((ended: PlayerMedia) => {
-    if (!endedEarly(currentPosition(), duration)) {
+    if (!growing && !endedEarly(currentPosition(), duration)) {
       setEndedMedia(ended);
     }
   });

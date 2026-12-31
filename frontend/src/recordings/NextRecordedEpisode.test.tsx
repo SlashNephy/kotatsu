@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { commitLocalUpdate } from 'relay-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter } from '../test/route';
@@ -29,14 +30,18 @@ async function open({
   next = null,
   episodes = [],
   role = 'MEMBER',
+  failing = false,
 }: {
   next?: object | null;
   episodes?: object[];
   role?: string;
+  failing?: boolean;
 }) {
   const environment = createTestEnvironment((operation) =>
     operation.name === 'NextEpisodesReserveMutation'
-      ? { data: { createProgramReservation: { id: 'Reservation:1' } } }
+      ? failing
+        ? new Error('offline')
+        : { data: { createProgramReservation: { id: 'Reservation:1' } } }
       : {
           data: {
             node: {
@@ -50,13 +55,15 @@ async function open({
         },
   );
 
-  return renderWithRouter(
+  const view = await renderWithRouter(
     <>
       <NextRecordedEpisode recordingId="Recording:3" />
       <p>読み込み済み</p>
     </>,
     environment,
   );
+
+  return { ...view, environment };
 }
 
 describe('録画を見終えたときの、次のエピソードの案内 (#3273)', () => {
@@ -95,6 +102,37 @@ describe('録画を見終えたときの、次のエピソードの案内 (#3273
     expect(await screen.findByRole('region', { name: '続きの放送' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /霧笛の港 #5/ }));
     expect(await screen.findByText('録画予約済み')).toBeTruthy();
+  });
+
+  test('予約した後に続きの放送が読み直されても、予約した放送のままにする', async () => {
+    const { environment } = await open({ episodes: [upcoming] });
+    fireEvent.click(await screen.findByRole('button', { name: /霧笛の港 #5/ }));
+    expect(await screen.findByText('録画予約済み')).toBeTruthy();
+
+    // サーバーは、予約した放送を続きの放送から外す。
+    act(() =>
+      commitLocalUpdate(environment, (store) => {
+        store.get('Recording:3')?.setLinkedRecords([], 'nextEpisodes');
+      }),
+    );
+
+    expect(screen.getByRole('region', { name: '続きの放送' })).toBeTruthy();
+    expect(screen.getByText('録画予約済み')).toBeTruthy();
+  });
+
+  test('予約できなかったら、失敗したことを出し、もう一度予約できる', async () => {
+    await open({ episodes: [upcoming], failing: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: /霧笛の港 #5/ }));
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /霧笛の港 #5/ })).toBeTruthy();
+  });
+
+  test('予約できない視聴者も、録ってある次のエピソードへ移れる', async () => {
+    await open({ next: recorded, role: 'VIEWER' });
+
+    expect(await screen.findByRole('link', { name: '再生する' })).toBeTruthy();
   });
 
   test.each([

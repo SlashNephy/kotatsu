@@ -66,3 +66,30 @@ export const NextEpisode: Story = {
     }),
   },
 };
+
+// 終わりまで再生した録画で、次のエピソードを録っていないとき。続きの放送を予約する操作を出す (#3273)。
+export const NextBroadcast: Story = {
+  args: {
+    url: firstRecordingPath('/play/recording/:id?t=1797'),
+    overrides: recordingsWith({
+      ...endedRecording,
+      streamUrl: `${demoStreamURL}?length=1800`,
+      nextRecordedEpisode: null,
+      nextEpisodes: [
+        {
+          __typename: 'Program',
+          id: 'Program:next',
+          name: 'こたつ探偵 #4「猫の証言」',
+          startAt: endedRecording.startAt,
+          ruleKeyword: 'こたつ探偵',
+          service: {
+            __typename: 'Service',
+            id: 'Service:next',
+            name: 'こたつテレビ',
+            logoUrl: null,
+          },
+        },
+      ],
+    }),
+  },
+};

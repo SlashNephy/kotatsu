@@ -64,4 +64,9 @@
   .actions {
     margin-block-start: 2px;
   }
+
+  /* 予約できなかったというメッセージを出す間は、操作バーに重ならないよう、番組名の行を隠す。メッセージを閉じたら戻す。 */
+  .body:has([role='alert']) > :not(.actions, [role='alert']) {
+    display: none;
+  }
 }

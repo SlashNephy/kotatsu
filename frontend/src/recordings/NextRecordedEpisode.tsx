@@ -121,14 +121,21 @@ export function NextRecordedEpisode({ recordingId }: { recordingId: string }) {
   }
 
   // 視聴者ロールのユーザーは予約できないので、続きの放送を出さない (設計書 9.7)。
-  const upcoming = data.viewer.role === 'VIEWER' ? undefined : recording.nextEpisodes[0];
+  // 予約した放送は、読み直すとサーバーが続きの放送から外すので、予約した放送を優先する。
+  const [reserved] = reservation.reserved;
+  const upcoming =
+    reserved ?? (data.viewer.role === 'VIEWER' ? undefined : recording.nextEpisodes[0]);
   if (upcoming === undefined) {
     return null;
   }
 
   return (
-    <Panel title={t('recordings.nextEpisodes.title')} episode={upcoming}>
-      {reservation.reserved.length > 0 ? (
+    <Panel
+      title={t('recordings.nextEpisodes.title')}
+      episode={upcoming}
+      notice={<NextEpisodesFailure reservation={reservation} />}
+    >
+      {reserved !== undefined ? (
         <ReservedBadge />
       ) : (
         <ReserveButton
@@ -139,7 +146,6 @@ export function NextRecordedEpisode({ recordingId }: { recordingId: string }) {
         />
       )}
       {dismiss}
-      <NextEpisodesFailure reservation={reservation} />
     </Panel>
   );
 }
@@ -150,12 +156,15 @@ function Panel({
   episode,
   thumbnail,
   badge,
+  notice,
   children,
 }: {
   title: string;
   episode: { name: string; startAt: string; service: { name: string } };
   thumbnail?: ReactNode;
   badge?: ReactNode;
+  // notice は、操作の下に出すメッセージ。
+  notice?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -175,12 +184,13 @@ function Panel({
           <Text fw={700} lineClamp={2} className={classes.name}>
             <ProgramTitle name={episode.name} />
           </Text>
-          <Text size="sm" truncate className={classes.time}>
+          <Text size="sm" truncate>
             {dateTimeFormat.format(Date.parse(episode.startAt))}・{episode.service.name}
           </Text>
           <Group gap="xs" className={classes.actions}>
             {children}
           </Group>
+          {notice}
         </div>
       </div>
     </section>
