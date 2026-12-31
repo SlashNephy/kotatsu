@@ -174,6 +174,7 @@ func norm(s string) string {
 }
 
 // normalizeName は、囲み漢字 (U+1F210〜U+1F23B) を空白にしてから、番組名を半角に寄せ、波ダッシュとダッシュの書き方を揃える (#2039)。
+// 漢数字の話数 (第七話) は、数字 (第7話) にする。
 func normalizeName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if r >= 0x1F210 && r <= 0x1F23B {
@@ -183,7 +184,7 @@ func normalizeName(name string) string {
 		return r
 	}, name)
 
-	return normalizeText(name)
+	return FoldKanjiNumber(normalizeText(name))
 }
 
 // normalizeText は、番組名や概要を半角に寄せ、波ダッシュとダッシュの書き方を揃える (#2039)。
