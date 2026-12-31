@@ -46,6 +46,7 @@ import type {
 } from './__generated__/ProgramDetailQuery.graphql';
 import type { ProgramDetailReserveMutation } from './__generated__/ProgramDetailReserveMutation.graphql';
 import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
+import { AlternativeBroadcasts } from '../reservations/AlternativeBroadcasts';
 import { ReservationPeers } from '../reservations/ReservationPeers';
 import { StopRecordingDialog } from '../recordings/StopRecordingDialog';
 import { ReservationSettingsDialog } from '../reservations/ReservationSettingsDialog';
@@ -567,6 +568,10 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       {reserved && program.reservation != null && (
         <ConflictAlert reservation={program.reservation} />
       )}
+      {/* 元の予約はチューナーが空けば録れるので残し、代わりに録れる放送を並べる (#3275)。 */}
+      {reserved && unrecordable(program.reservation?.assignment.state) && (
+        <AlternativeBroadcasts programId={program.id} canEdit={data.viewer.role !== 'VIEWER'} />
+      )}
       {configuring && !reserved && (
         <ReservationSettingsDialog
           id={program.id}
@@ -636,13 +641,16 @@ type Reservation = NonNullable<
   Extract<ProgramDetailQuery$data['node'], { readonly __typename: 'Program' }>['reservation']
 >;
 
+// unrecordable は、割り当ての状態 state の予約が、全体を録れない見込みかどうか。
+const unrecordable = (state: string | undefined) => state === 'CONFLICT' || state === 'PARTIAL';
+
 // ConflictAlert は、予約が競合か一部のみになったことと、その相手を、1 つの警告にまとめて出す。
 // 競合した予約は録れない見込みであることを、相手がいなくても出す (#2559)。EDCB の予約に押されたときは、相手を出さない (設計書 4.5)。
 // 一部のみの予約は、録れない範囲が分かるよう、マージンを削った後の予定時刻を出す (#466)。
 function ConflictAlert({ reservation }: { reservation: Reservation }) {
   const { t } = useTranslation();
   const { assignment } = reservation;
-  if (assignment.state !== 'CONFLICT' && assignment.state !== 'PARTIAL') {
+  if (!unrecordable(assignment.state)) {
     return null;
   }
   const conflict = assignment.state === 'CONFLICT';

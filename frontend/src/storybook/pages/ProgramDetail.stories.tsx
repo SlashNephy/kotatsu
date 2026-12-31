@@ -4,7 +4,7 @@ import { userEvent, within } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import type { Executor } from '../../demo/executor';
 import { broadcastDay, dateOf } from '../../guide/layout';
-import { asViewer, call } from '../conditions';
+import { asViewer, call, merge, withAlternatives } from '../conditions';
 import { chooseInMenu } from '../menu';
 import { failing, PageStory } from '../PageStory';
 
@@ -281,20 +281,30 @@ export const Partial: Story = {
   },
 };
 
+const conflicted = patchReservation((reservation, root) => ({
+  assignment: {
+    ...(reservation['assignment'] as Node),
+    state: 'CONFLICT',
+    tuner: null,
+    plannedStartAt: null,
+    plannedEndAt: null,
+    peers: peersOf(root, ['[新]縁側の午後', '']),
+  },
+}));
+
 // 競合で録れない予約。チューナーを取り合っている相手を出す。名前のない相手は「名前なし」と出す。
 export const Conflict: Story = {
   args: {
     url: programPath(reservedBy('RULE')),
-    overrides: patchReservation((reservation, root) => ({
-      assignment: {
-        ...(reservation['assignment'] as Node),
-        state: 'CONFLICT',
-        tuner: null,
-        plannedStartAt: null,
-        plannedEndAt: null,
-        peers: peersOf(root, ['[新]縁側の午後', '']),
-      },
-    })),
+    overrides: conflicted,
+  },
+};
+
+// 競合で録れない予約に、同じエピソードの別の放送 (#3275) があるとき。
+export const ConflictWithAlternatives: Story = {
+  args: {
+    url: programPath(reservedBy('RULE')),
+    overrides: merge(conflicted, withAlternatives('連続ドラマ「縁側の午後」 第6話')),
   },
 };
 

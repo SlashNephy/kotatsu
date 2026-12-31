@@ -191,6 +191,7 @@ const spanOf = (start: string, end: string) => ({ start: Date.parse(start), end:
 function entryOf({ reservation, trial, ...entry }: Entry, preferred: boolean): ConflictEntry {
   return {
     id: reservation.id,
+    programId: reservation.program?.id ?? null,
     name: reservation.name,
     service: reservation.service.name,
     channelType: reservation.service.channelType.type,
@@ -260,6 +261,9 @@ function Conflict({
               name
               startAt
               endAt
+              program {
+                id
+              }
               service {
                 name
                 channelType {
