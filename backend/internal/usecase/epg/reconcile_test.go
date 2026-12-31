@@ -2,6 +2,7 @@ package epg_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -579,11 +580,11 @@ func TestSyncServicesKeepsOnAirProgramsOfOtherServices(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3 AND end_at = $2", otherService, extendedEnd))
 }
 
-// extraServiceUpstream は、faketuner のサービスに、サービスを 1 つ足した上流。
+// extraServiceUpstream は、faketuner のサービスに、サービスを足した上流。
 type extraServiceUpstream struct {
 	*mirakurun.Client
 
-	extra *tunerserver.Service
+	extra []*tunerserver.Service
 }
 
 var _ epg.Upstream = new(extraServiceUpstream)
@@ -594,7 +595,7 @@ func (u *extraServiceUpstream) Services(ctx context.Context) ([]*tunerserver.Ser
 		return nil, err
 	}
 
-	return append(services, u.extra), nil
+	return append(services, u.extra...), nil
 }
 
 // TestSyncSkipsNonMediaServices は、映像も音声も流さないサービスとその番組を取り込まず、
@@ -615,7 +616,7 @@ func TestSyncSkipsNonMediaServices(t *testing.T) {
 		StartAt: testNow().Add(time.Hour).UnixMilli(), Duration: int64(time.Hour / time.Millisecond),
 		IsFree: true, Name: "データ放送の番組", Description: "",
 	})
-	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: data}, clocktest.NewFake(testNow()),
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: []*tunerserver.Service{data}}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 	_, err = reconciler.SyncAll(t.Context())
 	require.NoError(t, err)
@@ -660,7 +661,7 @@ func TestSyncAllSkipsProgramsOfServicesWithoutChannel(t *testing.T) {
 		StartAt: testNow().Add(time.Hour).UnixMilli(), Duration: int64(time.Hour / time.Millisecond),
 		IsFree: true, Name: "チャンネルのないサービスの番組", Description: "",
 	})
-	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: service}, clocktest.NewFake(testNow()),
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: []*tunerserver.Service{service}}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 
 	_, err := reconciler.SyncAll(t.Context())
@@ -848,7 +849,7 @@ func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 			programs: []*faketuner.Program{
 				newProgram(grNetworkID, grServiceID, mainEventID, name, nil),
 				newProgram(grNetworkID, subServiceID, subEventID, name, []*faketuner.RelatedItem{
-					{Type: "shared", NetworkID: 0, ServiceID: grServiceID, EventID: mainEventID},
+					{Type: relatedShared, NetworkID: 0, ServiceID: grServiceID, EventID: mainEventID},
 				}),
 			},
 			sync:     syncAll,
@@ -888,6 +889,9 @@ func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 	}
 }
 
+// relatedShared は、イベント共有の関連の種類。
+const relatedShared = "shared"
+
 func syncAll(t *testing.T, r *epg.Reconciler) {
 	t.Helper()
 
@@ -916,7 +920,7 @@ func TestSyncDoesNotInferSharedEventsOnSatellite(t *testing.T) {
 			StartAt: start.UnixMilli(), Duration: (30 * time.Minute).Milliseconds(), IsFree: true, Name: "インフォメーション",
 		})
 	}
-	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: other}, clocktest.NewFake(testNow()),
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: []*tunerserver.Service{other}}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 	_, err = reconciler.SyncAll(t.Context())
 	require.NoError(t, err)
@@ -928,6 +932,79 @@ func TestSyncDoesNotInferSharedEventsOnSatellite(t *testing.T) {
 	_, err = reconciler.SyncServices(t.Context(), []int64{bs.ID})
 	require.NoError(t, err)
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE mirakurun_id = $1 AND end_at = $2", otherProgram, start.Add(30*time.Minute)))
+}
+
+// TestSyncCompletesSharedEventsAmongSubchannels は、サブチャンネルの番組がメインチャンネルの番組だけを共有に挙げていても、
+// メインチャンネルの番組が挙げるほかのサブチャンネルの番組も、共有として取り込むことを確認する (設計書 3.3)。
+// サブチャンネルどうしの共有が分からないと、サブチャンネルだけに一致するルールが、同じ放送を両方で録る。
+func TestSyncCompletesSharedEventsAmongSubchannels(t *testing.T) {
+	t.Parallel()
+
+	const (
+		bsNetworkID = 4
+		eventID     = 2410
+	)
+	f := newFixture(t, nil)
+	services, err := f.client.Services(t.Context())
+	require.NoError(t, err)
+	bs := services[slices.IndexFunc(services, func(s *tunerserver.Service) bool { return s.NetworkID == bsNetworkID })]
+	sub := func(serviceID int) *tunerserver.Service {
+		return &tunerserver.Service{
+			ID: faketuner.ServiceItemID(bsNetworkID, serviceID), ServiceID: serviceID, NetworkID: bsNetworkID,
+			Name: "サブチャンネル", Type: bs.Type, LogoID: nil, RemoteControlKeyID: nil, Channel: bs.Channel,
+		}
+	}
+	sub1, sub2 := sub(bs.ServiceID+1), sub(bs.ServiceID+2)
+	shared := func(services ...int) []*faketuner.RelatedItem {
+		items := make([]*faketuner.RelatedItem, 0, len(services))
+		for _, id := range services {
+			items = append(items, &faketuner.RelatedItem{Type: relatedShared, NetworkID: 0, ServiceID: id, EventID: eventID})
+		}
+
+		return items
+	}
+	for serviceID, related := range map[int][]*faketuner.RelatedItem{
+		bs.ServiceID:   shared(bs.ServiceID, sub1.ServiceID, sub2.ServiceID),
+		sub1.ServiceID: shared(bs.ServiceID),
+		sub2.ServiceID: shared(bs.ServiceID),
+	} {
+		f.fake.AddProgram(&faketuner.Program{
+			ID: faketuner.ProgramID(bsNetworkID, serviceID, eventID), EventID: eventID, ServiceID: serviceID, NetworkID: bsNetworkID,
+			StartAt: programStart(6).UnixMilli(), Duration: time.Hour.Milliseconds(), IsFree: true, Name: "共有イベント", RelatedItems: related,
+		})
+	}
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: []*tunerserver.Service{sub1, sub2}}, clocktest.NewFake(testNow()),
+		func(context.Context, pgx.Tx) error { return nil })
+	_, err = reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+
+	assertShared := func(serviceID int, want ...int) {
+		t.Helper()
+
+		var raw []byte
+		require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT related_items FROM programs WHERE service_id = $1 AND event_id = $2",
+			faketuner.ServiceItemID(bsNetworkID, serviceID), eventID).Scan(&raw))
+		wantJSON, err := json.Marshal(shared(want...))
+		require.NoError(t, err)
+		assert.JSONEq(t, string(wantJSON), string(raw))
+	}
+	assertAll := func() {
+		t.Helper()
+
+		assertShared(bs.ServiceID, bs.ServiceID, sub1.ServiceID, sub2.ServiceID)
+		assertShared(sub1.ServiceID, bs.ServiceID, sub2.ServiceID)
+		assertShared(sub2.ServiceID, bs.ServiceID, sub1.ServiceID)
+	}
+	assertAll()
+
+	// もう一度同期しても、サブチャンネルだけを照合しても、書き直さない。
+	result, err := reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, result.ProgramsUpserted)
+	result, err = reconciler.SyncServices(t.Context(), []int64{sub1.ID})
+	require.NoError(t, err)
+	assert.Zero(t, result.ProgramsUpserted)
+	assertAll()
 }
 
 // goneAt は、サービスの gone_at を返す。上流にあるサービスなら nil。

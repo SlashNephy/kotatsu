@@ -247,6 +247,45 @@ func (q *Queries) ListProgramArchivesWithoutSearchGrams(ctx context.Context, bat
 	return items, nil
 }
 
+const listProgramRelatedItems = `-- name: ListProgramRelatedItems :many
+SELECT p.service_id, p.event_id, p.related_items
+FROM programs AS p
+JOIN (SELECT unnest($1::bigint[]) AS service_id, unnest($2::bigint[]) AS event_id) AS wanted
+  ON p.service_id = wanted.service_id AND p.event_id = wanted.event_id
+`
+
+type ListProgramRelatedItemsParams struct {
+	ServiceIds []int64
+	EventIds   []int64
+}
+
+type ListProgramRelatedItemsRow struct {
+	ServiceID    int64
+	EventID      int64
+	RelatedItems []byte
+}
+
+// イベント共有を補うときに、照合していないサービスの番組の関連を読む。
+func (q *Queries) ListProgramRelatedItems(ctx context.Context, arg ListProgramRelatedItemsParams) ([]ListProgramRelatedItemsRow, error) {
+	rows, err := q.db.Query(ctx, listProgramRelatedItems, arg.ServiceIds, arg.EventIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProgramRelatedItemsRow{}
+	for rows.Next() {
+		var i ListProgramRelatedItemsRow
+		if err := rows.Scan(&i.ServiceID, &i.EventID, &i.RelatedItems); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrograms = `-- name: ListPrograms :many
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
   extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished

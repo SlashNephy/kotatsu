@@ -129,6 +129,7 @@ func (r *Reconciler) SyncAll(ctx context.Context) (*Result, error) {
 	byService.addUpstream(upstreamServices)
 	byService.addRows(currentServices)
 	upstreamPrograms = inferSharedEvents(upstreamPrograms, byService)
+	upstreamPrograms = completeSharedEvents(upstreamPrograms, nil)
 	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff(), r.clock.Now())
 	if err != nil {
 		return nil, err
@@ -234,6 +235,11 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 		return nil, err
 	}
 	upstreamPrograms = inferSharedEvents(upstreamPrograms, byService)
+	stored, err := storedShared(ctx, q, upstreamPrograms)
+	if err != nil {
+		return nil, err
+	}
+	upstreamPrograms = completeSharedEvents(upstreamPrograms, stored)
 	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff(), r.clock.Now())
 	if err != nil {
 		return nil, err

@@ -58,6 +58,13 @@ FROM programs
 WHERE service_id = @service_id
 ORDER BY event_id;
 
+-- name: ListProgramRelatedItems :many
+-- イベント共有を補うときに、照合していないサービスの番組の関連を読む。
+SELECT p.service_id, p.event_id, p.related_items
+FROM programs AS p
+JOIN (SELECT unnest(@service_ids::bigint[]) AS service_id, unnest(@event_ids::bigint[]) AS event_id) AS wanted
+  ON p.service_id = wanted.service_id AND p.event_id = wanted.event_id;
+
 -- name: UpsertPrograms :batchexec
 INSERT INTO programs (
   service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free,
