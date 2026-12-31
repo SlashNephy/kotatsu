@@ -265,14 +265,14 @@ func mergeFamilies(ctx context.Context, q *sqlc.Queries, series []*watchedSeries
 	return merged, nil
 }
 
-// knownStems は、サブタイトルのないエピソードがあると分かった作品名 (見たシリーズ名か、話数のある番組表の番組か、録画履歴か、録画のシリーズ名) の集合と、
+// knownStems は、サブタイトルのないエピソードがあると分かった作品名 (見たシリーズ名か、話数のある番組表の番組か、録画履歴のシリーズ名か、話数のある録画) の集合と、
 // 作品名をさらにサブタイトルを除ける限りたどる関数を返す (#2023)。stems は、見たエピソードから読んだ作品名。
 func knownStems(
 	ctx context.Context, q *sqlc.Queries, series []*watchedSeries, stems []string,
 ) (map[string]bool, func(string) string, error) {
-	rows, err := q.ListKnownSeries(ctx, stems)
+	rows, err := listKnownSeries(ctx, q, stems)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list the known series: %w", err)
+		return nil, nil, err
 	}
 	known := map[string]bool{}
 	for _, name := range rows {

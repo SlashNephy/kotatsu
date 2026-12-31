@@ -369,12 +369,9 @@ const listKnownSeries = `-- name: ListKnownSeries :many
 SELECT p.series::text AS series FROM programs p WHERE p.series = ANY($1::text[]) AND p.episode_number IS NOT NULL
 UNION
 SELECT h.series::text AS series FROM recording_history h WHERE h.series = ANY($1::text[])
-UNION
-SELECT rec.series::text AS series FROM recordings rec WHERE rec.series = ANY($1::text[])
 `
 
-// series のうち、話数のある番組表の番組か、録画履歴か、録画のシリーズ名にあるもの (#2023、#3273)。録画履歴に入らない録画もあるので、録画も見る。
-// サブタイトルのないエピソードがあるかを確認する。
+// series のうち、話数のある番組表の番組か、録画履歴のシリーズ名にあるもの (#2023)。サブタイトルのないエピソードがあるかを確認する。
 func (q *Queries) ListKnownSeries(ctx context.Context, series []string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listKnownSeries, series)
 	if err != nil {
@@ -460,7 +457,7 @@ FROM recording_anime_episodes e
 JOIN recordings rec ON rec.id = e.recording_id
 WHERE e.syobocal_tid = $1::integer AND rec.id <> $2 AND rec.state NOT IN ('recording', 'failed')
 GROUP BY rec.id
-HAVING min(e.count_start) > $3::double precision
+HAVING min(COALESCE(e.count_start, 0)) > $3::double precision
 `
 
 type ListRecordedAnimeNextCandidatesParams struct {
@@ -479,7 +476,7 @@ type ListRecordedAnimeNextCandidatesRow struct {
 }
 
 // しょぼいカレンダーの TID に結びついた録画 (recording_id を除く) のうち、結びついた話数がどれも count より大きいもの (#3273)。
-// 複数のエピソードに結びついた録画は、最も小さい話数で返す。
+// 複数のエピソードに結びついた録画は、最も小さい話数で返す。話数の分からないエピソードを含む録画は、見終えたエピソードかもしれないので返さない。
 func (q *Queries) ListRecordedAnimeNextCandidates(ctx context.Context, arg ListRecordedAnimeNextCandidatesParams) ([]ListRecordedAnimeNextCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedAnimeNextCandidates, arg.SyobocalTid, arg.RecordingID, arg.Count)
 	if err != nil {
@@ -779,6 +776,51 @@ func (q *Queries) ListRecordedSeriesNextCandidates(ctx context.Context, arg List
 			&i.ScrambleWarning,
 			&i.JudgedDrops,
 			&i.StartAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordingsOfSeries = `-- name: ListRecordingsOfSeries :many
+SELECT rec.name, rec.description, rec.extended,
+  p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
+LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
+WHERE rec.series = ANY($1::text[])
+`
+
+type ListRecordingsOfSeriesRow struct {
+	Name                  string
+	Description           string
+	Extended              []byte
+	ProgramSeriesEpisode  *int32
+	ArchivedSeriesEpisode *int32
+}
+
+// シリーズ名が series のどれかの録画の、エピソードを読み取る元を返す (#3273)。録画履歴に入らない録画にも、サブタイトルのない
+// エピソードがあるかを確認する。シリーズ名は話数のない録画にも入るので、話数があるかは、呼ぶ側が読む。
+func (q *Queries) ListRecordingsOfSeries(ctx context.Context, series []string) ([]ListRecordingsOfSeriesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingsOfSeries, series)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordingsOfSeriesRow{}
+	for rows.Next() {
+		var i ListRecordingsOfSeriesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Description,
+			&i.Extended,
+			&i.ProgramSeriesEpisode,
+			&i.ArchivedSeriesEpisode,
 		); err != nil {
 			return nil, err
 		}

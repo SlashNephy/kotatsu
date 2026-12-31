@@ -217,9 +217,9 @@ func findSeries(ctx context.Context, q *sqlc.Queries, key *Key, name string, now
 func resolveFamily(ctx context.Context, q *sqlc.Queries, key *Key, name string) (*watchedSeries, error) {
 	series := &watchedSeries{key: key, recordingID: uuid.Nil(), stem: "", family: true}
 	if stems := episode.Stems(name); len(stems) > 0 {
-		known, err := q.ListKnownSeries(ctx, stems)
+		known, err := listKnownSeries(ctx, q, stems)
 		if err != nil {
-			return nil, fmt.Errorf("failed to list the known series: %w", err)
+			return nil, err
 		}
 		series.family = false
 		for _, stem := range stems {
@@ -233,6 +233,31 @@ func resolveFamily(ctx context.Context, q *sqlc.Queries, key *Key, name string) 
 	}
 
 	return series, nil
+}
+
+// listKnownSeries は、作品名 stems のうち、サブタイトルのないエピソードが番組表、録画履歴、録画のどれかにあるものを返す。
+// 録画のシリーズ名は話数のない録画にも入るので、話数を読めた録画だけをエピソードとみなす。枠の名前だけの録画で、別の作品をまとめないためである。
+func listKnownSeries(ctx context.Context, q *sqlc.Queries, stems []string) ([]string, error) {
+	known, err := q.ListKnownSeries(ctx, stems)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the known series: %w", err)
+	}
+	rows, err := q.ListRecordingsOfSeries(ctx, stems)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the recordings of the series: %w", err)
+	}
+	for i := range rows {
+		ep := episode.Parse(sourceOf(&sqlc.GetRecordingNextEpisodeSourceRow{
+			Name: rows[i].Name, Description: rows[i].Description, Extended: rows[i].Extended,
+			ProgramSeriesEpisode: rows[i].ProgramSeriesEpisode, ArchivedSeriesEpisode: rows[i].ArchivedSeriesEpisode,
+			SyobocalTid: nil, CountStart: nil, TmdbSeriesID: nil, TmdbSeasonNumber: nil, TmdbEpisodeNumber: nil,
+		}))
+		if ep.Number > 0 && !slices.Contains(known, ep.Series) {
+			known = append(known, ep.Series)
+		}
+	}
+
+	return known, nil
 }
 
 // sourceOf は、録画のエピソードを読む元を作る。記述子の話数は、アーカイブの番組を先に、なければ番組表の番組を使う。

@@ -65,9 +65,23 @@ func TestPickRecorded(t *testing.T) {
 			name: "同じ話数なら、完了、ドロップあり、途切れあり、中止の順に選ぶ",
 			candidates: []*nextepisode.RecordedEpisode{
 				with(recordedEpisode(4, 0), state(domain.RecordingStateStopped)), with(recordedEpisode(4, 1), state(domain.RecordingStatePartial)),
-				with(recordedEpisode(4, 2), state(domain.RecordingStateCompletedWithErrors)),
+				with(recordedEpisode(4, 2), state(domain.RecordingStateCompletedWithErrors)), recordedEpisode(4, 3),
 			},
-			want: 2,
+			want: 3,
+		},
+		{
+			name: "同じ話数の、ドロップありと、途切れありなら、ドロップありを選ぶ",
+			candidates: []*nextepisode.RecordedEpisode{
+				with(recordedEpisode(4, 0), state(domain.RecordingStatePartial)), with(recordedEpisode(4, 1), state(domain.RecordingStateCompletedWithErrors)),
+			},
+			want: 1,
+		},
+		{
+			name: "同じ話数の、中止と途切れありなら、途切れありを選ぶ",
+			candidates: []*nextepisode.RecordedEpisode{
+				with(recordedEpisode(4, 0), state(domain.RecordingStateStopped)), with(recordedEpisode(4, 1), state(domain.RecordingStatePartial)),
+			},
+			want: 1,
 		},
 		{
 			name: "同じ話数なら、スクランブルの警告のない録画を、状態より優先する",
@@ -205,6 +219,10 @@ func TestFindRecorded(t *testing.T) {
 			others: []*fixtureRecording{titled("霧笛の港 #1", harbor), titled("霧笛の港 潮騒 #4", "霧笛の港潮騒"), titled("霧笛の港町 旅路 #4", "霧笛の港町旅路")}, want: 1,
 		},
 		{
+			name: "枠の名前だけの、話数のない録画では、同じ枠の別の作品をまとめない", current: titled("連続劇場 霧の駅 #3", "連続劇場霧の駅"),
+			others: []*fixtureRecording{titled("連続劇場", "連続劇場"), titled("連続劇場 別の作品 #4", "連続劇場別の作品")}, want: -1,
+		},
+		{
 			name: "サブタイトルのないエピソードの録画の次も、サブタイトルのあるエピソードを選ぶ", current: titled("霧笛の港 #3", harbor),
 			others: []*fixtureRecording{titled("霧笛の港 潮騒 #4", "霧笛の港潮騒")}, want: 0,
 		},
@@ -256,8 +274,9 @@ func TestFindRecorded(t *testing.T) {
 				ids = append(ids, add(r))
 			}
 
-			got, err := nextepisode.FindRecorded(t.Context(), f.pool, current)
+			got, found, err := nextepisode.FindRecorded(t.Context(), f.pool, current)
 			require.NoError(t, err)
+			assert.Equal(t, tt.want >= 0, found)
 			if tt.want < 0 {
 				assert.Nil(t, got)
 
@@ -276,7 +295,48 @@ func TestFindRecordedMissing(t *testing.T) {
 	f := newFindFixture(t, []*faketuner.Program{})
 	f.addSeriesRecording(t, "霧笛の港 #4", harbor)
 
-	got, err := nextepisode.FindRecorded(t.Context(), f.pool, id.New())
+	got, found, err := nextepisode.FindRecorded(t.Context(), f.pool, id.New())
 	require.NoError(t, err)
+	assert.False(t, found)
 	assert.Nil(t, got)
+}
+
+// TestFindRecordedSkipsUnplayable は、録画中の録画と失敗した録画を、どの探し方でも選ばないことを確認する。
+func TestFindRecordedSkipsUnplayable(t *testing.T) {
+	t.Parallel()
+
+	const lighthouse = "灯台の地図"
+	tests := []struct {
+		name string
+		link func(t *testing.T, f *findFixture, recordingID uuid.UUID, number int)
+	}{
+		{name: "シリーズ名", link: func(*testing.T, *findFixture, uuid.UUID, int) {}},
+		{name: "しょぼいカレンダー", link: func(t *testing.T, f *findFixture, recordingID uuid.UUID, number int) {
+			t.Helper()
+
+			f.linkAnime(t, recordingID, float64(number))
+		}},
+	}
+	for _, tt := range tests {
+		for _, state := range []domain.RecordingState{domain.RecordingStateRecording, domain.RecordingStateFailed} {
+			t.Run(tt.name+"/"+string(state), func(t *testing.T) {
+				t.Parallel()
+
+				f := newFindFixture(t, []*faketuner.Program{})
+				current := f.addRecording(t, "灯台の地図 #1")
+				next := f.addRecording(t, "灯台の地図 #2")
+				f.exec(t, `UPDATE recordings SET series = $1`, lighthouse)
+				tt.link(t, f, current, 1)
+				tt.link(t, f, next, 2)
+				_, found, err := nextepisode.FindRecorded(t.Context(), f.pool, current)
+				require.NoError(t, err)
+				require.True(t, found)
+
+				f.exec(t, `UPDATE recordings SET state = $2 WHERE id = $1`, next, state)
+				_, found, err = nextepisode.FindRecorded(t.Context(), f.pool, current)
+				require.NoError(t, err)
+				assert.False(t, found)
+			})
+		}
+	}
 }

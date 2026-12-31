@@ -65,36 +65,48 @@ func warningRank(e *RecordedEpisode) int {
 
 // stateRank は、同じエピソードの録画を選ぶときの、状態のよい順。
 func stateRank(state domain.RecordingState) int {
-	return slices.Index([]domain.RecordingState{
+	order := []domain.RecordingState{
 		domain.RecordingStateCompleted, domain.RecordingStateCompletedWithErrors, domain.RecordingStatePartial, domain.RecordingStateStopped,
-	}, state)
+	}
+	if rank := slices.Index(order, state); rank >= 0 {
+		return rank
+	}
+
+	// 並べていない状態は、最後にする。
+	return len(order)
 }
 
 // FindRecorded は、録画 recordingID の次のエピソードの録画を返す (#3273、設計書 4.4)。
-// 録画が無いか、シリーズか話数を読めないか、次のエピソードの録画がなければ nil を返す。
+// 録画が無いか、シリーズか話数を読めないか、次のエピソードの録画がなければ、2 番目の戻り値が false になる。
 //
 // シリーズの決め方は、続きの放送 (Find) と同じである。録画履歴には、ドロップの多い録画など、記録しない録画があるので、録画から探す。
-func FindRecorded(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) (*RecordedEpisode, error) {
+func FindRecorded(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) (*RecordedEpisode, bool, error) {
 	q := sqlc.New(db)
 	row, err := q.GetRecordingNextEpisodeSource(ctx, recordingID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to get the recording: %w", err)
+		return nil, false, fmt.Errorf("failed to get the recording: %w", err)
 	}
 	key := KeyOf(sourceOf(&row), dramaOf(&row))
 	if key == nil {
-		return nil, nil
+		return nil, false, nil
 	}
+	var next *RecordedEpisode
 	switch key.rank() {
 	case rankAnime:
-		return findRecordedAnime(ctx, q, recordingID, key)
+		next, err = findRecordedAnime(ctx, q, recordingID, key)
 	case rankDrama:
-		return findRecordedDrama(ctx, q, recordingID, key.Drama)
+		next, err = findRecordedDrama(ctx, q, recordingID, key.Drama)
 	default:
-		return findRecordedSeries(ctx, q, recordingID, key, row.Name)
+		next, err = findRecordedSeries(ctx, q, recordingID, key, row.Name)
 	}
+	if err != nil {
+		return nil, false, err
+	}
+
+	return next, next != nil, nil
 }
 
 // findRecordedAnime は、しょぼいカレンダーの TID と話数で、次のエピソードの録画を探す。
@@ -167,7 +179,7 @@ func findRecordedSeries(ctx context.Context, q *sqlc.Queries, recordingID uuid.U
 			ProgramSeriesEpisode: rows[i].ProgramSeriesEpisode, ArchivedSeriesEpisode: rows[i].ArchivedSeriesEpisode,
 			SyobocalTid: nil, CountStart: nil, TmdbSeriesID: nil, TmdbSeasonNumber: nil, TmdbEpisodeNumber: nil,
 		}))
-		if ep.Number <= 0 {
+		if ep.Several || ep.Number <= 0 {
 			continue
 		}
 		if ep.Series != series.key.Series && (!series.family || familyOf(rows[i].Name, []string{series.key.Series}) == "") {

@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -220,7 +221,7 @@ func provisionalRecording(reservation *sqlc.GetReservationForRecordingRow, start
 	return sqlc.Recording{
 		ID: id.New(), APIID: 0, ReservationID: &reservation.ID, ServiceID: reservation.ServiceID, EventID: reservation.EventID,
 		Name: reservation.Name, ReservedName: nil, Description: reservation.Description,
-		NameNormalized: new(domain.Normalize(reservation.Name)), DescriptionNormalized: new(domain.Normalize(reservation.Description)),
+		NameNormalized: new(domain.Normalize(reservation.Name)), Series: new(episode.SeriesOf(reservation.Name)), DescriptionNormalized: new(domain.Normalize(reservation.Description)),
 		StartAt: reservation.StartAt, EndAt: reservation.EndAt, State: domain.RecordingStateRecording, FailureReason: nil, FailureDetail: nil, Protected: false, Drops: 0, Errors: 0, Scrambled: 0,
 		JudgedDrops: 0, ScrambledRatio: nil, ScrambleWarning: false,
 		Gaps: []byte("[]"), StreamStructure: nil, Audios: []byte("[]"), VideoResolution: nil, Genres: []byte("[]"), Extended: []byte("{}"), RuleID: nil, RuleName: nil,

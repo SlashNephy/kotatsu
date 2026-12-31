@@ -45,8 +45,8 @@ func (r *Resolver) nextRecordedEpisode(ctx context.Context, obj *model.Recording
 	if err != nil {
 		return nil, err
 	}
-	next, err := nextepisode.FindRecorded(ctx, r.db, recordingID)
-	if err != nil || next == nil {
+	next, found, err := nextepisode.FindRecorded(ctx, r.db, recordingID)
+	if err != nil || !found {
 		return nil, err
 	}
 	rows, err := r.queries.ListRecordingsByIDs(ctx, []uuid.UUID{next.RecordingID})

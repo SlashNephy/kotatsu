@@ -213,13 +213,20 @@ FROM unnest(@stems::text[]) AS k(stem)
 JOIN recording_history h ON h.series ^@ k.stem AND h.series <> k.stem;
 
 -- name: ListKnownSeries :many
--- series のうち、話数のある番組表の番組か、録画履歴か、録画のシリーズ名にあるもの (#2023、#3273)。録画履歴に入らない録画もあるので、録画も見る。
---サブタイトルのないエピソードがあるかを確認する。
+-- series のうち、話数のある番組表の番組か、録画履歴のシリーズ名にあるもの (#2023)。サブタイトルのないエピソードがあるかを確認する。
 SELECT p.series::text AS series FROM programs p WHERE p.series = ANY(@series::text[]) AND p.episode_number IS NOT NULL
 UNION
-SELECT h.series::text AS series FROM recording_history h WHERE h.series = ANY(@series::text[])
-UNION
-SELECT rec.series::text AS series FROM recordings rec WHERE rec.series = ANY(@series::text[]);
+SELECT h.series::text AS series FROM recording_history h WHERE h.series = ANY(@series::text[]);
+
+-- name: ListRecordingsOfSeries :many
+-- シリーズ名が series のどれかの録画の、エピソードを読み取る元を返す (#3273)。録画履歴に入らない録画にも、サブタイトルのない
+-- エピソードがあるかを確認する。シリーズ名は話数のない録画にも入るので、話数があるかは、呼ぶ側が読む。
+SELECT rec.name, rec.description, rec.extended,
+  p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
+LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
+WHERE rec.series = ANY(@series::text[]);
 
 -- name: ListRecordedSeriesNextCandidates :many
 -- シリーズ名が series の録画 (recording_id を除く) の、エピソードを読み取る元と、選ぶのに使う状態 (#3273)。
@@ -238,13 +245,13 @@ WHERE rec.id <> @recording_id AND rec.state NOT IN ('recording', 'failed')
 
 -- name: ListRecordedAnimeNextCandidates :many
 -- しょぼいカレンダーの TID に結びついた録画 (recording_id を除く) のうち、結びついた話数がどれも count より大きいもの (#3273)。
--- 複数のエピソードに結びついた録画は、最も小さい話数で返す。
+-- 複数のエピソードに結びついた録画は、最も小さい話数で返す。話数の分からないエピソードを含む録画は、見終えたエピソードかもしれないので返さない。
 SELECT rec.id, min(e.count_start)::double precision AS episode_number, rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
 FROM recording_anime_episodes e
 JOIN recordings rec ON rec.id = e.recording_id
 WHERE e.syobocal_tid = @syobocal_tid::integer AND rec.id <> @recording_id AND rec.state NOT IN ('recording', 'failed')
 GROUP BY rec.id
-HAVING min(e.count_start) > @count::double precision;
+HAVING min(COALESCE(e.count_start, 0)) > @count::double precision;
 
 -- name: ListRecordedDramaNextCandidates :many
 -- TMDB の作品 tmdb_series_id のエピソードに結びついた録画 (recording_id を除く) のうち、シーズン season_number の番号が
