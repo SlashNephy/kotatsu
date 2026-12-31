@@ -438,7 +438,7 @@ jobs:
       # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないこと (#2967) と、Story の play を最後まで実行できることを検査する。
       - run: mise run //frontend:storybook:layout
       - run: mise run //frontend:e2e
-      # 時々失敗する検査の原因を調べられるように、失敗したときのトレースを残す。
+      # 時々失敗する検査の原因を調査できるように、失敗したときのトレースを残す。
       - if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:
