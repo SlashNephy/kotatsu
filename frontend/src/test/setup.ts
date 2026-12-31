@@ -41,4 +41,5 @@ if (!('scrollIntoView' in Element.prototype)) {
 }
 
 // findBy と waitFor の待ち時間。本物のルーターとデモのデータで画面を描くテストは、並べて走らせて重いと、既定の 1 秒を超えることがある。
-configure({ asyncUtilTimeout: 5_000 });
+// 負荷をかけて繰り返し流すとき (scripts/repeat_changed_tests.py) は、遅いだけのテストを失敗にしないように、環境変数でさらに延ばす。
+configure({ asyncUtilTimeout: Number(import.meta.env['VITE_TEST_ASYNC_TIMEOUT'] ?? 5_000) });
