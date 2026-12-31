@@ -129,7 +129,7 @@ func (r *Reconciler) SyncAll(ctx context.Context) (*Result, error) {
 	byService.addUpstream(upstreamServices)
 	byService.addRows(currentServices)
 	upstreamPrograms = inferSharedEvents(upstreamPrograms, byService)
-	upstreamPrograms = completeSharedEvents(upstreamPrograms, nil)
+	upstreamPrograms = completeSharedEvents(upstreamPrograms)
 	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff(), r.clock.Now())
 	if err != nil {
 		return nil, err
@@ -204,8 +204,12 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 	// イベント共有を補うには同じ TS の番組を比較するので、同じ TS のサービスもまとめて照合する (#1024)。
 	byService := streams{}
 	byService.addRows(services)
-	for _, serviceID := range byService.siblings(serviceIDs) {
-		if !media[serviceID] {
+	// 番組がイベント共有の相手に挙げるサービスも、まとめて照合する。片方だけを照合すると、共有の一覧を互いにそろえられない。
+	queue := byService.siblings(serviceIDs)
+	for len(queue) > 0 {
+		serviceID := queue[0]
+		queue = queue[1:]
+		if !media[serviceID] || synced[serviceID] {
 			continue
 		}
 		synced[serviceID] = true
@@ -219,6 +223,13 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 			return nil, fmt.Errorf("failed to fetch programs of service %d: %w", serviceID, err)
 		}
 		upstreamPrograms = append(upstreamPrograms, programs...)
+		for _, p := range programs {
+			for _, key := range sharedKeys(int64(p.NetworkID), p.RelatedItems) {
+				if !synced[key.serviceID] {
+					queue = append(queue, key.serviceID)
+				}
+			}
+		}
 
 		rows, err := q.ListProgramsOfService(ctx, serviceID)
 		if err != nil {
@@ -235,11 +246,7 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 		return nil, err
 	}
 	upstreamPrograms = inferSharedEvents(upstreamPrograms, byService)
-	stored, err := storedShared(ctx, q, upstreamPrograms)
-	if err != nil {
-		return nil, err
-	}
-	upstreamPrograms = completeSharedEvents(upstreamPrograms, stored)
+	upstreamPrograms = completeSharedEvents(upstreamPrograms)
 	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff(), r.clock.Now())
 	if err != nil {
 		return nil, err

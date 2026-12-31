@@ -963,16 +963,15 @@ func TestSyncCompletesSharedEventsAmongSubchannels(t *testing.T) {
 
 		return items
 	}
-	for serviceID, related := range map[int][]*faketuner.RelatedItem{
-		bs.ServiceID:   shared(bs.ServiceID, sub1.ServiceID, sub2.ServiceID),
-		sub1.ServiceID: shared(bs.ServiceID),
-		sub2.ServiceID: shared(bs.ServiceID),
-	} {
+	addProgram := func(serviceID int, related []*faketuner.RelatedItem) {
 		f.fake.AddProgram(&faketuner.Program{
 			ID: faketuner.ProgramID(bsNetworkID, serviceID, eventID), EventID: eventID, ServiceID: serviceID, NetworkID: bsNetworkID,
 			StartAt: programStart(6).UnixMilli(), Duration: time.Hour.Milliseconds(), IsFree: true, Name: "共有イベント", RelatedItems: related,
 		})
 	}
+	addProgram(bs.ServiceID, shared(bs.ServiceID, sub1.ServiceID, sub2.ServiceID))
+	addProgram(sub1.ServiceID, shared(bs.ServiceID))
+	addProgram(sub2.ServiceID, shared(bs.ServiceID))
 	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: []*tunerserver.Service{sub1, sub2}}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 	_, err = reconciler.SyncAll(t.Context())
@@ -1004,6 +1003,21 @@ func TestSyncCompletesSharedEventsAmongSubchannels(t *testing.T) {
 	result, err = reconciler.SyncServices(t.Context(), []int64{sub1.ID})
 	require.NoError(t, err)
 	assert.Zero(t, result.ProgramsUpserted)
+	assertAll()
+
+	// 片方のサブチャンネルが別の番組に替わったら、メインチャンネルだけを照合しても、もう片方の共有から外す。
+	addProgram(bs.ServiceID, shared(bs.ServiceID, sub1.ServiceID))
+	addProgram(sub2.ServiceID, shared())
+	_, err = reconciler.SyncServices(t.Context(), []int64{bs.ID})
+	require.NoError(t, err)
+	assertShared(bs.ServiceID, bs.ServiceID, sub1.ServiceID)
+	assertShared(sub1.ServiceID, bs.ServiceID)
+
+	// サブチャンネルが加わったら、メインチャンネルだけを照合しても、サブチャンネルどうしの共有を足す。
+	addProgram(bs.ServiceID, shared(bs.ServiceID, sub1.ServiceID, sub2.ServiceID))
+	addProgram(sub2.ServiceID, shared(bs.ServiceID))
+	_, err = reconciler.SyncServices(t.Context(), []int64{bs.ID})
+	require.NoError(t, err)
 	assertAll()
 }
 

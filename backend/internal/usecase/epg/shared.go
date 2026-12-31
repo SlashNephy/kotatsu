@@ -2,10 +2,6 @@ package epg
 
 import (
 	"cmp"
-	"context"
-	"encoding/json"
-	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
@@ -126,13 +122,10 @@ func inferSharedEvents(programs []*tunerserver.Program, streams streams) []*tune
 // 放送の EIT では、メインチャンネルの番組はサブチャンネルの番組をすべて挙げるが、サブチャンネルの番組はメインチャンネルの番組しか挙げない。
 // 上流のままにすると、サブチャンネルどうしが同じイベントを流していると分からず、サブチャンネルだけに一致するルールが、同じ放送を両方で録る。
 //
-// 挙げている番組が programs になければ、stored (DB の番組の shared) を見る。サブチャンネルだけを照合するときのためである。
+// 上流の番組だけを渡す。DB の番組には、足した後の shared が入っているので、混ぜると、上流で共有しなくなった番組が残り続ける。
 // 関連を足す番組は複製して返し、programs の要素は書き換えない。
-func completeSharedEvents(programs []*tunerserver.Program, stored map[programKey][]*domain.RelatedItem) []*tunerserver.Program {
-	related := maps.Clone(stored)
-	if related == nil {
-		related = map[programKey][]*domain.RelatedItem{}
-	}
+func completeSharedEvents(programs []*tunerserver.Program) []*tunerserver.Program {
+	related := map[programKey][]*domain.RelatedItem{}
 	for _, p := range programs {
 		related[upstreamKey(p)] = p.RelatedItems
 	}
@@ -191,41 +184,6 @@ func sharedKeys(networkID int64, items []*domain.RelatedItem) []programKey {
 	}
 
 	return keys
-}
-
-// storedShared は、programs が shared に挙げる番組のうち、programs にない番組の関連を DB から読む。
-func storedShared(ctx context.Context, q *sqlc.Queries, programs []*tunerserver.Program) (map[programKey][]*domain.RelatedItem, error) {
-	present := map[programKey]bool{}
-	for _, p := range programs {
-		present[upstreamKey(p)] = true
-	}
-	serviceIDs, eventIDs := []int64{}, []int64{}
-	for _, p := range programs {
-		for _, key := range sharedKeys(int64(p.NetworkID), p.RelatedItems) {
-			if present[key] {
-				continue
-			}
-			present[key] = true
-			serviceIDs, eventIDs = append(serviceIDs, key.serviceID), append(eventIDs, key.eventID)
-		}
-	}
-	stored := map[programKey][]*domain.RelatedItem{}
-	if len(serviceIDs) == 0 {
-		return stored, nil
-	}
-	rows, err := q.ListProgramRelatedItems(ctx, sqlc.ListProgramRelatedItemsParams{ServiceIds: serviceIDs, EventIds: eventIDs})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the related items of the shared programs: %w", err)
-	}
-	for _, row := range rows {
-		items := []*domain.RelatedItem{}
-		if err := json.Unmarshal(row.RelatedItems, &items); err != nil {
-			return nil, fmt.Errorf("failed to decode the related items of program %d/%d: %w", row.ServiceID, row.EventID, err)
-		}
-		stored[programKey{serviceID: row.ServiceID, eventID: row.EventID}] = items
-	}
-
-	return stored, nil
 }
 
 func upstreamKey(p *tunerserver.Program) programKey {
