@@ -90,6 +90,52 @@ func TestFFmpegEncoderProgress(t *testing.T) {
 	assert.InDelta(t, 30000.0/1001, rate, 0.01)
 }
 
+// TestFFmpegEncoderNVENC は、NVENC で、放送と同じ 1080i の MPEG-2 と、BS4K に似せた 10 ビットの HEVC を、選んだ高さの 8 ビットの MP4 に
+// 変換できることを確認する (#3434)。1080i は、フィールドごとに 1 フレームにすれば 59.94fps、そうでなければ 29.97fps になる。
+// 10 ビットの HEVC はプログレッシブなので、どちらでも 59.94fps のまま出す。
+// NVENC の使える GPU がなければ、テストを飛ばす。
+func TestFFmpegEncoderNVENC(t *testing.T) {
+	t.Parallel()
+
+	newChapterer(t)
+	if err := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "0.1", "-c:v", "h264_nvenc", "-f", "null", "-").Run(); err != nil {
+		t.Skip("NVENC is not available")
+	}
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: config.EncoderNVENC, VAAPIDevice: "", WorkDir: t.TempDir()}, nil, nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		input  string
+		preset string
+		fields bool
+		want   string
+	}{
+		{name: "1080i", input: "test-mpeg2-1080i.ts", preset: preset720p, want: "h264,720,yuv420p,30000/1001"},
+		{name: "1080i fields", input: "test-mpeg2-1080i.ts", preset: preset1080pHEVC, fields: true, want: "hevc,1080,yuv420p,60000/1001"},
+		{name: "10-bit progressive", input: "test-hevc-main10.ts", preset: preset720p, want: "h264,720,yuv420p,60000/1001"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			preset, ok := kyusu.PresetByName(tt.preset)
+			require.True(t, ok)
+			in, err := os.Open(filepath.Join(filepath.Dir(testTS), tt.input))
+			require.NoError(t, err)
+			defer in.Close()
+			out := filepath.Join(t.TempDir(), "out.mp4")
+			require.NoError(t, encoder.Encode(t.Context(), in, preset, tt.fields, out, io.Discard))
+
+			got, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-select_streams", "v:0",
+				"-show_entries", "stream=codec_name,height,pix_fmt,r_frame_rate", "-of", "csv=p=0", out).Output()
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, strings.TrimSpace(string(got)))
+		})
+	}
+}
+
 // probed は、ffprobe が報告する MP4 のストリームとチャプター。
 type probed struct {
 	Streams []struct {
