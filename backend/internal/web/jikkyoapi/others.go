@@ -150,8 +150,10 @@ func (h *OtherCommentsHandler) fetchOthers(
 		channel := channelName(broadcast.JikkyoChannelID)
 		comments, err := h.client.Comments(ctx, channel, start, end)
 		if err != nil {
-			h.logger.WarnContext(ctx, "failed to fetch the jikkyo comments of another broadcast",
-				slog.String("recording_id", recordingID.String()), slog.String("channel", channel), slog.Any("error", err))
+			if !abandoned(ctx, err) {
+				h.logger.WarnContext(ctx, "failed to fetch the jikkyo comments of another broadcast",
+					slog.String("recording_id", recordingID.String()), slog.String("channel", channel), slog.Any("error", err))
+			}
 			complete = false
 
 			continue

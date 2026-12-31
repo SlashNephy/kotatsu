@@ -1,6 +1,8 @@
 package jikkyoapi_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -45,6 +47,7 @@ type commentsFixture struct {
 	fake     *fakeJikkyo
 	userID   uuid.UUID
 	comments *jikkyoapi.CommentsHandler
+	logs     *bytes.Buffer
 }
 
 // setJikkyo は、全体の設定とユーザーの設定で、実況を使うかどうかを決める。
@@ -78,11 +81,12 @@ func newCommentsFixture(t *testing.T, kakolog string) *commentsFixture {
 	client := jikkyoclient.NewClient(&jikkyoclient.ClientOptions{NXJikkyoURL: server.URL, KakologURL: server.URL, HTTPClient: httpclienttest.New(t), Clock: nil})
 	// 今は、録画を始めて 40 分後。録画中の録画は、今までの過去ログを取得する。
 	clk := clocktest.NewFake(recordedFrom().Add(40 * time.Minute))
-	handler := jikkyoapi.NewCommentsHandler(pool, table, client, clk, slog.New(slog.DiscardHandler))
+	logs := new(bytes.Buffer)
+	handler := jikkyoapi.NewCommentsHandler(pool, table, client, clk, slog.New(slog.NewTextHandler(logs, nil)))
 	mux := http.NewServeMux()
 	mux.Handle("GET /internal/media/recordings/{id}/"+jikkyoapi.CommentsFileName, handler)
 	mux.Handle("GET /internal/media/recordings/{id}/"+jikkyoapi.OtherCommentsFileName, jikkyoapi.NewOtherCommentsHandler(handler))
-	f := &commentsFixture{pool: pool, fake: fake, userID: id.New(), mux: mux, handler: nil, comments: handler}
+	f := &commentsFixture{pool: pool, fake: fake, userID: id.New(), mux: mux, handler: nil, comments: handler, logs: logs}
 	_, err = pool.Exec(t.Context(), `INSERT INTO users (id, username, display_name, role, created_at, updated_at) VALUES ($1, 'member', 'member', 'member', $2, $2)`,
 		f.userID, recordedFrom())
 	require.NoError(t, err)
@@ -261,6 +265,42 @@ func TestCommentsHandlerErrors(t *testing.T) {
 			f.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
 				"/internal/media/recordings/"+path+"/"+jikkyoapi.CommentsFileName, http.NoBody))
 			assert.Equal(t, tt.wantStatus, rec.Code)
+		})
+	}
+}
+
+// TestCommentsHandlerLogs は、過去ログを取得できなければ警告を記録し、画面が要求を取り消したための失敗は記録しないことを確認する。
+func TestCommentsHandlerLogs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cancel  bool
+		wantLog bool
+	}{
+		{name: "過去ログ API の失敗", cancel: false, wantLog: true},
+		{name: "取り消した要求", cancel: true, wantLog: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newCommentsFixture(t, `{"error":"取得できません。"}`)
+			finished := recordedFrom().Add(time.Hour)
+			recordingID := f.recording(t, grServiceID, recordedFrom(), &finished)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tt.cancel {
+				on := func() { cancel() }
+				f.fake.onKakolog.Store(&on)
+			}
+			f.handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet,
+				"/internal/media/recordings/"+recordingID.String()+"/"+jikkyoapi.CommentsFileName, http.NoBody))
+			if tt.wantLog {
+				assert.Contains(t, f.logs.String(), "level=WARN")
+			} else {
+				assert.Empty(t, f.logs.String())
+			}
 		})
 	}
 }
