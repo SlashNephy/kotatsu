@@ -88,13 +88,14 @@ describe('ジョブの一覧の続き (#2544)', () => {
   });
 
   test('続きを読んでいる間は 5 秒ごとに読み直さず、最新に戻すと先頭のページに戻って再開する', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // 読み直しの間隔だけを偽物にし、時計は手で進める。
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const requests: string[] = [];
     await openCompleted(serve(requests));
     fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
     await screen.findByText('150件を出しています（この状態のジョブは全150件）');
-    // 続きを読み終えて描き直すまでの問い合わせを数え終えてから、止めている間を見る。
-    await act(async () => vi.advanceTimersByTime(1_000));
+    // 読み直しのタイマーは、続きを描いた後の effect で止まる。止まる前に時計を進めると読み直すので、止まったことを確認してから、止めている間を見る。
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0), 10_000);
     const before = requests.filter((name) => name === 'jobsQuery').length;
 
     await act(async () => vi.advanceTimersByTime(12_000));
