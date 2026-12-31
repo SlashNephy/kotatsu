@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PR で足したテストと変えたテストを、負荷をかけて繰り返し流し、時々失敗するテストを見つける (#3457、docs/testing.md)。
 
-使い方: scripts/repeat_changed_tests.py go|web [--base HEAD^1] [--runs 100] [--seconds 240] [--jobs CPU の数の 4 倍]
+使い方: scripts/repeat_changed_tests.py go|web [--base HEAD^1 | --all] [--runs 100] [--seconds 240] [--jobs CPU の数の 4 倍]
 
 CPU の数の 4 倍のプロセスで同時に流し、負荷が高いときだけ失敗するテストを見つける。2 倍では、#3440 の不具合を見つけられなかった。
 対象ごとに --runs 回流すか、--seconds 秒たつまで続ける。1 回でも失敗したら、終了コードを 1 にする。
@@ -11,6 +11,7 @@ Go は、変えた行を含むテストの関数だけを流す。関数の外 (
 テストのないファイルなら、同じパッケージのテストをすべて流す。
 Vitest は、変えたテストのファイルを流す。
 製品のコードだけを変えたために不安定になったテストと、テストでないファイルに置いた補助の変更は、対象にしない。
+--all を渡すと、変えたかどうかによらず、すべてのテストを流す。毎日の実行 (.github/workflows/repeat-tests.yml) で使う。
 """
 
 import argparse
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -28,6 +30,7 @@ from pathlib import Path, PurePosixPath
 
 from checklib import GENERATED, Diff
 from checklib.gitdiff import read_diff
+from checklib.github import code
 
 ROOT = Path(__file__).resolve().parent.parent
 GO_FILE = re.compile(r"^backend/.*_test\.go$")
@@ -38,6 +41,8 @@ GO_TEST_LINE = re.compile(GO_TEST.pattern, re.MULTILINE)
 GO_IGNORED = re.compile(r"^\s*$|^//(?!go:build)")
 # -race のプログラムは、終わる前に既定で 1 秒待つ。待つ間は CPU が空き、短いテストに負荷がかからないので、待たせない
 GORACE = "atexit_sleep_ms=0"
+# 失敗したテストの名前。Go は「--- FAIL: 名前 (秒)」、Vitest は「 FAIL  ファイル > 名前」の行に出す
+FAILED_TEST = re.compile(r"^\s*--- FAIL: (\S+)|^ FAIL  \S+ > (.+)$", re.MULTILINE)
 GO_IMPORT = re.compile(r"^import(?: \($| (?!\())")
 # Vitest のテスト 1 件の上限と、結果を待つ関数 (findByRole など、frontend/src/test/setup.ts) の上限 (ミリ秒)。
 # 既定の 5 秒では、待ち方に誤りのないテストも負荷で時間切れになる
@@ -49,6 +54,8 @@ WEB_FAILED = re.compile(r"Tests .*\d+ failed")
 # 1 回にかけてよい時間 (秒)。止まったままのテストも、失敗として見つける
 # DB を使うテストの多いパッケージは、負荷をかけると 1 回に 5 分を超えることがある
 RUN_TIMEOUT = 900
+# 1 回に流す Go のテストの関数の数の上限。DB を使うテストが数百件あるパッケージは、まとめて流すと負荷の下で RUN_TIMEOUT を超える
+GO_TESTS_PER_RUN = 40
 # CI の Vitest は、出力に色を付ける
 COLOR = re.compile(r"\x1b\[[0-9;]*m")
 # Go のテストが時間切れになったときの出力の始まり。止まっていたテストの名前が続き、その後ろにすべての goroutine の長い出力がある
@@ -141,24 +148,46 @@ def web_selection(root: Path, diff: Diff) -> list[str]:
     ]
 
 
-def go_targets(root: Path, diff: Diff, binaries: Path) -> list[Target]:
+def all_go_tests(root: Path) -> dict[str, list[str]]:
+    """backend/ のすべてのテストの関数を、パッケージのフォルダごとに返す。"""
+    directories = sorted({path.parent for path in (root / "backend").rglob("*_test.go")})
+    tests = {d.relative_to(root / "backend").as_posix(): package_tests(d) for d in directories}
+    return {package: names for package, names in tests.items() if names}
+
+
+def all_web_tests(root: Path) -> list[str]:
+    """すべての Vitest のファイルを返す。"""
+    files = (root / "frontend/src").rglob("*.test.ts*")
+    return sorted(path for path in (f.relative_to(root / "frontend").as_posix() for f in files) if WEB_FILE.search(f"frontend/{path}"))
+
+
+def split(names: Sequence[str]) -> list[Sequence[str]]:
+    """テストの名前を、GO_TESTS_PER_RUN 件までの組に分ける。遅いテストは同じファイルに並ぶことが多いので、1 件ずつ順に別の組へ入れる。"""
+    count = -(-len(names) // GO_TESTS_PER_RUN)
+    return [names[i::count] for i in range(count)]
+
+
+def go_targets(root: Path, selection: dict[str, list[str]], binaries: Path) -> list[Target]:
     targets = []
-    for index, (package, names) in enumerate(go_selection(root, diff).items()):
+    for index, (package, names) in enumerate(selection.items()):
         binary = binaries / f"{index}.test"
         subprocess.run(["go", "test", "-c", "-race", "-o", str(binary), f"./{package}"], check=True, cwd=root / "backend")
         # ほかの OS だけでビルドするテストしかなければ、バイナリはできない
         if not binary.exists():
             print(f"{package}: no tests on this OS")
             continue
-        command = [str(binary), f"-test.run=^({'|'.join(names)})$", f"-test.timeout={RUN_TIMEOUT}s"]
-        targets.append(Target(f"{package}: {', '.join(names)}", command, root / "backend" / package))
+        parts = split(names)
+        for number, part in enumerate(parts, 1):
+            command = [str(binary), f"-test.run=^({'|'.join(part)})$", f"-test.timeout={RUN_TIMEOUT}s"]
+            name = package if len(parts) == 1 else f"{package} ({number}/{len(parts)})"
+            targets.append(Target(name, command, root / "backend" / package))
     return targets
 
 
-def web_targets(root: Path, diff: Diff) -> list[Target]:
+def web_targets(root: Path, selection: Sequence[str]) -> list[Target]:
     return [
         Target(path, ["pnpm", "exec", "vp", "test", "run", f"--testTimeout={WEB_TEST_TIMEOUT}", path], root / "frontend")
-        for path in web_selection(root, diff)
+        for path in selection
     ]
 
 
@@ -207,25 +236,38 @@ def repeat(targets: Sequence[Target], runs: int, seconds: float, jobs: int) -> N
                 target.outputs.append(output)
 
 
+def failed_tests(output: str) -> set[str]:
+    """1 回の出力から、失敗したテストの名前を返す。"""
+    return {go or web for go, web in FAILED_TEST.findall(output)}
+
+
 def report(targets: Sequence[Target]) -> str:
     """結果を Markdown のテーブルで返す。"""
-    out = ["### Repeated tests", "", "| Test | Runs | Failures | Crashes |", "| --- | ---: | ---: | ---: |"]
-    out += [f"| {target.name} | {target.runs or 'not run'} | {len(target.outputs)} | {target.crashes} |" for target in targets]
+    out = ["### Repeated tests", "", "| Target | Runs | Failures | Crashes | Failed tests |", "| --- | ---: | ---: | ---: | --- |"]
+    for target in targets:
+        names = Counter(name for output in target.outputs for name in failed_tests(output))
+        failed = "<br>".join(f"{code(name)} ({count})" for name, count in names.most_common()).replace("|", "\\|")
+        out.append(f"| {target.name} | {target.runs or 'not run'} | {len(target.outputs)} | {target.crashes} | {failed} |")
     return "\n".join(out) + "\n"
 
 
 def main(argv: Sequence[str], root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description="Repeat the changed tests under load.")
     parser.add_argument("kind", choices=("go", "web"))
-    parser.add_argument("--base", default="HEAD^1", help="commit to compare with (default: %(default)s)")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--base", default="HEAD^1", help="commit to compare with (default: %(default)s)")
+    scope.add_argument("--all", action="store_true", help="repeat every test, not only the changed ones")
     parser.add_argument("--runs", type=int, default=100, help="runs of each target (default: %(default)s)")
     parser.add_argument("--seconds", type=float, default=240, help="time limit of all the runs (default: %(default)s)")
     parser.add_argument("--jobs", type=int, default=4 * (os.cpu_count() or 1), help="parallel runs (default: four times the CPUs)")
     args = parser.parse_args(argv)
 
-    diff = read_diff(root, args.base)
+    diff = None if args.all else read_diff(root, args.base)
     with tempfile.TemporaryDirectory() as binaries:
-        targets = go_targets(root, diff, Path(binaries)) if args.kind == "go" else web_targets(root, diff)
+        if args.kind == "go":
+            targets = go_targets(root, go_selection(root, diff) if diff is not None else all_go_tests(root), Path(binaries))
+        else:
+            targets = web_targets(root, web_selection(root, diff) if diff is not None else all_web_tests(root))
         if not targets:
             print("No changed tests")
             return 0

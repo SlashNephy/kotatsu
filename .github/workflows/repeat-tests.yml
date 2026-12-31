@@ -1,0 +1,93 @@
+name: Repeat tests
+
+# すべてのテストを、毎日、main で負荷をかけて繰り返し流し、時々失敗するテストを見つける (#3457、docs/testing.md)。
+# CI (ci.yml) は PR で変えたテストだけを繰り返すので、製品のコードを変えたために不安定になったテストは、ここで見つける。
+# 失敗したテストの名前と回数は、ジョブの要約に残す。
+on:
+  schedule:
+    # 毎日 4:23 (JST)。
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+  # この workflow を変えた PR では、マージの前に動きを確認する。
+  pull_request:
+    paths:
+      - .github/workflows/repeat-tests.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_INITDB_ARGS: -c max_connections=300
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+      mysql:
+        image: mysql:26.10.0@sha256:fc2e8fbc84d4faa389a761fa6033df1b4a40b21b4dc50b69eb5c2a8b0ac8adc3
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+      mariadb:
+        image: mariadb:13.1.2@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    env:
+      KOTATSU_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      KOTATSU_TEST_EPGSTATION_MYSQL_URL: mysql://root:root@127.0.0.1:3306/
+      KOTATSU_TEST_EPGSTATION_MARIADB_URL: mysql://root:root@127.0.0.1:3307/
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.7.0
+        with:
+          working_directory: backend
+          install_args: go
+      - uses: $/.github/actions/go-cache
+        with:
+          name: repeat-go
+      - run: ../scripts/repeat_changed_tests.py go --all --seconds 2100
+        working-directory: backend
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.7.0
+      - uses: $/.github/actions/pnpm-cache
+      - run: mise run //frontend:relay
+      - run: scripts/repeat_changed_tests.py web --all --seconds 2100
