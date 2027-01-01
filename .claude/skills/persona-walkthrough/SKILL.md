@@ -33,14 +33,17 @@ description: 使う人（ペルソナ）の立場で Kotatsu の画面を操作�
 docker compose down
 docker volume rm -f kotatsu-dev_postgres-walkthrough kotatsu-dev_recordings-walkthrough kotatsu-dev_data-walkthrough kotatsu-dev_timeshift-walkthrough
 mise run dev:cert
-KOTATSU_DEV_DB=walkthrough DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose up --build --detach
+KOTATSU_DEV_TUNER_URL= KOTATSU_DEV_DB=walkthrough DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose up --build --detach
 ```
 
+- `KOTATSU_DEV_TUNER_URL` は空にして、シェルに残っている設定で実際のチューナーサーバーにつながるのを防ぐ。
 - `docker compose down` に `--volumes` を付けない。依存のキャッシュなど、ほかの開発用のスタックと共有しているボリュームまで消える。
-- 番組表が表示されるまで待つ。`https://localhost:8080` を開き、番組が並んだら始める。ポートは `KOTATSU_DEV_PORT` で変わる。
-- 空の DB では、どの URL を開いても初回セットアップの画面に移る。先に `/login` を開き、Dex の `admin@example.com` でログインして管理者を作る。その後、点検に使うものとは別のブラウザのセッションで `/` を開き、ログインの画面が出ることを確認する。初回セットアップの画面を点検するときは、この手順を飛ばす。
+- 空の DB では、`/login` 以外を開くと初回セットアップの画面に移る。準備用のブラウザのセッションで `https://localhost:8080/login` を開き、Dex の `admin@example.com` でログインして管理者を作る。ポートは `KOTATSU_DEV_PORT` で変わる。
+- そのまま準備用のセッションで番組表を開き、番組が並ぶまで待つ。
+- 点検に使うセッションを新しく作って `/` を開き、ログインの画面が出ることを確認する。
+- 初回セットアップの画面を点検するときは、管理者を作らず、初回セットアップの画面が出たら始める。
 - ログインするユーザーは、ペルソナのロールに合わせる（[docs/development.md](../../../docs/development.md) の「ログインする」）。
-- 達成したいことに録画やルールが要るときは、管理者のユーザーで先に作る。たとえば「録画の続きを見る」なら、短い時刻予約で録画を 1 件作り、途中まで再生しておく。作ったものは報告に書く。
+- 達成したいことに録画やルールが要るときは、管理者のユーザーで先に作る。たとえば「録画の続きを見る」なら、短い時刻予約で録画を 1 件作り、ペルソナのロールのユーザーで途中まで再生しておく。続きの位置はユーザーごとに残るため、管理者で再生しても続きは出ない。作ったものは報告に書く。
 
 ## 2. 操作させる
 
@@ -50,7 +53,8 @@ KOTATSU_DEV_DB=walkthrough DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose up -
 
 - ペルソナの内容（目的、端末、知っていること、知らないこと）
 - 達成したいこと
-- 画面の URL、ログインに使うメールアドレスとパスワード
+- 画面の URL、ログインに使うメールアドレスとパスワード、「Dex」のアカウントでログインすること（開発用のスタックだけの都合なので、迷わせない）
+- 画面の下に出る黒い小さなツールバーは、開発用の道具なので無視すること
 - ブラウザのセッションの名前と、`playwright-cli` の使い方
 - 記録とスクリーンショットを置くディレクトリ（リポジトリの外）
 - 次の決まり
