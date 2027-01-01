@@ -199,8 +199,8 @@ importers:
   .:
     dependencies:
       '@fontsource/m-plus-rounded-1c':
-        specifier: 6.0.0
-        version: 6.0.0
+        specifier: 6.0.1
+        version: 6.0.1
       '@kotatsu/ffmpeg-decoder':
         specifier: workspace:*
         version: link:vendor/ffmpeg/decoder
@@ -1107,8 +1107,8 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@fontsource/m-plus-rounded-1c@6.0.0':
-    resolution: {integrity: sha512-xrjGJXlr1VOwpDzGngr1b7aeNOyBcZcWIj9O+PFk5kpi1g2rBBKJcU3w+cT0KZHW3C9UBKqypnFPmBbDlhOBWA==}
+  '@fontsource/m-plus-rounded-1c@6.0.1':
+    resolution: {integrity: sha512-z44pgdg/APkq1muwc6tYxw57guxPu4kir7mRJ52OqarXUlbzgEIa7XZ6+05a/XaZugAv5KQtC4JicUK0/FK2Og==}
 
   '@iarna/toml@2.2.5':
     resolution: {integrity: sha512-trnsAYxU3xnS1gPHPyU961coFyLkh4gAD/0zQ5mymY4yOZ+CYvsPqUbOFSw0aDM4y0tV7tiFxL/1XfXPNC6IPg==}
@@ -5295,7 +5295,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@fontsource/m-plus-rounded-1c@6.0.0': {}
+  '@fontsource/m-plus-rounded-1c@6.0.1': {}
 
   '@iarna/toml@2.2.5': {}
 
