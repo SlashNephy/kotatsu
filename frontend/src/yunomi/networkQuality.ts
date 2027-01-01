@@ -522,10 +522,11 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     if (context.mode === 'rate') {
       const index = stepIndex(context.ladder, context.current);
       const step = context.ladder[index];
+      // 段階のビットレートが分かれば、それと比較する。足りていた間の速さはビットレートより高いので、足りている回線でも下げてしまう。
       const lacking =
         step !== undefined &&
         input.receiveRate !== null &&
-        input.receiveRate * params.margin < need(step, index);
+        input.receiveRate * params.margin < (step.bitrate ?? need(step, index));
       rateShortSince = lacking ? (rateShortSince ?? now) : null;
       if (
         rateShortSince !== null &&

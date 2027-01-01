@@ -718,6 +718,23 @@ describe('受け取りの速さで上げる (録画の再生)', () => {
   });
 });
 
+describe('最高画質での、受け取りの速さの不足 (録画の再生)', () => {
+  // 放送は 16 Mbps なので、× 0.8 が足りるのは 20 Mbps から。
+  const known: Step[] = [{ name: 'original', bitrate: 16_000_000 }, ...ladder.slice(1)];
+
+  test.each([
+    { name: '放送のビットレートに足りていれば、下げない', rate: 20_200_000, want: [] },
+    { name: '放送のビットレートに足りなければ、下げる', rate: 19_800_000, want: ['1080p'] },
+  ])('前に計測した速さより遅くなっても、$name', ({ rate, want }) => {
+    const sim = new Sim('original', 'rate', known)
+      .run(params.ignoreAfterSwitchMs)
+      .run(5_000, { receiveRate: 25_000_000 })
+      .run(params.rateWindowMs * params.rateShortWindows + 500, { receiveRate: rate });
+
+    expect(sim.moves().map((move) => move.to)).toEqual(want);
+  });
+});
+
 test('経路の種類が変わったら (ライブと追っかけ)、溜めた兆しを捨ててしばらく数えない', () => {
   const controller = createNetworkController({ now: 0 });
   const context = { ladder, current: '720p', automatic: true };
