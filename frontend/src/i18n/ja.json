@@ -496,7 +496,7 @@
       "watchPositionsClearTitle": "再生位置の削除",
       "watchPositionsClearConfirm": "本当に再生位置をすべて削除しますか？「続きから見る」の一覧が空になり、どの録画も始まりから再生します。この操作は元に戻すことができません。",
       "watchPositionsCleared": "{{count}}件の再生位置を消しました",
-      "watchPositionsClearFailed": "再生位置を消せませんでした。時間をおいてやり直してください。",
+      "watchPositionsClearFailed": "再生位置を削除できませんでした。時間をおいてやり直してください。",
       "deleteAccount": "アカウントの削除",
       "deleteAccountHelp": "アカウントと、再生位置、キャプチャ、通知、連携などの個人のデータを消し、この端末に保存した録画も消します。録画、予約、ルールは家族で共有しているので残ります。監査ログは保持期間が過ぎるまで残ります。消したアカウントは元に戻せません。最後の管理者は消せません",
       "deleteAccountAction": "アカウントを削除",
@@ -2132,7 +2132,7 @@
       "confirmButton": "削除",
       "cancel": "キャンセル",
       "cleaned": "録画を {{deleted}} 件消し、セグメントの記録を {{pruned}} 件消しました (消さなかった録画: {{skipped}} 件)",
-      "cleanUpError": "消せませんでした。時間をおいてやり直してください。"
+      "cleanUpError": "削除できませんでした。時間をおいてやり直してください。"
     },
     "libraryArtifacts": {
       "title": "ライブラリの生成ファイル",
@@ -2148,7 +2148,7 @@
       "cancel": "キャンセル",
       "cleared": "{{count}} 個のファイル ({{size}}) を消しました",
       "busy": "ほかの削除が終わっていません。時間をおいてやり直してください",
-      "clearError": "消せませんでした。時間をおいてやり直してください。"
+      "clearError": "削除できませんでした。時間をおいてやり直してください。"
     },
     "orphan": {
       "title": "DBにないファイル",
