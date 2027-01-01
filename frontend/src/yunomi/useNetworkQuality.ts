@@ -32,6 +32,8 @@ export type NetworkQualityOptions = {
   mode: NetworkMode;
   // convert は、ブラウザ内で変換する経路か。録画の再生では、プレイヤーが先に読みすぎないよう読むのを絞るので、その間は速さを計測しない。
   convert: boolean;
+  // decode は、この端末でデコードする経路か。worker が自分で読むのを待ったことを、読み込みの様子 (waited) で受け取り、その間は速さを計測しない。
+  decode: boolean;
   // topBitrate は、最高画質 (オリジナル) のビットレート (bps)。録画の平均のビットレートなど。分からなければ null。
   topBitrate: number | null;
   // ends は、流れに終わりがあるか。録画を終えた録画と、放送を終えた番組のタイムシフトの再生。ライブと、録画中の追っかけ再生は終わりがない。
@@ -111,7 +113,7 @@ export function useNetworkQuality(
 ): NetworkQuality {
   const [controller] = useState(() => createNetworkController({ now: performance.now() }));
   const [meter] = useState(() => new ReceiveMeter());
-  // lastLoad は、変換の経路で最後に読んだ読み込みの番号と、それまでに読んだバイト数。
+  // lastReading は、変換の経路と、この端末でデコードする経路で最後に読んだ読み込みの番号と、それまでに読んだバイト数。
   const lastReading = useRef<{ load: number; bytes: number } | null>(null);
   const probeAbort = useRef<AbortController | null>(null);
 
@@ -121,6 +123,7 @@ export function useNetworkQuality(
     ladder: playback.networkLadder,
     mode: options.mode,
     convert: options.convert,
+    decode: options.decode,
     topBitrate: options.topBitrate,
     ends: options.ends,
     pictureInPicture: options.pictureInPicture,
@@ -267,7 +270,7 @@ export function useNetworkQuality(
       }
       const { buffered } = media;
       const receiveRate =
-        state.mode === 'rate' && !state.convert
+        state.mode === 'rate' && !state.convert && !state.decode
           ? meter.throughput(now)
           : meter.delivered(now, defaultNetworkParams.rateWindowMs);
       const ladder = state.ladder.map((step, index) =>
@@ -349,6 +352,10 @@ export function useNetworkQuality(
   return {
     status: () => (media === null ? null : controller.status(performance.now())),
     onReading: (reading) => {
+      // 読むのを待っている間に届いた量は、回線の速さを表さない。待ち終えてからウィンドウの長さがたつまで、速さを分からないとする。
+      if (reading.waited === true) {
+        meter.limit(performance.now());
+      }
       const last = lastReading.current;
       if (reading.seeking) {
         lastReading.current = null;

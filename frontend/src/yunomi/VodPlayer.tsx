@@ -476,6 +476,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       network: {
         mode: 'rate',
         convert: route.kind === 'convert' || remuxing,
+        decode: decoding,
         topBitrate: source.topBitrate,
         ends: !source.growing,
       },
@@ -910,7 +911,10 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onError={timeline.onError}
           onState={timeline.onConvertState}
           onFallback={adaptive.decodeFallback}
-          onReading={streamMeter.onReading}
+          onReading={(reading) => {
+            streamMeter.onReading(reading);
+            adaptive.network.onReading(reading);
+          }}
           onResume={() => restartAt(positionRef.current)}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}

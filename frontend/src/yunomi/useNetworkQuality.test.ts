@@ -1,6 +1,10 @@
-import { describe, expect, test } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { loadedToEnd } from './useNetworkQuality';
+import type { NetworkMode, Step } from './networkQuality';
+import { mediaOf } from './playerMedia';
+import { decoded } from './route';
+import { loadedToEnd, type NetworkStepEvent, useNetworkQuality } from './useNetworkQuality';
 
 // ranges は、[始まり, 終わり] の並びから、読み込んである範囲を作る。
 const ranges = (spans: [number, number][]) => ({
@@ -74,5 +78,135 @@ describe('loadedToEnd', () => {
     },
   ])('$name', ({ spans, currentTime, duration, want }) => {
     expect(loadedToEnd({ buffered: ranges(spans), currentTime, duration })).toBe(want);
+  });
+});
+
+// bitrate は、下の再生で流す放送のビットレート (bps)。
+const bitrate = 16_000_000;
+// readAhead は、この端末でデコードする経路の worker が、読むのを待ち始める先読みの長さ (秒)。
+const readAhead = 5;
+const ladder: Step[] = [
+  { name: decoded, bitrate: null },
+  { name: '1080p', bitrate: 6_128_000 },
+  { name: '720p', bitrate: 3_128_000 },
+  { name: '480p', bitrate: 1_628_000 },
+];
+
+// playDecoded は、この端末でデコードする経路で、回線の速さを lines の順に変えながら再生し、画質の段階を動かしたことと、最後の様子を返す。
+// worker と同じく、先読みが readAhead に届いたら読むのを待ち、読んだ量と待ったかを 1 秒ごとに通知する。
+function playDecoded(mode: NetworkMode, lines: { bps: number; seconds: number }[]) {
+  const video = document.createElement('video');
+  // end は、届いた映像の端 (秒)。ahead は、再生位置からそこまでの長さ。
+  let end = 1;
+  let ahead = 1;
+  Object.defineProperties(video, {
+    paused: { value: false },
+    readyState: { value: HTMLMediaElement.HAVE_ENOUGH_DATA },
+    currentTime: { get: () => end - ahead },
+    buffered: { get: () => ranges([[0, end]]) },
+  });
+  const media = mediaOf(video);
+  const steps: NetworkStepEvent[] = [];
+  const { result, unmount } = renderHook(() =>
+    useNetworkQuality(
+      media,
+      { current: decoded, automatic: true, networkLadder: ladder, setNetworkStep: () => {} },
+      {
+        mode,
+        convert: false,
+        decode: true,
+        topBitrate: bitrate,
+        ends: false,
+        pictureInPicture: false,
+        onStep: (event) => steps.push(event),
+        onShortManual: () => {},
+      },
+    ),
+  );
+  act(() => {
+    video.dispatchEvent(new Event('playing'));
+  });
+  let bytesRead = 0;
+  for (const { bps, seconds } of lines) {
+    for (let i = 0; i < seconds && steps.length === 0; i++) {
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      const left = Math.max(ahead - 1, 0);
+      const reachable = left + bps / bitrate;
+      ahead = Math.min(reachable, readAhead);
+      end += ahead - left;
+      bytesRead += ((ahead - left) * bitrate) / 8;
+      result.current.onReading({
+        load: 1,
+        bytesRead,
+        mediaEnd: end,
+        seeking: false,
+        transport: null,
+        source: null,
+        decoder: null,
+        mediaOrigin: 0,
+        waited: reachable >= readAhead,
+      });
+    }
+  }
+  const status = result.current.status();
+  unmount();
+
+  return { steps, status };
+}
+
+describe('この端末でデコードする経路の、受け取りの速さ', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('先に読んで待っている間は、速さを分からないとし、回線の不足とみなさない', () => {
+    const { steps, status } = playDecoded('rate', [{ bps: 100_000_000, seconds: 60 }]);
+
+    expect(steps).toEqual([]);
+    expect(status).toMatchObject({ signals: [], receiveRate: null });
+  });
+
+  test.each([
+    {
+      name: '放送のビットレートに足りなければ、速さに収まる段階まで一度に下げる',
+      lines: [{ bps: 5_000_000, seconds: 40 }],
+      want: '720p',
+    },
+    {
+      name: '待っていた後に回線が細くなったら、速さに収まる段階まで一度に下げる',
+      lines: [
+        { bps: 100_000_000, seconds: 30 },
+        { bps: 5_000_000, seconds: 40 },
+      ],
+      want: '720p',
+    },
+    {
+      // 先読みは減らないので、詰まりもバッファの減少も起きず、速さの不足だけが兆候になる。
+      name: '再生は続いても、速さに余裕がなければ下げる',
+      lines: [{ bps: 17_000_000, seconds: 40 }],
+      want: '1080p',
+    },
+  ])('録画の再生で、$name', ({ lines, want }) => {
+    const { steps } = playDecoded('rate', lines);
+
+    expect(steps).toEqual([{ to: want, direction: 'down', reason: 'bandwidth' }]);
+  });
+
+  test('ライブで、放送と同じ速さで届いていれば、下げない', () => {
+    const { steps, status } = playDecoded('probe', [{ bps: bitrate, seconds: 60 }]);
+
+    expect(steps).toEqual([]);
+    expect(status).toMatchObject({ signals: [], receiveRate: bitrate });
+  });
+
+  test('ライブで、回線が放送のビットレートに足りなければ、速さに収まる段階まで一度に下げる', () => {
+    const { steps } = playDecoded('probe', [{ bps: 5_000_000, seconds: 40 }]);
+
+    expect(steps).toEqual([{ to: '720p', direction: 'down', reason: 'bandwidth' }]);
   });
 });

@@ -83,6 +83,8 @@ export type DecodeStats = {
   dropped: number;
   // bytesRead は、読んだ TS のバイト数の累計。
   bytesRead: number;
+  // waited は、前に通知してから、先読みが上限を超えたか配信を読み終えたために、読むのを待ったか。回線が遅くて届くのを待つ間は含めない。
+  waited: boolean;
   // skippingB は、間に合わないために B フレームのデコードを省いているか。
   skippingB: boolean;
   // decoder は、映像に使っているデコーダと、そのスレッドの数。

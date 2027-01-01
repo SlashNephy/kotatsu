@@ -390,6 +390,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       network: {
         mode: timeshift.behind ? 'rate' : 'probe',
         convert: route.kind === 'convert' || route.kind === 'remux',
+        decode: route.kind === 'decode',
         topBitrate: null,
         ends: false,
       },
@@ -1198,7 +1199,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           }}
           onFallback={adaptive.decodeFallback}
           onBroadcastRates={streamMeter.onBroadcastRates}
-          onReading={streamMeter.onReading}
+          onReading={(reading) => {
+            streamMeter.onReading(reading);
+            adaptive.network.onReading(reading);
+          }}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
           overlay={videoOverlay}

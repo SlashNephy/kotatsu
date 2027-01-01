@@ -23,6 +23,7 @@ function stats(override: Partial<DecodeStats> = {}): DecodeStats {
     presented: 0,
     dropped: 0,
     bytesRead: 0,
+    waited: false,
     skippingB: false,
     decoder: { name: 'builtin', threads: 1 },
     picture,

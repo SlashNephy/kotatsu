@@ -252,6 +252,8 @@ export type TsPlayerReading = TsReading & {
   decoder: DecoderInUse | null;
   // mediaOrigin は、画面の時刻 0 に当たる放送の時刻 (90 kHz の単位、#1515)。まだ分からなければ null。
   mediaOrigin: number | null;
+  // waited は、この端末でデコードする経路で、前に通知してから、読むのを自分で待ったか。変換の経路では渡さない。
+  waited?: boolean;
 };
 
 // HlsSegment は、kyusu の経路で、hls.js が読み終えたセグメント。
