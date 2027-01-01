@@ -16,7 +16,7 @@ JOIN "reservation_rules" rr ON rr.reservation_id = r.id JOIN "rules" ru ON ru.id
 WHERE r.kind = 'rule' AND ru.created_by IS NOT NULL
 UNION
 SELECT rec.id, ru.created_by FROM "recordings" rec JOIN "rules" ru ON ru.id = rec.rule_id
-WHERE ru.created_by IS NOT NULL;
+WHERE rec.reservation_id IS NULL AND ru.created_by IS NOT NULL;
 
 -- +goose Down
 -- reverse: create index "recording_requesters_user_id_idx" to table: "recording_requesters"
@@ -24,4 +24,4 @@ DROP INDEX "recording_requesters_user_id_idx";
 -- reverse: create "recording_requesters" table
 DROP TABLE "recording_requesters";
 -- reverse: modify "storage_pools" table
-ALTER TABLE "storage_pools" DROP COLUMN "deletion_order", DROP CONSTRAINT "storage_pools_deletion_order_check";
+ALTER TABLE "storage_pools" DROP CONSTRAINT "storage_pools_deletion_order_check", DROP COLUMN "deletion_order";

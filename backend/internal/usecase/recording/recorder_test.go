@@ -1949,6 +1949,7 @@ func TestRecorderCopiesRuleAndGenres(t *testing.T) {
 func TestRecorderKeepsRequesters(t *testing.T) {
 	t.Parallel()
 
+	const alice, bob = "alice", "bob"
 	data, err := os.ReadFile("../../../testdata/ts/test.ts")
 	require.NoError(t, err)
 	tests := []struct {
@@ -1960,9 +1961,9 @@ func TestRecorderKeepsRequesters(t *testing.T) {
 		rules []string
 		want  []string
 	}{
-		{name: "手動予約", kind: domain.ReservationKindProgram, createdBy: "alice", rules: []string{}, want: []string{"alice"}},
+		{name: "手動予約", kind: domain.ReservationKindProgram, createdBy: alice, rules: []string{}, want: []string{alice}},
 		{name: "予約した人が分からない", kind: domain.ReservationKindProgram, createdBy: "", rules: []string{}, want: []string{}},
-		{name: "ルール予約", kind: domain.ReservationKindRule, createdBy: "", rules: []string{"alice", "bob", "alice", ""}, want: []string{"alice", "bob"}},
+		{name: "ルール予約", kind: domain.ReservationKindRule, createdBy: "", rules: []string{alice, bob, alice, ""}, want: []string{alice, bob}},
 		{name: "ルールを作った人が分からない", kind: domain.ReservationKindRule, createdBy: "", rules: []string{""}, want: []string{}},
 	}
 	for _, tt := range tests {
@@ -1970,8 +1971,8 @@ func TestRecorderKeepsRequesters(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			users := map[string]*uuid.UUID{"": nil, "alice": new(id.New()), "bob": new(id.New())}
-			for _, name := range []string{"alice", "bob"} {
+			users := map[string]*uuid.UUID{"": nil, alice: new(id.New()), bob: new(id.New())}
+			for _, name := range []string{alice, bob} {
 				_, err := f.pool.Exec(t.Context(), `INSERT INTO users (id, username, display_name, role, created_at, updated_at)
 					VALUES ($1, $2, $2, 'member', $3, $3)`, users[name], name, testNow())
 				require.NoError(t, err)

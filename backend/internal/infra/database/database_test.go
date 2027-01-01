@@ -308,6 +308,7 @@ func TestMigrateFillsRecordingRequesters(t *testing.T) {
 	t.Parallel()
 
 	const version = 20270101113024
+	const alice, bob = "alice", "bob"
 	versions := database.MigrationVersions()
 	pool := open(t, databasetest.New(t))
 	logger := slog.New(slog.DiscardHandler)
@@ -323,7 +324,7 @@ func TestMigrateFillsRecordingRequesters(t *testing.T) {
 	exec(`INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
 		VALUES ($1, 32736, 1024, 'テレビ', 'テレビ', 1, 'GR', '27', $2, $2)`, serviceID, base)
 	users, rules := map[string]uuid.UUID{}, map[string]uuid.UUID{}
-	for _, name := range []string{"alice", "bob"} {
+	for _, name := range []string{alice, bob} {
 		users[name], rules[name] = id.New(), id.New()
 		exec("INSERT INTO users (id, username, display_name, role, created_at, updated_at) VALUES ($1, $2, $2, 'member', $3, $3)", users[name], name, base)
 		exec(`INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay, created_at, created_by, updated_at)
@@ -341,9 +342,9 @@ func TestMigrateFillsRecordingRequesters(t *testing.T) {
 		rule string
 		want []string
 	}{
-		{name: "手動予約が残っている", kind: "program", createdBy: "alice", matched: []string{}, rule: "", want: []string{"alice"}},
-		{name: "ルール予約が残っている", kind: "rule", createdBy: "", matched: []string{"alice", "bob"}, rule: "alice", want: []string{"alice", "bob"}},
-		{name: "予約が消えたルールの録画", kind: "", createdBy: "", matched: []string{}, rule: "bob", want: []string{"bob"}},
+		{name: "手動予約が残っている", kind: "program", createdBy: alice, matched: []string{}, rule: "", want: []string{alice}},
+		{name: "ルール予約が残っている", kind: "rule", createdBy: "", matched: []string{alice, bob}, rule: alice, want: []string{alice, bob}},
+		{name: "予約が消えたルールの録画", kind: "", createdBy: "", matched: []string{}, rule: bob, want: []string{bob}},
 		{name: "予約が消えた手動予約の録画", kind: "", createdBy: "", matched: []string{}, rule: "", want: []string{}},
 	}
 	find := func(ids map[string]uuid.UUID, name string) *uuid.UUID {
