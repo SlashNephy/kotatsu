@@ -49,10 +49,13 @@ func TestAlternatives(t *testing.T) {
 			want: []int{0, 2},
 		},
 		{
-			name:       "対象の放送そのものは返さない",
-			target:     candidate{broadcast: broadcast{name: title, serviceID: 1}},
-			candidates: []candidate{{name: title, serviceID: 1, self: true}},
-			want:       []int{},
+			name:   "対象の放送そのものは返さず、その後ろの同じエピソードの放送は返す",
+			target: candidate{broadcast: broadcast{name: title, serviceID: 1}},
+			candidates: []candidate{
+				{name: title, serviceID: 1, self: true},
+				{name: title, serviceID: 2, startHour: 24},
+			},
+			want: []int{1},
 		},
 		{
 			name:   "話数もサブタイトルも読めない番組は、同じ番組名で同時に流れていても返さない",
