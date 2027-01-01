@@ -627,6 +627,7 @@ export function createRootValue(
           path: '/recordings',
           priority: 0,
           minFreeBytes: 50_000_000_000,
+          deletionOrder: 'OLDEST_FIRST',
           freeBytes: 1_200_000_000_000,
           totalBytes: 4_000_000_000_000,
         },

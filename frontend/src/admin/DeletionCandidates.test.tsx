@@ -30,6 +30,7 @@ function serve(count: number, minFree = 10 * gb) {
                   path: '/rec',
                   priority: 0,
                   minFreeBytes: minFree,
+                  deletionOrder: 'OLDEST_FIRST',
                   freeBytes: 100 * gb,
                   totalBytes: 1000 * gb,
                 },

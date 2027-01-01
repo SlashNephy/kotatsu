@@ -67,6 +67,8 @@ type StoragePool struct {
 	UnfreedFreeBytes    *int64
 	// DeletionPausedAt は、消しても空きが増えないので、古い録画の自動削除を止めた日時。止めていなければ nil。
 	DeletionPausedAt *time.Time
+	// DeletionOrder は、空き容量が閾値を下回ったときに、録画を消す順 (#3274)。
+	DeletionOrder DeletionOrder
 }
 
 // RecordingFailureCount は、理由ごとの、録画の失敗の累計 (設計書 5.5)。

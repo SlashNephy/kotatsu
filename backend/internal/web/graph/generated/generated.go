@@ -1954,12 +1954,13 @@ type ComplexityRoot struct {
 	}
 
 	StoragePool struct {
-		FreeBytes    func(childComplexity int) int
-		ID           func(childComplexity int) int
-		MinFreeBytes func(childComplexity int) int
-		Path         func(childComplexity int) int
-		Priority     func(childComplexity int) int
-		TotalBytes   func(childComplexity int) int
+		DeletionOrder func(childComplexity int) int
+		FreeBytes     func(childComplexity int) int
+		ID            func(childComplexity int) int
+		MinFreeBytes  func(childComplexity int) int
+		Path          func(childComplexity int) int
+		Priority      func(childComplexity int) int
+		TotalBytes    func(childComplexity int) int
 	}
 
 	StreamPreset struct {
@@ -11263,6 +11264,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SkippedRule.Name(childComplexity), true
 
+	case "StoragePool.deletionOrder":
+		if e.ComplexityRoot.StoragePool.DeletionOrder == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StoragePool.DeletionOrder(childComplexity), true
 	case "StoragePool.freeBytes":
 		if e.ComplexityRoot.StoragePool.FreeBytes == nil {
 			break
@@ -12963,6 +12970,14 @@ type Tuner {
   fault: Boolean!
 }
 
+"保存先プールの空き容量が閾値を下回ったときに、録画を消す順 (設計書 6.1、#3274)。"
+enum DeletionOrder {
+  "古い順。"
+  OLDEST_FIRST
+  "予約した人が見終えた録画から、古い順。足りなければ、残りを古い順に消す。"
+  WATCHED_FIRST
+}
+
 """
 保存先プール (設計書 5.6)。
 """
@@ -12972,8 +12987,10 @@ type StoragePool {
   path: String!
   "選ばれる優先順位。大きいほど先に選ぶ。"
   priority: Int!
-  "容量の閾値 (バイト)。空き容量がこれを下回ったら、保護されていない古い録画から消す。0 なら消さない。"
+  "容量の閾値 (バイト)。空き容量がこれを下回ったら、保護されていない録画を deletionOrder の順に消す。0 なら消さない。"
   minFreeBytes: Int64!
+  "空き容量が閾値を下回ったときに、録画を消す順 (#3274)。"
+  deletionOrder: DeletionOrder!
   "このインスタンスから見た空き容量 (バイト)。取得できなければ null。"
   freeBytes: Int64
   "このインスタンスから見た、ファイルシステムの容量 (バイト)。root のために取っておく分も含む。取得できなければ null。"
@@ -18263,6 +18280,8 @@ input StoragePoolInput {
   priority: Int
   "0 以上。0 なら、容量の管理で録画を消さない。"
   minFreeBytes: Int64
+  "空き容量が閾値を下回ったときに、録画を消す順 (#3274)。"
+  deletionOrder: DeletionOrder
 }
 
 extend type Query {
@@ -22450,6 +22469,8 @@ func (ec *executionContext) childFields_StoragePool(ctx context.Context, field g
 		return ec.fieldContext_StoragePool_priority(ctx, field)
 	case "minFreeBytes":
 		return ec.fieldContext_StoragePool_minFreeBytes(ctx, field)
+	case "deletionOrder":
+		return ec.fieldContext_StoragePool_deletionOrder(ctx, field)
 	case "freeBytes":
 		return ec.fieldContext_StoragePool_freeBytes(ctx, field)
 	case "totalBytes":
@@ -61272,6 +61293,29 @@ func (ec *executionContext) fieldContext_StoragePool_minFreeBytes(_ context.Cont
 	return graphql.NewScalarFieldContext("StoragePool", field, false, false, "Int64")
 }
 
+func (ec *executionContext) _StoragePool_deletionOrder(ctx context.Context, field graphql.CollectedField, obj *model.StoragePool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StoragePool_deletionOrder(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DeletionOrder, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v domain.DeletionOrder) graphql.Marshaler {
+			return ec.marshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StoragePool_deletionOrder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StoragePool", field, false, false, "DeletionOrder")
+}
+
 func (ec *executionContext) _StoragePool_freeBytes(ctx context.Context, field graphql.CollectedField, obj *model.StoragePool) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -70846,7 +70890,7 @@ func (ec *executionContext) unmarshalInputStoragePoolInput(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"priority", "minFreeBytes"}
+	fieldsInOrder := [...]string{"priority", "minFreeBytes", "deletionOrder"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -70867,6 +70911,13 @@ func (ec *executionContext) unmarshalInputStoragePoolInput(ctx context.Context, 
 				return it, err
 			}
 			it.MinFreeBytes = data
+		case "deletionOrder":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deletionOrder"))
+			data, err := ec.unmarshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DeletionOrder = data
 		}
 	}
 	return it, nil
@@ -84245,6 +84296,11 @@ func (ec *executionContext) _StoragePool(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "deletionOrder":
+			out.Values[i] = ec._StoragePool_deletionOrder(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "freeBytes":
 			out.Values[i] = ec._StoragePool_freeBytes(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -87969,6 +88025,32 @@ func (ec *executionContext) marshalNDeletionCandidate2ᚖgithubᚗcomᚋSlashNep
 	}
 	return ec._DeletionCandidate(ctx, sel, v)
 }
+
+func (ec *executionContext) unmarshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder(ctx context.Context, v any) (domain.DeletionOrder, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder(ctx context.Context, sel ast.SelectionSet, v domain.DeletionOrder) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "DeletionOrder!")
+	}
+	return res
+}
+
+var (
+	unmarshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder = map[string]domain.DeletionOrder{
+		"OLDEST_FIRST":  domain.DeletionOrderOldestFirst,
+		"WATCHED_FIRST": domain.DeletionOrderWatchedFirst,
+	}
+	marshalNDeletionOrder2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder = map[domain.DeletionOrder]string{
+		domain.DeletionOrderOldestFirst:  "OLDEST_FIRST",
+		domain.DeletionOrderWatchedFirst: "WATCHED_FIRST",
+	}
+)
 
 func (ec *executionContext) marshalNDramaFailedRecord2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaFailedRecordᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DramaFailedRecord) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
@@ -92453,6 +92535,36 @@ func (ec *executionContext) marshalODataChange2ᚖgithubᚗcomᚋSlashNephyᚋko
 	}
 	return ec._DataChange(ctx, sel, v)
 }
+
+func (ec *executionContext) unmarshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder(ctx context.Context, v any) (*domain.DeletionOrder, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder[tmp]
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder(ctx context.Context, sel ast.SelectionSet, v *domain.DeletionOrder) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(marshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder[*v])
+	return res
+}
+
+var (
+	unmarshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder = map[string]domain.DeletionOrder{
+		"OLDEST_FIRST":  domain.DeletionOrderOldestFirst,
+		"WATCHED_FIRST": domain.DeletionOrderWatchedFirst,
+	}
+	marshalODeletionOrder2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐDeletionOrder = map[domain.DeletionOrder]string{
+		domain.DeletionOrderOldestFirst:  "OLDEST_FIRST",
+		domain.DeletionOrderWatchedFirst: "WATCHED_FIRST",
+	}
+)
 
 func (ec *executionContext) marshalODramaEpisode2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaEpisode(ctx context.Context, sel ast.SelectionSet, v *model.DramaEpisode) graphql.Marshaler {
 	if v == nil {

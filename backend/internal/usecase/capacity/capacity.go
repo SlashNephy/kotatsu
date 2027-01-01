@@ -1,7 +1,7 @@
 // Package capacity は、保存先プールの容量を管理する (設計書 6.1)。
 //
-// nekonote の定期ジョブが、各プールの容量と空き容量を計測して DB に残す。空き容量が閾値を下回ったら、保護されていない古い録画から消し、
-// 空き容量の不足を通知する。録画を消しても、重複の回避に使う録画履歴は残す。
+// nekonote の定期ジョブが、各プールの容量と空き容量を計測して DB に残す。空き容量が閾値を下回ったら、保護されていない録画を、プールに設定した順
+// (古い順か、予約した人が見終えた録画から) に消し、空き容量の不足を通知する。録画を消しても、重複の回避に使う録画履歴は残す。
 package capacity
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 	"uuid"
 
@@ -34,6 +35,9 @@ const (
 	// auditRole は、容量の管理で録画を消す操作者のロール。
 	auditRole = "nekonote"
 )
+
+// errNoLongerWatched は、予約した人が見終えたので先に消すことにした録画が、消す直前には見終えた録画でなくなっていたことを表す。
+var errNoLongerWatched = errors.New("the recording is no longer watched by the users who requested it")
 
 // Manager は、保存先プールの容量を管理する。
 type Manager struct {
@@ -66,7 +70,7 @@ type PoolResult struct {
 }
 
 // RunOnce は、このインスタンスにマウントされたプールを、1 回ずつ確認する。
-// どのプールも容量と空き容量を計測して DB に残し (#957)、容量の閾値を設定したプールでは、下回っていれば古い録画を消す。
+// どのプールも容量と空き容量を計測して DB に残し (#957)、容量の閾値を設定したプールでは、下回っていれば録画を消す。
 // 返すのは、閾値を設定したプールの結果。
 func (m *Manager) RunOnce(ctx context.Context) ([]*PoolResult, error) {
 	q := sqlc.New(m.pool)
@@ -134,7 +138,7 @@ func clampBytes(bytes uint64) int64 {
 	return int64(min(bytes, math.MaxInt64))
 }
 
-// check は、プールの空き容量が閾値を下回っていれば、保護されていない古い録画から消し、空き容量の不足を通知する。
+// check は、プールの空き容量が閾値を下回っていれば、保護されていない録画を、設定した順に消し、空き容量の不足を通知する。
 // 消しても空きが増えないことが続いたら、自動削除を止める (no-futile-deletion)。
 // deadline を過ぎたら、続きは次の確認で消す。
 func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []string, deadline time.Time) (*PoolResult, error) {
@@ -154,7 +158,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
 	for attempts := 0; !waiting && free < threshold && m.clock.Now().Before(deadline) && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
 		// 消すと並びがずれ、空きが足りればそこでやめるので、1 件ずつ読む。
-		page, err := m.finder.page(ctx, row.ID, mounted, skipped, 1)
+		page, err := m.finder.page(ctx, row, mounted, skipped, 1)
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +173,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 
 			continue
 		}
-		deleted, err := m.delete(ctx, candidate.RecordingID, row.ID)
+		deleted, err := m.delete(ctx, candidate, row.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -194,9 +198,15 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 }
 
 // delete は、録画を消す (library.Delete)。候補に選んだ後に保護されたか、録画を始めたか、ほかで消されたなら、消さずに false を返す。
-func (m *Manager) delete(ctx context.Context, recordingID uuid.UUID, poolID string) (bool, error) {
-	err := m.library.Delete(ctx, m.pool, audit.System(auditRole), recordingID, "storage_low")
-	if errors.Is(err, library.ErrProtected) || errors.Is(err, library.ErrRecording) || errors.Is(err, library.ErrNotFound) {
+// 見終えたので先に選んだ録画は、選んだ後に視聴済みを取り消されたときも、消さずに false を返す (#3274)。
+func (m *Manager) delete(ctx context.Context, candidate *Candidate, poolID string) (bool, error) {
+	recordingID := candidate.RecordingID
+	var check func(ctx context.Context, q *sqlc.Queries) error
+	if candidate.Watched {
+		check = func(ctx context.Context, q *sqlc.Queries) error { return checkWatched(ctx, q, recordingID) }
+	}
+	err := m.library.DeleteIf(ctx, m.pool, audit.System(auditRole), recordingID, "storage_low", check)
+	if errors.Is(err, errNoLongerWatched) || errors.Is(err, library.ErrProtected) || errors.Is(err, library.ErrRecording) || errors.Is(err, library.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
@@ -206,6 +216,19 @@ func (m *Manager) delete(ctx context.Context, recordingID uuid.UUID, poolID stri
 		slog.String("recording_id", recordingID.String()), slog.String("pool_id", poolID))
 
 	return true, nil
+}
+
+// checkWatched は、予約した人の全員が、録画を見終えたままかを確認し、そうでなければ errNoLongerWatched を返す。
+func checkWatched(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID) error {
+	requesters, err := q.ListRequestersWatchedForShare(ctx, recordingID)
+	if err != nil {
+		return fmt.Errorf("failed to check whether the recording is watched: %w", err)
+	}
+	if len(requesters) == 0 || slices.ContainsFunc(requesters, func(r sqlc.ListRequestersWatchedForShareRow) bool { return !r.Watched }) {
+		return errNoLongerWatched
+	}
+
+	return nil
 }
 
 // report は、録画を消したか、消しても空き容量が閾値を下回ったままになったときに、空き容量の不足を通知する。

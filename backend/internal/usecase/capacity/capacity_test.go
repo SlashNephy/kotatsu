@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -184,10 +185,18 @@ func (f *fixture) subPoolSegment(t *testing.T, recordingID uuid.UUID, name strin
 	return segmentID
 }
 
+// setThreshold は、プール poolID に閾値を設定し、古い順に消すようにする。
 func (f *fixture) setThreshold(t *testing.T, minFreeBytes int64) {
 	t.Helper()
 
-	_, err := sqlc.New(f.pool).UpsertStoragePool(t.Context(), sqlc.UpsertStoragePoolParams{ID: poolID, Priority: 0, MinFreeBytes: minFreeBytes, Now: f.clock.Now()})
+	f.configure(t, minFreeBytes, domain.DeletionOrderOldestFirst)
+}
+
+// configure は、プール poolID の閾値と、録画を消す順を設定する。
+func (f *fixture) configure(t *testing.T, minFreeBytes int64, order domain.DeletionOrder) {
+	t.Helper()
+
+	_, err := sqlc.New(f.pool).UpsertStoragePool(t.Context(), sqlc.UpsertStoragePoolParams{ID: poolID, Priority: 0, MinFreeBytes: minFreeBytes, DeletionOrder: order, Now: f.clock.Now()})
 	require.NoError(t, err)
 }
 
@@ -435,7 +444,7 @@ func TestDeleteSkipsRecordingsProtectedMeanwhile(t *testing.T) {
 			_, err := f.pool.Exec(t.Context(), tt.change, recordingID)
 			require.NoError(t, err)
 
-			deleted, err := f.manager.Delete(t.Context(), recordingID, poolID)
+			deleted, err := f.manager.Delete(t.Context(), recordingID, poolID, false)
 			require.NoError(t, err)
 			assert.False(t, deleted)
 			_, err = os.Stat(filepath.Join(f.dir, "録画.m2ts"))

@@ -32,6 +32,7 @@ const pools = {
         path: '/mnt/recordings',
         priority: 10,
         minFreeBytes: 100 * GB,
+        deletionOrder: 'WATCHED_FIRST',
         freeBytes: 400 * GB,
         totalBytes: 1000 * GB,
       },
@@ -40,6 +41,7 @@ const pools = {
         path: '/mnt/archive',
         priority: 0,
         minFreeBytes: 0,
+        deletionOrder: 'OLDEST_FIRST',
         freeBytes: 50 * GB,
         totalBytes: 1000 * GB,
       },
@@ -48,6 +50,7 @@ const pools = {
         path: '/mnt/full',
         priority: -10,
         minFreeBytes: 50 * GB,
+        deletionOrder: 'OLDEST_FIRST',
         freeBytes: 20 * GB,
         totalBytes: 500 * GB,
       },
@@ -56,6 +59,7 @@ const pools = {
         path: '/mnt/remote',
         priority: 0,
         minFreeBytes: 0,
+        deletionOrder: 'OLDEST_FIRST',
         freeBytes: null,
         totalBytes: null,
       },
@@ -189,7 +193,7 @@ export const Default: Story = { args: { overrides: pools } };
 
 export const Loading: Story = { args: { hold: holdAll } };
 
-// 削除候補 (#3274) が、はじめに出す件数より多いとき。長い番組名は 1 行に切り詰める。
+// 削除候補 (#3274) が、はじめに出す件数より多いとき。長い番組名は 1 行に切り詰める。視聴済みから消すので、先頭の 2 件は後の録画より新しい。
 export const DeletionCandidates: Story = {
   args: {
     overrides: {
@@ -206,7 +210,11 @@ export const DeletionCandidates: Story = {
           { name: '架空の映画', size: 14.1 * GB },
         ]
           .map(({ name, size }, i) => ({
-            recording: { id: `Recording:candidate-${i}`, name, recordedFrom: at(i + 1) },
+            recording: {
+              id: `Recording:candidate-${i}`,
+              name,
+              recordedFrom: at([8, 12, 1, 3, 5][i] ?? i + 1),
+            },
             size,
           }))
           .slice(0, first),

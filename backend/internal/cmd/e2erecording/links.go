@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
@@ -21,7 +22,7 @@ const (
 )
 
 // timeReservationLinks は、アニメとドラマの作品に結びついた番組を番組の予約で録ると、録画に結びつきをコピーし、
-// 同じサービスで同じ時刻に始まる時刻予約の録画にはコピーしないことを確認する (設計書 3.8、3.9)。
+// 同じサービスで同じ時刻に始まる時刻予約の録画にはコピーしないことと、どちらの録画にも予約した人を残すことを確認する (設計書 3.8、3.9、6.1)。
 func timeReservationLinks(ctx context.Context, s *stack) error {
 	serviceID, err := s.startRecordingStack(ctx)
 	if err != nil {
@@ -48,15 +49,20 @@ func timeReservationLinks(ctx context.Context, s *stack) error {
 		return err
 	}
 
+	userID := id.New()
+	if err := s.exec(ctx, `INSERT INTO users (id, username, display_name, role, created_at, updated_at) VALUES ($1, 'e2e', 'E2E', 'member', now(), now())`, userID); err != nil {
+		return err
+	}
+
 	clk := clock.Real{}
 	reservations := reserve.NewReservations(clk, audit.NewRecorder(clk))
-	program, _, err := reservations.CreateProgram(ctx, s.pool, audit.System("e2e"), &reserve.ProgramInput{
+	program, _, err := reservations.CreateProgram(ctx, s.pool, audit.User(userID), &reserve.ProgramInput{
 		ServiceID: serviceID, EventID: linkedEventID, FollowEventRelay: false, Overrides: nil, EnableExisting: false,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to reserve the program: %w", err)
 	}
-	timed, err := reservations.CreateTime(ctx, s.pool, audit.System("e2e"), &reserve.TimeInput{
+	timed, err := reservations.CreateTime(ctx, s.pool, audit.User(userID), &reserve.TimeInput{
 		ServiceID: serviceID, StartAt: startAt, EndAt: startAt.Add(linkedRecordFor), Name: "E2E の時刻予約", Overrides: nil,
 	})
 	if err != nil {
@@ -84,6 +90,9 @@ func timeReservationLinks(ctx context.Context, s *stack) error {
 			return err
 		}
 		if err := s.checkLinks(ctx, rec, r.want); err != nil {
+			return err
+		}
+		if err := s.checkRequester(ctx, rec, userID); err != nil {
 			return err
 		}
 	}
@@ -121,6 +130,21 @@ func (s *stack) checkLinks(ctx context.Context, rec *recording, want int) error 
 		return fmt.Errorf("the recording of the %s reservation has %d anime and %d drama links; want %d each", kind, anime, drama, want)
 	}
 	s.logger.InfoContext(ctx, "checked the links of the recording", slog.String("reservation", kind), slog.Int("anime", anime), slog.Int("drama", drama))
+
+	return nil
+}
+
+// checkRequester は、録画 rec に、予約した人として userID だけが残っていることを確認する (#3274)。
+func (s *stack) checkRequester(ctx context.Context, rec *recording, userID uuid.UUID) error {
+	var total, matched int
+	err := s.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE q.user_id = $2)
+		FROM recording_requesters q JOIN recordings r ON r.id = q.recording_id WHERE r.reservation_id = $1`, rec.reservationID, userID).Scan(&total, &matched)
+	if err != nil {
+		return fmt.Errorf("failed to read the users who requested the recording: %w", err)
+	}
+	if total != 1 || matched != 1 {
+		return fmt.Errorf("the recording has %d requesters, %d of them the user who reserved it; want 1 and 1", total, matched)
+	}
 
 	return nil
 }

@@ -2283,6 +2283,11 @@ func (r *Recorder) start(
 			return nil
 		}
 		inserted = true
+		// 予約は録画の後に消えるので、予約した人を録画に残す。容量の管理が、予約した人が見終えた録画を見分けるのに使う (#3274)。
+		err = sqlc.New(tx).InsertRecordingRequesters(ctx, sqlc.InsertRecordingRequestersParams{RecordingID: recording.ID, ReservationID: reservation.ID})
+		if err != nil {
+			return fmt.Errorf("failed to record the users who requested the recording: %w", err)
+		}
 		// 時刻予約の録画は番組と対応しないので、番組と同じ時刻に始まっても、番組の結びつきをコピーしない。
 		if recording.EventID != nil {
 			// 解像度と同じく、録画を始めたときの番組とアニメの作品の結びつきをコピーする (設計書 3.8)。

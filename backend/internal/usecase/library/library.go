@@ -89,6 +89,14 @@ func (l *Library) WithCaptions(cfg *config.Captions) *Library {
 // 保護した録画は ErrProtected を、録画中の録画は ErrRecording を返して消さない。reason は、監査ログに残す消した理由。
 // ファイルを先に消すと、DB を書けなかったときに、ファイルのない録画が残るので、DB を先に書く。
 func (l *Library) Delete(ctx context.Context, db Database, actor *audit.Actor, recordingID uuid.UUID, reason string) error {
+	return l.DeleteIf(ctx, db, actor, recordingID, reason, nil)
+}
+
+// DeleteIf は Delete と同じく録画を消す。check があれば、録画を消すトランザクションの中で、録画をロックした後に呼び、エラーを返したら、
+// 録画を消さずにそのエラーを返す。消す候補に選んだ理由が、消す直前にも成り立つかを確認するのに使う。
+func (l *Library) DeleteIf(
+	ctx context.Context, db Database, actor *audit.Actor, recordingID uuid.UUID, reason string, check func(ctx context.Context, q *sqlc.Queries) error,
+) error {
 	files := []sqlc.RecordingFile{}
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
@@ -101,6 +109,11 @@ func (l *Library) Delete(ctx context.Context, db Database, actor *audit.Actor, r
 			return ErrProtected
 		case recording.State == stateRecording:
 			return ErrRecording
+		}
+		if check != nil {
+			if err := check(ctx, q); err != nil {
+				return err
+			}
 		}
 		if files, err = q.ListRecordingFiles(ctx, recordingID); err != nil {
 			return fmt.Errorf("failed to list the recording files: %w", err)

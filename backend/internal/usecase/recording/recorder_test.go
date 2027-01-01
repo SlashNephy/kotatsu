@@ -18,6 +18,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1941,6 +1942,70 @@ func TestRecorderCopiesRuleAndGenres(t *testing.T) {
 	assert.Equal(t, new("古いルール"), ruleName)
 	assert.JSONEq(t, `[{"lv1":7,"lv2":0}]`, genres)
 	assert.JSONEq(t, `{"出演者":"こたつ"}`, extended)
+}
+
+// TestRecorderKeepsRequesters は、録画を始めたときに、予約した人を録画に残し、予約を消しても残ることを確認する (#3274)。
+// 手動予約なら予約したユーザー、ルール予約なら一致したルールを作ったユーザーの全員。
+func TestRecorderKeepsRequesters(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("../../../testdata/ts/test.ts")
+	require.NoError(t, err)
+	tests := []struct {
+		name string
+		kind domain.ReservationKind
+		// createdBy は、予約したユーザー。空なら分からない。
+		createdBy string
+		// rules は、一致したルールを作ったユーザー。空の文字列なら分からない。
+		rules []string
+		want  []string
+	}{
+		{name: "手動予約", kind: domain.ReservationKindProgram, createdBy: "alice", rules: []string{}, want: []string{"alice"}},
+		{name: "予約した人が分からない", kind: domain.ReservationKindProgram, createdBy: "", rules: []string{}, want: []string{}},
+		{name: "ルール予約", kind: domain.ReservationKindRule, createdBy: "", rules: []string{"alice", "bob", "alice", ""}, want: []string{"alice", "bob"}},
+		{name: "ルールを作った人が分からない", kind: domain.ReservationKindRule, createdBy: "", rules: []string{""}, want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			users := map[string]*uuid.UUID{"": nil, "alice": new(id.New()), "bob": new(id.New())}
+			for _, name := range []string{"alice", "bob"} {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO users (id, username, display_name, role, created_at, updated_at)
+					VALUES ($1, $2, $2, 'member', $3, $3)`, users[name], name, testNow())
+				require.NoError(t, err)
+			}
+			reservationID := f.reserve(t, 0)
+			_, err := f.pool.Exec(t.Context(), "UPDATE reservations SET kind = $2, created_by = $3 WHERE id = $1", reservationID, tt.kind, users[tt.createdBy])
+			require.NoError(t, err)
+			for _, creator := range tt.rules {
+				ruleID := id.New()
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay,
+					created_at, created_by, updated_at) VALUES ($1, 'ルール', '', true, '{"version":1,"conditions":{}}', '{}', false, true, $2, $3, $2)`,
+					ruleID, testNow(), users[creator])
+				require.NoError(t, err)
+				_, err = f.pool.Exec(t.Context(), "INSERT INTO reservation_rules (reservation_id, rule_id) VALUES ($1, $2)", reservationID, ruleID)
+				require.NoError(t, err)
+			}
+			recorder, _ := f.newRecorder(t, onceStream{data: data}, nil)
+			_, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return len(f.files(t, reservationID)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			f.clock.Advance(programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second).Sub(f.clock.Now()))
+			require.NoError(t, wait(t, done))
+			_, err = f.pool.Exec(t.Context(), "DELETE FROM reservations WHERE id = $1", reservationID)
+			require.NoError(t, err)
+
+			rows, err := f.pool.Query(t.Context(), "SELECT u.username FROM recording_requesters q JOIN users u ON u.id = q.user_id ORDER BY u.username")
+			require.NoError(t, err)
+			got, err := pgx.AppendRows([]string{}, rows, pgx.RowTo[string])
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 // TestRecorderRecordsGapOnResume は、引き継ぎや再開で続きを録るとき、前のセグメントを書き終えてからの間を、途切れた区間として記録することを確認する。

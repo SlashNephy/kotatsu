@@ -320,6 +320,8 @@ input StoragePoolInput {
   priority: Int
   "0 以上。0 なら、容量の管理で録画を消さない。"
   minFreeBytes: Int64
+  "空き容量が閾値を下回ったときに、録画を消す順 (#3274)。"
+  deletionOrder: DeletionOrder
 }
 
 extend type Query {

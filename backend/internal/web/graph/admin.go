@@ -301,11 +301,11 @@ func (r *Resolver) storagePools(ctx context.Context) ([]*model.StoragePool, erro
 	return pools, nil
 }
 
-// storagePoolOf は、保存先プールを GraphQL の形にする。設定がなければ、優先順位 0、容量の閾値 0 とする。
+// storagePoolOf は、保存先プールを GraphQL の形にする。設定がなければ、優先順位 0、容量の閾値 0、消す順は古い順とする。
 func (r *Resolver) storagePoolOf(id string, setting *domain.StoragePool) *model.StoragePool {
-	pool := &model.StoragePool{ID: id, Path: r.pools[id], Priority: 0, MinFreeBytes: 0, FreeBytes: nil, TotalBytes: nil}
+	pool := &model.StoragePool{ID: id, Path: r.pools[id], Priority: 0, MinFreeBytes: 0, DeletionOrder: domain.DeletionOrderOldestFirst, FreeBytes: nil, TotalBytes: nil}
 	if setting != nil {
-		pool.Priority, pool.MinFreeBytes = int(setting.Priority), setting.MinFreeBytes
+		pool.Priority, pool.MinFreeBytes, pool.DeletionOrder = int(setting.Priority), setting.MinFreeBytes, setting.DeletionOrder
 	}
 	if free, err := r.freeSpace(r.pools[id]); err == nil {
 		pool.FreeBytes = new(int64(min(free, math.MaxInt64)))
