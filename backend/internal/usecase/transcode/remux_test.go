@@ -24,6 +24,12 @@ import (
 // testTS は、合成した 720×480 の約 6 秒の TS (サービス 1024)。I フレームは 0.5 秒ごとにあり、音声は映像より少し先に始まる。
 const testTS = "../../../testdata/ts/test.ts"
 
+// interlacedInput は、放送と同じ 1080i の MPEG-2 のテスト用の TS。
+const interlacedInput = "test-mpeg2-1080i.ts"
+
+// telecineFilter は、24p の 144 フレーム (6 秒) を、2:3 プルダウンで 180 フレームのインターレースの映像にする FFmpeg のフィルター。
+const telecineFilter = "trim=end_frame=144,pad=480:272,telecine=first_field=top:pattern=23,setfield=tff"
+
 // newChapterer は、本物の FFmpeg を使う Chapterer を返す。FFmpeg か ffprobe のない環境 (CI など) では飛ばす。
 func newChapterer(t *testing.T) *transcode.FFmpegChapterer {
 	t.Helper()
@@ -49,7 +55,7 @@ func encodeMP4(t *testing.T, src, dir string) string {
 	require.NoError(t, err)
 	defer in.Close()
 	out := filepath.Join(dir, "test.360p.mp4")
-	require.NoError(t, encoder.Encode(t.Context(), in, preset, false, out, io.Discard))
+	require.NoError(t, encoder.Encode(t.Context(), in, preset, kyusu.FrameOutputFrames, out, io.Discard))
 
 	return out
 }
@@ -70,7 +76,7 @@ func TestFFmpegEncoderProgress(t *testing.T) {
 	blocks := []ffprogress.Block{}
 	parser := ffprogress.NewParser(func(b *ffprogress.Block) { blocks = append(blocks, *b) }, nil)
 	out := filepath.Join(t.TempDir(), "test.360p.mp4")
-	require.NoError(t, encoder.Encode(t.Context(), in, preset, false, out, parser))
+	require.NoError(t, encoder.Encode(t.Context(), in, preset, kyusu.FrameOutputFrames, out, parser))
 	require.NotEmpty(t, blocks)
 	last := blocks[len(blocks)-1]
 	assert.True(t, last.End)
@@ -88,6 +94,59 @@ func TestFFmpegEncoderProgress(t *testing.T) {
 	rate, err := encoder.ProbeFrameRate(t.Context(), testTS)
 	require.NoError(t, err)
 	assert.InDelta(t, 30000.0/1001, rate, 0.01)
+}
+
+// TestFFmpegEncoderFilm は、本物の FFmpeg で、2:3 プルダウンの映像を、元の 24p と同じ数のフレームに組み直し、受信が途切れた録画でも、
+// 映像の長さを変えないことを確認する (#3433)。長さが変わると、途切れた後の音声とずれる。
+func TestFFmpegEncoderFilm(t *testing.T) {
+	t.Parallel()
+
+	newChapterer(t)
+	encoder, err := transcode.NewFFmpegEncoder(&config.Kyusu{Encoder: "", VAAPIDevice: "", WorkDir: ""}, nil, nil)
+	require.NoError(t, err)
+	preset, ok := kyusu.PresetByName("360p")
+	require.True(t, ok)
+
+	tests := []struct {
+		name string
+		// gap は、受信が途切れて、途中の 2 秒が抜けているかどうか。
+		gap bool
+	}{
+		{name: "continuous", gap: false},
+		{name: "with a gap", gap: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			src := filepath.Join(dir, "film.ts")
+			filter := telecineFilter
+			if tt.gap {
+				filter = telecineFilter + ",select='not(between(n,60,119))'"
+			}
+			b, err := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error",
+				"-f", "lavfi", "-i", "testsrc2=size=480x270:rate=24000/1001",
+				"-vf", filter,
+				"-fps_mode", "passthrough", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "8M", "-f", "mpegts", src).CombinedOutput()
+			require.NoError(t, err, string(b))
+			in, err := os.Open(src)
+			require.NoError(t, err)
+			defer in.Close()
+			out := filepath.Join(dir, "out.mp4")
+			require.NoError(t, encoder.Encode(t.Context(), in, preset, kyusu.FrameOutputFilm, out, io.Discard))
+
+			got, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+				"-show_entries", "stream=r_frame_rate,nb_read_frames", "-of", "csv=p=0", out).Output()
+			require.NoError(t, err)
+			rate, frames, ok := strings.Cut(strings.TrimSpace(string(got)), ",")
+			require.True(t, ok)
+			assert.Equal(t, "24000/1001", rate)
+			count, err := strconv.Atoi(frames)
+			require.NoError(t, err)
+			assert.InDelta(t, 144, count, 1)
+		})
+	}
 }
 
 // TestFFmpegEncoderNVENC は、NVENC で、放送と同じ 1080i の MPEG-2 と、BS4K に似せた 10 ビットの HEVC を、選んだ高さの 8 ビットの MP4 に
@@ -109,11 +168,12 @@ func TestFFmpegEncoderNVENC(t *testing.T) {
 		name   string
 		input  string
 		preset string
-		fields bool
+		output kyusu.FrameOutput
 		want   string
 	}{
-		{name: "1080i", input: "test-mpeg2-1080i.ts", preset: preset720p, want: "h264,720,yuv420p,30000/1001"},
-		{name: "1080i fields", input: "test-mpeg2-1080i.ts", preset: preset1080pHEVC, fields: true, want: "hevc,1080,yuv420p,60000/1001"},
+		{name: "1080i", input: interlacedInput, preset: preset720p, want: "h264,720,yuv420p,30000/1001"},
+		{name: "1080i fields", input: interlacedInput, preset: preset1080pHEVC, output: kyusu.FrameOutputFields, want: "hevc,1080,yuv420p,60000/1001"},
+		{name: "1080i film", input: interlacedInput, preset: preset720p, output: kyusu.FrameOutputFilm, want: "h264,720,yuv420p,24000/1001"},
 		{name: "10-bit progressive", input: "test-hevc-main10.ts", preset: preset720p, want: "h264,720,yuv420p,60000/1001"},
 	}
 	for _, tt := range tests {
@@ -126,7 +186,7 @@ func TestFFmpegEncoderNVENC(t *testing.T) {
 			require.NoError(t, err)
 			defer in.Close()
 			out := filepath.Join(t.TempDir(), "out.mp4")
-			require.NoError(t, encoder.Encode(t.Context(), in, preset, tt.fields, out, io.Discard))
+			require.NoError(t, encoder.Encode(t.Context(), in, preset, tt.output, out, io.Discard))
 
 			got, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-select_streams", "v:0",
 				"-show_entries", "stream=codec_name,height,pix_fmt,r_frame_rate", "-of", "csv=p=0", out).Output()

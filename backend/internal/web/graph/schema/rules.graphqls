@@ -83,7 +83,7 @@ input RecordingSettingsOverridesInput {
   generateCaptions: Boolean
   "変換の画質 (transcodePresets のどれか)。空の文字列なら変換しない。"
   transcodePreset: String
-  "変換で出すフレームレート (auto、30、60 のどれか)。"
+  "変換で出すフレームレート (auto、24、30、60 のどれか)。"
   transcodeFrameRate: String
   "CM の区間の見分け方。"
   cmDetector: CMDetector

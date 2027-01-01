@@ -15,6 +15,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
 	"github.com/SlashNephy/kotatsu/internal/usecase/transcode"
 )
 
@@ -68,32 +69,40 @@ func TestWorkerFrameRate(t *testing.T) {
 		// probe は、ffprobe で読むフレームレート。diffs は、ウィンドウを計測したときの差の並び (nil なら計測できない)。
 		probe      float64
 		diffs      *transcode.FieldDiffs
-		wantFields bool
+		wantOutput kyusu.FrameOutput
 		wantRate   int32
 		// wantWindows は、計測したウィンドウの数。
 		wantWindows int
 	}{
-		{name: "fixed 30", frameRate: domain.TranscodeFrameRate30, video: interlaced, diffs: interlaced60(10), wantFields: false, wantRate: 30, wantWindows: 0},
-		{name: "fixed 60", frameRate: domain.TranscodeFrameRate60, video: interlaced, diffs: telecined(0), wantFields: true, wantRate: 60, wantWindows: 0},
-		{name: "auto telecine", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: telecined(0), wantFields: false, wantRate: 30, wantWindows: 9},
-		{name: "auto 30p", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: progressive30(10), wantFields: false, wantRate: 30, wantWindows: 9},
-		{name: "auto 60i", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: interlaced60(10), wantFields: true, wantRate: 60, wantWindows: 9},
+		{name: "fixed 24", frameRate: domain.TranscodeFrameRate24, video: interlaced, diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFilm, wantRate: 24, wantWindows: 0},
+		{name: "fixed 24 without the video format", frameRate: domain.TranscodeFrameRate24, video: nil, diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFilm, wantRate: 24, wantWindows: 0},
+		// プログレッシブの映像には、組み直すフィールドがないので、24 を選んでも元のフレームレートのまま出す。
+		{
+			name: "fixed 24 progressive", frameRate: domain.TranscodeFrameRate24,
+			video: &ts.VideoFormat{Codec: codecH264, Width: 1280, Height: 720, Interlaced: false, FrameRate: 60000.0 / 1001},
+			diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFrames, wantRate: 60, wantWindows: 0,
+		},
+		{name: "fixed 30", frameRate: domain.TranscodeFrameRate30, video: interlaced, diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFrames, wantRate: 30, wantWindows: 0},
+		{name: "fixed 60", frameRate: domain.TranscodeFrameRate60, video: interlaced, diffs: telecined(0), wantOutput: kyusu.FrameOutputFields, wantRate: 60, wantWindows: 0},
+		{name: "auto telecine", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: telecined(0), wantOutput: kyusu.FrameOutputFrames, wantRate: 30, wantWindows: 9},
+		{name: "auto 30p", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: progressive30(10), wantOutput: kyusu.FrameOutputFrames, wantRate: 30, wantWindows: 9},
+		{name: "auto 60i", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFields, wantRate: 60, wantWindows: 9},
 		// 足す前のバージョンが入れたジョブは、既定値 (自動) で出す。
-		{name: "older job", frameRate: "", video: interlaced, diffs: telecined(0), wantFields: false, wantRate: 30, wantWindows: 9},
+		{name: "older job", frameRate: "", video: interlaced, diffs: telecined(0), wantOutput: kyusu.FrameOutputFrames, wantRate: 30, wantWindows: 9},
 		// 計測できたウィンドウが 1 つもなければ、60 fps にする。
-		{name: "auto unmeasured", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: nil, wantFields: true, wantRate: 60, wantWindows: 9},
+		{name: "auto unmeasured", frameRate: domain.TranscodeFrameRateAuto, video: interlaced, diffs: nil, wantOutput: kyusu.FrameOutputFields, wantRate: 60, wantWindows: 9},
 		// 映像の形式が分からなければ、インターレースとみなして計測する。
-		{name: "auto without the video format", frameRate: domain.TranscodeFrameRateAuto, video: nil, diffs: telecined(0), wantFields: false, wantRate: 30, wantWindows: 9},
+		{name: "auto without the video format", frameRate: domain.TranscodeFrameRateAuto, video: nil, diffs: telecined(0), wantOutput: kyusu.FrameOutputFrames, wantRate: 30, wantWindows: 9},
 		// プログレッシブの映像は、計測せずに元のフレームレートのまま出す。HEVC は、元のフレームレートを ffprobe で読む。
 		{
 			name: "auto progressive", frameRate: domain.TranscodeFrameRateAuto,
-			video: &ts.VideoFormat{Codec: "h264", Width: 1280, Height: 720, Interlaced: false, FrameRate: 60000.0 / 1001},
-			diffs: interlaced60(10), wantFields: false, wantRate: 60, wantWindows: 0,
+			video: &ts.VideoFormat{Codec: codecH264, Width: 1280, Height: 720, Interlaced: false, FrameRate: 60000.0 / 1001},
+			diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFrames, wantRate: 60, wantWindows: 0,
 		},
 		{
 			name: "auto progressive HEVC", frameRate: domain.TranscodeFrameRateAuto,
 			video: &ts.VideoFormat{Codec: "hevc", Width: 3840, Height: 2160, Interlaced: false, FrameRate: 0}, probe: 60000.0 / 1001,
-			diffs: interlaced60(10), wantFields: false, wantRate: 60, wantWindows: 0,
+			diffs: interlaced60(10), wantOutput: kyusu.FrameOutputFrames, wantRate: 60, wantWindows: 0,
 		},
 	}
 	for _, tt := range tests {
@@ -108,7 +117,7 @@ func TestWorkerFrameRate(t *testing.T) {
 			encoder := &copyEncoder{presets: []string{}, rate: tt.probe, diffs: tt.diffs}
 			args := transcode.Args{RecordingID: recordingID, Preset: preset720p, FrameRate: tt.frameRate}
 			require.NoError(t, workJob(t.Context(), f, encoder, &rivertype.JobRow{ID: 1, Attempt: 1}, args))
-			assert.Equal(t, []bool{tt.wantFields}, encoder.fields)
+			assert.Equal(t, []kyusu.FrameOutput{tt.wantOutput}, encoder.outputs)
 			assert.Equal(t, new(tt.wantRate), f.transcodeFrameRate(t, recordingID))
 			assert.Len(t, encoder.measured, tt.wantWindows)
 		})
@@ -141,7 +150,7 @@ func TestWorkerFrameRateWindows(t *testing.T) {
 		{file: second, offset: (2864 - 1800) * time.Second},
 		{file: second, offset: (3222 - 1800) * time.Second},
 	}, encoder.measured)
-	assert.Equal(t, []bool{false}, encoder.fields)
+	assert.Equal(t, []kyusu.FrameOutput{kyusu.FrameOutputFrames}, encoder.outputs)
 }
 
 // TestWorkerUnknownFrameRate は、知らないフレームレートの設定のジョブを、やり直さずに取りやめることを確認する (#1509)。
@@ -151,7 +160,7 @@ func TestWorkerUnknownFrameRate(t *testing.T) {
 	f := newFixture(t)
 	recordingID := f.recording(t, tsPackets(10))
 	encoder := new(copyEncoder)
-	err := workJob(t.Context(), f, encoder, &rivertype.JobRow{ID: 1, Attempt: 1}, transcode.Args{RecordingID: recordingID, Preset: preset720p, FrameRate: "24"})
+	err := workJob(t.Context(), f, encoder, &rivertype.JobRow{ID: 1, Attempt: 1}, transcode.Args{RecordingID: recordingID, Preset: preset720p, FrameRate: "25"})
 	require.ErrorContains(t, err, "unknown transcode frame rate")
 	assert.Empty(t, encoder.presets)
 }

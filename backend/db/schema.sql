@@ -1179,7 +1179,7 @@ CREATE TABLE recording_files (
   tuner_index bigint,
   tuner_name text,
   -- Kotatsu が録画を変換した MP4 (#1253) のフレームレート (#1509)。インターレースをフィールドごとに 1 フレームにしたら 60、
-  -- フレームごとに解除したら 30。プログレッシブの映像は、元のフレームレートを丸めた値。変換を終えたときに書く。
+  -- フレームごとに解除したら 30、24p に組み直したら 24 (#3433)。プログレッシブの映像は、元のフレームレートを丸めた値。変換を終えたときに書く。
   -- セグメントと、EPGStation からインポートしたファイルと、これを足す前に変換した MP4 は NULL。
   transcode_frame_rate integer,
   -- Kotatsu が書いていない、プールにあった TS をインポートしたファイルかどうか (kotatsu import files、#1734)。

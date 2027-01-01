@@ -124,7 +124,7 @@ func TestSystemSettings(t *testing.T) {
 		{fieldNotificationDays: 3651},
 		{fieldDefaults: map[string]any{"fileNameTemplate": "{{.Unknown}}"}},
 		{fieldDefaults: map[string]any{"priority": 11}},
-		{fieldDefaults: map[string]any{"transcodeFrameRate": "24"}},
+		{fieldDefaults: map[string]any{"transcodeFrameRate": "25"}},
 	} {
 		assert.Equal(t, []string{codeBadUserInput}, admin.query(t, updateSettings, map[string]any{varInput: input}, nil), "%v", input)
 	}

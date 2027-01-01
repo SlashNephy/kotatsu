@@ -168,6 +168,8 @@ func TranscodedPath(segment, preset string) string {
 const (
 	// TranscodeFrameRateAuto は、録画の映像から 24p 系、30p、60i を計測し、出すフレームレート (30 fps か 60 fps) を選ぶこと (#1509)。
 	TranscodeFrameRateAuto = "auto"
+	// TranscodeFrameRate24 は、2:3 プルダウンの映像 (アニメやフィルム) を 24p に組み直し、24 fps で出すこと (#3433)。
+	TranscodeFrameRate24 = "24"
 	// TranscodeFrameRate30 は、インターレースをフレームごとに解除し、30 fps で出すこと。
 	TranscodeFrameRate30 = "30"
 	// TranscodeFrameRate60 は、インターレースをフィールドごとに 1 フレームにして、60 fps で出すこと。
@@ -178,7 +180,7 @@ const (
 
 // TranscodeFrameRates は、録画を変換するときに選べる、出すフレームレートを返す (#1509)。
 func TranscodeFrameRates() []string {
-	return []string{TranscodeFrameRateAuto, TranscodeFrameRate30, TranscodeFrameRate60}
+	return []string{TranscodeFrameRateAuto, TranscodeFrameRate24, TranscodeFrameRate30, TranscodeFrameRate60}
 }
 
 // DefaultRecordingSettings は、Go の既定値を返す。

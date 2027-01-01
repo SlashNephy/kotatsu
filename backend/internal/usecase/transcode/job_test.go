@@ -111,7 +111,7 @@ func (f *fixture) recording(t *testing.T, content []byte) uuid.UUID {
 // MeasureFields は、計測した位置を保存し、diffs を返す。diffs が nil なら失敗する。
 type copyEncoder struct {
 	presets  []string
-	fields   []bool
+	outputs  []kyusu.FrameOutput
 	progress string
 	rate     float64
 	diffs    *transcode.FieldDiffs
@@ -130,9 +130,9 @@ var _ transcode.Encoder = new(copyEncoder)
 
 var errMeasure = errors.New("measurement failed")
 
-func (e *copyEncoder) Encode(_ context.Context, src io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error {
+func (e *copyEncoder) Encode(_ context.Context, src io.Reader, preset *kyusu.Preset, output kyusu.FrameOutput, out string, progress io.Writer) error {
 	e.presets = append(e.presets, preset.Name)
-	e.fields = append(e.fields, fields)
+	e.outputs = append(e.outputs, output)
 	b, err := io.ReadAll(src)
 	if err != nil {
 		return err
@@ -212,7 +212,7 @@ func (f *fixture) index(t *testing.T, recordingID uuid.UUID, n int64, rate float
 	for k := range n {
 		require.NoError(t, w.Append(ts.IndexEntry{Offset: k * 188, PTS: k * ts.PTSClock}))
 	}
-	video, err := json.Marshal(&ts.VideoFormat{Codec: "h264", Width: 1440, Height: 1080, Interlaced: true, FrameRate: rate})
+	video, err := json.Marshal(&ts.VideoFormat{Codec: codecH264, Width: 1440, Height: 1080, Interlaced: true, FrameRate: rate})
 	require.NoError(t, err)
 	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET video = $2 WHERE id = $1", fileID, video)
 	require.NoError(t, err)

@@ -5704,7 +5704,7 @@ type RecordingFile {
   """
   tuner: RecordingFileTuner
   """
-  Kotatsu が録画を変換した MP4 のフレームレート (#1509)。30 か 60 (プログレッシブの映像は元のフレームレート)。
+  Kotatsu が録画を変換した MP4 のフレームレート (#1509)。24、30、60 のどれか (プログレッシブの映像は元のフレームレート)。
   セグメントと、インポートしたファイルと、フレームレートを記録する前に変換した MP4 では null。
   """
   transcodeFrameRate: Int
@@ -5876,7 +5876,7 @@ type RecordingSettings {
   """
   transcodePreset: String
   """
-  録画を変換するときに出すフレームレート (#1509)。auto (映像から計測して 30 か 60 を選ぶ)、30、60 のどれか。既定は auto。
+  録画を変換するときに出すフレームレート (#1509)。auto (映像から計測して 30 か 60 を選ぶ)、24、30、60 のどれか。既定は auto。
   """
   transcodeFrameRate: String!
 }
@@ -5940,7 +5940,7 @@ input RecordingSettingsOverridesInput {
   """
   transcodePreset: String
   """
-  変換で出すフレームレート (auto、30、60 のどれか)。
+  変換で出すフレームレート (auto、24、30、60 のどれか)。
   """
   transcodeFrameRate: String
   """

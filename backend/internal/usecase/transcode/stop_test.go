@@ -32,8 +32,8 @@ type stallingEncoder struct {
 
 var _ transcode.Encoder = new(stallingEncoder)
 
-func (e *stallingEncoder) Encode(ctx context.Context, _ io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error {
-	return e.FFmpegEncoder.Encode(ctx, &stallingReader{stopped: ctx.Done(), started: e.started, once: sync.Once{}}, preset, fields, out, progress)
+func (e *stallingEncoder) Encode(ctx context.Context, _ io.Reader, preset *kyusu.Preset, output kyusu.FrameOutput, out string, progress io.Writer) error {
+	return e.FFmpegEncoder.Encode(ctx, &stallingReader{stopped: ctx.Done(), started: e.started, once: sync.Once{}}, preset, output, out, progress)
 }
 
 // stallingReader は、最初に読まれたら started を閉じ、stopped が閉じるまで何も返さない。

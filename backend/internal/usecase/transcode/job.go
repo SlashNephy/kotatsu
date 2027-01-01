@@ -291,7 +291,7 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	}
 	defer func() { _ = os.Remove(partial) }()
 	est := estimate(ctx, opened, plan.outputRate())
-	if err := w.encode(ctx, encoder, opened, preset, plan.fields, partial, w.reporter(ctx, logger, job, est)); err != nil {
+	if err := w.encode(ctx, encoder, opened, preset, plan.output, partial, w.reporter(ctx, logger, job, est)); err != nil {
 		return err
 	}
 	created, err := place(os.Link, partial, out.path, out.ours)
@@ -423,9 +423,9 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// encode は、録画を始まりから流し、encoder で out に書く。fields なら、フィールドごとに 1 フレームにする。
+// encode は、録画を始まりから流し、encoder で out に書く。output は、フレームの作り方。
 // FFmpeg の -progress の出力を、newReporter の Reporter で書き戻す。
-func (w *Worker) encode(ctx context.Context, encoder Encoder, recording *stream.Recording, preset *kyusu.Preset, fields bool, out string,
+func (w *Worker) encode(ctx context.Context, encoder Encoder, recording *stream.Recording, preset *kyusu.Preset, output kyusu.FrameOutput, out string,
 	newReporter func(read func() int64) *ffprogress.Reporter,
 ) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -440,7 +440,7 @@ func (w *Worker) encode(ctx context.Context, encoder Encoder, recording *stream.
 	src := &countingReader{r: reader, n: atomic.Int64{}}
 	reporter := newReporter(src.n.Load)
 	parser := ffprogress.NewParser(func(b *ffprogress.Block) { reporter.Observe(ctx, b) }, nil)
-	err := encoder.Encode(ctx, src, preset, fields, out, parser)
+	err := encoder.Encode(ctx, src, preset, output, out, parser)
 	// FFmpeg が終わったら、間を空けずに書き戻す。止めた後も、止める前の値のまま書く。
 	parser.Flush()
 	reporter.Finish(ctx)
