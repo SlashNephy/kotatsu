@@ -386,7 +386,7 @@ func (w *Worker) enqueueChapters(ctx context.Context, tx pgx.Tx, recordingID uui
 
 // estimate は、変換の進み具合の分母を求める (#1511)。見込みのフレーム数は、最初の I フレームから流した再生の時間に、
 // 出すフレームレート rate (frameRatePlan.outputRate) を掛ける。変換は、最初の I フレームから流すので、それより前の映像 (先頭を破棄した分) は含めない。
-// rate は、フィールドごとに 1 フレームにするなら 59.94、フレームごとに解除するなら、最初のセグメントの映像のフレームレートになる (#1509)。
+// rate は、フィールドごとに 1 フレームにするなら 59.94、24p に組み直すなら 23.976、フレームごとに解除するなら、最初のセグメントの映像のフレームレートになる (#1509)。
 // 見込みのフレーム数が出せなければ、入力の大きさで割る。
 func estimate(ctx context.Context, recording *stream.Recording, rate float64) ffprogress.Estimate {
 	est := ffprogress.Estimate{Frames: 0, Bytes: 0}

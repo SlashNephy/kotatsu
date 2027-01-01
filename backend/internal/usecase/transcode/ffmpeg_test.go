@@ -71,7 +71,7 @@ func TestFFmpegArgs(t *testing.T) {
 		// 24p に組み直すフィルターは CPU にしかないので、どのエンコーダーでも CPU で復号し、組み直してから GPU へ送る (#3433)。
 		{name: "x264 film", encoder: "", preset: preset720p, output: kyusu.FrameOutputFilm, want: []string{encoderX264, bitrate720p}, notWant: []string{hwaccel}, wantVF: "fps=30000/1001,fieldmatch=combmatch=full,bwdif=0:-1:1,decimate,scale=-2:720,format=yuv420p"},
 		{name: "vaapi film", encoder: config.EncoderVAAPI, preset: preset720p, output: kyusu.FrameOutputFilm, want: []string{encoderVAAPIH264, bitrate720p, vaapiDevice}, notWant: []string{hwaccel}, wantVF: "fps=30000/1001,fieldmatch=combmatch=full,bwdif=0:-1:1,decimate,format=nv12,hwupload,scale_vaapi=w=-2:h=720:format=nv12"},
-		{name: "qsv film", encoder: config.EncoderQSV, preset: preset720p, output: kyusu.FrameOutputFilm, want: []string{"h264_qsv", bitrate720p}, notWant: []string{hwaccel}, wantVF: "fps=30000/1001,fieldmatch=combmatch=full,bwdif=0:-1:1,decimate,format=nv12,hwupload,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv"},
+		{name: "qsv film", encoder: config.EncoderQSV, preset: preset720p, output: kyusu.FrameOutputFilm, want: []string{"h264_qsv", bitrate720p, vaapiDevice}, notWant: []string{hwaccel}, wantVF: "fps=30000/1001,fieldmatch=combmatch=full,bwdif=0:-1:1,decimate,format=nv12,hwupload,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv"},
 		{name: "nvenc film", encoder: config.EncoderNVENC, preset: preset720p, output: kyusu.FrameOutputFilm, want: []string{"h264_nvenc", bitrate720p, "cuda=cu"}, notWant: []string{hwaccel}, wantVF: "fps=30000/1001,fieldmatch=combmatch=full,bwdif=0:-1:1,decimate,format=nv12,hwupload,scale_cuda=w=-2:h=720:format=nv12,hwdownload,format=nv12"},
 	}
 	for _, tt := range tests {

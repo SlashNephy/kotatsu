@@ -595,6 +595,8 @@ func TestWorkerProgress(t *testing.T) {
 		{name: "read position without the index", keyframes: 0, video: 10, probe: 0, frameRate: domain.TranscodeFrameRate30, progress: quarterBlock, want: 0.99},
 		// フィールドごとに 1 フレームにするなら、元のフレームレートによらず 59.94 fps で数える (#1509)。100 秒 × 59.94 のおよそ半分。
 		{name: "fields", keyframes: 100, video: 10, probe: 0, frameRate: domain.TranscodeFrameRate60, progress: "frame=2997\nprogress=continue\n", want: 0.5},
+		// 24p に組み直すなら、元のフレームレートによらず 23.976 fps で数える (#3433)。100 秒なら 2400000 / 1001 フレーム。
+		{name: "film", keyframes: 100, video: 10, probe: 0, frameRate: domain.TranscodeFrameRate24, progress: "frame=1199\nprogress=continue\n", want: 1199.0 * 1001 / 2400000},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
