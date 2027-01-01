@@ -1574,6 +1574,7 @@ function sendStats(current: Loading): void {
     dropped: engine.queue.dropped,
     bytesRead: current.bytesRead,
     waited: current.readWait.take(),
+    finished: current.eof,
     skippingB: judge.skippingB,
     decoder: { name: engine.video.name, threads: 1 + helping },
     picture: pictureStats(current, engine),

@@ -94,7 +94,8 @@ const ladder: Step[] = [
 
 // playDecoded は、この端末でデコードする経路で、回線の速さを lines の順に変えながら再生し、画質の段階を動かしたことと、最後の様子を返す。
 // worker と同じく、先読みが readAhead に届いたら読むのを待ち、読んだ量と待ったかを 1 秒ごとに通知する。
-function playDecoded(mode: NetworkMode, lines: { bps: number; seconds: number }[]) {
+// 録画をすべて読み終えた後は、bps を null にする。worker は読まず、待ったことだけを通知し続ける。
+function playDecoded(mode: NetworkMode, lines: { bps: number | null; seconds: number }[]) {
   const video = document.createElement('video');
   // end は、届いた映像の端 (秒)。ahead は、再生位置からそこまでの長さ。
   let end = 1;
@@ -115,8 +116,8 @@ function playDecoded(mode: NetworkMode, lines: { bps: number; seconds: number }[
         mode,
         convert: false,
         decode: true,
-        topBitrate: bitrate,
-        ends: false,
+        topBitrate: mode === 'probe' ? null : bitrate,
+        ends: mode === 'rate',
         pictureInPicture: false,
         onStep: (event) => steps.push(event),
         onShortManual: () => {},
@@ -133,7 +134,7 @@ function playDecoded(mode: NetworkMode, lines: { bps: number; seconds: number }[
         vi.advanceTimersByTime(1_000);
       });
       const left = Math.max(ahead - 1, 0);
-      const reachable = left + bps / bitrate;
+      const reachable = left + (bps ?? 0) / bitrate;
       ahead = Math.min(reachable, readAhead);
       end += ahead - left;
       bytesRead += ((ahead - left) * bitrate) / 8;
@@ -146,7 +147,8 @@ function playDecoded(mode: NetworkMode, lines: { bps: number; seconds: number }[
         source: null,
         decoder: null,
         mediaOrigin: 0,
-        waited: reachable >= readAhead,
+        waited: bps === null || reachable >= readAhead,
+        finished: bps === null,
       });
     }
   }
@@ -166,6 +168,16 @@ describe('この端末でデコードする経路の、受け取りの速さ', (
 
   test('先に読んで待っている間は、速さを分からないとし、回線の不足とみなさない', () => {
     const { steps, status } = playDecoded('rate', [{ bps: 100_000_000, seconds: 60 }]);
+
+    expect(steps).toEqual([]);
+    expect(status).toMatchObject({ signals: [], receiveRate: null });
+  });
+
+  test('録画をすべて読み終えた後は、読む量が増えなくても、回線の不足とみなさない', () => {
+    const { steps, status } = playDecoded('rate', [
+      { bps: 100_000_000, seconds: 30 },
+      { bps: null, seconds: 4 },
+    ]);
 
     expect(steps).toEqual([]);
     expect(status).toMatchObject({ signals: [], receiveRate: null });

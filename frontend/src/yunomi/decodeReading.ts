@@ -65,6 +65,7 @@ export function decodeReading({
     decoder: stats.decoder,
     mediaOrigin,
     waited: stats.waited,
+    finished: stats.finished,
   };
 }
 

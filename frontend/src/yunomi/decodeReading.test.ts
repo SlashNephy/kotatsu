@@ -24,6 +24,7 @@ function stats(override: Partial<DecodeStats> = {}): DecodeStats {
     dropped: 0,
     bytesRead: 0,
     waited: false,
+    finished: false,
     skippingB: false,
     decoder: { name: 'builtin', threads: 1 },
     picture,
@@ -134,6 +135,22 @@ describe('decodeReading', () => {
     feed(3_000, 4_000_000, 1.1);
 
     expect(meter.bitrate.rate(3_000)).toBe(16_000_000);
+  });
+
+  test.each([
+    { waited: true, finished: false },
+    { waited: true, finished: true },
+    { waited: false, finished: false },
+  ])('worker が読むのを待ったかと、読み終えたか (%o) を、そのまま渡す', (read) => {
+    const reading = decodeReading({
+      load: 1,
+      stats: stats(read),
+      receivedEnd: null,
+      mediaOrigin: null,
+      rates: null,
+    });
+
+    expect(reading).toMatchObject(read);
   });
 
   test('worker が計測したフレームレートを、映しているフレームレートとして出す', () => {

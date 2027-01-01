@@ -139,6 +139,8 @@ export function useNetworkQuality(
   const started = useRef(false);
   // caughtUp は、送り手がプレイリストに載せたセグメントを、プレイヤーがすべて読み終えているか。kyusu のライブだけが渡す。
   const caughtUp = useRef(false);
+  // finished は、この端末でデコードする経路で、配信を終わりまで読み終えたか。
+  const finished = useRef(false);
 
   // 経路の種類 (ライブと追っかけ) や段階が変わったら、届いた量を数え直し、新しい段階が始まるのを待つ。
   // 取っているプローブのデータは打ち切る。前の段階の受け取りと比較した結果を、新しい段階に持ち込まないため。
@@ -149,6 +151,7 @@ export function useNetworkQuality(
     lastReading.current = null;
     started.current = false;
     caughtUp.current = false;
+    finished.current = false;
   }, [meter, options.mode, playback.current]);
 
   useEffect(() => {
@@ -159,6 +162,7 @@ export function useNetworkQuality(
     let lastFrameAt = performance.now();
     started.current = false;
     caughtUp.current = false;
+    finished.current = false;
     // start は、最初のフレームが映るか再生が始まったら呼ぶ。上げた段階なら、映り出したことを通知する。
     const start = (now: number) => {
       lastFrameAt = now;
@@ -283,7 +287,8 @@ export function useNetworkQuality(
         {
           active,
           started: started.current,
-          loadedToEnd: state.ends && loadedToEnd(media),
+          // この端末でデコードする経路では、長さが決まらないので、配信を読み終えたことで判断する。
+          loadedToEnd: state.ends && (finished.current || loadedToEnd(media)),
           caughtUp: caughtUp.current,
           bursty: state.mode === 'probe' && state.current === remuxed,
           waiting: waiting && !excused(),
@@ -356,6 +361,7 @@ export function useNetworkQuality(
       if (reading.waited === true) {
         meter.limit(performance.now());
       }
+      finished.current = reading.finished === true;
       const last = lastReading.current;
       if (reading.seeking) {
         lastReading.current = null;
