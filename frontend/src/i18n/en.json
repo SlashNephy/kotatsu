@@ -1181,7 +1181,7 @@
     "delete": "Cancel reservation",
     "deleteTitle": "Cancel reservation",
     "deleteDescription": "Cancels this reservation. The program will not be recorded.",
-    "deleteError": "The operation failed. Please try again later.",
+    "deleteError": "Could not cancel the reservation. Please try again later.",
     "cancel": "Cancel",
     "moreError": "Could not load more. Please try again later.",
     "toggleError": "Could not switch. Please try again later.",
