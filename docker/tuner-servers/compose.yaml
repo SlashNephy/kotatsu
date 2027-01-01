@@ -46,7 +46,7 @@ services:
         condition: service_healthy
 
   mirakc:
-    image: mirakc/mirakc:3.4.97@sha256:835f2063ecace74b95b04479154d74feb9b697308dfd976b5215778b9ddd5b6c
+    image: mirakc/mirakc:3.4.98@sha256:a80e3d31191eaa8c03e957be50a9e3a7476f218f6114022d101530b1120bfd4d
     init: true
     environment:
       TZ: Asia/Tokyo
