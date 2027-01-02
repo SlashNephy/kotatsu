@@ -2186,6 +2186,18 @@
     "forbidden": "Only administrators can use this screen",
     "save": "Save",
     "saved": "Saved",
+    "deletionCandidates": {
+      "title": "Next to be deleted",
+      "description": "When free space falls below {{free}}, unprotected recordings are deleted in this order.",
+      "detail": "{{at}} · {{size}}",
+      "protect": "Protect",
+      "protectLabel": "Protect {{name}}",
+      "more": "Show more",
+      "none": "There are no recordings that can be deleted.",
+      "loading": "Loading",
+      "loadError": "Could not load the recordings to be deleted. Wait a while and refresh.",
+      "protectError": "Could not protect the recording. Wait a while and try again."
+    },
     "missing": {
       "title": "Recordings with missing files",
       "description": "If you delete a recording's files without going through Kotatsu, the recording stays in the list. This scans the pools mounted on this instance, finds recordings whose files are missing, and removes them from the DB. Files are not touched.",
