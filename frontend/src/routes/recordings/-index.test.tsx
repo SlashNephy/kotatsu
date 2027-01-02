@@ -113,6 +113,40 @@ describe('RecordingsPage', () => {
     expect(screen.queryByText(/検索の条件を受け付けられませんでした/)).toBeNull();
   });
 
+  test('拒まれた語と理由を、一覧の代わりに出す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const environment = createDemoEnvironment({
+      recordings: () => {
+        throw new GraphQLError('invalid conditions', {
+          extensions: {
+            code: 'BAD_USER_INPUT',
+            invalidKeywords: [
+              { list: 'keywords', index: 1, reason: 'too large' },
+              { list: 'captionKeywords', index: 0, reason: 'missing closing )' },
+            ],
+          },
+        });
+      },
+    });
+    const { router } = await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const row = (text: string) => ({ text, regexp: true, caseSensitive: false });
+    await act(() =>
+      router.navigate({
+        to: '/recordings',
+        search: {
+          keywords: [
+            { ...row('こたつ'), fields: ['NAME'] },
+            { ...row('.{0,1000}'), fields: ['NAME'] },
+          ],
+          captionKeywords: [row('(')],
+        },
+      }),
+    );
+
+    expect(await screen.findByText('「.{0,1000}」が正しくありません: too large')).toBeTruthy();
+    expect(screen.getByText('「(」が正しくありません: missing closing )')).toBeTruthy();
+  });
+
   test('カードのボタンで視聴済みを切り替え、視聴済みの録画にマークを出す (#2183)', async () => {
     await renderRoute(Route, '/recordings/', '/recordings', createDemoEnvironment());
     const unmark = { name: /の視聴済みを取り消す$/ };

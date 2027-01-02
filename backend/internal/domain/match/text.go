@@ -26,7 +26,7 @@ type TextKeyword struct {
 	CaseSensitive bool
 }
 
-// CompileText は、キーワードを検証し、文と照合できる形にする。keywordMatch は、すべてといずれかのどちらに一致を求めるか。
+// CompileText は、利用者が送ったキーワードを、正規表現の大きさの上限も含めて検証し、文と照合できる形にする。keywordMatch は、すべてといずれかのどちらに一致を求めるか。
 func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatcher, error) {
 	if len(keywords) == 0 || len(keywords) > maxKeywords {
 		return nil, fmt.Errorf("%w: the number of keywords must be 1 to %d", ErrInvalidConditions, maxKeywords)
@@ -36,9 +36,10 @@ func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatch
 	}
 	m := &TextMatcher{keywords: make([]*compiledKeyword, 0, len(keywords)), keywordMatch: keywordMatch, required: []string{}}
 	required := map[string]struct{}{}
+	budget := new(sizeBudget)
 	for i, k := range keywords {
-		if err := validateTextKeyword(k); err != nil {
-			return nil, fmt.Errorf("%w: keywords[%d]: %w", ErrInvalidConditions, i, err)
+		if err := validateTextKeyword(k, budget); err != nil {
+			return nil, &KeywordError{List: "keywords", Index: i, Reason: err.Error()}
 		}
 		compiled, err := compileKeyword(&Keyword{Text: k.Text, Regexp: k.Regexp, CaseSensitive: k.CaseSensitive, Fields: []Field{}})
 		if err != nil {
@@ -62,7 +63,7 @@ func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatch
 	return m, nil
 }
 
-func validateTextKeyword(k *TextKeyword) error {
+func validateTextKeyword(k *TextKeyword, budget *sizeBudget) error {
 	if k == nil {
 		return errors.New("must not be null")
 	}
@@ -70,6 +71,9 @@ func validateTextKeyword(k *TextKeyword) error {
 		return fmt.Errorf("text must be 1 to %d characters", maxKeywordLength)
 	}
 	if k.Regexp {
+		if err := budget.spend(k.Text); err != nil {
+			return err
+		}
 		if _, err := regexp.Compile(k.Text); err != nil {
 			return fmt.Errorf("invalid regular expression: %w", err)
 		}

@@ -106,7 +106,7 @@ func TestTextMatcher(t *testing.T) {
 	}
 }
 
-// TestCompileTextRejectsInvalidKeywords は、空のキーワードと読めない正規表現を拒むことを確認する。
+// TestCompileTextRejectsInvalidKeywords は、空のキーワード、読めない正規表現、大きすぎる正規表現を拒むことを確認する。
 func TestCompileTextRejectsInvalidKeywords(t *testing.T) {
 	t.Parallel()
 
@@ -121,6 +121,8 @@ func TestCompileTextRejectsInvalidKeywords(t *testing.T) {
 		{name: "null のキーワード", keywords: []*match.TextKeyword{nil}, keywordMatch: match.KeywordMatchAll},
 		{name: "キーワードが多すぎる", keywords: slices.Repeat([]*match.TextKeyword{{Text: "猫", Regexp: false, CaseSensitive: false}}, 33), keywordMatch: match.KeywordMatchAll},
 		{name: "長すぎるキーワード", keywords: []*match.TextKeyword{{Text: strings.Repeat("猫", 1001), Regexp: false, CaseSensitive: false}}, keywordMatch: match.KeywordMatchAll},
+		{name: "大きすぎる正規表現", keywords: []*match.TextKeyword{{Text: oversizedPattern, Regexp: true, CaseSensitive: false}}, keywordMatch: match.KeywordMatchAll},
+		{name: "正規表現の合計が大きすぎる", keywords: slices.Repeat([]*match.TextKeyword{{Text: largestPattern, Regexp: true, CaseSensitive: false}}, 26), keywordMatch: match.KeywordMatchAll},
 		{name: "照合のしかたがない", keywords: []*match.TextKeyword{{Text: "猫", Regexp: false, CaseSensitive: false}}, keywordMatch: match.KeywordMatch("")},
 	}
 	for _, tt := range tests {

@@ -552,7 +552,9 @@ function Recordings({
       {/* 読めない正規表現などで一覧を読めなくても、フォームを残して条件を直せるよう、一覧だけを ErrorBoundary で包む (#2391)。 */}
       <ErrorBoundary
         resetKey={gridKey}
-        fallback={(error, retry) => <RecordingGridError error={error} retry={retry} />}
+        fallback={(error, retry) => (
+          <RecordingGridError error={error} retry={retry} filter={grid.filter} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <RecordingGrid
@@ -574,13 +576,29 @@ function Recordings({
 }
 
 // RecordingGridError は、一覧を読めなかったときの表示。サーバーが検索の条件を拒んだときは、条件を直すよう促す (#2391)。
-function RecordingGridError({ error, retry }: { error: Error; retry: () => void }) {
+function RecordingGridError({
+  error,
+  retry,
+  filter,
+}: {
+  error: Error;
+  retry: () => void;
+  filter: Filter;
+}) {
   const { t } = useTranslation();
+  const { code, invalidKeywords } = graphQLErrorDetails(error);
   // 条件の誤りは読み直しても通らないので、再試行を置かずに条件を直すよう示す (#2555)。
-  if (graphQLErrorDetails(error).code === 'BAD_USER_INPUT') {
+  if (code === 'BAD_USER_INPUT') {
     return (
       <Alert color="amber" role="alert">
-        {t('recordings.badFilter')}
+        <Text size="sm">{t('recordings.badFilter')}</Text>
+        {/* 絞り込みの欄は畳んでいることがあるので、どの語が誤っているかと理由を、ここに出す。 */}
+        {invalidKeywords.map(({ list, index, reason }) => (
+          // 語は空白のない長い正規表現のことがあるので、どこでも折り返す。
+          <Text key={`${list}:${index}`} size="sm" style={{ overflowWrap: 'anywhere' }}>
+            {t('recordings.badKeyword', { text: filter[list]?.[index]?.text ?? '', reason })}
+          </Text>
+        ))}
       </Alert>
     );
   }

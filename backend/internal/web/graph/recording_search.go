@@ -40,7 +40,7 @@ func recordingKeywordConditions(filter *model.RecordingFilter) (*match.Condition
 		TimeRanges: []*match.TimeRange{}, MinDurationSeconds: nil, MaxDurationSeconds: nil, FreeOnly: false, Marks: []string{}, ExcludeMarks: []string{},
 	}
 	// 誤りはそのまま返し、キーワードの行の誤りを extensions に入れる (#2545)。
-	if err := conditions.Validate(); err != nil {
+	if err := conditions.ValidateInput(); err != nil {
 		return nil, false, err
 	}
 
@@ -126,6 +126,9 @@ func recordingCaptionMatcher(filter *model.RecordingFilter) (*match.TextMatcher,
 		keywords = append(keywords, &match.TextKeyword{Text: k.Text, Regexp: k.Regexp, CaseSensitive: k.CaseSensitive})
 	}
 	matcher, err := match.CompileText(keywords, keywordMatch)
+	if keyword, ok := errors.AsType[*match.KeywordError](err); ok {
+		return nil, &match.KeywordError{List: "captionKeywords", Index: keyword.Index, Reason: keyword.Reason}
+	}
 	if err != nil {
 		return nil, NewError(CodeBadUserInput, "invalid captionKeywords: "+err.Error())
 	}

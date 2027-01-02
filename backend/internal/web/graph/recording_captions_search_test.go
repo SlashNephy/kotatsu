@@ -290,8 +290,10 @@ func TestRecordingsByCaptionKeywords(t *testing.T) {
 	t.Run("rejects an invalid regular expression", func(t *testing.T) {
 		t.Parallel()
 
-		filter := map[string]any{varCaptionKeywords: []captionKeywordVar{{Text: "(", Regexp: true, CaseSensitive: false}}}
-		assert.Equal(t, []string{codeBadUserInput}, f.query(t, listRecordingCaptionMatches, map[string]any{varFirst: 10, varFilter: filter}, nil))
+		for _, pattern := range []string{"(", oversizedPattern} {
+			filter := map[string]any{varCaptionKeywords: []captionKeywordVar{{Text: pattern, Regexp: true, CaseSensitive: false}}}
+			assert.Equal(t, []string{codeBadUserInput + ":captionKeywords[0]"}, f.query(t, listRecordingCaptionMatches, map[string]any{varFirst: 10, varFilter: filter}, nil), pattern)
+		}
 	})
 }
 

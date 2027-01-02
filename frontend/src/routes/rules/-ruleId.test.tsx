@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { GraphQLError } from 'graphql';
 import { useSyncExternalStore } from 'react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -38,6 +39,20 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+
+// rejectBadKeywords は、本物のサーバーと同じく、語が「(」の行を、送った行の中の位置と理由を付けて拒むプレビューを返す。
+function rejectBadKeywords(args: { input: { conditions: { keywords: { text: string }[] } } }) {
+  const invalidKeywords = args.input.conditions.keywords.flatMap(({ text }, index) =>
+    text === '(' ? [{ list: 'keywords', index, reason: 'missing closing )' }] : [],
+  );
+  if (invalidKeywords.length > 0) {
+    throw new GraphQLError('invalid conditions', {
+      extensions: { code: 'BAD_USER_INPUT', invalidKeywords },
+    });
+  }
+
+  return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
+}
 
 describe('RulePage', () => {
   test('エラーの後に別のルールへ移ると、エラーの表示を消して読み直す (#1453)', async () => {
@@ -84,6 +99,31 @@ describe('RulePage', () => {
 
     fireEvent.change(template, { target: { value: '{{.Name}}' } });
     expect(save().disabled).toBe(false);
+  });
+
+  test('誤ったキーワードの行の下に理由を出し、直したら消す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const environment = createDemoEnvironment({ previewRule: rejectBadKeywords });
+    await renderRoute(Route, '/rules/$ruleId', '/rules/new', environment);
+    const add = (await screen.findAllByRole('button', { name: 'キーワードを追加' }))[0]!;
+    const row = (index: number) =>
+      screen.getByRole('textbox', { name: `含めるキーワード（${index}行目）` });
+    while (screen.queryByRole('textbox', { name: '含めるキーワード（3行目）' }) === null) {
+      fireEvent.click(add);
+    }
+    fireEvent.change(row(1), { target: { value: 'こたつ' } });
+
+    // 空の 2 行目は送らないので、tenban の 2 番目の行は、画面の 3 行目にあたる。
+    fireEvent.change(row(3), { target: { value: '(' } });
+    expect(
+      await screen.findByText('この行のキーワードが正しくありません: missing closing )'),
+    ).toBeTruthy();
+    expect([1, 2, 3].filter((i) => row(i).getAttribute('aria-invalid') === 'true')).toEqual([3]);
+    // 待っても通らないので、時間をおくよう促さない。
+    expect(screen.getByText('プレビューを取れませんでした。条件を確認してください。')).toBeTruthy();
+
+    fireEvent.change(row(3), { target: { value: 'みかん' } });
+    expect(screen.queryByText(/この行のキーワードが正しくありません/)).toBeNull();
   });
 
   test('その場で新しいグループを作って選び、保存するとルールがそのグループに入る (#1493)', async () => {
