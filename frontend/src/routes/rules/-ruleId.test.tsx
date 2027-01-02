@@ -118,7 +118,9 @@ describe('RulePage', () => {
     expect(await screen.findByText('missing closing )')).toBeTruthy();
     expect([1, 2, 3].filter((i) => row(i).getAttribute('aria-invalid') === 'true')).toEqual([3]);
     // 待っても通らないので、時間をおくよう促さない。
-    expect(screen.getByText('プレビューを取れませんでした。条件を確認してください。')).toBeTruthy();
+    expect(
+      screen.getByText('プレビューを取得できませんでした。条件を確認してください。'),
+    ).toBeTruthy();
 
     fireEvent.change(row(3), { target: { value: 'みかん' } });
     expect(screen.queryByText(/この行のキーワードが正しくありません/)).toBeNull();

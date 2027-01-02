@@ -80,7 +80,7 @@ describe('条件を変えた後のプレビューの失敗 (#2554)', () => {
     await waitPreview();
 
     expect(screen.getByRole('alert').textContent).toBe(
-      'プレビューを取れませんでした。時間をおいてやり直してください。',
+      'プレビューを取得できませんでした。時間をおいてやり直してください。',
     );
     expect(
       screen.getByText('前の条件に一致した番組です。今の条件では求められませんでした'),
