@@ -24,6 +24,9 @@ const shown = new Map<string, boolean>();
 const colors: { stroke: string | null; background: string | null }[] = [];
 vi.mock('aribb24.js', () => {
   return {
+    // feeder はモックで、字幕のデータを読まない。
+    demuxIndependentPES: () => null,
+    demuxDatagroup: () => null,
     Controller: class {
       private type = '';
       attachFeeder(feeder: { type: string }) {
