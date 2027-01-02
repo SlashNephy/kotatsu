@@ -110,21 +110,27 @@ func TestTimeshiftCaptionSearchTruncated(t *testing.T) {
 func TestTimeshiftServices(t *testing.T) {
 	t.Parallel()
 
+	const subServiceKey = timeshiftServiceKey + 1
+	sub := graph.GlobalID("Service", "3273601025")
 	for _, tt := range []struct {
-		name string
-		dir  string
-		want []string
+		name     string
+		dir      string
+		services []int64
+		want     []string
 	}{
-		{name: "ディレクトリがある", dir: t.TempDir(), want: []string{timeshiftServiceID()}},
-		{name: "ディレクトリがない", dir: "", want: []string{}},
+		{name: "サービス ID の順に返す", dir: t.TempDir(), services: []int64{subServiceKey, timeshiftServiceKey}, want: []string{timeshiftServiceID(), sub}},
+		{name: "録っている放送局がない", dir: t.TempDir(), services: []int64{}, want: []string{}},
+		{name: "ディレクトリがない", dir: "", services: []int64{timeshiftServiceKey}, want: []string{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t, &graph.Options{TimeshiftDir: tt.dir})
 			f.syncEPG(t)
-			_, err := f.pool.Exec(t.Context(), `INSERT INTO timeshift_channels (service_id, retention_seconds, while_watching, created_at, updated_at) VALUES ($1, 7200, true, $2, $2)`, timeshiftServiceKey, f.clock.Now())
-			require.NoError(t, err)
+			for _, service := range tt.services {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO timeshift_channels (service_id, retention_seconds, while_watching, created_at, updated_at) VALUES ($1, 7200, true, $2, $2)`, service, f.clock.Now())
+				require.NoError(t, err)
+			}
 
 			var got struct {
 				TimeshiftServices []struct {
@@ -132,6 +138,8 @@ func TestTimeshiftServices(t *testing.T) {
 				} `json:"timeshiftServices"`
 			}
 			require.Empty(t, f.as(t, "viewer", domain.RoleViewer).query(t, `{ timeshiftServices { id } }`, nil, &got))
+			// 空のときに null でなく [] を返すことも見るので、nil にならない形で集める。
+			require.NotNil(t, got.TimeshiftServices)
 			ids := make([]string, 0, len(got.TimeshiftServices))
 			for _, service := range got.TimeshiftServices {
 				ids = append(ids, service.ID)
