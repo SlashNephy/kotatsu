@@ -18,6 +18,14 @@ type AlternativeBroadcastForecast {
   worsened: [Reservation!]!
 }
 
+extend type Recording {
+  """
+  録画を録り直せる放送。失敗したか、途切れかドロップのある録画と同じエピソードの、これから始まる放送を、Query.alternativeBroadcasts と同じ形で返す
+  (#3275、設計書 4.4)。ほかの状態の録画と、同じエピソードの放送を判定できない録画では空。
+  """
+  alternativeBroadcasts: [AlternativeBroadcast!]!
+}
+
 extend type Query {
   """
   番組 program と同じエピソードの、これから始まる別の放送を、放送の早い順に 10 件まで返す (#3275、設計書 4.4)。

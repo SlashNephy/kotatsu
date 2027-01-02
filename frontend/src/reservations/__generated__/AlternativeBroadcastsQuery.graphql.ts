@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<992a6fbca39cbad5c0016e871e0a5271>>
- * @relayHash 1a435dba01de5e17bc8843a3318cc0ab
+ * @generated SignedSource<<089f1045475635228b55ac924fa5d6d3>>
+ * @relayHash fd752bdd9179753b98aae80880b75fa0
  * @lightSyntaxTransform
  */
 
@@ -8,35 +8,16 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID adf2de7357d1cd752b1fed36ac11ca2203e5aabef38d255a5a8fde2328eb3bb8
+// @relayRequestID 7c49f7ec3fd44d172211e226308f08996d63a3705de6f109a6a589a8e632ba11
 
 import { ConcreteRequest } from 'relay-runtime';
-export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
+import { FragmentRefs } from "relay-runtime";
 export type AlternativeBroadcastsQuery$variables = {
   program: string;
 };
 export type AlternativeBroadcastsQuery$data = {
   readonly alternativeBroadcasts: ReadonlyArray<{
-    readonly forecast: {
-      readonly state: AssignmentState;
-      readonly worsened: ReadonlyArray<{
-        readonly id: string;
-        readonly name: string;
-      }>;
-    } | null | undefined;
-    readonly program: {
-      readonly id: string;
-      readonly name: string;
-      readonly reservation: {
-        readonly enabled: boolean;
-        readonly id: string;
-      } | null | undefined;
-      readonly service: {
-        readonly logoUrl: string | null | undefined;
-        readonly name: string;
-      };
-      readonly startAt: string;
-    };
+    readonly " $fragmentSpreads": FragmentRefs<"AlternativeBroadcasts_broadcasts">;
   }>;
 };
 export type AlternativeBroadcastsQuery = {
@@ -72,70 +53,6 @@ v3 = {
   "kind": "ScalarField",
   "name": "name",
   "storageKey": null
-},
-v4 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "startAt",
-  "storageKey": null
-},
-v5 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "logoUrl",
-  "storageKey": null
-},
-v6 = {
-  "alias": null,
-  "args": null,
-  "concreteType": "Reservation",
-  "kind": "LinkedField",
-  "name": "reservation",
-  "plural": false,
-  "selections": [
-    (v2/*:: as any*/),
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "enabled",
-      "storageKey": null
-    }
-  ],
-  "storageKey": null
-},
-v7 = {
-  "alias": null,
-  "args": null,
-  "concreteType": "AlternativeBroadcastForecast",
-  "kind": "LinkedField",
-  "name": "forecast",
-  "plural": false,
-  "selections": [
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "state",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "concreteType": "Reservation",
-      "kind": "LinkedField",
-      "name": "worsened",
-      "plural": true,
-      "selections": [
-        (v2/*:: as any*/),
-        (v3/*:: as any*/)
-      ],
-      "storageKey": null
-    }
-  ],
-  "storageKey": null
 };
 return {
   "fragment": {
@@ -153,34 +70,10 @@ return {
         "plural": true,
         "selections": [
           {
-            "alias": null,
             "args": null,
-            "concreteType": "Program",
-            "kind": "LinkedField",
-            "name": "program",
-            "plural": false,
-            "selections": [
-              (v2/*:: as any*/),
-              (v3/*:: as any*/),
-              (v4/*:: as any*/),
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Service",
-                "kind": "LinkedField",
-                "name": "service",
-                "plural": false,
-                "selections": [
-                  (v3/*:: as any*/),
-                  (v5/*:: as any*/)
-                ],
-                "storageKey": null
-              },
-              (v6/*:: as any*/)
-            ],
-            "storageKey": null
-          },
-          (v7/*:: as any*/)
+            "kind": "FragmentSpread",
+            "name": "AlternativeBroadcasts_broadcasts"
+          }
         ],
         "storageKey": null
       }
@@ -212,7 +105,13 @@ return {
             "selections": [
               (v2/*:: as any*/),
               (v3/*:: as any*/),
-              (v4/*:: as any*/),
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "startAt",
+                "storageKey": null
+              },
               {
                 "alias": null,
                 "args": null,
@@ -222,23 +121,77 @@ return {
                 "plural": false,
                 "selections": [
                   (v3/*:: as any*/),
-                  (v5/*:: as any*/),
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "logoUrl",
+                    "storageKey": null
+                  },
                   (v2/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v6/*:: as any*/)
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Reservation",
+                "kind": "LinkedField",
+                "name": "reservation",
+                "plural": false,
+                "selections": [
+                  (v2/*:: as any*/),
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "enabled",
+                    "storageKey": null
+                  }
+                ],
+                "storageKey": null
+              }
             ],
             "storageKey": null
           },
-          (v7/*:: as any*/)
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "AlternativeBroadcastForecast",
+            "kind": "LinkedField",
+            "name": "forecast",
+            "plural": false,
+            "selections": [
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "state",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Reservation",
+                "kind": "LinkedField",
+                "name": "worsened",
+                "plural": true,
+                "selections": [
+                  (v2/*:: as any*/),
+                  (v3/*:: as any*/)
+                ],
+                "storageKey": null
+              }
+            ],
+            "storageKey": null
+          }
         ],
         "storageKey": null
       }
     ]
   },
   "params": {
-    "id": "adf2de7357d1cd752b1fed36ac11ca2203e5aabef38d255a5a8fde2328eb3bb8",
+    "id": "7c49f7ec3fd44d172211e226308f08996d63a3705de6f109a6a589a8e632ba11",
     "metadata": {},
     "name": "AlternativeBroadcastsQuery",
     "operationKind": "query",
@@ -247,6 +200,6 @@ return {
 };
 })();
 
-(node as any).hash = "e85e916e5c41ec4e243433fdd9668160";
+(node as any).hash = "44c3487ec51e38277e95b1d21966074b";
 
 export default node;

@@ -3,7 +3,7 @@ import type { GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter } from '../test/route';
-import { AlternativeBroadcasts } from './AlternativeBroadcasts';
+import { AlternativeBroadcasts, RerecordableBroadcasts } from './AlternativeBroadcasts';
 
 afterEach(() => {
   cleanup();
@@ -153,5 +153,40 @@ describe('同じエピソードの別の放送 (#3275)', () => {
     await render([]);
 
     expect(screen.queryByText('別の放送')).toBeNull();
+  });
+});
+
+describe('録画を録り直せる放送 (#3275)', () => {
+  // renderRecording は、録画を録り直せる放送の一覧を broadcasts で描く。
+  async function renderRecording(broadcasts: Broadcast[]) {
+    await renderWithRouter(
+      <>
+        <p>元の録画</p>
+        <RerecordableBroadcasts recordingId="Recording:1" canEdit />
+      </>,
+      createTestEnvironment(() => ({
+        data: {
+          node: {
+            __typename: 'Recording',
+            id: 'Recording:1',
+            alternativeBroadcasts: broadcasts,
+          },
+        },
+      })),
+    );
+    await screen.findByText('元の録画');
+  }
+
+  test('放送を並べ、予約できるようにする', async () => {
+    await renderRecording([broadcast('2', '灯台の地図 #2', 'OK')]);
+
+    expect(screen.getByRole('region', { name: '録り直せる放送' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '灯台の地図 #2を録画予約' })).toBeTruthy();
+  });
+
+  test('放送がなければ、見出しも出さない', async () => {
+    await renderRecording([]);
+
+    expect(screen.queryByText('録り直せる放送')).toBeNull();
   });
 });

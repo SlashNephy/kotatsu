@@ -105,6 +105,7 @@ import { useSaveOffline } from '../../offline/SaveOffline';
 import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
+import { RerecordableBroadcasts } from '../../reservations/AlternativeBroadcasts';
 import { StopRecordingDialog } from '../../recordings/StopRecordingDialog';
 import classes from './$recordingId.module.css';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
@@ -1176,6 +1177,12 @@ function Recording({ recordingId }: { recordingId: string }) {
                     })}
                   </Text>
                 </Alert>
+              )}
+              {/* 失敗したか、途切れかドロップのある録画では、同じエピソードを録り直せる放送を、欠けた理由の下に並べる (#3275)。 */}
+              {(recording.state === 'FAILED' ||
+                recording.state === 'PARTIAL' ||
+                recording.state === 'COMPLETED_WITH_ERRORS') && (
+                <RerecordableBroadcasts recordingId={recording.id} canEdit={canEdit} />
               )}
             </Stack>
           </Card>

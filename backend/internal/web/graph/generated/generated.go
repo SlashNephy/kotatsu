@@ -1517,6 +1517,7 @@ type ComplexityRoot struct {
 	}
 
 	Recording struct {
+		AlternativeBroadcasts    func(childComplexity int) int
 		AnimeEpisodes            func(childComplexity int) int
 		Audios                   func(childComplexity int) int
 		AutoCaptions             func(childComplexity int) int
@@ -2621,6 +2622,7 @@ type RecordingResolver interface {
 
 	NextEpisodes(ctx context.Context, obj *model.Recording) ([]*model.Program, error)
 
+	AlternativeBroadcasts(ctx context.Context, obj *model.Recording) ([]*model.AlternativeBroadcast, error)
 	AnimeEpisodes(ctx context.Context, obj *model.Recording) ([]*model.AnimeEpisode, error)
 	DramaEpisode(ctx context.Context, obj *model.Recording) (*model.DramaEpisode, error)
 }
@@ -9456,6 +9458,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Webhooks(childComplexity), true
 
+	case "Recording.alternativeBroadcasts":
+		if e.ComplexityRoot.Recording.AlternativeBroadcasts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.AlternativeBroadcasts(childComplexity), true
 	case "Recording.animeEpisodes":
 		if e.ComplexityRoot.Recording.AnimeEpisodes == nil {
 			break
@@ -13145,6 +13153,14 @@ type AlternativeBroadcastForecast {
   state: AssignmentState!
   "仮に予約すると、割り当ての状態が悪くなる予約。今の割り当てで録画する予定の始まりの早い順に並べる。予約のある放送では空。"
   worsened: [Reservation!]!
+}
+
+extend type Recording {
+  """
+  録画を録り直せる放送。失敗したか、途切れかドロップのある録画と同じエピソードの、これから始まる放送を、Query.alternativeBroadcasts と同じ形で返す
+  (#3275、設計書 4.4)。ほかの状態の録画と、同じエピソードの放送を判定できない録画では空。
+  """
+  alternativeBroadcasts: [AlternativeBroadcast!]!
 }
 
 extend type Query {
@@ -21753,6 +21769,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_tvtplayChapterUrl(ctx, field)
 	case "streamUrl":
 		return ec.fieldContext_Recording_streamUrl(ctx, field)
+	case "alternativeBroadcasts":
+		return ec.fieldContext_Recording_alternativeBroadcasts(ctx, field)
 	case "animeEpisodes":
 		return ec.fieldContext_Recording_animeEpisodes(ctx, field)
 	case "dramaEpisode":
@@ -55238,6 +55256,38 @@ func (ec *executionContext) fieldContext_Recording_streamUrl(_ context.Context, 
 	return graphql.NewScalarFieldContext("Recording", field, false, false, "String")
 }
 
+func (ec *executionContext) _Recording_alternativeBroadcasts(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_alternativeBroadcasts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Recording().AlternativeBroadcasts(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.AlternativeBroadcast) graphql.Marshaler {
+			return ec.marshalNAlternativeBroadcast2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcastᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_alternativeBroadcasts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Recording",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AlternativeBroadcast(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Recording_animeEpisodes(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -81931,6 +81981,12 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "alternativeBroadcasts":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Recording_alternativeBroadcasts(ctx, field, obj)
+				})
 		case "animeEpisodes":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,

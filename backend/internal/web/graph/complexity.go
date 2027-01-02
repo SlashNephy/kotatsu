@@ -79,6 +79,9 @@ func setHeavyFieldComplexity(c *generated.ComplexityRoot) {
 	c.Query.AlternativeBroadcasts = func(childComplexity int, _ string) int {
 		return heavyFieldComplexity + childComplexity
 	}
+	c.Recording.AlternativeBroadcasts = func(childComplexity int) int {
+		return heavyFieldComplexity + childComplexity
+	}
 	// ヘッダーの検索の番組と録画は、searchPrograms とキーワードで探す recordings と同じ検索を走らせる。
 	searchField := func(childComplexity int, first int) int {
 		return listComplexity(heavyFieldComplexity, childComplexity, first)

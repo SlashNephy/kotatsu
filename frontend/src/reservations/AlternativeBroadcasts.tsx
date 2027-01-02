@@ -1,14 +1,16 @@
-import { Alert, Group, Stack, Text } from '@mantine/core';
+import { Alert, Box, Group, Stack, Text } from '@mantine/core';
 import { Suspense, useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation } from 'react-relay';
+import { graphql, useFragment, useMutation } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
 import { DateText, ErrorBoundary, ProgramTitle, zonedFormat } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
+import type { AlternativeBroadcasts_broadcasts$key } from './__generated__/AlternativeBroadcasts_broadcasts.graphql';
 import type { AlternativeBroadcastsQuery } from './__generated__/AlternativeBroadcastsQuery.graphql';
+import type { AlternativeBroadcastsRecordingQuery } from './__generated__/AlternativeBroadcastsRecordingQuery.graphql';
 import type { AlternativeBroadcastsReserveMutation } from './__generated__/AlternativeBroadcastsReserveMutation.graphql';
 import { nameOf } from './ConflictEntries';
 import { ReserveButton, ReservedBadge } from './ReserveButton';
@@ -24,26 +26,36 @@ const dateTimeFormat = zonedFormat({
 
 const alternativeChannels: readonly ChangeChannel[] = ['EPG', 'RESERVATIONS', 'ASSIGNMENTS'];
 
-type Props = {
-  // programId は、録れない予約の番組。
-  programId: string;
-  canEdit: boolean;
-};
-
 // AlternativeBroadcasts は、録れない予約の番組と同じエピソードの、これから始まる別の放送を並べ、予約できるようにする (#3275、設計書 4.4)。
 // 別の放送がなければ何も出さない。読み込む間も、読み込みに失敗しても、元の予約の情報は見られるよう、ここだけを出さない。
 // 読み込みを外側で待つと、開いている番組の詳細が消え、競合の比較では試算の完了が遅れる。
-export function AlternativeBroadcasts(props: Props) {
+export function AlternativeBroadcasts(props: {
+  // programId は、録れない予約の番組。
+  programId: string;
+  canEdit: boolean;
+}) {
   return (
     <ErrorBoundary fallback={() => null}>
       <Suspense fallback={null}>
-        <Alternatives {...props} />
+        <ProgramAlternatives {...props} />
       </Suspense>
     </ErrorBoundary>
   );
 }
 
-function Alternatives({ programId, canEdit }: Props) {
+// RerecordableBroadcasts は、失敗したか欠けた録画を録り直せる放送を、録画の詳細に並べる (#3275、設計書 4.4)。
+// 放送がないとき、読み込む間、読み込みに失敗したときは、AlternativeBroadcasts と同じく何も出さない。
+export function RerecordableBroadcasts(props: { recordingId: string; canEdit: boolean }) {
+  return (
+    <ErrorBoundary fallback={() => null}>
+      <Suspense fallback={null}>
+        <RecordingAlternatives {...props} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+function ProgramAlternatives({ programId, canEdit }: { programId: string; canEdit: boolean }) {
   const { t } = useTranslation();
   // 予約するか番組表が変わったら読み直す。読み直す間は、前の一覧を出したままにする。
   const changes = useDeferredValue(useDataChanges(alternativeChannels));
@@ -51,31 +63,100 @@ function Alternatives({ programId, canEdit }: Props) {
     graphql`
       query AlternativeBroadcastsQuery($program: ID!) {
         alternativeBroadcasts(program: $program) {
-          program {
-            id
-            name
-            startAt
-            service {
-              name
-              logoUrl
-            }
-            reservation {
-              id
-              enabled
-            }
-          }
-          forecast {
-            state
-            worsened {
-              id
-              name
-            }
-          }
+          ...AlternativeBroadcasts_broadcasts
         }
       }
     `,
     { program: programId },
     { fetchKey: changes, fetchPolicy: 'store-and-network' },
+  );
+
+  return (
+    <BroadcastList
+      title={t('reservations.alternatives.title')}
+      broadcasts={alternativeBroadcasts}
+      canEdit={canEdit}
+    />
+  );
+}
+
+function RecordingAlternatives({
+  recordingId,
+  canEdit,
+}: {
+  recordingId: string;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation();
+  const changes = useDeferredValue(useDataChanges(alternativeChannels));
+  const { node } = useLazyLoadQuery<AlternativeBroadcastsRecordingQuery>(
+    graphql`
+      query AlternativeBroadcastsRecordingQuery($recording: ID!) {
+        node(id: $recording) {
+          ... on Recording {
+            alternativeBroadcasts {
+              ...AlternativeBroadcasts_broadcasts
+            }
+          }
+        }
+      }
+    `,
+    { recording: recordingId },
+    { fetchKey: changes, fetchPolicy: 'store-and-network' },
+  );
+  const broadcasts = node?.alternativeBroadcasts ?? [];
+  if (broadcasts.length === 0) {
+    return null;
+  }
+
+  return (
+    <Box mt="xs">
+      <BroadcastList
+        title={t('recordings.rerecordable')}
+        broadcasts={broadcasts}
+        canEdit={canEdit}
+      />
+    </Box>
+  );
+}
+
+// BroadcastList は、別の放送の一覧。見出し title を付け、放送ごとに、録れる見込みと予約のボタンを出す。
+function BroadcastList({
+  title,
+  broadcasts,
+  canEdit,
+}: {
+  title: string;
+  broadcasts: AlternativeBroadcasts_broadcasts$key;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation();
+  const alternativeBroadcasts = useFragment(
+    graphql`
+      fragment AlternativeBroadcasts_broadcasts on AlternativeBroadcast @relay(plural: true) {
+        program {
+          id
+          name
+          startAt
+          service {
+            name
+            logoUrl
+          }
+          reservation {
+            id
+            enabled
+          }
+        }
+        forecast {
+          state
+          worsened {
+            id
+            name
+          }
+        }
+      }
+    `,
+    broadcasts,
   );
   const [commit, reserving] = useMutation<AlternativeBroadcastsReserveMutation>(graphql`
     mutation AlternativeBroadcastsReserveMutation($program: ID!) {
@@ -121,9 +202,9 @@ function Alternatives({ programId, canEdit }: Props) {
   };
 
   return (
-    <Stack gap="xs" component="section" aria-label={t('reservations.alternatives.title')}>
+    <Stack gap="xs" component="section" aria-label={title}>
       <Text size="sm" fw={700}>
-        {t('reservations.alternatives.title')}
+        {title}
       </Text>
       {alternativeBroadcasts.map(({ program, forecast }) => (
         <Group key={program.id} gap="sm" wrap="nowrap" justify="space-between">

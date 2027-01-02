@@ -12,7 +12,6 @@ import (
 )
 
 // alternativeBroadcasts は、番組 id と同じエピソードの、これから始まる別の放送を、録れる見込みを添えて返す (#3275、設計書 4.4)。
-// 探してから引くまでの間に番組表から消えた番組は、飛ばす。
 func (r *Resolver) alternativeBroadcasts(ctx context.Context, id string) ([]*model.AlternativeBroadcast, error) {
 	typeName, raw, err := ParseGlobalID(id)
 	if err == nil && typeName == archiveType {
@@ -30,6 +29,26 @@ func (r *Resolver) alternativeBroadcasts(ctx context.Context, id string) ([]*mod
 	if err != nil {
 		return nil, err
 	}
+
+	return r.toAlternativeBroadcasts(ctx, broadcasts)
+}
+
+// recordingAlternativeBroadcasts は、録画を録り直せる放送を返す (#3275、設計書 4.4)。
+func (r *Resolver) recordingAlternativeBroadcasts(ctx context.Context, obj *model.Recording) ([]*model.AlternativeBroadcast, error) {
+	recordingID, err := parseRecordingID(obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	broadcasts, err := alternative.FindForRecording(ctx, r.db, settings.RecordingDefaults, recordingID, r.clock.Now(), r.shareTunersByService)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.toAlternativeBroadcasts(ctx, broadcasts)
+}
+
+// toAlternativeBroadcasts は、別の放送を GraphQL の形にする。探してから引くまでの間に番組表から消えた番組は、飛ばす。
+func (r *Resolver) toAlternativeBroadcasts(ctx context.Context, broadcasts []*alternative.Broadcast) ([]*model.AlternativeBroadcast, error) {
 	serviceIDs, eventIDs := make([]int64, 0, len(broadcasts)), make([]int64, 0, len(broadcasts))
 	for _, b := range broadcasts {
 		serviceIDs, eventIDs = append(serviceIDs, b.ServiceID), append(eventIDs, b.EventID)

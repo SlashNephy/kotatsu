@@ -1622,6 +1622,7 @@
       "createSeriesRule": "{{name}}のシリーズのルールを作成",
       "reserveError": "予約できませんでした。時間をおいてやり直してください。"
     },
+    "rerecordable": "録り直せる放送",
     "recordedByRule": "ルール「{{name}}」で録画",
     "failureDetail": "エラーの内容（管理者にだけ表示）",
     "recordedByDeletedRule": "削除したルール「{{name}}」で録画",
