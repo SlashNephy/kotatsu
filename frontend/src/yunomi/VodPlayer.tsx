@@ -1,6 +1,13 @@
 import { ActionIcon, Alert, Box, Button, Group, Menu, ScrollArea, Text } from '@mantine/core';
 import { Captions, EllipsisVertical, MessageSquareText, Share2, Tv } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useTimeZone } from '../futon/timeZone';
@@ -78,6 +85,7 @@ import type { SeekBand } from './seekHover';
 import { decodeVideoLag } from './decodeReading';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { browserStorage } from './volume';
+import type { SleepSelection } from './sleepTimer';
 import { TsPlayer } from './TsPlayer';
 import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { type CmOpening, useCmSkip } from './useCmSkip';
@@ -192,6 +200,10 @@ export type VodSource = {
   libraryFile?: string | null;
   // stop は、スリープタイマーと「再生を停止」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
+  // initialSleep は、開いたときのスリープタイマーの選択。省くと、切った状態から始める。onSleepChange は、選択が変わったら呼ぶ。
+  // どちらも、次のエピソードへ移った後もタイマーを続けるのに使う (#3273)。
+  initialSleep?: SleepSelection | undefined;
+  onSleepChange?: (sleep: SleepSelection) => void;
   // onNextEpisode は、録ってある次のエピソードの再生へ移る (#3273)。録っていなければ undefined。
   onNextEpisode?: (() => void) | undefined;
   // endScreen は、終わりまで再生して止まっている間、映像に重ねるもの (#3273)。もう一度再生するか、シークしたら外す。
@@ -655,8 +667,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       },
       onCancel: () => setSeeking(null),
     },
+    ...(source.initialSleep === undefined ? {} : { sleep: source.initialSleep }),
   });
   const { sleep, scrub } = inputs;
+  const notifySleep = useEffectEvent((next: SleepSelection) => source.onSleepChange?.(next));
+  useEffect(() => {
+    notifySleep({ choice: sleep.choice, deadline: sleep.deadline });
+  }, [sleep.choice, sleep.deadline]);
   // player は、プレイヤーの今の状態 (#811)。タブの題名、OS のメディア操作、ほかの端末は、どれもこれを読む。
   const player = {
     kind: source.kind,

@@ -33,6 +33,7 @@ import { kindBitrates } from '../../../recordings/streamQuality';
 import { loadCmAutoSkip } from '../../../yunomi/cmAutoSkip';
 import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../../yunomi/cmSkip';
 import { browserStorage } from '../../../yunomi/volume';
+import type { SleepSelection } from '../../../yunomi/sleepTimer';
 import { playableStart } from '../../../yunomi/reconnect';
 import { resumePosition } from '../../../yunomi/resume';
 import { parseStartSeconds } from '../../../yunomi/shareUrl';
@@ -79,6 +80,9 @@ function PlayWatch({ recordingId, start }: { recordingId: string; start: number 
   const mini = useWatchMini();
   // 詳細に戻ったときに、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
   const listState = useListState();
+  // carriedSleep は、次のエピソードへ移るときに、移った先でも続けるスリープタイマーの選択 (#3273)。プレイヤーは録画ごとに作り直すので、
+  // ここで持つ。
+  const [carriedSleep, setCarriedSleep] = useState<CarriedSleep | null>(null);
 
   return (
     <WatchPage
@@ -128,12 +132,21 @@ function PlayWatch({ recordingId, start }: { recordingId: string; start: number 
         )}
       >
         <Suspense fallback={<PageLoader />}>
-          <Player key={recordingId} recordingId={recordingId} start={start} />
+          <Player
+            key={recordingId}
+            recordingId={recordingId}
+            start={start}
+            carriedSleep={carriedSleep}
+            onCarrySleep={setCarriedSleep}
+          />
         </Suspense>
       </ErrorBoundary>
     </WatchPage>
   );
 }
+
+// CarriedSleep は、録画 recordingId へ移るときに引き継ぐ、スリープタイマーの選択。
+type CarriedSleep = SleepSelection & { readonly recordingId: string };
 
 // playQuery は、再生する録画。録画中は、録画を終えた時刻 (recordedUntil) を知るために読み直す。
 const playQuery = graphql`
@@ -238,8 +251,30 @@ const playQuery = graphql`
 // 録画を終えた時刻が分かるまでは、録画の長さを今の時刻まで伸ばして扱うので、終えたら読み直して止める。
 const recordingRefreshMs = 30_000;
 
-function Player({ recordingId, start }: { recordingId: string; start: number | undefined }) {
+function Player({
+  recordingId,
+  start,
+  carriedSleep,
+  onCarrySleep,
+}: {
+  recordingId: string;
+  start: number | undefined;
+  carriedSleep: CarriedSleep | null;
+  // onCarrySleep は、carriedSleep を替える。
+  onCarrySleep: (sleep: CarriedSleep | null) => void;
+}) {
   const { t } = useTranslation();
+  // initialSleep は、前のエピソードから引き継いだ選択。1 回だけ使い、履歴で戻ったときなど、この後に開く画面では使わない。
+  const [initialSleep] = useState(() =>
+    carriedSleep?.recordingId === recordingId ? carriedSleep : undefined,
+  );
+  useEffect(() => onCarrySleep(null), [onCarrySleep]);
+  const [sleep, setSleep] = useState<SleepSelection | null>(null);
+  const carrySleepTo = (nextId: string) => {
+    if (sleep !== null) {
+      onCarrySleep({ ...sleep, recordingId: nextId });
+    }
+  };
   // 再生を始める位置は、開いたときに一度だけ決める。ほかの端末で進めた位置から始めるよう、必ずサーバーから読む。
   const data = useLazyLoadQuery<RecordingIdPlayQuery>(
     playQuery,
@@ -480,17 +515,21 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
         onNextEpisode:
           nextEpisodeId === undefined
             ? undefined
-            : () =>
+            : () => {
+                carrySleepTo(nextEpisodeId);
                 void navigate({
                   to: '/play/recording/$recordingId',
                   params: { recordingId: nextEpisodeId },
                   state: listState,
-                }),
+                });
+              },
+        initialSleep,
+        onSleepChange: setSleep,
         // 読み込めなくても、見終えた映像のままにする。次のエピソードは、見終えた後の案内にすぎないからである。
         endScreen: (
           <ErrorBoundary resetKey={recordingId} fallback={() => null}>
             <Suspense fallback={null}>
-              <NextRecordedEpisode recordingId={recordingId} />
+              <NextRecordedEpisode recordingId={recordingId} onMove={carrySleepTo} />
             </Suspense>
           </ErrorBoundary>
         ),
