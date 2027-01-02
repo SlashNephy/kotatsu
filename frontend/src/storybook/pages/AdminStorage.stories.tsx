@@ -189,6 +189,36 @@ export const Default: Story = { args: { overrides: pools } };
 
 export const Loading: Story = { args: { hold: holdAll } };
 
+// 削除候補 (#3274) が、はじめに出す件数より多いとき。長い番組名は 1 行に切り詰める。
+export const DeletionCandidates: Story = {
+  args: {
+    overrides: {
+      ...pools,
+      deletionCandidates: ({ first }: { first: number }) =>
+        [
+          { name: '架空のニュース', size: 7.2 * GB },
+          {
+            name: '架空の旅番組　港町の朝市をめぐり、名物の丼と灯台のある岬まで歩く二時間スペシャル',
+            size: 13.5 * GB,
+          },
+          { name: '架空のドラマ　第４話', size: 6.4 * GB },
+          { name: '架空の園芸番組', size: 1.9 * GB },
+          { name: '架空の映画', size: 14.1 * GB },
+        ]
+          .map(({ name, size }, i) => ({
+            recording: { id: `Recording:candidate-${i}`, name, recordedFrom: at(i + 1) },
+            size,
+          }))
+          .slice(0, first),
+    },
+  },
+};
+
+// 削除候補を読めなかったとき。
+export const DeletionCandidatesFailed: Story = {
+  args: { overrides: { ...pools, deletionCandidates: failing() } },
+};
+
 // 管理者でないとき (サーバーが FORBIDDEN で拒んだ)。
 export const Forbidden: Story = {
   args: { overrides: { systemStatus: failingWith({ code: 'FORBIDDEN' }) } },

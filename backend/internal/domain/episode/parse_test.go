@@ -50,6 +50,58 @@ func TestParse(t *testing.T) {
 			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 5, Key: "<深夜アニメ枠>" + work + "#5"},
 		},
 		{
+			// 局によっては、# の代わりに音楽のシャープ (U+266F) で話数を書く。
+			name: "a music sharp before the episode number",
+			src:  &episode.Source{Name: "🈟" + work + "　♯０１【深夜アニメ枠】"},
+			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 1, Key: work + "#01【深夜アニメ枠】"},
+		},
+		{
+			name: "a music sharp before the episode number in the summary",
+			src:  &episode.Source{Name: work, Description: "♯６「潮騒」"},
+			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 6, Subtitle: "潮騒", Key: work},
+		},
+		{
+			name: "a kanji number",
+			src:  &episode.Source{Name: work + "🈡　第十話"},
+			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 10, Key: work + "第10話"},
+		},
+		{
+			name: "a kanji number after a kanji season",
+			src:  &episode.Source{Name: work + "（第四期）　第四十九話「霧笛」"},
+			want: &episode.Episode{
+				Series: work + "第4期", Work: work, Arc: "第4期", HasSeason: true, Core: work, Number: 49, Subtitle: "霧笛",
+				Key: work + "(第四期)第49話「霧笛」",
+			},
+		},
+		{
+			// 催しの名前は「第N回」を漢数字で書くので、話数としない。
+			name: "a kanji count of an event is not an episode",
+			src:  &episode.Source{Name: "第二十回" + work},
+			want: &episode.Episode{Series: "第二十回" + work, Work: "第二十回" + work, Core: "第二十回" + work, Key: "第二十回" + work},
+		},
+		{
+			name: "several kanji numbers",
+			src:  &episode.Source{Name: work + " 第三話・第四話"},
+			want: &episode.Episode{
+				Series: work, Work: work, Core: work, Numbering: "3,4", Several: true, Special: true, Key: work + "第3話・第4話",
+			},
+		},
+		{
+			name: "a long kanji number is not an episode",
+			src:  &episode.Source{Name: work + " 第一二三四五六話"},
+			want: &episode.Episode{Series: work + "第一二三四五六話", Work: work + "第一二三四五六話", Core: "第一二三四五六話", Key: work + "第一二三四五六話"},
+		},
+		{
+			name: "a kanji zero is not an episode",
+			src:  &episode.Source{Name: work + " 第〇話"},
+			want: &episode.Episode{Series: work + "第〇話", Work: work + "第〇話", Core: work, Key: work + "第〇話"},
+		},
+		{
+			name: "a kanji number in a quoted subtitle is kept",
+			src:  &episode.Source{Name: work + " ＃３「第三話」"},
+			want: &episode.Episode{Series: work, Work: work, Core: work, Number: 3, Subtitle: "第三話", Key: work + "#3「第三話」"},
+		},
+		{
 			name: "a quoted work followed by an arc",
 			src:  &episode.Source{Name: "『" + work + "』霧の港編　第３話"},
 			want: &episode.Episode{
