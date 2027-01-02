@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { asViewer, merge, minutesAgo, recordingsWith } from '../conditions';
+import { asViewer, merge, minutesAgo, recordingsWith, withAlternatives } from '../conditions';
 import { firstRecordingPath, holdAll, PageStory } from '../PageStory';
 
 // 録画の詳細 (/recordings/\$recordingId) の画面 (#2056)。
@@ -196,6 +196,19 @@ export const FailedCancelled = failed('CANCELLED');
 export const FailedRecorderUnavailable = failed('RECORDER_UNAVAILABLE');
 export const FailedTunerPreempted = failed('TUNER_PREEMPTED');
 export const FailedTuningRefused = failed('TUNING_REFUSED');
+
+// 途切れた録画を録り直せる放送があるとき (#3275)。
+export const Rerecordable: Story = {
+  args: {
+    overrides: (root) =>
+      recordingsWith((recording) => ({
+        ...ended(),
+        state: 'PARTIAL',
+        gaps: [{ from: minutesAgo(70), to: minutesAgo(58), removedSeconds: 720 }],
+        ...withAlternatives(String(recording['name']))(root),
+      }))(root),
+  },
+};
 
 // スクランブルされたまま録れた (B-CAS カードが読めていないかもしれない) とき。
 export const ScrambleWarning: Story = {

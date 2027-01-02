@@ -1,4 +1,4 @@
-// Package alternative は、番組と同じエピソードの、これから始まる別の放送 (#3275、設計書 4.4) を探す。
+// Package alternative は、番組か録画と同じエピソードの、これから始まる別の放送 (#3275、設計書 4.4) を探す。
 package alternative
 
 import (
@@ -17,6 +17,8 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
+	"github.com/SlashNephy/kotatsu/internal/usecase/nextepisode"
+	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 )
 
 const (
@@ -65,21 +67,94 @@ func Find(
 	ctx context.Context, db sqlc.DBTX, defaults assign.DefaultsFunc, serviceID, eventID int64, now time.Time, shareByService bool,
 ) ([]*Broadcast, error) {
 	q := sqlc.New(db)
-	source, err := q.GetAlternativeSource(ctx, sqlc.GetAlternativeSourceParams{ServiceID: serviceID, EventID: eventID})
+	row, err := q.GetAlternativeSource(ctx, sqlc.GetAlternativeSourceParams{ServiceID: serviceID, EventID: eventID})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return []*Broadcast{}, nil
 	case err != nil:
 		return nil, fmt.Errorf("failed to get the program: %w", err)
 	}
-	candidates, err := sameEpisodes(ctx, q, &source, now)
+	key := programKey{serviceID: serviceID, eventID: eventID}
+	anime, err := animeEpisodes(ctx, q, []programKey{key}, map[programKey]time.Time{key: row.StartAt})
+	if err != nil {
+		return nil, err
+	}
+
+	return find(ctx, db, defaults, &source{
+		key: key, startAt: row.StartAt, endAt: row.EndAt, relatedItems: row.RelatedItems,
+		episode: &episode.Source{
+			Name: row.Name, Description: row.DescriptionNormalized, Extended: deref(row.ExtendedNormalized),
+			SeriesEpisode: row.SeriesEpisode, Anime: anime[key],
+		},
+	}, now, shareByService)
+}
+
+// FindForRecording は、録画 recordingID と同じエピソードの、now より後に始まる放送 (録り直せる放送) を、Find と同じ形で返す。
+// 録り直しの要らない録画 (rerecordable) では、空を返す。
+func FindForRecording(
+	ctx context.Context, db sqlc.DBTX, defaults assign.DefaultsFunc, recordingID uuid.UUID, now time.Time, shareByService bool,
+) ([]*Broadcast, error) {
+	q := sqlc.New(db)
+	row, err := q.GetRecording(ctx, recordingID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return []*Broadcast{}, nil
+	case err != nil:
+		return nil, fmt.Errorf("failed to get the recording: %w", err)
+	case !rerecordable(row.State):
+		return []*Broadcast{}, nil
+	}
+	episodeRow, err := q.GetRecordingNextEpisodeSource(ctx, recordingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return []*Broadcast{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the episode of the recording: %w", err)
+	}
+	src := nextepisode.SourceOf(&episodeRow)
+	// 番組表の番組の概要と比較するので、同じ形に正規化する。
+	src.Description = domain.Normalize(src.Description)
+	// 別の番組に差し替わっていれば、録画の番組情報は差し替わった番組のものなので、予約したときの番組名だけで探す。
+	if reserved := rule.ReplacedProgramName(row.ReservedName, row.Name, row.NotBroadcast); reserved != nil {
+		src = &episode.Source{Name: *reserved, Description: "", Extended: "", SeriesEpisode: nil, Anime: nil}
+	}
+	// 時刻予約の録画には eventId がない。番組の eventId は 0 以上なので、どの番組にも当たらない値にする。
+	key := programKey{serviceID: row.ServiceID, eventID: -1}
+	if row.EventID != nil {
+		key.eventID = *row.EventID
+	}
+
+	return find(ctx, db, defaults, &source{key: key, startAt: row.StartAt, endAt: row.EndAt, relatedItems: nil, episode: src}, now, shareByService)
+}
+
+// rerecordable は、録画の状態 state が、録り直せる放送を探す対象かどうかを返す (設計書 4.4)。
+// 中止した録画は、ユーザーが要らないと決めたものなので、探さない。
+func rerecordable(state domain.RecordingState) bool {
+	return state == domain.RecordingStateFailed || state == domain.RecordingStatePartial || state == domain.RecordingStateCompletedWithErrors
+}
+
+// source は、別の放送を探す元の放送。
+type source struct {
+	key            programKey
+	startAt, endAt time.Time
+	// relatedItems は、同じイベントを共有する番組。分からなければ nil。
+	relatedItems []byte
+	episode      *episode.Source
+}
+
+// find は、放送 source と同じエピソードの放送を、録れる見込みを添えて返す。
+func find(
+	ctx context.Context, db sqlc.DBTX, defaults assign.DefaultsFunc, source *source, now time.Time, shareByService bool,
+) ([]*Broadcast, error) {
+	q := sqlc.New(db)
+	candidates, err := sameEpisodes(ctx, q, source, now)
 	if err != nil {
 		return nil, err
 	}
 	if err := attachReservations(ctx, q, candidates); err != nil {
 		return nil, err
 	}
-	candidates = unshared(&source, candidates)
+	candidates = unshared(source, candidates)
 	if len(candidates) == 0 {
 		return []*Broadcast{}, nil
 	}
@@ -98,20 +173,11 @@ func Find(
 	return broadcasts, nil
 }
 
-// sameEpisodes は、番組 source と同じエピソードの放送を、放送の早い順に返す。
-func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternativeSourceRow, now time.Time) ([]*candidate, error) {
-	keys := []programKey{{serviceID: source.ServiceID, eventID: source.EventID}}
-	starts := map[programKey]time.Time{keys[0]: source.StartAt}
-	anime, err := animeEpisodes(ctx, q, keys, starts)
-	if err != nil {
-		return nil, err
-	}
+// sameEpisodes は、放送 source と同じエピソードの放送を、放送の早い順に返す。
+func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *source, now time.Time) ([]*candidate, error) {
 	target := &episode.Broadcast{
-		Episode: episode.Parse(&episode.Source{
-			Name: source.Name, Description: source.DescriptionNormalized, Extended: deref(source.ExtendedNormalized),
-			SeriesEpisode: source.SeriesEpisode, Anime: anime[keys[0]],
-		}),
-		ServiceID: source.ServiceID, EventID: source.EventID, StartAt: source.StartAt, EndAt: source.EndAt,
+		Episode:   episode.Parse(source.episode),
+		ServiceID: source.key.serviceID, EventID: source.key.eventID, StartAt: source.startAt, EndAt: source.endAt,
 		Captioned: false, Satellite: false, Rejected: false,
 	}
 	if !target.Episode.Known() {
@@ -119,7 +185,7 @@ func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternat
 	}
 
 	params := sqlc.ListAlternativeCandidatesParams{
-		Now: now, EpisodeNumber: nil, Work: nil, Description: nil, TargetStartAt: source.StartAt, TargetEndAt: source.EndAt,
+		Now: now, EpisodeNumber: nil, Work: nil, Description: nil, TargetStartAt: source.startAt, TargetEndAt: source.endAt,
 		SyobocalTid: nil, AnimeCount: nil, MaxRows: maxCandidates,
 	}
 	if number := target.Episode.Number; number > 0 && number <= math.MaxInt32 {
@@ -128,8 +194,8 @@ func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternat
 	if target.Episode.Work != "" {
 		params.Work = &target.Episode.Work
 	}
-	if source.DescriptionNormalized != "" {
-		params.Description = &source.DescriptionNormalized
+	if source.episode.Description != "" {
+		params.Description = &source.episode.Description
 	}
 	if target.Episode.Anime != nil {
 		params.SyobocalTid, params.AnimeCount = &target.Episode.Anime.TID, &target.Episode.Anime.Count
@@ -138,12 +204,12 @@ func sameEpisodes(ctx context.Context, q *sqlc.Queries, source *sqlc.GetAlternat
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the candidates of the same episode: %w", err)
 	}
-	keys = make([]programKey, 0, len(rows))
+	keys, starts := make([]programKey, 0, len(rows)), make(map[programKey]time.Time, len(rows))
 	for i := range rows {
 		key := programKey{serviceID: rows[i].ServiceID, eventID: rows[i].EventID}
 		keys, starts[key] = append(keys, key), rows[i].StartAt
 	}
-	anime, err = animeEpisodes(ctx, q, keys, starts)
+	anime, err := animeEpisodes(ctx, q, keys, starts)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +291,7 @@ func attachReservations(ctx context.Context, q *sqlc.Queries, candidates []*cand
 // unshared は、候補から、元の番組 source と同じイベントを共有する放送を外し、候補どうしで同じイベントを共有する放送は 1 つだけを残す。
 // 有効な予約のある放送、無効にした予約のある放送、サービス ID の小さい放送の順に選ぶ。候補の並びは変えない。
 // サブチャンネルの番組には主サービスの番組だけが書かれるので、同じ番組とイベントを共有する放送どうしも、共有しているとみなす。
-func unshared(source *sqlc.GetAlternativeSourceRow, candidates []*candidate) []*candidate {
+func unshared(source *source, candidates []*candidate) []*candidate {
 	// taken は、元の番組と、残した放送と、それらがイベントを共有する番組。
 	taken := map[programKey]bool{}
 	take := func(event []programKey) {
@@ -233,7 +299,7 @@ func unshared(source *sqlc.GetAlternativeSourceRow, candidates []*candidate) []*
 			taken[key] = true
 		}
 	}
-	take(sharedEvent(programKey{serviceID: source.ServiceID, eventID: source.EventID}, source.RelatedItems))
+	take(sharedEvent(source.key, source.relatedItems))
 
 	preferred := slices.Clone(candidates)
 	slices.SortStableFunc(preferred, func(a, b *candidate) int {

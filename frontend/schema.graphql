@@ -5476,6 +5476,11 @@ type Recording implements Node {
   """
   streamUrl: String!
   """
+  録画を録り直せる放送。失敗したか、途切れかドロップのある録画と同じエピソードの、これから始まる放送を、Query.alternativeBroadcasts と同じ形で返す
+  (#3275、設計書 4.4)。ほかの状態の録画と、同じエピソードの放送を判定できない録画では空。
+  """
+  alternativeBroadcasts: [AlternativeBroadcast!]!
+  """
   結びついたエピソード (設計書 3.8)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。
   """
   animeEpisodes: [AnimeEpisode!]!

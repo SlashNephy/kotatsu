@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
@@ -56,10 +57,10 @@ func TestAlternativeBroadcasts(t *testing.T) {
 	service := func(name string) int64 {
 		t.Helper()
 
-		var id int64
-		require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT id FROM services WHERE name = $1`, name).Scan(&id))
+		var serviceID int64
+		require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT id FROM services WHERE name = $1`, name).Scan(&serviceID))
 
-		return id
+		return serviceID
 	}
 	// addProgram は、testNow から hours 時間後に始まる 1 時間の番組を足す。
 	addProgram := func(serviceID, eventID int64, hours int, name string) {
@@ -115,6 +116,19 @@ func TestAlternativeBroadcasts(t *testing.T) {
 	for _, id := range []string{"x", graph.GlobalID("Service", "1"), graph.GlobalID("Program", "1")} {
 		assert.Equal(t, []string{codeBadUserInput}, f.query(t, alternativeBroadcastsQuery, map[string]any{varProgram: id}, nil))
 	}
+	// 失敗した録画からも、同じ形で引ける。番組表に残っている、録画した番組は返さない。
+	recordingID := id.New()
+	exec(`INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		SELECT $1, service_id, event_id, name, '', start_at, end_at, 'failed', start_at, $2, $2 FROM programs WHERE service_id = $3 AND event_id = 9000`,
+		recordingID, testNow(), target)
+	var fromRecording struct {
+		Node alternativeBroadcastsResult `json:"node"`
+	}
+	require.Empty(t, f.query(t, `query($id: ID!) { node(id: $id) { ... on Recording { alternativeBroadcasts {
+		program { name service { name } reservation { name } } forecast { state worsened { name } }
+	} } } }`, map[string]any{"id": graph.GlobalID("Recording", recordingID.String())}, &fromRecording))
+	assert.Equal(t, got, fromRecording.Node)
+
 	// 重いフィールドとして数えるので、エイリアスで 4 つ並べると、複雑度の上限を超える。
 	assert.NotEmpty(t, f.query(t, `query($p: ID!) {
 		a: alternativeBroadcasts(program: $p) { __typename } b: alternativeBroadcasts(program: $p) { __typename }

@@ -7,7 +7,8 @@ import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { documentText } from '../../demo/documents';
 import { createExecutor } from '../../demo/executor';
-import { nodeWith } from '../../storybook/conditions';
+import type { DemoRoot } from '../../demo';
+import { nodeWith, withAlternatives } from '../../storybook/conditions';
 import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../../test/route';
 import { Route } from './$recordingId';
 
@@ -107,6 +108,40 @@ describe('RecordingPage', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/録画が途切れた区間があります/)).toBeNull();
   });
+
+  test.each([
+    { state: 'FAILED', shown: true },
+    { state: 'PARTIAL', shown: true },
+    { state: 'COMPLETED_WITH_ERRORS', shown: true },
+    { state: 'STOPPED', shown: false },
+    { state: 'COMPLETED', shown: false },
+  ])(
+    '録り直せる放送は、失敗したか欠けた録画にだけ出す: $state (#3275)',
+    async ({ state, shown }) => {
+      const now = Date.now();
+      const recordingId = await completedRecording(now);
+      const overrides = (root: DemoRoot) =>
+        nodeWith(recordingId, {
+          state,
+          ...withAlternatives('灯台の地図 #2')(root),
+        })(root);
+      await renderRoute(
+        Route,
+        '/recordings/$recordingId',
+        `/recordings/${recordingId}`,
+        createDemoEnvironment(overrides, { now }),
+      );
+
+      expect(await screen.findByText('録画の品質')).toBeTruthy();
+      if (shown) {
+        expect(await screen.findByText('録り直せる放送')).toBeTruthy();
+      } else {
+        // 出すときは別のクエリの応答を待ってから出るので、その分を待ってから、ないことを確認する。
+        await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+        expect(screen.queryByText('録り直せる放送')).toBeNull();
+      }
+    },
+  );
 
   test('タグの保存の応答を待つ間に足したタグは、応答が届いても残す', async () => {
     const now = Date.now();

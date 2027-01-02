@@ -1672,6 +1672,7 @@
       "createSeriesRule": "Create a rule for the series of {{name}}",
       "reserveError": "Could not reserve the program. Please try again later."
     },
+    "rerecordable": "Broadcasts to record again",
     "recordedByRule": "Recorded by rule \"{{name}}\"",
     "failureDetail": "Error details (shown only to administrators)",
     "recordedByDeletedRule": "Recorded by deleted rule \"{{name}}\"",

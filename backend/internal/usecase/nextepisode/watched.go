@@ -181,7 +181,7 @@ func groupWatched(rows []sqlc.ListWatchedNextEpisodeSourcesRow) []*watchedSeries
 			SyobocalTid: rows[i].SyobocalTid, CountStart: rows[i].CountStart,
 			TmdbSeriesID: rows[i].TmdbSeriesID, TmdbSeasonNumber: rows[i].TmdbSeasonNumber, TmdbEpisodeNumber: rows[i].TmdbEpisodeNumber,
 		}
-		key := KeyOf(sourceOf(&row), dramaOf(&row))
+		key := KeyOf(SourceOf(&row), dramaOf(&row))
 		if key == nil {
 			continue
 		}

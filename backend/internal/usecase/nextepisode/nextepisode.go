@@ -168,7 +168,7 @@ func Find(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID, now time.Tim
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the recording: %w", err)
 	}
-	key := KeyOf(sourceOf(&row), dramaOf(&row))
+	key := KeyOf(SourceOf(&row), dramaOf(&row))
 	if key == nil {
 		return []*Broadcast{}, nil
 	}
@@ -224,9 +224,9 @@ func findSeries(ctx context.Context, q *sqlc.Queries, key *Key, name string, now
 	return Pick(candidates[id], reserved, recorded[id]), nil
 }
 
-// sourceOf は、録画のエピソードを読む元を作る。記述子の話数は、アーカイブの番組を先に、なければ番組表の番組を使う。
+// SourceOf は、録画のエピソードを読む元を作る。記述子の話数は、アーカイブの番組を先に、なければ番組表の番組を使う。
 // どちらも開始の時刻でも絞るので、eventId が別の番組に使い回されても、録画の番組だけに当たる (#2381)。
-func sourceOf(row *sqlc.GetRecordingNextEpisodeSourceRow) *episode.Source {
+func SourceOf(row *sqlc.GetRecordingNextEpisodeSourceRow) *episode.Source {
 	extended := map[string]string{}
 	// 詳細を読めなくても、番組名と概要からエピソードを読む。
 	if err := json.Unmarshal(row.Extended, &extended); err != nil {
