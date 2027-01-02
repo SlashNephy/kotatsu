@@ -84,13 +84,17 @@ func createDatabase(ctx context.Context, template string) (string, error) {
 	return name, execAdmin(ctx, adminURL(), sql)
 }
 
+// dropTimeout は、テスト用のデータベースを消し終えるまで待つ時間の上限。PostgreSQL は、消す前にチェックポイントを待つ。
+// テストを並行に繰り返すと、ディスクの同期に 10 秒以上かかるチェックポイントが続くので、長めに待つ。
+const dropTimeout = 2 * time.Minute
+
 // use は、テスト用のデータベース name の接続先を返す。データベースはテストの終了時に消す。
 func use(tb testing.TB, name string) *config.Database {
 	tb.Helper()
 
 	tb.Cleanup(func() {
 		// tb.Context() はクリーンアップの時点で終わっているので、別の context を使う。
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), dropTimeout)
 		defer cancel()
 		if err := execAdmin(ctx, adminURL(), "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
 			tb.Errorf("failed to drop the test database %s: %v", name, err)
