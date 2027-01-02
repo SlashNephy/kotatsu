@@ -16,3 +16,18 @@ func PrefilterLiterals(pattern string) ([]string, bool, bool, error) {
 
 	return f.literals, f.fold, true, nil
 }
+
+// PatternInstructions は、正規表現 pattern を展開した命令の数の見積もりと、コンパイルした実際の命令の数を返す。
+func PatternInstructions(pattern string) (int, int, error) {
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return 0, 0, err
+	}
+	estimated := patternInstructions(re)
+	compiled, err := syntax.Compile(re.Simplify())
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return estimated, len(compiled.Inst), nil
+}

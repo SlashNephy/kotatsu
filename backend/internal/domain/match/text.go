@@ -26,7 +26,8 @@ type TextKeyword struct {
 	CaseSensitive bool
 }
 
-// CompileText は、キーワードを検証し、文と照合できる形にする。keywordMatch は、すべてといずれかのどちらに一致を求めるか。
+// CompileText は、利用者が送ったキーワードを、正規表現の大きさの上限も含めて検証し、文と照合できる形にする。keywordMatch は、すべてといずれかのどちらに一致を求めるか。
+// 誤っている行があれば、行ごとの KeywordError をまとめて返す。
 func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatcher, error) {
 	if len(keywords) == 0 || len(keywords) > maxKeywords {
 		return nil, fmt.Errorf("%w: the number of keywords must be 1 to %d", ErrInvalidConditions, maxKeywords)
@@ -34,12 +35,20 @@ func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatch
 	if !keywordMatch.IsValid() {
 		return nil, fmt.Errorf("%w: unknown keyword match %q", ErrInvalidConditions, keywordMatch)
 	}
+	// 誤っている行をすべて返し、誤りがあれば 1 つも照合できる形にしないよう、先に全部の行を検証する。
+	budget := new(sizeBudget)
+	errs := make([]error, 0, len(keywords))
+	for i, k := range keywords {
+		if err := validateTextKeyword(k, budget); err != nil {
+			errs = append(errs, &KeywordError{List: "keywords", Index: i, Reason: err.Error()})
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
 	m := &TextMatcher{keywords: make([]*compiledKeyword, 0, len(keywords)), keywordMatch: keywordMatch, required: []string{}}
 	required := map[string]struct{}{}
-	for i, k := range keywords {
-		if err := validateTextKeyword(k); err != nil {
-			return nil, fmt.Errorf("%w: keywords[%d]: %w", ErrInvalidConditions, i, err)
-		}
+	for _, k := range keywords {
 		compiled, err := compileKeyword(&Keyword{Text: k.Text, Regexp: k.Regexp, CaseSensitive: k.CaseSensitive, Fields: []Field{}})
 		if err != nil {
 			return nil, err
@@ -62,7 +71,7 @@ func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatch
 	return m, nil
 }
 
-func validateTextKeyword(k *TextKeyword) error {
+func validateTextKeyword(k *TextKeyword, budget *sizeBudget) error {
 	if k == nil {
 		return errors.New("must not be null")
 	}
@@ -70,6 +79,9 @@ func validateTextKeyword(k *TextKeyword) error {
 		return fmt.Errorf("text must be 1 to %d characters", maxKeywordLength)
 	}
 	if k.Regexp {
+		if err := budget.spend(k.Text); err != nil {
+			return err
+		}
 		if _, err := regexp.Compile(k.Text); err != nil {
 			return fmt.Errorf("invalid regular expression: %w", err)
 		}
