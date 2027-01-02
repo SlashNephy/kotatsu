@@ -28,12 +28,12 @@ import classes from './RuleEditor.module.css';
 import type { RuleEditorCreateMutation } from './__generated__/RuleEditorCreateMutation.graphql';
 import type { RuleEditorDeleteMutation } from './__generated__/RuleEditorDeleteMutation.graphql';
 import type { RuleEditorUpdateMutation } from './__generated__/RuleEditorUpdateMutation.graphql';
-import { durationsReversed, hasRuleTargets } from '../conditions/form';
+import { durationsReversed, hasRuleTargets, keywordErrorsOf } from '../conditions/form';
 import { Authorship, CardTitle, MoreMenu } from '../futon';
 import { ConditionsFields, type ServiceOption } from '../conditions/ConditionsFields';
 import { cmDetectorOf, toInput, toSaveInput, type RuleForm } from './form';
 import { RuleGroupSelect } from './RuleGroupSelect';
-import { RulePreview } from './RulePreview';
+import { inputKey, RulePreview, type RejectedInput } from './RulePreview';
 import { useSyncedForm } from './useSyncedForm';
 import { InheritedFileNameTemplateField } from '../reservations/FileNameTemplateField';
 import { MarginFields } from '../reservations/MarginFields';
@@ -225,6 +225,8 @@ export function RuleEditor({
   const [namingGroup, setNamingGroup] = useState(false);
   // previewPrograms は、プレビューに出ている番組。ファイル名のテンプレートを当てはめる番組の候補にする。
   const [previewPrograms, setPreviewPrograms] = useState<{ id: string; name: string }[]>([]);
+  // rejected は、プレビューで tenban が拒んだ入力。今の入力と同じ間だけ、誤った行の下に理由を出す。
+  const [rejected, setRejected] = useState<RejectedInput | null>(null);
   const [create, creating] = useMutation<RuleEditorCreateMutation>(graphql`
     mutation RuleEditorCreateMutation($input: RuleInput!) {
       createRule(input: $input) {
@@ -387,6 +389,11 @@ export function RuleEditor({
                 onChange={set}
                 channelTypes={channelTypes}
                 services={services}
+                keywordErrors={
+                  rejected?.key === inputKey(input)
+                    ? keywordErrorsOf(form, rejected.keywords)
+                    : undefined
+                }
               />
               <Card withBorder>
                 <Stack gap="sm">
@@ -665,7 +672,12 @@ export function RuleEditor({
       <Grid.Col span={{ base: 12, md: 5 }}>
         {/* 広い画面では、条件を変えながら結果を見られるよう、プレビューをスクロールしても見える位置に留める。 */}
         <Box className={classes.preview}>
-          <RulePreview input={input} enabled={conditionsGiven} onPrograms={setPreviewPrograms} />
+          <RulePreview
+            input={input}
+            enabled={conditionsGiven}
+            onPrograms={setPreviewPrograms}
+            onRejected={setRejected}
+          />
         </Box>
       </Grid.Col>
       {deleting && ruleId !== undefined && (

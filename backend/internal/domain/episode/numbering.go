@@ -24,6 +24,8 @@ var (
 	titleNumberPattern = regexp.MustCompile(`#([0-9]+)(?:(\.[0-9]+)[話回]?)?|第([0-9]+)(\.[0-9]+)?([話回])`)
 	// englishNumberPattern は、番組名の英語の話数の呼び方。
 	englishNumberPattern = regexp.MustCompile(`(?i)(` + englishNumberWords + `)\.?([0-9]+)(?:(\.[0-9]+)[話回]?)?`)
+	// kanjiNumberPattern は、かぎ括弧と、漢数字で書いた話数 (第七話)。かぎ括弧に一致したときは、話数のグループが空になる。
+	kanjiNumberPattern = regexp.MustCompile(`「[^「」]*」|『[^『』]*』|第([〇一二三四五六七八九十百]+)話`)
 	// quotePattern は、かぎ括弧と、その中の文字。
 	quotePattern = regexp.MustCompile(`「[^「」]*」|『[^『』]*』`)
 	// separatorPattern は、番組名に複数の話数を書くときの区切り。
@@ -70,6 +72,18 @@ type markedNumber struct {
 	// kind は、マークの種類 (#、第話、第回、ep など)。種類が違えば、数え方の違う話数の併記とみなす。
 	kind  string
 	value numberValue
+}
+
+// FoldKanjiNumber は、正規化した番組名の、漢数字で書いた話数 (第七話) を数字 (第7話) にする。
+// 「第二十回…まつり」のような催しの名前と紛らわしいので、「第N回」は変えない。かぎ括弧の中はサブタイトルか作品名なので、そのまま残す。
+func FoldKanjiNumber(normalized string) string {
+	return kanjiNumberPattern.ReplaceAllStringFunc(normalized, func(match string) string {
+		if n, ok := parseEpisodeNumber(kanjiNumberPattern.FindStringSubmatch(match)[1]); ok {
+			return "第" + strconv.Itoa(n) + "話"
+		}
+
+		return match
+	})
 }
 
 // findTitleNumber は、番組名の話数を探す。「#N」「第N話」「第N回」を先に探し、無ければ英語の呼び方を読む。

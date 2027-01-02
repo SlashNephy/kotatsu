@@ -1,6 +1,7 @@
 package jikkyoapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -182,4 +183,26 @@ func TestOtherCommentsHandlerFetchFailed(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.Empty(t, body.Broadcasts)
 	assert.Equal(t, noStore, rec.Header().Get("Cache-Control"))
+}
+
+// TestOtherCommentsHandlerCanceled は、画面が要求を取り消したら、応答を書かず、警告も記録しないことを確認する。
+func TestOtherCommentsHandlerCanceled(t *testing.T) {
+	t.Parallel()
+
+	finished := recordedFrom().Add(30 * time.Minute)
+	f := newCommentsFixture(t, `{"packet":[]}`)
+	recordingID := f.recording(t, grServiceID, recordedFrom(), &finished)
+	f.linkOther(t, recordingID, 1)
+	f.setMix(t, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	on := func() { cancel() }
+	f.fake.onKakolog.Store(&on)
+
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet,
+		"/internal/media/recordings/"+recordingID.String()+"/"+jikkyoapi.OtherCommentsFileName, http.NoBody))
+
+	assert.Empty(t, f.logs.String())
+	assert.Empty(t, rec.Body.String())
 }

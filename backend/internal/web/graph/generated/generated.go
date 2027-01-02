@@ -531,6 +531,11 @@ type ComplexityRoot struct {
 		Reservation func(childComplexity int) int
 	}
 
+	DeletionCandidate struct {
+		Recording func(childComplexity int) int
+		Size      func(childComplexity int) int
+	}
+
 	DramaEpisode struct {
 		EpisodeName   func(childComplexity int) int
 		EpisodeNumber func(childComplexity int) int
@@ -1418,6 +1423,7 @@ type ComplexityRoot struct {
 		CapturesAvailable                 func(childComplexity int) int
 		ChannelTypes                      func(childComplexity int, includeDisabled bool) int
 		ContinueWatching                  func(childComplexity int, first int) int
+		DeletionCandidates                func(childComplexity int, poolID string, first int) int
 		DramaLibrary                      func(childComplexity int) int
 		DramaLinking                      func(childComplexity int) int
 		DramaRecordApps                   func(childComplexity int) int
@@ -2520,6 +2526,7 @@ type QueryResolver interface {
 	CaptionModels(ctx context.Context) ([]*model.CaptionModelSlot, error)
 	Captures(ctx context.Context, first int, after *string, keyword *string) (*model.CaptureConnection, error)
 	CapturesAvailable(ctx context.Context) (bool, error)
+	DeletionCandidates(ctx context.Context, poolID string, first int) ([]*model.DeletionCandidate, error)
 	DramaLinking(ctx context.Context) (*model.DramaLinkingStatus, error)
 	DramaTitleOverrides(ctx context.Context) ([]*model.DramaTitleOverride, error)
 	DramaLibrary(ctx context.Context) (*model.DramaLibrary, error)
@@ -4432,6 +4439,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DeleteReservationPayload.Reservation(childComplexity), true
+
+	case "DeletionCandidate.recording":
+		if e.ComplexityRoot.DeletionCandidate.Recording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeletionCandidate.Recording(childComplexity), true
+	case "DeletionCandidate.size":
+		if e.ComplexityRoot.DeletionCandidate.Size == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DeletionCandidate.Size(childComplexity), true
 
 	case "DramaEpisode.episodeName":
 		if e.ComplexityRoot.DramaEpisode.EpisodeName == nil {
@@ -8808,6 +8828,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ContinueWatching(childComplexity, args["first"].(int)), true
+	case "Query.deletionCandidates":
+		if e.ComplexityRoot.Query.DeletionCandidates == nil {
+			break
+		}
+
+		args, err := ec.field_Query_deletionCandidates_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.DeletionCandidates(childComplexity, args["poolId"].(string), args["first"].(int)), true
 	case "Query.dramaLibrary":
 		if e.ComplexityRoot.Query.DramaLibrary == nil {
 			break
@@ -14454,6 +14485,23 @@ input ProgramConditionsInput {
   marks: [String!]
   "どれか 1 つの囲み文字を持つ番組を除外する。"
   excludeMarks: [String!]
+}
+`, BuiltIn: false},
+	{Name: "../schema/deletion_candidates.graphqls", Input: `"""
+空き容量が足りなくなったときに、容量の管理が消す録画 (設計書 6.1、#3274)。
+"""
+type DeletionCandidate {
+  recording: Recording!
+  "そのプールにある録画ファイルのうち、録画と一緒に消すものの大きさの合計 (バイト)。"
+  size: Int64!
+}
+
+extend type Query {
+  """
+  プール poolId の空き容量が閾値を下回ったときに消す録画を、消す順に返す。管理者だけが使える。
+  first は 1 から 50 まで。このインスタンスから見たファイルで判断する。閾値が 0 のプールと、マウントしていないプールでは、録画を消さないので空の一覧を返す。
+  """
+  deletionCandidates(poolId: String!, first: Int! = 10): [DeletionCandidate!]!
 }
 `, BuiltIn: false},
 	{Name: "../schema/drama.graphqls", Input: `"""
@@ -20148,6 +20196,16 @@ func (ec *executionContext) childFields_DeleteReservationPayload(ctx context.Con
 	return nil, fmt.Errorf("no field named %q was found under type DeleteReservationPayload", field.Name)
 }
 
+func (ec *executionContext) childFields_DeletionCandidate(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "recording":
+		return ec.fieldContext_DeletionCandidate_recording(ctx, field)
+	case "size":
+		return ec.fieldContext_DeletionCandidate_size(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type DeletionCandidate", field.Name)
+}
+
 func (ec *executionContext) childFields_DramaEpisode(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "series":
@@ -25531,6 +25589,28 @@ func (ec *executionContext) field_Query_continueWatching_args(ctx context.Contex
 		return nil, err
 	}
 	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_deletionCandidates_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "poolId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["poolId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg1
 	return args, nil
 }
 
@@ -33185,6 +33265,61 @@ func (ec *executionContext) fieldContext_DeleteReservationPayload_reservation(_ 
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _DeletionCandidate_recording(ctx context.Context, field graphql.CollectedField, obj *model.DeletionCandidate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeletionCandidate_recording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Recording) graphql.Marshaler {
+			return ec.marshalNRecording2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecording(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeletionCandidate_recording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "DeletionCandidate",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _DeletionCandidate_size(ctx context.Context, field graphql.CollectedField, obj *model.DeletionCandidate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DeletionCandidate_size(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Size, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DeletionCandidate_size(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DeletionCandidate", field, false, false, "Int64")
 }
 
 func (ec *executionContext) _DramaEpisode_series(ctx context.Context, field graphql.CollectedField, obj *model.DramaEpisode) (ret graphql.Marshaler) {
@@ -50902,6 +51037,50 @@ func (ec *executionContext) _Query_capturesAvailable(ctx context.Context, field 
 }
 func (ec *executionContext) fieldContext_Query_capturesAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Query", field, true, true, "Boolean")
+}
+
+func (ec *executionContext) _Query_deletionCandidates(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_deletionCandidates(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().DeletionCandidates(ctx, fc.Args["poolId"].(string), fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.DeletionCandidate) graphql.Marshaler {
+			return ec.marshalNDeletionCandidate2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDeletionCandidateᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_deletionCandidates(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeletionCandidate(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_deletionCandidates_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Query_dramaLinking(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -74974,6 +75153,44 @@ func (ec *executionContext) _DeleteReservationPayload(ctx context.Context, sel a
 	return out
 }
 
+var deletionCandidateImplementors = []string{"DeletionCandidate"}
+
+func (ec *executionContext) _DeletionCandidate(ctx context.Context, sel ast.SelectionSet, obj *model.DeletionCandidate) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, deletionCandidateImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("DeletionCandidate")
+		case "recording":
+			out.Values[i] = ec._DeletionCandidate_recording(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "size":
+			out.Values[i] = ec._DeletionCandidate_size(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var dramaEpisodeImplementors = []string{"DramaEpisode"}
 
 func (ec *executionContext) _DramaEpisode(ctx context.Context, sel ast.SelectionSet, obj *model.DramaEpisode) graphql.Marshaler {
@@ -80987,6 +81204,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_capturesAvailable(ctx, field)
+				})
+		case "deletionCandidates":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_deletionCandidates(ctx, field)
 				})
 		case "dramaLinking":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -88266,6 +88489,30 @@ func (ec *executionContext) marshalNDeleteReservationPayload2ᚖgithubᚗcomᚋS
 		return graphql.Null
 	}
 	return ec._DeleteReservationPayload(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNDeletionCandidate2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDeletionCandidateᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DeletionCandidate) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNDeletionCandidate2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDeletionCandidate(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNDeletionCandidate2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDeletionCandidate(ctx context.Context, sel ast.SelectionSet, v *model.DeletionCandidate) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "DeletionCandidate!")
+		return graphql.Null
+	}
+	return ec._DeletionCandidate(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNDramaFailedRecord2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaFailedRecordᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DramaFailedRecord) graphql.Marshaler {
