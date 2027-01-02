@@ -56,6 +56,7 @@ const kindKeys = {
   timeshift_promote: 'admin.jobs.kinds.timeshift_promote',
   timeshift_promote_reap: 'admin.jobs.kinds.timeshift_promote_reap',
   timeshift_prune: 'admin.jobs.kinds.timeshift_prune',
+  timeshift_arib_captions: 'admin.jobs.kinds.timeshift_arib_captions',
   watch_notify: 'admin.jobs.kinds.watch_notify',
   watch_progress_prune: 'admin.jobs.kinds.watch_progress_prune',
   web_push_deliver: 'admin.jobs.kinds.web_push_deliver',

@@ -3093,6 +3093,29 @@ type TimeReservationInput struct {
 	Settings *RecordingSettingsOverridesInput `json:"settings,omitempty"`
 }
 
+// 字幕の文で探したときに当たった、タイムシフトの字幕の 1 つ (#3277)。
+type TimeshiftCaptionMatch struct {
+	// 字幕を出す区間の始まりと終わり。放送の時刻で、再生の位置にするには、番組の playableFrom からの時間から途切れた分 (gaps) を詰める。
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// 字幕の本文。複数の行は改行でつなぐ。
+	Text string `json:"text"`
+}
+
+// 字幕の文が一致した、タイムシフトのバッファの番組 (#3277)。
+type TimeshiftCaptionResult struct {
+	Program *TimeshiftProgram `json:"program"`
+	// どれかのキーワードを含む字幕を、始まりの順に最大 20 件返す。
+	Matches []*TimeshiftCaptionMatch `json:"matches"`
+}
+
+// タイムシフトのバッファの番組を、字幕の文で探した結果 (#3277)。
+type TimeshiftCaptionSearch struct {
+	Results []*TimeshiftCaptionResult `json:"results"`
+	// 一致した番組が最大の件数を超え、古いものを返していないかどうか。
+	Truncated bool `json:"truncated"`
+}
+
 // タイムシフトのバッファの番組を、録画に昇格した結果。recording と reservation のどちらか一方を持つ。
 type TimeshiftPromotion struct {
 	// 放送の終わった番組の、バッファから出力する録画。出力し終えるまでは録画中。

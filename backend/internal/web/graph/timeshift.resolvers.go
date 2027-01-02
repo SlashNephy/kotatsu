@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
@@ -49,6 +50,11 @@ func (r *queryResolver) TimeshiftChannels(ctx context.Context) ([]*model.Timeshi
 // TimeshiftProgram is the resolver for the timeshiftProgram field.
 func (r *queryResolver) TimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftProgram, error) {
 	return r.timeshiftProgram(ctx, serviceID, startAt)
+}
+
+// TimeshiftCaptionSearch is the resolver for the timeshiftCaptionSearch field.
+func (r *queryResolver) TimeshiftCaptionSearch(ctx context.Context, keywords []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch, serviceID *string) (*model.TimeshiftCaptionSearch, error) {
+	return r.searchTimeshiftCaptions(ctx, keywords, keywordMatch, serviceID)
 }
 
 // TimeshiftPrograms is the resolver for the timeshiftPrograms field.

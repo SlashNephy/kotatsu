@@ -1663,6 +1663,15 @@ CREATE TABLE timeshift_chunks (
 );
 CREATE INDEX timeshift_chunks_service_started_at_idx ON timeshift_chunks (service_id, started_at);
 
+-- タイムシフトのチャンクから取り出した ARIB 字幕の文 (設計書 5.7、#3277)。チャンクを破棄すると、一緒に消える。
+-- cues は、recording_arib_captions と同じく {startMs, endMs, text} の配列で、時刻はチャンクの始まりからの時間。
+-- 字幕のないチャンクも、取り出したことが分かるよう、空の配列で行を残す。
+CREATE TABLE timeshift_arib_captions (
+  chunk_id uuid PRIMARY KEY REFERENCES timeshift_chunks (id) ON DELETE CASCADE,
+  extracted_at timestamptz NOT NULL,
+  cues jsonb NOT NULL
+);
+
 -- 破棄したタイムシフトのチャンクが録っていた範囲 (設計書 5.7)。破棄のジョブが、チャンクを消すときに記録する。
 -- 再生の時間は途切れた区間を含めないので、起点より後のチャンクを破棄した後も、残ったチャンクの位置をずらさずに求めるのに使う。
 CREATE TABLE timeshift_pruned_chunks (

@@ -5,7 +5,6 @@ package aribcaption
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -223,7 +222,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 	cues := []Cue{}
 	unknown := []ts.DRCSGlyph{}
 	for _, s := range segments {
-		found, glyphs, err := w.scan(ctx, s, serviceID(sid), replacements, s.startedAt.Sub(recording.RecordedFrom))
+		found, glyphs, err := w.scan(ctx, s, []byte{}, serviceID(sid), replacements, s.startedAt.Sub(recording.RecordedFrom))
 		if err != nil {
 			return err
 		}
@@ -342,7 +341,9 @@ func (w *Worker) replacements(ctx context.Context) (map[string]string, error) {
 
 // scan は、セグメント s を読み、字幕の区間と、置き換える文字を引けなかった外字を返す。offset は、録画を始めた日時からのセグメントの始まり。
 // 時刻の基準 (最初の I フレーム) は、字幕と同じ TS を ts.CueScanner に読ませて求める。
-func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements map[string]string, offset time.Duration) ([]Cue, []ts.DRCSGlyph, error) {
+// lead は、s の直前に続いていた TS。字幕文を読むのに要る字幕管理は、間を空けて繰り返し送られるので、先に字幕の部品にだけ読ませておく。
+// lead の字幕は返さない。なければ空にする。
+func (w *Worker) scan(ctx context.Context, s segment, lead []byte, sid uint16, replacements map[string]string, offset time.Duration) ([]Cue, []ts.DRCSGlyph, error) {
 	file, err := os.Open(s.path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open the segment: %w", err)
@@ -353,11 +354,22 @@ func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements m
 
 		return text, ok
 	})
+	if _, err := captions.Write(lead); err != nil {
+		return nil, nil, fmt.Errorf("failed to scan the lead of the segment: %w", err)
+	}
+	skipped := captions.Packets()
 	timing := ts.NewCueScanner(sid)
 	if err := copyWithContext(ctx, io.MultiWriter(captions, timing), file); err != nil {
 		return nil, nil, err
 	}
-	found := captions.Captions()
+	// 字幕文のパケットの番号を、lead を読んでいない timing と同じく、s の先頭から数えた番号にする。
+	found := []ts.Caption{}
+	for _, c := range captions.Captions() {
+		if c.Packet >= skipped {
+			c.Packet -= skipped
+			found = append(found, c)
+		}
+	}
 	if len(found) == 0 {
 		return []Cue{}, captions.UnknownDRCS(), nil
 	}
@@ -412,15 +424,13 @@ type storedCue struct {
 
 // record は、セグメントが読んだときのままなら、字幕を前の字幕と置き換えて書く。変わっていれば、やり直す。
 func (w *Worker) record(ctx context.Context, recordingID uuid.UUID, segments []segment, cues []Cue) error {
-	stored := make([]storedCue, 0, len(cues))
 	texts := make([]string, 0, len(cues))
 	for _, c := range cues {
-		stored = append(stored, storedCue{StartMs: c.Start.Milliseconds(), EndMs: c.End.Milliseconds(), Text: c.Text})
 		texts = append(texts, domain.Normalize(c.Text))
 	}
-	data, err := json.Marshal(stored)
+	data, err := encodeCues(cues)
 	if err != nil {
-		return fmt.Errorf("failed to encode the captions: %w", err)
+		return err
 	}
 	err = pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
 		// 読んでいる間に録画が消えたら、セグメントも消えて変わったように見えるので、先に録画があるかを確認し、やり直さずに取りやめる。

@@ -2580,6 +2580,7 @@
         "timeshift_promote": "Promote timeshift",
         "timeshift_promote_reap": "Clean up timeshift promotions",
         "timeshift_prune": "Discard timeshift",
+        "timeshift_arib_captions": "Extract timeshift ARIB captions",
         "watch_notify": "Watch reservation notification",
         "watch_progress_prune": "Prune recording watch positions",
         "web_push_deliver": "Deliver Web Push",

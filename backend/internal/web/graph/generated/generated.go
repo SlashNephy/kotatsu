@@ -1479,6 +1479,7 @@ type ComplexityRoot struct {
 		Tags                              func(childComplexity int) int
 		TimeZone                          func(childComplexity int) int
 		TimeshiftAvailable                func(childComplexity int) int
+		TimeshiftCaptionSearch            func(childComplexity int, keywords []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch, serviceID *string) int
 		TimeshiftChannels                 func(childComplexity int) int
 		TimeshiftProgram                  func(childComplexity int, serviceID string, startAt time.Time) int
 		TimeshiftStreamRates              func(childComplexity int, service string, at time.Time) int
@@ -2147,6 +2148,22 @@ type ComplexityRoot struct {
 		StreamURL func(childComplexity int) int
 	}
 
+	TimeshiftCaptionMatch struct {
+		From func(childComplexity int) int
+		Text func(childComplexity int) int
+		To   func(childComplexity int) int
+	}
+
+	TimeshiftCaptionResult struct {
+		Matches func(childComplexity int) int
+		Program func(childComplexity int) int
+	}
+
+	TimeshiftCaptionSearch struct {
+		Results   func(childComplexity int) int
+		Truncated func(childComplexity int) int
+	}
+
 	TimeshiftChannel struct {
 		BufferedFrom     func(childComplexity int) int
 		BufferedUntil    func(childComplexity int) int
@@ -2567,6 +2584,7 @@ type QueryResolver interface {
 	TimeshiftAvailable(ctx context.Context) (bool, error)
 	TimeshiftChannels(ctx context.Context) ([]*model.TimeshiftChannel, error)
 	TimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftProgram, error)
+	TimeshiftCaptionSearch(ctx context.Context, keywords []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch, serviceID *string) (*model.TimeshiftCaptionSearch, error)
 	UnknownDrcs(ctx context.Context) ([]*model.UnknownDrcs, error)
 	Users(ctx context.Context) ([]*model.User, error)
 	Sessions(ctx context.Context) ([]*model.Session, error)
@@ -9257,6 +9275,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TimeshiftAvailable(childComplexity), true
+	case "Query.timeshiftCaptionSearch":
+		if e.ComplexityRoot.Query.TimeshiftCaptionSearch == nil {
+			break
+		}
+
+		args, err := ec.field_Query_timeshiftCaptionSearch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.TimeshiftCaptionSearch(childComplexity, args["keywords"].([]*model.CaptionKeywordInput), args["keywordMatch"].(match.KeywordMatch), args["serviceId"].(*string)), true
 	case "Query.timeshiftChannels":
 		if e.ComplexityRoot.Query.TimeshiftChannels == nil {
 			break
@@ -12033,6 +12062,51 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TimeshiftBuffer.StreamURL(childComplexity), true
+
+	case "TimeshiftCaptionMatch.from":
+		if e.ComplexityRoot.TimeshiftCaptionMatch.From == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionMatch.From(childComplexity), true
+	case "TimeshiftCaptionMatch.text":
+		if e.ComplexityRoot.TimeshiftCaptionMatch.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionMatch.Text(childComplexity), true
+	case "TimeshiftCaptionMatch.to":
+		if e.ComplexityRoot.TimeshiftCaptionMatch.To == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionMatch.To(childComplexity), true
+
+	case "TimeshiftCaptionResult.matches":
+		if e.ComplexityRoot.TimeshiftCaptionResult.Matches == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionResult.Matches(childComplexity), true
+	case "TimeshiftCaptionResult.program":
+		if e.ComplexityRoot.TimeshiftCaptionResult.Program == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionResult.Program(childComplexity), true
+
+	case "TimeshiftCaptionSearch.results":
+		if e.ComplexityRoot.TimeshiftCaptionSearch.Results == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionSearch.Results(childComplexity), true
+	case "TimeshiftCaptionSearch.truncated":
+		if e.ComplexityRoot.TimeshiftCaptionSearch.Truncated == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftCaptionSearch.Truncated(childComplexity), true
 
 	case "TimeshiftChannel.bufferedFrom":
 		if e.ComplexityRoot.TimeshiftChannel.BufferedFrom == nil {
@@ -18767,6 +18841,44 @@ extend type Service {
   """
   timeshiftBuffer: TimeshiftBuffer
 }
+
+extend type Query {
+  """
+  タイムシフトのバッファの番組を、放送の ARIB 字幕の文で探す (設計書 5.7、#3277)。始まりの新しい順に、最大 100 件返す。
+  キーワードは録画の字幕の検索 (RecordingFilter.captionKeywords) と同じく、字幕の 1 つずつに照らす。すべてに一致を求めるときも、キーワードは同じ番組の別々の字幕にあってよい。
+  書いている途中のチャンクの字幕は、書き終えて取り出すまで探せない。serviceId を省くと、タイムシフトで録っているすべてのサービスから探す。
+  """
+  timeshiftCaptionSearch(keywords: [CaptionKeywordInput!]!, keywordMatch: KeywordMatch! = ALL, serviceId: ID): TimeshiftCaptionSearch!
+}
+
+"""
+タイムシフトのバッファの番組を、字幕の文で探した結果 (#3277)。
+"""
+type TimeshiftCaptionSearch {
+  results: [TimeshiftCaptionResult!]!
+  "一致した番組が最大の件数を超え、古いものを返していないかどうか。"
+  truncated: Boolean!
+}
+
+"""
+字幕の文が一致した、タイムシフトのバッファの番組 (#3277)。
+"""
+type TimeshiftCaptionResult {
+  program: TimeshiftProgram!
+  "どれかのキーワードを含む字幕を、始まりの順に最大 20 件返す。"
+  matches: [TimeshiftCaptionMatch!]!
+}
+
+"""
+字幕の文で探したときに当たった、タイムシフトの字幕の 1 つ (#3277)。
+"""
+type TimeshiftCaptionMatch {
+  "字幕を出す区間の始まりと終わり。放送の時刻で、再生の位置にするには、番組の playableFrom からの時間から途切れた分 (gaps) を詰める。"
+  from: Time!
+  to: Time!
+  "字幕の本文。複数の行は改行でつなぐ。"
+  text: String!
+}
 `, BuiltIn: false},
 	{Name: "../schema/unknown_drcs.graphqls", Input: `"""
 置き換える文字を引けなかった字幕と文字スーパーの外字 (#2926)。字幕の文の取り出しと、視聴の画面が送ったものを集める。
@@ -22762,6 +22874,38 @@ func (ec *executionContext) childFields_TimeshiftBuffer(ctx context.Context, fie
 	return nil, fmt.Errorf("no field named %q was found under type TimeshiftBuffer", field.Name)
 }
 
+func (ec *executionContext) childFields_TimeshiftCaptionMatch(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "from":
+		return ec.fieldContext_TimeshiftCaptionMatch_from(ctx, field)
+	case "to":
+		return ec.fieldContext_TimeshiftCaptionMatch_to(ctx, field)
+	case "text":
+		return ec.fieldContext_TimeshiftCaptionMatch_text(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TimeshiftCaptionMatch", field.Name)
+}
+
+func (ec *executionContext) childFields_TimeshiftCaptionResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "program":
+		return ec.fieldContext_TimeshiftCaptionResult_program(ctx, field)
+	case "matches":
+		return ec.fieldContext_TimeshiftCaptionResult_matches(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TimeshiftCaptionResult", field.Name)
+}
+
+func (ec *executionContext) childFields_TimeshiftCaptionSearch(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "results":
+		return ec.fieldContext_TimeshiftCaptionSearch_results(ctx, field)
+	case "truncated":
+		return ec.fieldContext_TimeshiftCaptionSearch_truncated(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TimeshiftCaptionSearch", field.Name)
+}
+
 func (ec *executionContext) childFields_TimeshiftChannel(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "service":
@@ -25915,6 +26059,36 @@ func (ec *executionContext) field_Query_siteSearch_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["query"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_timeshiftCaptionSearch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "keywords",
+		func(ctx context.Context, v any) ([]*model.CaptionKeywordInput, error) {
+			return ec.unmarshalNCaptionKeywordInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["keywords"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "keywordMatch",
+		func(ctx context.Context, v any) (match.KeywordMatch, error) {
+			return ec.unmarshalNKeywordMatch2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚋmatchᚐKeywordMatch(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["keywordMatch"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "serviceId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["serviceId"] = arg2
 	return args, nil
 }
 
@@ -53012,6 +53186,50 @@ func (ec *executionContext) fieldContext_Query_timeshiftProgram(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_timeshiftCaptionSearch(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_timeshiftCaptionSearch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().TimeshiftCaptionSearch(ctx, fc.Args["keywords"].([]*model.CaptionKeywordInput), fc.Args["keywordMatch"].(match.KeywordMatch), fc.Args["serviceId"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TimeshiftCaptionSearch) graphql.Marshaler {
+			return ec.marshalNTimeshiftCaptionSearch2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionSearch(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_timeshiftCaptionSearch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftCaptionSearch(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_timeshiftCaptionSearch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_unknownDrcs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -64228,6 +64446,194 @@ func (ec *executionContext) _TimeshiftBuffer_hlsUrl(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_TimeshiftBuffer_hlsUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TimeshiftBuffer", field, true, false, "String")
+}
+
+func (ec *executionContext) _TimeshiftCaptionMatch_from(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionMatch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionMatch_from(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.From, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionMatch_from(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftCaptionMatch", field, false, false, "Time")
+}
+
+func (ec *executionContext) _TimeshiftCaptionMatch_to(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionMatch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionMatch_to(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.To, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionMatch_to(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftCaptionMatch", field, false, false, "Time")
+}
+
+func (ec *executionContext) _TimeshiftCaptionMatch_text(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionMatch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionMatch_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionMatch_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftCaptionMatch", field, false, false, "String")
+}
+
+func (ec *executionContext) _TimeshiftCaptionResult_program(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionResult_program(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Program, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TimeshiftProgram) graphql.Marshaler {
+			return ec.marshalNTimeshiftProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftProgram(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionResult_program(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TimeshiftCaptionResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftProgram(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TimeshiftCaptionResult_matches(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionResult_matches(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Matches, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.TimeshiftCaptionMatch) graphql.Marshaler {
+			return ec.marshalNTimeshiftCaptionMatch2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionMatchᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionResult_matches(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TimeshiftCaptionResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftCaptionMatch(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TimeshiftCaptionSearch_results(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionSearch_results(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Results, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.TimeshiftCaptionResult) graphql.Marshaler {
+			return ec.marshalNTimeshiftCaptionResult2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionResultᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionSearch_results(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TimeshiftCaptionSearch",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftCaptionResult(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TimeshiftCaptionSearch_truncated(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftCaptionSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftCaptionSearch_truncated(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Truncated, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftCaptionSearch_truncated(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftCaptionSearch", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _TimeshiftChannel_service(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftChannel) (ret graphql.Marshaler) {
@@ -80966,6 +81372,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_timeshiftProgram(ctx, field)
 				})
+		case "timeshiftCaptionSearch":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_timeshiftCaptionSearch(ctx, field)
+				})
 		case "unknownDrcs":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -85274,6 +85686,125 @@ func (ec *executionContext) _TimeshiftBuffer(ctx context.Context, sel ast.Select
 	return out
 }
 
+var timeshiftCaptionMatchImplementors = []string{"TimeshiftCaptionMatch"}
+
+func (ec *executionContext) _TimeshiftCaptionMatch(ctx context.Context, sel ast.SelectionSet, obj *model.TimeshiftCaptionMatch) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, timeshiftCaptionMatchImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TimeshiftCaptionMatch")
+		case "from":
+			out.Values[i] = ec._TimeshiftCaptionMatch_from(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "to":
+			out.Values[i] = ec._TimeshiftCaptionMatch_to(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._TimeshiftCaptionMatch_text(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var timeshiftCaptionResultImplementors = []string{"TimeshiftCaptionResult"}
+
+func (ec *executionContext) _TimeshiftCaptionResult(ctx context.Context, sel ast.SelectionSet, obj *model.TimeshiftCaptionResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, timeshiftCaptionResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TimeshiftCaptionResult")
+		case "program":
+			out.Values[i] = ec._TimeshiftCaptionResult_program(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "matches":
+			out.Values[i] = ec._TimeshiftCaptionResult_matches(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var timeshiftCaptionSearchImplementors = []string{"TimeshiftCaptionSearch"}
+
+func (ec *executionContext) _TimeshiftCaptionSearch(ctx context.Context, sel ast.SelectionSet, obj *model.TimeshiftCaptionSearch) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, timeshiftCaptionSearchImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TimeshiftCaptionSearch")
+		case "results":
+			out.Values[i] = ec._TimeshiftCaptionSearch_results(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "truncated":
+			out.Values[i] = ec._TimeshiftCaptionSearch_truncated(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var timeshiftChannelImplementors = []string{"TimeshiftChannel"}
 
 func (ec *executionContext) _TimeshiftChannel(ctx context.Context, sel ast.SelectionSet, obj *model.TimeshiftChannel) graphql.Marshaler {
@@ -87361,6 +87892,20 @@ func (ec *executionContext) marshalNCalendarFeed2ᚖgithubᚗcomᚋSlashNephyᚋ
 		return graphql.Null
 	}
 	return ec._CalendarFeed(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNCaptionKeywordInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordInputᚄ(ctx context.Context, v any) ([]*model.CaptionKeywordInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.CaptionKeywordInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNCaptionKeywordInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalNCaptionKeywordInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordInput(ctx context.Context, v any) (*model.CaptionKeywordInput, error) {
@@ -91439,6 +91984,62 @@ func (ec *executionContext) unmarshalNTimeRangeInput2ᚖgithubᚗcomᚋSlashNeph
 func (ec *executionContext) unmarshalNTimeReservationInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeReservationInput(ctx context.Context, v any) (model.TimeReservationInput, error) {
 	res, err := ec.unmarshalInputTimeReservationInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNTimeshiftCaptionMatch2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionMatchᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TimeshiftCaptionMatch) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTimeshiftCaptionMatch2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionMatch(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTimeshiftCaptionMatch2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionMatch(ctx context.Context, sel ast.SelectionSet, v *model.TimeshiftCaptionMatch) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TimeshiftCaptionMatch!")
+		return graphql.Null
+	}
+	return ec._TimeshiftCaptionMatch(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTimeshiftCaptionResult2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionResultᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TimeshiftCaptionResult) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTimeshiftCaptionResult2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionResult(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTimeshiftCaptionResult2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionResult(ctx context.Context, sel ast.SelectionSet, v *model.TimeshiftCaptionResult) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TimeshiftCaptionResult!")
+		return graphql.Null
+	}
+	return ec._TimeshiftCaptionResult(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTimeshiftCaptionSearch2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftCaptionSearch(ctx context.Context, sel ast.SelectionSet, v *model.TimeshiftCaptionSearch) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TimeshiftCaptionSearch!")
+		return graphql.Null
+	}
+	return ec._TimeshiftCaptionSearch(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNTimeshiftChannel2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftChannelᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TimeshiftChannel) graphql.Marshaler {

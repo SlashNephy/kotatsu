@@ -2,9 +2,7 @@ package aribcaption
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
@@ -19,13 +17,9 @@ func RecordingsCues(ctx context.Context, db sqlc.DBTX, recordingIDs []uuid.UUID)
 	}
 	out := make(map[uuid.UUID][]Cue, len(rows))
 	for _, row := range rows {
-		var stored []storedCue
-		if err := json.Unmarshal(row.Cues, &stored); err != nil {
+		cues, err := decodeCues(row.Cues)
+		if err != nil {
 			return nil, fmt.Errorf("failed to decode the ARIB captions of recording %s: %w", row.RecordingID, err)
-		}
-		cues := make([]Cue, 0, len(stored))
-		for _, c := range stored {
-			cues = append(cues, Cue{Start: time.Duration(c.StartMs) * time.Millisecond, End: time.Duration(c.EndMs) * time.Millisecond, Text: c.Text})
 		}
 		out[row.RecordingID] = cues
 	}

@@ -129,6 +129,11 @@ func (s *CaptionScanner) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// Packets は、ここまでに読んだパケットの数を返す。次に読むパケットの番号 (Caption.Packet) になる。
+func (s *CaptionScanner) Packets() int64 {
+	return s.packets
+}
+
 // Captions は、ここまでに集めた字幕文を、届いた順に返す。組み立て終えていない最後の PES も読む。
 func (s *CaptionScanner) Captions() []Caption {
 	s.flush()

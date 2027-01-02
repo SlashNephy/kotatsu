@@ -121,13 +121,19 @@ func recordingCaptionMatcher(filter *model.RecordingFilter) (*match.TextMatcher,
 	if filter.CaptionKeywordMatch != nil {
 		keywordMatch = *filter.CaptionKeywordMatch
 	}
-	keywords := make([]*match.TextKeyword, 0, len(filter.CaptionKeywords))
-	for _, k := range filter.CaptionKeywords {
+
+	return captionMatcher("captionKeywords", filter.CaptionKeywords, keywordMatch)
+}
+
+// captionMatcher は、引数 name で受け取った字幕の文のキーワードを、照合できる形にする。
+func captionMatcher(name string, inputs []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch) (*match.TextMatcher, error) {
+	keywords := make([]*match.TextKeyword, 0, len(inputs))
+	for _, k := range inputs {
 		keywords = append(keywords, &match.TextKeyword{Text: k.Text, Regexp: k.Regexp, CaseSensitive: k.CaseSensitive})
 	}
 	matcher, err := match.CompileText(keywords, keywordMatch)
 	if err != nil {
-		return nil, NewError(CodeBadUserInput, "invalid captionKeywords: "+err.Error())
+		return nil, NewError(CodeBadUserInput, "invalid "+name+": "+err.Error())
 	}
 
 	return matcher, nil

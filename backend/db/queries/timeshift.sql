@@ -472,3 +472,33 @@ FROM timeshift_chunks c
 JOIN timeshift_channels t ON t.service_id = c.service_id AND NOT t.while_watching
 GROUP BY c.service_id
 ORDER BY c.service_id;
+
+-- name: ListTimeshiftChunksWithoutCaptions :many
+-- 書き終えたチャンクのうち、ARIB 字幕の文を取り出していないもの (#3277)。タイムシフトから外したサービスのものは、破棄を待つだけなので除く。
+-- 新しい場面を早く探せるよう、終わりの遅いものから返す。previous_path は、途切れずに続いていた直前のチャンク。なければ空。
+SELECT c.id, c.path, s.sid, coalesce(p.path, '')::text AS previous_path
+FROM timeshift_chunks c
+JOIN timeshift_channels t ON t.service_id = c.service_id
+JOIN services s ON s.id = c.service_id
+LEFT JOIN LATERAL (
+  SELECT b.path FROM timeshift_chunks b WHERE b.service_id = c.service_id AND b.ended_at = c.started_at ORDER BY b.started_at DESC, b.id LIMIT 1
+) p ON true
+WHERE c.ended_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM timeshift_arib_captions a WHERE a.chunk_id = c.id)
+ORDER BY c.ended_at DESC, c.id;
+
+-- name: InsertTimeshiftARIBCaptions :execrows
+-- チャンクから取り出した ARIB 字幕の文を書く。読んでいる間にチャンクが破棄されていれば、書かずに 0 を返す。
+INSERT INTO timeshift_arib_captions (chunk_id, extracted_at, cues)
+SELECT c.id, @now, @cues FROM timeshift_chunks c WHERE c.id = @chunk_id
+ON CONFLICT (chunk_id) DO NOTHING;
+
+-- name: ListTimeshiftARIBCaptions :many
+-- タイムシフトで録っているサービスのチャンクの ARIB 字幕の文を、サービスごとに始まりの順に返す (#3277)。
+-- service_id を渡せば、そのサービスのものだけにする。字幕のないチャンクは返さない。
+SELECT c.id, c.service_id, c.started_at, a.cues
+FROM timeshift_arib_captions a
+JOIN timeshift_chunks c ON c.id = a.chunk_id
+JOIN timeshift_channels t ON t.service_id = c.service_id
+WHERE a.cues <> '[]'::jsonb AND (sqlc.narg(service_id)::bigint IS NULL OR c.service_id = sqlc.narg(service_id)::bigint)
+ORDER BY c.service_id, c.started_at, c.id;
