@@ -13,6 +13,8 @@ const (
 	// maxTotalPatternInstructions は、1 つの条件の正規表現を合わせた命令の数の上限。
 	// 命令の数は、語を「|」で並べただけの正規表現では、ほぼ文字数なので、キーワードの数と長さの上限まで書いても収まる。
 	maxTotalPatternInstructions = 100_000
+	// maxEstimate は、繰り返しの回数を掛ける前の、命令の数の見積もりの上限。どのような入れ子でも桁があふれないよう、上限を十分に超えたところで止める。
+	maxEstimate = 1_000_000
 )
 
 // sizeBudget は、1 つの条件の正規表現の大きさを数える。nil なら数えず、どの大きさも通す。
@@ -61,9 +63,13 @@ func patternInstructions(re *syntax.Regexp) int {
 		// 空にも一致する式を繰り返すときは、分岐が 2 つになる。
 		return size + 2
 	case syntax.OpRepeat:
-		// 入れ子の繰り返しは、掛け合わせた回数が 1,000 を超えると syntax.Parse が拒むので、桁あふれしない。
+		// 0 回の繰り返しは、空の正規表現になる。
+		// syntax.Parse は、0 回の繰り返しの中を、入れ子の回数の積の上限 (1,000) に数えないので、中の大きさを掛けていくと桁があふれる。
+		if re.Max == 0 {
+			return 1
+		}
 		// 回数だけ並べ、省いてよい回には、省くかどうかの分岐が付く。上限がなければ、最後の 1 つを繰り返す。
-		copies := (size + 1) * max(re.Min, re.Max, 1)
+		copies := (min(size, maxEstimate) + 1) * max(re.Min, re.Max, 1)
 		if re.Max < 0 {
 			return copies + 1
 		}

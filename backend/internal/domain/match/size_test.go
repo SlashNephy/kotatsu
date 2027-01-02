@@ -27,6 +27,12 @@ func patterns(n int, pattern string) []*match.Keyword {
 	return slices.Repeat([]*match.Keyword{{Text: pattern, Regexp: true, CaseSensitive: false, Fields: []match.Field{match.FieldName}}}, n)
 }
 
+// emptyNest は、1,000 回と 0 回の繰り返しを、交互に depth 回ずつ入れ子にした正規表現を返す。展開すると空になる。
+// 0 回の繰り返しの中は、syntax.Parse が回数の積の上限 (1,000) に数えない。
+func emptyNest(depth int) string {
+	return strings.Repeat("(?:(?:", depth) + "a" + strings.Repeat("){1000}){0}", depth)
+}
+
 // wordList は、違う語を「|」で並べた、index ごとに違う 1,000 文字以内の正規表現を返す。
 func wordList(index int) string {
 	const length = 142
@@ -66,6 +72,8 @@ func TestValidateInputLimitsRegexpSize(t *testing.T) {
 		{name: "1 つで超えた行は合計に数えない", keywords: slices.Concat(patterns(1, oversizedPattern), patterns(25, largestPattern)), exclude: []*match.Keyword{}, want: []string{firstRow}},
 		{name: "読めない正規表現も一緒に返す", keywords: slices.Concat(patterns(1, oversizedPattern), patterns(1, "(")), exclude: []*match.Keyword{}, want: []string{firstRow, "keywords[1]"}},
 		{name: "桁があふれるほど入れ子にした繰り返し", keywords: patterns(1, "(?:(?:(?:(?:(?:(?:a{1000}){1000}){1000}){1000}){1000}){1000}){5}"), exclude: []*match.Keyword{}, want: []string{firstRow}},
+		{name: "0 回の繰り返しを挟んで入れ子にし、桁をあふれさせる", keywords: patterns(1, emptyNest(7)+strings.Repeat(".{0,1000}", 20)), exclude: []*match.Keyword{}, want: []string{firstRow}},
+		{name: "0 回の繰り返しは、入れ子にしても大きくならない", keywords: patterns(1, emptyNest(2)), exclude: []*match.Keyword{}, want: []string{}},
 		{name: "正規表現でないキーワードは数えない", keywords: literals, exclude: literals, want: []string{}},
 		{name: "語を並べただけの正規表現は、上限まで並べても通る", keywords: wordLists, exclude: wordLists, want: []string{}},
 	}
@@ -134,6 +142,9 @@ func TestPatternInstructionsProperty(t *testing.T) {
 			pattern := drawPattern(t, p, 3)
 			if rapid.Bool().Draw(t, "repeat") {
 				pattern = "(?:" + pattern + ")" + rapid.SampledFrom([]string{"{0,90}", "{90}", "{90,}", "{0}"}).Draw(t, "many")
+			}
+			if rapid.Bool().Draw(t, "empty") {
+				pattern = emptyNest(rapid.IntRange(1, 9).Draw(t, "depth")) + pattern
 			}
 			estimated, actual, err := match.PatternInstructions(pattern)
 			if err != nil {
