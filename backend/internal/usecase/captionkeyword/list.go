@@ -49,6 +49,9 @@ type Found struct {
 // Scenes は、ユーザー userID の字幕キーワードに一致した場面を、放送の新しい順に query.Limit 件まで返す。
 // タイムシフトの場面のうち、再生できないものは飛ばし、その分は後ろから補う。
 func Scenes(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, query *Query, now time.Time) ([]*Found, error) {
+	if query.Limit <= 0 {
+		return []*Found{}, nil
+	}
 	q := sqlc.New(db)
 	params := sqlc.ListCaptionScenesParams{
 		UserID: userID, KeywordID: query.KeywordID, WithTimeshift: query.WithTimeshift, BeforeAt: nil, BeforeID: nil, MaxCount: query.Limit,
