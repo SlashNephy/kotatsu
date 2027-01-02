@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -273,7 +274,7 @@ func (s *scanner) visitDir(rel string, d fs.DirEntry) error {
 	}
 	skip, err := skipped(s.root, rel, d, s.others)
 	if err != nil {
-		return cmp.Or(s.failed(rel, path.Dir(rel), err), fs.SkipDir)
+		return cmp.Or(s.failed(rel, deniedDir(rel), err), fs.SkipDir)
 	}
 	if skip {
 		return fs.SkipDir
@@ -292,6 +293,17 @@ func (s *scanner) visitDir(rel string, d fs.DirEntry) error {
 	}
 
 	return fs.SkipDir
+}
+
+// deniedDir は、ディレクトリ rel の確認を拒否されたときに、権限のないディレクトリとして飛ばすものを返す。
+// 確認を拒否するのは親のディレクトリの権限だが、Windows では、消えかけのディレクトリも拒否する。親を読めないものとすると、
+// rel がプールの直下にあるときに走査の全体が失敗するので、rel だけを飛ばす。
+func deniedDir(rel string) string {
+	if runtime.GOOS == "windows" {
+		return rel
+	}
+
+	return path.Dir(rel)
 }
 
 // visitFile は、ディレクトリでない rel が、普通のファイルなら結果に足す。
