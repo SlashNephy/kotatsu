@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<bbc6cf27afec0619ef996bd07b05bdfd>>
- * @relayHash f7330001d18692572a41bcf70f860e2f
+ * @generated SignedSource<<f34ef959958e84e35625b469a3ad6638>>
+ * @relayHash 1f6364802861e002427fb990b7a35579
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID b4df237ec1beb12ac630b320c56d772573a433fffbcd9e9162571d7d33c2b744
+// @relayRequestID 2c56fc3508deea7f06b6373cbac0cd5c4e04194e7846fdf12703b8fd037906c8
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -612,6 +612,49 @@ return {
               (v2/*:: as any*/)
             ],
             "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "RuleActivity",
+            "kind": "LinkedField",
+            "name": "activity",
+            "plural": false,
+            "selections": [
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "state",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "missedCount",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "RuleLastRecorded",
+                "kind": "LinkedField",
+                "name": "lastRecorded",
+                "plural": false,
+                "selections": [
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "ruleKeyword",
+                    "storageKey": null
+                  }
+                ],
+                "storageKey": null
+              }
+            ],
+            "storageKey": null
           }
         ],
         "storageKey": null
@@ -619,7 +662,7 @@ return {
     ]
   },
   "params": {
-    "id": "b4df237ec1beb12ac630b320c56d772573a433fffbcd9e9162571d7d33c2b744",
+    "id": "2c56fc3508deea7f06b6373cbac0cd5c4e04194e7846fdf12703b8fd037906c8",
     "metadata": {},
     "name": "RuleEditorUpdateMutation",
     "operationKind": "mutation",

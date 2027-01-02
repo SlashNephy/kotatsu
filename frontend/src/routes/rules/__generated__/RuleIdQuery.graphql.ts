@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<8ce9e79a83d5a40e86bd20acc41cda60>>
- * @relayHash 9cea00527b0784aae4db7813f49d469b
+ * @generated SignedSource<<4f05b0fbf9ae67923e86ceb487e4a405>>
+ * @relayHash 9379f47c0434a3aea699b786d1a64f70
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 21ee6b551dfece4b4a8ca913297e0379d83739542621cd05198f168c1622e015
+// @relayRequestID b9aa68e0d266563b5724fba29f2692867399c734dd86d427a35c9f17a36bcb09
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -789,6 +789,49 @@ return {
                       (v6/*:: as any*/)
                     ],
                     "storageKey": null
+                  },
+                  {
+                    "alias": null,
+                    "args": null,
+                    "concreteType": "RuleActivity",
+                    "kind": "LinkedField",
+                    "name": "activity",
+                    "plural": false,
+                    "selections": [
+                      {
+                        "alias": null,
+                        "args": null,
+                        "kind": "ScalarField",
+                        "name": "state",
+                        "storageKey": null
+                      },
+                      {
+                        "alias": null,
+                        "args": null,
+                        "kind": "ScalarField",
+                        "name": "missedCount",
+                        "storageKey": null
+                      },
+                      {
+                        "alias": null,
+                        "args": null,
+                        "concreteType": "RuleLastRecorded",
+                        "kind": "LinkedField",
+                        "name": "lastRecorded",
+                        "plural": false,
+                        "selections": [
+                          {
+                            "alias": null,
+                            "args": null,
+                            "kind": "ScalarField",
+                            "name": "ruleKeyword",
+                            "storageKey": null
+                          }
+                        ],
+                        "storageKey": null
+                      }
+                    ],
+                    "storageKey": null
                   }
                 ],
                 "type": "Rule",
@@ -802,7 +845,7 @@ return {
     ]
   },
   "params": {
-    "id": "21ee6b551dfece4b4a8ca913297e0379d83739542621cd05198f168c1622e015",
+    "id": "b9aa68e0d266563b5724fba29f2692867399c734dd86d427a35c9f17a36bcb09",
     "metadata": {},
     "name": "RuleIdQuery",
     "operationKind": "query",

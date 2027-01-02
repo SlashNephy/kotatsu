@@ -255,7 +255,7 @@ func (r *Resolver) ruleActivity(ctx context.Context, obj *model.Rule) (*model.Ru
 	if err != nil {
 		return nil, err
 	}
-	last := &model.RuleLastRecorded{Service: nil, Name: activity.Last.Name, StartAt: activity.Last.StartAt, RecordingID: nil}
+	last := &model.RuleLastRecorded{Service: nil, Name: activity.Last.Name, RuleKeyword: domain.RuleKeyword(activity.Last.Name), StartAt: activity.Last.StartAt, RecordingID: nil}
 	if len(services) > 0 {
 		last.Service = services[0]
 	}

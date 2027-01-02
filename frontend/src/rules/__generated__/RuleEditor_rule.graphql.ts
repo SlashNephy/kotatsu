@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<41049aa0f038d609c376fe84841cca92>>
+ * @generated SignedSource<<1268cf1f402a06e774e1b50ad40639c7>>
  * @lightSyntaxTransform
  */
 
@@ -11,8 +11,16 @@ import { ReaderFragment } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
 export type KeywordField = "DESCRIPTION" | "EXTENDED" | "NAME" | "%future added value";
 export type KeywordMatch = "ALL" | "ANY" | "%future added value";
+export type RuleActivityState = "ENDED" | "STALLED" | "%future added value";
 import { FragmentRefs } from "relay-runtime";
 export type RuleEditor_rule$data = {
+  readonly activity: {
+    readonly lastRecorded: {
+      readonly ruleKeyword: string;
+    };
+    readonly missedCount: number;
+    readonly state: RuleActivityState;
+  } | null | undefined;
   readonly avoidDuplicates: boolean;
   readonly bundleSameEpisodes: boolean;
   readonly conditions: {
@@ -570,6 +578,49 @@ return {
         (v0/*:: as any*/)
       ],
       "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
+      "concreteType": "RuleActivity",
+      "kind": "LinkedField",
+      "name": "activity",
+      "plural": false,
+      "selections": [
+        {
+          "alias": null,
+          "args": null,
+          "kind": "ScalarField",
+          "name": "state",
+          "storageKey": null
+        },
+        {
+          "alias": null,
+          "args": null,
+          "kind": "ScalarField",
+          "name": "missedCount",
+          "storageKey": null
+        },
+        {
+          "alias": null,
+          "args": null,
+          "concreteType": "RuleLastRecorded",
+          "kind": "LinkedField",
+          "name": "lastRecorded",
+          "plural": false,
+          "selections": [
+            {
+              "alias": null,
+              "args": null,
+              "kind": "ScalarField",
+              "name": "ruleKeyword",
+              "storageKey": null
+            }
+          ],
+          "storageKey": null
+        }
+      ],
+      "storageKey": null
     }
   ],
   "type": "Rule",
@@ -577,6 +628,6 @@ return {
 };
 })();
 
-(node as any).hash = "fee39715033d2fb890398a98bc34a894";
+(node as any).hash = "ea227b99e78799e3616d52ba2c4ccf32";
 
 export default node;

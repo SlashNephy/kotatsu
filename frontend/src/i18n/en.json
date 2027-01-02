@@ -1258,6 +1258,20 @@
       "endedReason": "The final episode was recorded.",
       "last": "Last recording: {{date}}"
     },
+    "relaxations": {
+      "description": "Changing the conditions as follows matches some programs.",
+      "kinds": {
+        "time": "Remove the days and times",
+        "service": "Remove the channels",
+        "title": "Change the keyword to \"{{title}}\""
+      },
+      "count": "Programs matched: {{matches}}",
+      "countOrMore": "Programs matched: {{matches}} or more",
+      "apply": "Apply",
+      "applyLabel": "{{kind}}: Apply",
+      "none": "No programs match even with looser conditions.",
+      "error": "Could not look for matching programs. Reopen this page later."
+    },
     "select": "Select",
     "selectDone": "Stop selecting",
     "selectShown": "Select {{count}} shown",

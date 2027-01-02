@@ -42,6 +42,35 @@ function patchRule(patch: (rule: Node, root: DemoRoot) => Node, id = 'Rule:1') {
   });
 }
 
+// stalled は、「こたつ探偵」を、放送のない時間帯だけを録る、止まったルール (#3276) にする。keyword を渡すと、キーワードも替える。
+const stalled = (keyword?: string) =>
+  patchRule((rule) => {
+    const conditions = rule['conditions'] as Node;
+
+    return {
+      conditions: {
+        ...conditions,
+        ...(keyword !== undefined && {
+          keywords: [{ text: keyword, regexp: false, caseSensitive: false, fields: ['NAME'] }],
+        }),
+        timeRanges: [{ weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 300, durationMinutes: 1 }],
+      },
+      activity: {
+        state: 'STALLED',
+        intervalWeeks: 1,
+        missedCount: 2,
+        expectedAt: null,
+        lastRecorded: {
+          service: null,
+          name: keyword ?? 'こたつ探偵 #12',
+          ruleKeyword: keyword ?? 'こたつ探偵',
+          startAt: '2026-12-19T13:00:00Z',
+          recordingId: null,
+        },
+      },
+    };
+  });
+
 // richConditions は、条件の入力欄のすべての欄に値を入れたルール。照合のしかたは「どれか」、正規表現のキーワード、
 // 除外するキーワード、上流から消えたサービス (#1973)、選択肢にない種別、テーブルにない囲み文字、時間帯と長さを含む。
 const richConditions = patchRule((rule, root) => {
@@ -129,6 +158,14 @@ const clickDelete = (canvas: Parameters<typeof chooseInMenu>[0]) =>
   chooseInMenu(canvas, /の操作$/, '削除');
 
 export const Default: Story = {};
+
+// 止まったルールで、条件をゆるめると一致する番組があるとき (#3276)。
+export const Stalled: Story = { args: { overrides: stalled() } };
+
+// 止まったルールで、条件をゆるめても一致する番組がないとき。
+export const StalledWithoutCandidates: Story = {
+  args: { overrides: stalled('放送の終わった番組') },
+};
 
 export const Loading: Story = { args: { hold: holdAll } };
 

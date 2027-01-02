@@ -238,6 +238,7 @@ func TestRuleActivity(t *testing.T) {
 				Name string `json:"name"`
 			} `json:"service"`
 			Name        string    `json:"name"`
+			RuleKeyword string    `json:"ruleKeyword"`
 			StartAt     time.Time `json:"startAt"`
 			RecordingID *string   `json:"recordingId"`
 		} `json:"lastRecorded"`
@@ -247,7 +248,7 @@ func TestRuleActivity(t *testing.T) {
 			Activity *activity `json:"activity"`
 		} `json:"rules"`
 	}
-	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name startAt recordingId } } } }`
+	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name ruleKeyword startAt recordingId } } } }`
 	require.Empty(t, f.query(t, query, nil, &got))
 	require.Len(t, got.Rules, 1)
 	assert.Nil(t, got.Rules[0].Activity)
@@ -256,7 +257,7 @@ func TestRuleActivity(t *testing.T) {
 	slot := now.Truncate(time.Hour)
 	for n := 1; n <= 3; n++ {
 		_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at, rule_id)
-			SELECT gen_random_uuid(), id, '毎週の番組', '毎週の番組', $1, $1, $1, $2 FROM services WHERE name = 'こたつテスト1'`, slot.AddDate(0, 0, -7*n), rawID)
+			SELECT gen_random_uuid(), id, '毎週の番組', '毎週の番組 #1', $1, $1, $1, $2 FROM services WHERE name = 'こたつテスト1'`, slot.AddDate(0, 0, -7*n), rawID)
 		require.NoError(t, err)
 	}
 	_, err = f.pool.Exec(t.Context(), "UPDATE rules SET updated_at = $1", slot.AddDate(0, 0, -28))
@@ -273,7 +274,8 @@ func TestRuleActivity(t *testing.T) {
 	assert.Equal(t, 1, stalled.MissedCount)
 	assert.Equal(t, slot, stalled.ExpectedAt.UTC())
 	assert.Equal(t, "こたつテスト1", stalled.LastRecorded.Service.Name)
-	assert.Equal(t, "毎週の番組", stalled.LastRecorded.Name)
+	assert.Equal(t, "毎週の番組 #1", stalled.LastRecorded.Name)
+	assert.Equal(t, "毎週の番組", stalled.LastRecorded.RuleKeyword)
 	assert.Equal(t, slot.AddDate(0, 0, -7), stalled.LastRecorded.StartAt.UTC())
 	assert.Nil(t, stalled.LastRecorded.RecordingID)
 }

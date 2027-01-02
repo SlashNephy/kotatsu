@@ -6486,6 +6486,10 @@ type RuleLastRecorded {
   """
   name: String!
   """
+  番組名から読んだ、ルールのキーワードにする作品名。読み方は Program.ruleKeyword と同じ。
+  """
+  ruleKeyword: String!
+  """
   放送の始まり。
   """
   startAt: Time!
