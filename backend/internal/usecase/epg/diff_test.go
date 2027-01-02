@@ -56,7 +56,7 @@ func TestInferSharedEvents(t *testing.T) {
 		return p
 	}
 	shared := func(sid, eventID int) *domain.RelatedItem {
-		return &domain.RelatedItem{Type: "shared", NetworkID: 0, ServiceID: sid, EventID: eventID}
+		return &domain.RelatedItem{Type: relatedShared, NetworkID: 0, ServiceID: sid, EventID: eventID}
 	}
 	relay := &domain.RelatedItem{Type: "relay", NetworkID: 0, ServiceID: relaySID, EventID: 9}
 	// radio は、メインチャンネルと同じ TS の、種別の違うサービス。
