@@ -165,6 +165,10 @@ func (w *Worker) match(ctx context.Context, q *sqlc.Queries, target *captions) e
 		Ids: []uuid.UUID{}, KeywordIds: []uuid.UUID{}, FromAts: []time.Time{}, ToAts: []time.Time{}, Texts: []string{}, TextsBefore: []string{}, TextsAfter: []string{},
 	}
 	for i := range keywords {
+		// 止めるよう求められたら、残りの字幕キーワードを照合せずに終える。この字幕は、次の回に初めから照合する。
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("stopped matching the captions: %w", err)
+		}
 		matcher := w.matcherFor(ctx, &keywords[i], target)
 		if matcher == nil {
 			continue

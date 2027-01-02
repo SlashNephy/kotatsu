@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp/syntax"
 	"slices"
 	"time"
 	"uuid"
@@ -23,6 +24,9 @@ const (
 	MaxPerUser = 50
 	// maxServices は、字幕キーワード 1 つの対象に選べるサービスの数の上限。番組の条件のサービスの一覧とそろえる。
 	maxServices = 1000
+	// maxPatternInstructions は、正規表現を展開した命令の数の上限 (付録 A)。照合の時間は命令の数に比例する。回数の多い繰り返しを並べると、
+	// 語の長さの上限に収まっていても、1 人の字幕キーワードで全員の照合が遅れる。「.{0,1000}」のような繰り返し 2 つ分は収まる値にする。
+	maxPatternInstructions = 5000
 )
 
 var (
@@ -69,8 +73,32 @@ func (in *Input) normalize() ([]int64, error) {
 	return slices.Compact(serviceIDs), nil
 }
 
+// compile は、語を照合できる形にする。照合に時間のかかる大きな正規表現は拒む。
 func compile(text string, regexp, caseSensitive bool) (*match.TextMatcher, error) {
+	if regexp {
+		if err := checkPatternSize(text); err != nil {
+			return nil, err
+		}
+	}
+
 	return match.CompileText([]*match.TextKeyword{{Text: text, Regexp: regexp, CaseSensitive: caseSensitive}}, match.KeywordMatchAll)
+}
+
+// checkPatternSize は、正規表現 pattern を展開した命令が maxPatternInstructions を超えたら、エラーを返す。
+func checkPatternSize(pattern string) error {
+	parsed, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return fmt.Errorf("failed to parse the regular expression: %w", err)
+	}
+	program, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return fmt.Errorf("failed to compile the regular expression: %w", err)
+	}
+	if len(program.Inst) > maxPatternInstructions {
+		return fmt.Errorf("the regular expression is too large: %d instructions, at most %d", len(program.Inst), maxPatternInstructions)
+	}
+
+	return nil
 }
 
 // Create は、ユーザー userID の字幕キーワードを作る。MaxPerUser 個あれば ErrTooMany を返す。

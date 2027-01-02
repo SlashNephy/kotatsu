@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -398,13 +399,36 @@ func TestCreateLimit(t *testing.T) {
 	require.ErrorIs(t, err, captionkeyword.ErrTooMany)
 }
 
-// TestCreateRejects は、空の語と、正しくない正規表現を受け付けないことを確認する。
+// TestCreateRejects は、空の語と、正しくない正規表現と、照合に時間のかかる大きな正規表現を受け付けないことを確認する。
 func TestCreateRejects(t *testing.T) {
 	t.Parallel()
 
+	tests := map[string]*captionkeyword.Input{
+		"空の語":      inputOf(""),
+		"閉じていない括弧": {Text: "(", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		"大きな繰り返しを並べた正規表現": {Text: strings.Repeat(".{0,1000}", 3) + wordOrange, Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+	}
+	for name, input := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			_, err := captionkeyword.Create(t.Context(), f.pool, f.clock, f.userID, input)
+			require.ErrorIs(t, err, captionkeyword.ErrInvalid)
+		})
+	}
+}
+
+// TestCreateAcceptsPatterns は、離れた語を探す正規表現と、繰り返しの記号を含む、正規表現でない語を受け付けることを確認する。
+func TestCreateAcceptsPatterns(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t)
-	for _, input := range []*captionkeyword.Input{inputOf(""), {Text: "(", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}}} {
+	for _, input := range []*captionkeyword.Input{
+		{Text: wordOrange + ".{0,1000}こたつ.{0,1000}猫", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		inputOf(strings.Repeat(".{0,1000}", 3)),
+	} {
 		_, err := captionkeyword.Create(t.Context(), f.pool, f.clock, f.userID, input)
-		require.ErrorIs(t, err, captionkeyword.ErrInvalid)
+		require.NoError(t, err)
 	}
 }
