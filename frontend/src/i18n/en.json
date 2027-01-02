@@ -1968,6 +1968,10 @@
     "settings": "Settings",
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
+    "nextEpisode": {
+      "title": "Next episode",
+      "play": "Play"
+    },
     "quality": "Quality",
     "captions": "Captions",
     "autoCaptions": {

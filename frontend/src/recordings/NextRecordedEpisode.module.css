@@ -1,0 +1,72 @@
+/* 録画を見終えたときに映像に重ねる、次のエピソードの案内 (#3273)。映像の上なので、テーマによらず、黒地に白い文字にする。
+   操作バーより下に重ね、案内を出している間も、シークバーと操作バーのボタンを使えるようにする。 */
+.root {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 操作バーに重ならない高さを空ける。 */
+  padding: 16px 16px 64px;
+  background: rgb(0 0 0 / 0.8);
+  color: #fff;
+}
+
+.panel {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  max-width: min(100%, 44rem);
+  pointer-events: auto;
+}
+
+.thumbnail {
+  /* 画像がないときに出すアイコンも、テーマによらず暗い背景にする。 */
+  --mantine-color-default-hover: #333;
+  --mantine-color-dimmed: #bbb;
+
+  flex: none;
+  width: clamp(160px, 35cqi, 288px);
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+}
+
+.body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--mantine-font-size-lg);
+}
+
+.actions {
+  margin-block-start: 8px;
+}
+
+/* スマートフォンの縦向きや小さなウィンドウでは、番組名と操作だけにする。サムネイルまで出すと、番組名が入らない。 */
+@container player (max-width: 520px) {
+  .root {
+    padding: 8px 12px 48px;
+  }
+
+  .thumbnail {
+    display: none;
+  }
+
+  .name {
+    font-size: var(--mantine-font-size-md);
+  }
+
+  .actions {
+    margin-block-start: 2px;
+  }
+
+  /* 予約できなかったというメッセージを出す間は、操作バーに重ならないよう、番組名の行を隠す。メッセージを閉じたら戻す。 */
+  .body:has([role='alert']) > :not(.actions, [role='alert']) {
+    display: none;
+  }
+}

@@ -1895,6 +1895,10 @@
     "settings": "設定",
     "fullscreen": "全画面",
     "exitFullscreen": "全画面を終える",
+    "nextEpisode": {
+      "title": "次のエピソード",
+      "play": "再生する"
+    },
     "quality": "画質",
     "captions": "字幕",
     "autoCaptions": {
