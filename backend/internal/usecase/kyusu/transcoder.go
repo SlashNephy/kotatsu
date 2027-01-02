@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -303,10 +304,10 @@ func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod 
 	options := []string{}
 	switch cfg.Encoder {
 	case config.EncoderVAAPI:
-		device, filter = VAAPIVideo(cfg.VAAPIDevice, preset.Height, preset.Fields)
+		device, filter = VAAPIVideo(cfg.VAAPIDevice, preset.Height, preset.frameOutput())
 		encoder = map[Codec]string{CodecH264: "h264_vaapi", CodecHEVC: "hevc_vaapi"}[preset.Codec]
 	case config.EncoderQSV:
-		device, filter = QSVVideo(cfg.VAAPIDevice, preset.Height, preset.Fields)
+		device, filter = QSVVideo(cfg.VAAPIDevice, preset.Height, preset.frameOutput())
 		encoder = map[Codec]string{CodecH264: "h264_qsv", CodecHEVC: "hevc_qsv"}[preset.Codec]
 		// QSV は、#1845 の NVENC と同じく、-force_key_frames で置いたキーフレームを、既定では IDR でない I フレームにすることがあり、
 		// HLS の muxer がそこで区切らない (#1848)。
@@ -314,7 +315,7 @@ func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod 
 		// 複製したので、-fps_mode passthrough も渡していた (#1848)。scale_vaapi で縮めるようにしてからは起きないので、渡さない (#1999)。
 		options = []string{"-forced_idr", "1"}
 	case config.EncoderNVENC:
-		device, filter = NVENCVideo(preset.Height, preset.Fields)
+		device, filter = NVENCVideo(preset.Height, preset.frameOutput())
 		encoder = map[Codec]string{CodecH264: "h264_nvenc", CodecHEVC: "hevc_nvenc"}[preset.Codec]
 		// -force_key_frames で置くキーフレームを IDR にする。NVENC の既定では IDR でない I フレームになり、
 		// HLS の muxer は IDR でしか区切らないので、セグメントが 2 秒ごとに区切られない (#1845)。
@@ -380,21 +381,23 @@ func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod 
 // format が vaapi のまま通し、hwupload も何もせずに通す。どちらでも、インターレースの解除からは同じく GPU でする。
 //
 // deinterlace_vaapi は、auto=1 で、インターレースのマークのあるフレームだけを解除するので、BS4K のプログレッシブの映像は、そのまま通す。
-// fields なら、フィールドごとに 1 フレームにし (rate=field)、bwdif と同じく 59.94fps に固定する。
+// FrameOutputFields なら、フィールドごとに 1 フレームにし (rate=field)、bwdif と同じく 59.94fps に固定する。
 // scale_vaapi の format=nv12 で、BS4K の 10 ビットの映像を 8 ビットにする。
-func VAAPIVideo(vaapiDevice string, height int, fields bool) ([]string, string) {
-	device := []string{
-		"-init_hw_device", "vaapi=va:" + vaapiDevice,
-		"-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi",
-		"-filter_hw_device", "va",
+//
+// FrameOutputFilm なら、24p に組み直すフィルターが CPU にしかないので、CPU で復号し、組み直したフレームを GPU へ送って縮める (#3433)。
+func VAAPIVideo(vaapiDevice string, height int, output FrameOutput) ([]string, string) {
+	scale := ",scale_vaapi=w=-2:h=" + strconv.Itoa(height) + ":format=nv12"
+	device := []string{"-init_hw_device", "vaapi=va:" + vaapiDevice, "-filter_hw_device", "va"}
+	if output == FrameOutputFilm {
+		return device, FilmFilter + ",format=nv12,hwupload" + scale
 	}
+	device = slices.Concat(device, []string{"-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi"})
 	deinterlace := "deinterlace_vaapi=rate=frame:auto=1"
-	if fields {
+	if output == FrameOutputFields {
 		deinterlace = "deinterlace_vaapi=rate=field:auto=1,fps=60000/1001"
 	}
-	filter := "format=nv12|vaapi,hwupload," + deinterlace + ",scale_vaapi=w=-2:h=" + strconv.Itoa(height) + ":format=nv12"
 
-	return device, filter
+	return device, "format=nv12|vaapi,hwupload," + deinterlace + scale
 }
 
 // QSVVideo は、QSV でエンコードするために、映像を復号し、インターレースを解除して、height の高さの 8 ビットに縮める FFmpeg の引数を返す (#1999)。
@@ -404,8 +407,8 @@ func VAAPIVideo(vaapiDevice string, height int, fields bool) ([]string, string) 
 // QSV のデコーダー (h264_qsv など) を使わないのは、GPU が復号できない形式 (10 ビットの H.264 など) を渡されると、
 // CPU の復号に戻らずに失敗するため。VAAPI の hwaccel なら、FFmpeg が CPU の復号に戻る。
 // QSV のデバイスは、VAAPI のデバイス (vaapiDevice) から hwmap が作るので、同じ GPU を使う。
-func QSVVideo(vaapiDevice string, height int, fields bool) ([]string, string) {
-	device, filter := VAAPIVideo(vaapiDevice, height, fields)
+func QSVVideo(vaapiDevice string, height int, output FrameOutput) ([]string, string) {
+	device, filter := VAAPIVideo(vaapiDevice, height, output)
 
 	return device, filter + ",hwmap=derive_device=qsv,format=qsv"
 }
@@ -422,19 +425,21 @@ func QSVVideo(vaapiDevice string, height int, fields bool) ([]string, string) {
 // 縮めたフレームは、GPU のメモリのままエンコーダーに渡さず、CPU のメモリへ戻す。番組の境目で映像の大きさが変わると
 // (1440x1080 から 1920x1080 など)、縮めた後の幅も変わるが、エンコーダーの大きさは最初のフレームで決まる。CPU のメモリにあれば、
 // FFmpeg が最初の大きさに合わせて縮めるが、GPU のメモリのままでは合わせず、映像の右端が切れるため。
-func NVENCVideo(height int, fields bool) ([]string, string) {
-	device := []string{
-		"-init_hw_device", "cuda=cu",
-		"-hwaccel", "cuda", "-hwaccel_device", "cu", "-hwaccel_output_format", "cuda",
-		"-filter_hw_device", "cu",
+//
+// FrameOutputFilm なら、VAAPIVideo と同じく、CPU で復号して組み直してから GPU へ送る (#3433)。
+func NVENCVideo(height int, output FrameOutput) ([]string, string) {
+	scale := ",scale_cuda=w=-2:h=" + strconv.Itoa(height) + ":format=nv12,hwdownload,format=nv12"
+	device := []string{"-init_hw_device", "cuda=cu", "-filter_hw_device", "cu"}
+	if output == FrameOutputFilm {
+		return device, FilmFilter + ",format=nv12,hwupload" + scale
 	}
+	device = slices.Concat(device, []string{"-hwaccel", "cuda", "-hwaccel_device", "cu", "-hwaccel_output_format", "cuda"})
 	deinterlace := "bwdif_cuda=0:-1:1"
-	if fields {
+	if output == FrameOutputFields {
 		deinterlace = "bwdif_cuda=1:-1:1,fps=60000/1001"
 	}
-	filter := "format=nv12|cuda,hwupload," + deinterlace + ",scale_cuda=w=-2:h=" + strconv.Itoa(height) + ":format=nv12,hwdownload,format=nv12"
 
-	return device, filter
+	return device, "format=nv12|cuda,hwupload," + deinterlace + scale
 }
 
 // passthroughArgs は、映像を変換しないプリセットの FFmpeg の引数を返す (#806)。音声と字幕は、ほかのプリセットと同じく扱う。

@@ -2248,7 +2248,7 @@ type RecordingFile struct {
 	// セグメントを書いたストリームを受信していたチューナー (#1467)。見つけられなかったセグメントと、その他のファイルでは null。
 	// 名前は上流のチューナーのホスト名を含むことがあるので、管理者にだけ返す。ほかのユーザーには null を返す。
 	Tuner *RecordingFileTuner `json:"tuner,omitempty"`
-	// Kotatsu が録画を変換した MP4 のフレームレート (#1509)。30 か 60 (プログレッシブの映像は元のフレームレート)。
+	// Kotatsu が録画を変換した MP4 のフレームレート (#1509)。24、30、60 のどれか (プログレッシブの映像は元のフレームレート)。
 	// セグメントと、インポートしたファイルと、フレームレートを記録する前に変換した MP4 では null。
 	TranscodeFrameRate *int `json:"transcodeFrameRate,omitempty"`
 }
@@ -2343,7 +2343,7 @@ type RecordingSettings struct {
 	GenerateCaptions bool `json:"generateCaptions"`
 	// 録画が終わったら、録画を変換して MP4 を足すときの画質 (設計書 6.1、#1253)。null なら変換しない。既定は null。
 	TranscodePreset *string `json:"transcodePreset,omitempty"`
-	// 録画を変換するときに出すフレームレート (#1509)。auto (映像から計測して 30 か 60 を選ぶ)、30、60 のどれか。既定は auto。
+	// 録画を変換するときに出すフレームレート (#1509)。auto (映像から計測して 30 か 60 を選ぶ)、24、30、60 のどれか。既定は auto。
 	TranscodeFrameRate string `json:"transcodeFrameRate"`
 }
 
@@ -2383,7 +2383,7 @@ type RecordingSettingsOverridesInput struct {
 	GenerateCaptions   *bool   `json:"generateCaptions,omitempty"`
 	// 変換の画質 (transcodePresets のどれか)。空の文字列なら変換しない。
 	TranscodePreset *string `json:"transcodePreset,omitempty"`
-	// 変換で出すフレームレート (auto、30、60 のどれか)。
+	// 変換で出すフレームレート (auto、24、30、60 のどれか)。
 	TranscodeFrameRate *string `json:"transcodeFrameRate,omitempty"`
 	// CM の区間の見分け方。
 	CMDetector *CMDetector `json:"cmDetector,omitempty"`

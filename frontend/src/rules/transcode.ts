@@ -51,7 +51,8 @@ export function optionOfPreset(preset: string): string {
 }
 
 // transcodeFrameRates は、録画を変換するときに選べる、出すフレームレート (#1509)。auto は、映像から計測して 30 か 60 を選ぶ。
-export const transcodeFrameRates = ['auto', '30', '60'] as const;
+// 24 は、2:3 プルダウンの映像 (アニメやフィルム) を 24p に組み直す (#3433)。
+export const transcodeFrameRates = ['auto', '24', '30', '60'] as const;
 
 // frameRateLabel は、出すフレームレートを、「自動」や「60fps」のように書く。
 export function frameRateLabel(t: TFunction, frameRate: string): string {

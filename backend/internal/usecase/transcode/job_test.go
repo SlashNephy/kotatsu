@@ -111,7 +111,7 @@ func (f *fixture) recording(t *testing.T, content []byte) uuid.UUID {
 // MeasureFields は、計測した位置を保存し、diffs を返す。diffs が nil なら失敗する。
 type copyEncoder struct {
 	presets  []string
-	fields   []bool
+	outputs  []kyusu.FrameOutput
 	progress string
 	rate     float64
 	diffs    *transcode.FieldDiffs
@@ -130,9 +130,9 @@ var _ transcode.Encoder = new(copyEncoder)
 
 var errMeasure = errors.New("measurement failed")
 
-func (e *copyEncoder) Encode(_ context.Context, src io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error {
+func (e *copyEncoder) Encode(_ context.Context, src io.Reader, preset *kyusu.Preset, output kyusu.FrameOutput, out string, progress io.Writer) error {
 	e.presets = append(e.presets, preset.Name)
-	e.fields = append(e.fields, fields)
+	e.outputs = append(e.outputs, output)
 	b, err := io.ReadAll(src)
 	if err != nil {
 		return err
@@ -212,7 +212,7 @@ func (f *fixture) index(t *testing.T, recordingID uuid.UUID, n int64, rate float
 	for k := range n {
 		require.NoError(t, w.Append(ts.IndexEntry{Offset: k * 188, PTS: k * ts.PTSClock}))
 	}
-	video, err := json.Marshal(&ts.VideoFormat{Codec: "h264", Width: 1440, Height: 1080, Interlaced: true, FrameRate: rate})
+	video, err := json.Marshal(&ts.VideoFormat{Codec: codecH264, Width: 1440, Height: 1080, Interlaced: true, FrameRate: rate})
 	require.NoError(t, err)
 	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET video = $2 WHERE id = $1", fileID, video)
 	require.NoError(t, err)
@@ -595,6 +595,8 @@ func TestWorkerProgress(t *testing.T) {
 		{name: "read position without the index", keyframes: 0, video: 10, probe: 0, frameRate: domain.TranscodeFrameRate30, progress: quarterBlock, want: 0.99},
 		// フィールドごとに 1 フレームにするなら、元のフレームレートによらず 59.94 fps で数える (#1509)。100 秒 × 59.94 のおよそ半分。
 		{name: "fields", keyframes: 100, video: 10, probe: 0, frameRate: domain.TranscodeFrameRate60, progress: "frame=2997\nprogress=continue\n", want: 0.5},
+		// 24p に組み直すなら、元のフレームレートによらず 23.976 fps で数える (#3433)。100 秒なら 2400000 / 1001 フレーム。
+		{name: "film", keyframes: 100, video: 10, probe: 0, frameRate: domain.TranscodeFrameRate24, progress: "frame=1199\nprogress=continue\n", want: 1199.0 * 1001 / 2400000},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

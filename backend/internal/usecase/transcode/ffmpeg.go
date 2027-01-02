@@ -38,8 +38,8 @@ var ErrFFmpegNotFound = errors.New("FFmpeg is not found")
 // Encoder は、TS を読んで MP4 を書く。
 type Encoder interface {
 	// Encode は、src の TS を、preset の画質の MP4 にして out に書く。progress には、FFmpeg の -progress の出力を書く。
-	// fields なら、インターレースをフィールドごとに 1 フレームにして、60 fps で出す (#1509)。
-	Encode(ctx context.Context, src io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error
+	// output は、インターレースの映像から、フレームをどう作って出すか (#1509、#3433)。
+	Encode(ctx context.Context, src io.Reader, preset *kyusu.Preset, output kyusu.FrameOutput, out string, progress io.Writer) error
 	// ProbeFrameRate は、TS のファイル path の最初の映像のフレームレートを読む。読めなければ 0 を返す。
 	// 録画の映像の形式に、フレームレートがないとき (HEVC) に、進み具合の見込みのフレーム数を求めるのに使う (#1511)。
 	ProbeFrameRate(ctx context.Context, path string) (float64, error)
@@ -71,9 +71,9 @@ func NewFFmpegEncoder(cfg *config.Kyusu, lowerer *procprio.Lowerer, logger *slog
 }
 
 // Encode は、src の TS を、preset の画質の MP4 にして out に書く。-progress の出力は、標準出力から progress に書く。
-func (e *FFmpegEncoder) Encode(ctx context.Context, src io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error {
+func (e *FFmpegEncoder) Encode(ctx context.Context, src io.Reader, preset *kyusu.Preset, output kyusu.FrameOutput, out string, progress io.Writer) error {
 	// コマンドは定数で、引数は設定のエンコーダーと固定のテーブルの画質、録画のセグメントから作った出力のパスから組み立てる。
-	cmd := exec.CommandContext(ctx, ffmpegCommand, FFmpegArgs(e.cfg, preset, fields, out)...) //nolint:gosec // G204 の誤検知。理由は上のとおり。
+	cmd := exec.CommandContext(ctx, ffmpegCommand, FFmpegArgs(e.cfg, preset, output, out)...) //nolint:gosec // G204 の誤検知。理由は上のとおり。
 	cmd.Env = e.env
 	// 録画をディスクから読むのはこのプロセスなので、読む I/O も最低の優先度にする (設計書 6.1)。
 	cmd.Stdin = e.lowerer.Reader(src)
@@ -142,16 +142,21 @@ func parseRate(s string) float64 {
 // FFmpegArgs は、標準入力の TS を、preset の画質の MP4 にして out に書く FFmpeg の引数を返す。
 // 映像は、kyusu と同じく、x264 と x265 では、CPU の bwdif でインターレースを解除してから縮め、8 ビットにする (設計書 7.3)。
 // VAAPI、QSV、NVENC では、kyusu と同じく、復号から縮小までを GPU でする (kyusu.VAAPIVideo、kyusu.QSVVideo、kyusu.NVENCVideo、#1970、#1999、#3434)。
-// bwdif は、インターレースのフラグのあるフレームだけを解除する (deint=interlaced)。fields なら、フィールドごとに 1 フレームにし (send_field)、
-// kyusu の 60fps の画質と同じく 59.94 fps に固定して、ビットレートを 1.4 倍にする (#1509)。そうでなければ、フレームごとに解除する (send_frame)。
+// bwdif は、インターレースのフラグのあるフレームだけを解除する (deint=interlaced)。FrameOutputFields なら、フィールドごとに 1 フレームにし (send_field)、
+// kyusu の 60fps の画質と同じく 59.94 fps に固定して、ビットレートを 1.4 倍にする (#1509)。FrameOutputFrames なら、フレームごとに解除する (send_frame)。
+// FrameOutputFilm なら、どのエンコーダーでも、CPU で復号して 24p に組み直す (kyusu.FilmFilter、#3433)。縮小とエンコードは、GPU を使う設定なら GPU でする。
 // 音声は、最初の音声を AAC にする。MP4 は、先頭にインデックスを置き (faststart)、読み込み終える前から再生できるようにする。
-func FFmpegArgs(cfg *config.Kyusu, preset *kyusu.Preset, fields bool, out string) []string {
+func FFmpegArgs(cfg *config.Kyusu, preset *kyusu.Preset, output kyusu.FrameOutput, out string) []string {
 	height := strconv.Itoa(preset.Height)
 	deinterlace := "bwdif=0:-1:1"
 	bitrate := preset.VideoBitrate
-	if fields {
+	switch output {
+	case kyusu.FrameOutputFields:
 		deinterlace = "bwdif=1:-1:1,fps=60000/1001"
 		bitrate = bitrate * fieldBitrateNumerator / fieldBitrateDenominator
+	case kyusu.FrameOutputFilm:
+		deinterlace = kyusu.FilmFilter
+	case kyusu.FrameOutputFrames:
 	}
 	filter := deinterlace + ",scale=-2:" + height + ",format=yuv420p"
 	device := []string{}
@@ -159,13 +164,13 @@ func FFmpegArgs(cfg *config.Kyusu, preset *kyusu.Preset, fields bool, out string
 	var encoder string
 	switch cfg.Encoder {
 	case config.EncoderVAAPI:
-		device, filter = kyusu.VAAPIVideo(cfg.VAAPIDevice, preset.Height, fields)
+		device, filter = kyusu.VAAPIVideo(cfg.VAAPIDevice, preset.Height, output)
 		encoder = map[kyusu.Codec]string{kyusu.CodecH264: "h264_vaapi", kyusu.CodecHEVC: "hevc_vaapi"}[preset.Codec]
 	case config.EncoderQSV:
-		device, filter = kyusu.QSVVideo(cfg.VAAPIDevice, preset.Height, fields)
+		device, filter = kyusu.QSVVideo(cfg.VAAPIDevice, preset.Height, output)
 		encoder = map[kyusu.Codec]string{kyusu.CodecH264: "h264_qsv", kyusu.CodecHEVC: "hevc_qsv"}[preset.Codec]
 	case config.EncoderNVENC:
-		device, filter = kyusu.NVENCVideo(preset.Height, fields)
+		device, filter = kyusu.NVENCVideo(preset.Height, output)
 		encoder = map[kyusu.Codec]string{kyusu.CodecH264: "h264_nvenc", kyusu.CodecHEVC: "hevc_nvenc"}[preset.Codec]
 	default:
 		// ファイルに残すので、ライブ視聴 (veryfast) より、速さより大きさを優先する。

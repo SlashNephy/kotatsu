@@ -16551,7 +16551,7 @@ type RecordingFile {
   """
   tuner: RecordingFileTuner
   """
-  Kotatsu が録画を変換した MP4 のフレームレート (#1509)。30 か 60 (プログレッシブの映像は元のフレームレート)。
+  Kotatsu が録画を変換した MP4 のフレームレート (#1509)。24、30、60 のどれか (プログレッシブの映像は元のフレームレート)。
   セグメントと、インポートしたファイルと、フレームレートを記録する前に変換した MP4 では null。
   """
   transcodeFrameRate: Int
@@ -17597,7 +17597,7 @@ input RecordingSettingsOverridesInput {
   generateCaptions: Boolean
   "変換の画質 (transcodePresets のどれか)。空の文字列なら変換しない。"
   transcodePreset: String
-  "変換で出すフレームレート (auto、30、60 のどれか)。"
+  "変換で出すフレームレート (auto、24、30、60 のどれか)。"
   transcodeFrameRate: String
   "CM の区間の見分け方。"
   cmDetector: CMDetector
@@ -17961,7 +17961,7 @@ type RecordingSettings {
   generateCaptions: Boolean!
   "録画が終わったら、録画を変換して MP4 を足すときの画質 (設計書 6.1、#1253)。null なら変換しない。既定は null。"
   transcodePreset: String
-  "録画を変換するときに出すフレームレート (#1509)。auto (映像から計測して 30 か 60 を選ぶ)、30、60 のどれか。既定は auto。"
+  "録画を変換するときに出すフレームレート (#1509)。auto (映像から計測して 30 か 60 を選ぶ)、24、30、60 のどれか。既定は auto。"
   transcodeFrameRate: String!
 }
 

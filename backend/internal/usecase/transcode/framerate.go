@@ -11,9 +11,12 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
 )
 
 const (
+	// filmFrameRate は、2:3 プルダウンの映像を 24p に組み直して出すときのフレームレート (23.976)。
+	filmFrameRate = 24000.0 / 1001
 	// fieldFrameRate は、フィールドごとに 1 フレームにして出すときのフレームレート (59.94)。
 	fieldFrameRate = 60000.0 / 1001
 	// fieldBitrateNumerator と fieldBitrateDenominator は、60 fps で出すときに、画質のビットレートに掛ける比。
@@ -24,8 +27,8 @@ const (
 
 // frameRatePlan は、変換で出すフレームレートの決め方 (#1509)。
 type frameRatePlan struct {
-	// fields は、インターレースをフィールドごとに 1 フレームにして、59.94 fps で出すかどうか。
-	fields bool
+	// output は、インターレースの映像から、フレームをどう作って出すか。
+	output kyusu.FrameOutput
 	// rate は、録画ファイルの記録に残すフレームレート。分からなければ 0 (記録しない)。
 	rate int32
 	// sourceRate は、最初のセグメントの映像のフレームレート。分からなければ 0。進み具合の見込みに使う。
@@ -34,8 +37,12 @@ type frameRatePlan struct {
 
 // outputRate は、変換した MP4 の映像のフレームレートの見込みを返す。分からなければ 0 を返す。
 func (p *frameRatePlan) outputRate() float64 {
-	if p.fields {
+	switch p.output {
+	case kyusu.FrameOutputFields:
 		return fieldFrameRate
+	case kyusu.FrameOutputFilm:
+		return filmFrameRate
+	case kyusu.FrameOutputFrames:
 	}
 
 	return p.sourceRate
@@ -52,6 +59,7 @@ func (p *frameRatePlan) recordedRate() *int32 {
 
 // planFrameRate は、録画設定の出すフレームレート setting と、録画のセグメント segments から、変換で出すフレームレートを決める (#1509)。
 //   - 60 なら、フィールドごとに 1 フレームにする。30 なら、フレームごとに解除する。
+//   - 24 なら、24p に組み直す (#3433)。映像の形式がプログレッシブなら、組み直すフィールドがないので、元のフレームレートのまま出す。
 //   - 自動なら、最初のセグメントの映像の形式 (#1310) がプログレッシブであれば、フィールドを倍にする話にならないので、
 //     計測せずに元のフレームレートのまま出す (720p の局、BS4K の 59.94p)。インターレースか、形式が分からなければ、録画全体に散らしたウィンドウで
 //     フィールドどうしの差を計測し、多数決で決める。
@@ -60,13 +68,17 @@ func (p *frameRatePlan) recordedRate() *int32 {
 func (w *Worker) planFrameRate(ctx context.Context, encoder Encoder, logger *slog.Logger, setting string, segments []sqlc.RecordingFile) (*frameRatePlan, error) {
 	format, rate := w.sourceFormat(ctx, encoder, logger, &segments[0])
 	progressive := format != nil && !format.Interlaced
-	plan := &frameRatePlan{fields: false, rate: 30, sourceRate: rate}
+	plan := &frameRatePlan{output: kyusu.FrameOutputFrames, rate: 30, sourceRate: rate}
 	if progressive {
 		plan.rate = int32(math.Round(rate))
 	}
 	switch setting {
+	case domain.TranscodeFrameRate24:
+		if !progressive {
+			plan.output, plan.rate = kyusu.FrameOutputFilm, 24
+		}
 	case domain.TranscodeFrameRate60:
-		plan.fields, plan.rate = true, 60
+		plan.output, plan.rate = kyusu.FrameOutputFields, 60
 	case domain.TranscodeFrameRate30:
 	default:
 		if progressive {
@@ -79,7 +91,7 @@ func (w *Worker) planFrameRate(ctx context.Context, encoder Encoder, logger *slo
 			return nil, err
 		}
 		if fields {
-			plan.fields, plan.rate = true, 60
+			plan.output, plan.rate = kyusu.FrameOutputFields, 60
 		}
 	}
 

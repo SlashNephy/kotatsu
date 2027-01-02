@@ -36,6 +36,7 @@ describe('frameRateLabel (#1509)', () => {
 
   test.each([
     { name: '自動', frameRate: 'auto', want: 'rules.transcodeFrameRateAuto' },
+    { name: '24', frameRate: '24', want: 'rules.transcodeFrameRateFixed:24' },
     { name: '30', frameRate: '30', want: 'rules.transcodeFrameRateFixed:30' },
     { name: '60', frameRate: '60', want: 'rules.transcodeFrameRateFixed:60' },
   ])('$name', ({ frameRate, want }) => {

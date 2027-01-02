@@ -86,6 +86,9 @@ filter hflip
 filter vflip
 filter bwdif
 filter fps
+# 2:3 プルダウンの映像を 24p に組み直す (kyusu/frames.go)。
+filter fieldmatch
+filter decimate
 filter pad
 filter setsar
 filter crop
