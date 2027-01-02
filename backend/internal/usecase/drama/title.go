@@ -19,11 +19,14 @@ var (
 	excludedPattern = regexp.MustCompile(`(?:^|[^A-Za-z])PR(?:[^A-Za-z]|$)|ダイジェスト|見どころ|予告|メイキング`)
 	// episodePattern は、番組名に書いた話数 (#7、第7話、(4))。(1971) のような 4 桁の年は、話数とみなさない。
 	episodePattern = regexp.MustCompile(`#\s*([0-9]{1,4})(?:[^0-9.]|$)|第([0-9]{1,4})話|\(([0-9]{1,3})\)`)
+	// seasonPattern は、番組名に書いたシーズンの番号 (シーズン10、Season4、(シーズン8))。続編の番号 (晩酌の流儀5) は含めない。
+	seasonPattern = regexp.MustCompile(`(?:シーズン|\b(?i:season))\s*([0-9]{1,2})(?:[^0-9]|$)`)
 	// wavePattern は、作品名の後ろの「〜サブタイトル〜」。TMDB の作品名にないサブタイトルを除いて探し直すのに使う。
 	wavePattern = regexp.MustCompile(`\s*[~〜～].*$`)
-	// sequelPattern は、作品名の後ろの続編の番号 (晩酌の流儀5、はぐれ刑事純情派2、スケバン刑事II)。
-	// TMDB は続編を 1 つの作品のシーズンにまとめることが多いので、番号を除いた作品名でも探す。番号は TMDB のシーズンの番号と合わない。
-	sequelPattern = regexp.MustCompile(`\s*(?:[0-9]{1,2}|I{1,3}|IV|V|VI{1,3}|IX|X)$`)
+	// sequelPattern は、作品名の後ろの続編の番号 (晩酌の流儀5、はぐれ刑事純情派2、スケバン刑事II) と、シーズンの番号 (シーズン10、Season4、(シーズン8))。
+	// TMDB は続編を 1 つの作品のシーズンにまとめることが多いので、番号を除いた作品名でも探す。続編の番号は TMDB のシーズンの番号と合わない。
+	// 「第1シリーズ」は除かない。長く続く時代劇には同じ名前のリメイクがあり、番組と違う作品に結びつくことがあるからである。
+	sequelPattern = regexp.MustCompile(`\s*(?:(?:シーズン|\b(?i:season))\s*[0-9]{1,2}|\((?:シーズン|\b(?i:season))\s*[0-9]{1,2}\)|[0-9]{1,2}|I{1,3}|IV|V|VI{1,3}|IX|X)$`)
 )
 
 // minQueryRunes は、TMDB に問い合わせる作品名の長さの下限 (文字)。短すぎる名前は、別の作品ばかりに当たる。
@@ -50,8 +53,8 @@ func TitleKey(title string) string {
 	}, domain.Normalize(title))
 }
 
-// SearchQueries は、作品名 title で TMDB を探す名前を、試す順に返す。作品名そのもの、後ろの「〜副題〜」を除いたもの、
-// 後ろの続編の番号を除いたもの (晩酌の流儀5 → 晩酌の流儀) の順。短すぎる名前と、重なる名前は除く。
+// SearchQueries は、作品名 title で TMDB を探す名前を、試す順に返す。作品名そのもの、後ろの続編かシーズンの番号を
+// 除いたもの (はぐれ刑事純情派2 → はぐれ刑事純情派)、後ろの「〜副題〜」を除いたもの、両方を除いたもの (晩酌の流儀5〜秋冬篇〜 → 晩酌の流儀) の順。短すぎる名前と、重なる名前は除く。
 func SearchQueries(title string) []string {
 	queries := []string{}
 	add := func(query string) {
@@ -62,6 +65,7 @@ func SearchQueries(title string) []string {
 		queries = append(queries, query)
 	}
 	add(title)
+	add(sequelPattern.ReplaceAllString(title, ""))
 	base := wavePattern.ReplaceAllString(title, "")
 	add(base)
 	add(sequelPattern.ReplaceAllString(base, ""))
@@ -101,6 +105,20 @@ func EpisodeNumber(name string) int32 {
 	}
 
 	return 0
+}
+
+// SeasonNumber は、番組名に書いたシーズンの番号 (シーズン10、Season4) を返す。書いていなければ 0 を返す。
+func SeasonNumber(name string) int32 {
+	match := seasonPattern.FindStringSubmatch(domain.Normalize(name))
+	if match == nil {
+		return 0
+	}
+	number, err := strconv.ParseInt(match[1], 10, 32)
+	if err != nil {
+		return 0
+	}
+
+	return int32(number)
 }
 
 // Rerun は、番組名の [再] のマーク (囲み文字の 🈞 を含む) か、シリーズの記述子の再放送のマークから、再放送かどうかを返す。

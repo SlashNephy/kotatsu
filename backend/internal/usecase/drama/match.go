@@ -494,7 +494,9 @@ func (m *Matcher) resolve(ctx context.Context, r *run, t *target) (*Link, error)
 	if err != nil {
 		return nil, err
 	}
-	if episode > 0 {
+	// 番組名にシーズンを書いていれば (海外ドラマのシーズン12)、放送中の別のシーズンの、話数か放送日が同じエピソードには結びつけない。
+	// 特別編 (シーズン 0) は、番組名にはシーズンの番号で書く (シーズン25 元日スペシャル) ので除かない。
+	if written := SeasonNumber(t.name); episode > 0 && (written == 0 || season == 0 || written == season) {
 		link.SeasonNumber, link.EpisodeNumber, link.EpisodeSource = new(season), new(episode), new(source)
 	}
 

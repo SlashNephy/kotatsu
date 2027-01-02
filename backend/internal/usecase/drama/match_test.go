@@ -41,6 +41,7 @@ const (
 	brave10     = 42502
 	minamida    = 332713
 	detective   = 10001
+	todai       = 10002
 	testTMDBKey = "test-token"
 	// moPapaTitle は、もうパパ！の番組名から読む作品名。
 	moPapaTitle = "もうパパ!"
@@ -282,6 +283,7 @@ func episodesJSON(airDates ...string) string {
 //   - 真田十勇士 SHADOWS OF THE TEN NINJA：作品名の一部 (真田十勇士) で探すと、アニメの BRAVE 10 と並んで出る。第 5 話が 11 月 20 日。
 //   - 南田南弁護士は天才肌：番組名には空白の後ろにサブタイトルが付き、そのままでは見つからない。第 5 話が 11 月 16 日。
 //   - 名探偵：番組名の先頭と同じ名前の、昔の別の作品。11 月の放送日のエピソードはない。
+//   - 灯台の捜査官：シーズンが 3 つあり、シーズン 3 の第 7 話が 11 月 15 日、特別編が 11 月 18 日。番組名にシーズンの番号を書く。
 func newFakeTMDB() *fakeTMDB {
 	hagureSeasons := []string{}
 	for i := 1; i <= 18; i++ {
@@ -299,6 +301,7 @@ func newFakeTMDB() *fakeTMDB {
 				result(brave10, "BRAVE 10", "2012-01-08", 16, 10759),
 			"南田南弁護士は天才肌": result(minamida, "南田南弁護士は天才肌", "2026-10-19", 18),
 			"名探偵":        result(detective, "名探偵", "1990-04-01", 18),
+			titleTodai:   result(todai, titleTodai, "2024-10-06", 18),
 		},
 		series: map[string]string{
 			strconv.Itoa(moPapa):    seriesJSON(moPapa, "もうパパ！", "2026-10-04", "1@2026-10-04"),
@@ -308,6 +311,7 @@ func newFakeTMDB() *fakeTMDB {
 			strconv.Itoa(sanada):    seriesJSON(sanada, "真田十勇士 SHADOWS OF THE TEN NINJA", "2026-10-23", "1@2026-10-23"),
 			strconv.Itoa(minamida):  seriesJSON(minamida, "南田南弁護士は天才肌", "2026-10-19", "1@2026-10-19"),
 			strconv.Itoa(detective): seriesJSON(detective, "名探偵", "1990-04-01", "1@1990-04-01"),
+			strconv.Itoa(todai):     seriesJSON(todai, titleTodai, "2024-10-06", "0@2026-11-18", "1@2024-10-06", "2@2025-10-05", "3@2026-10-04"),
 		},
 		seasons: map[string]string{
 			strconv.Itoa(moPapa) + "/season/1":   episodesJSON("2026-10-04", "2026-10-11", "2026-10-18", "2026-10-25", "2026-11-01", "2026-11-08", "2026-11-15"),
@@ -326,6 +330,10 @@ func newFakeTMDB() *fakeTMDB {
 			strconv.Itoa(sanada) + "/season/1":    episodesJSON("2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20"),
 			strconv.Itoa(minamida) + "/season/1":  episodesJSON("2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16"),
 			strconv.Itoa(detective) + "/season/1": episodesJSON("1990-04-01", "1990-04-08"),
+			strconv.Itoa(todai) + "/season/0":     episodesJSON("2026-11-18"),
+			strconv.Itoa(todai) + "/season/2":     episodesJSON("2025-10-05", "2025-10-12"),
+			strconv.Itoa(todai) + "/season/3": episodesJSON(
+				"2026-10-04", "2026-10-11", "2026-10-18", "2026-10-25", "2026-11-01", "2026-11-08", "2026-11-15"),
 		},
 		requests: []string{},
 		limited:  false,
@@ -517,6 +525,39 @@ func TestMatchHorizon(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, result.Requests)
 	assert.Empty(t, f.fake.takeRequests())
+}
+
+// TestMatchWrittenSeason は、番組名に書いたシーズンと違うシーズンのエピソードには結びつけず、作品だけに結びつけることを確認する。
+func TestMatchWrittenSeason(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 0)
+	programs := []struct {
+		name  string
+		start time.Time
+		title string
+		want  matchRow
+	}{
+		{name: "air date in the written season", start: jst(15, 20, 0), title: "灯台の捜査官　シーズン３　＃７", want: linkedTo(todai, 3, 7, drama.EpisodeSourceAirDate)},
+		{name: "episode number in the written season", start: jst(16, 20, 0), title: "灯台の捜査官　Ｓｅａｓｏｎ３　＃２", want: linkedTo(todai, 3, 2, drama.EpisodeSourceTitle)},
+		{name: "special episode", start: jst(18, 20, 0), title: "灯台の捜査官　シーズン３　スペシャル", want: linkedTo(todai, 0, 1, drama.EpisodeSourceAirDate)},
+		{name: "air date in another season", start: jst(15, 21, 0), title: "灯台の捜査官　シーズン２　＃７", want: seriesOnly(todai)},
+		{name: "air date in another season without an episode number", start: jst(15, 22, 0), title: "灯台の捜査官（シーズン２）", want: seriesOnly(todai)},
+		{name: "episode number in another season", start: jst(17, 20, 0), title: "灯台の捜査官　シーズン１　＃３", want: seriesOnly(todai)},
+	}
+	for i, p := range programs {
+		insertProgram(t, f.db, grService, int64(i+1), p.start, p.start.Add(54*time.Minute), p.title, genreDrama)
+	}
+
+	_, err := f.matcher.MatchHorizon(t.Context())
+	require.NoError(t, err)
+
+	for _, p := range programs {
+		got, found := matchOf(t, f.db, grService, p.start)
+		if assert.True(t, found, p.name) {
+			assert.Equal(t, p.want, got, p.name)
+		}
+	}
 }
 
 // TestMatchStopsWhenRateLimited は、TMDB が 429 を返したら、残りの番組を書かずに次の機会に回すことを確認する。
