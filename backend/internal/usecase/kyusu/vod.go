@@ -1078,6 +1078,8 @@ func (v *VOD) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, stream.ErrRecordingNotFound), errors.Is(err, stream.ErrTimeshiftNotFound), errors.Is(err, stream.ErrNoSegment),
 		errors.Is(err, errOutOfRange), errors.Is(err, medialib.ErrNotFound), errors.Is(err, filelib.ErrNotAFile):
 		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, ErrVideoTooLarge):
+		http.Error(w, err.Error(), http.StatusUnsupportedMediaType)
 	case errors.Is(err, stream.ErrNotMounted), errors.Is(err, errNotIndexed), errors.Is(err, errNoPTS), errors.Is(err, errNoEncoder),
 		errors.Is(err, errEnded), errors.Is(err, errSegmentTimeout), errors.Is(err, errTooManySessions):
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)

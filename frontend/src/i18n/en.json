@@ -1954,6 +1954,7 @@
     "sidePanel": "List in the side column",
     "loading": "Loading video",
     "error": "Could not play the video. Please try again later.",
+    "tooLarge": "The video resolution is too high to transcode on the server.",
     "retry": "Retry",
     "play": "Play",
     "pause": "Pause",

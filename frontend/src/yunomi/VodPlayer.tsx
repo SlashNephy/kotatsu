@@ -947,6 +947,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           overlay={overlay}
           onLoaded={timeline.onHlsLoaded}
           onError={timeline.onError}
+          onTooLarge={timeline.onTooLarge}
           coverRef={cm.coverRef}
         />
       )}

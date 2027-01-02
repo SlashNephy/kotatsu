@@ -505,6 +505,8 @@ func (l *Live) servePlaylist(w http.ResponseWriter, r *http.Request, serviceID i
 	case errors.Is(err, errNoTuner), errors.Is(err, errNoEncoder), errors.Is(err, errNoPlaylist), errors.Is(err, errEnded),
 		errors.Is(err, errTooManyLiveSessions):
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	case errors.Is(err, ErrVideoTooLarge):
+		http.Error(w, err.Error(), http.StatusUnsupportedMediaType)
 	case errors.Is(err, ts.ErrScrambled):
 		// 理由は、subscription でプレイヤーに届ける (#1517)。
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)

@@ -70,6 +70,8 @@ export type VodTimeline = {
   handover: boolean;
   // onError は、配信が切れたときに呼ぶ。通知を出さずに今の位置から読み直し、続けて切れるならエラーにする (#1083)。
   onError: () => void;
+  // onTooLarge は、映像の解像度が高すぎて、サーバーで変換できないときに呼ぶ。読み直さずに、理由をエラーにする。
+  onTooLarge: () => void;
   // onConvertState は、変換の配信が、終わりに届く前に終わったら、途中で切れたとみなして読み直す。
   onConvertState: (state: PlayerState) => void;
   // onConvertLoaded と onHlsLoaded は、最初のフレームが出たときに呼ぶ。
@@ -206,6 +208,7 @@ export function useVodTimeline({
     error,
     handover,
     onError,
+    onTooLarge: () => setError(t('player.tooLarge')),
     onConvertState,
     onConvertLoaded: (handed) => {
       setError(null);

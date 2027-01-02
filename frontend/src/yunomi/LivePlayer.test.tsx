@@ -61,6 +61,14 @@ vi.mock('./TsPlayer', () => ({
     </>
   ),
 }));
+// サーバーで変換した映像のプレイヤーは、押すと、変換できない解像度だったことを通知するものに替える。
+vi.mock('./HlsPlayer', () => ({
+  HlsPlayer: ({ url, onTooLarge }: { url: string | null; onTooLarge: () => void }) => (
+    <button type="button" onClick={onTooLarge}>
+      {url === null ? '変換した映像を読んでいない' : '変換した映像を読んでいる'}
+    </button>
+  ),
+}));
 // この端末でデコードするプレイヤーは、映像に重ねるものも描く。映像として、device.paused のとおりに止まっているか再生している video を渡す。
 vi.mock('./DecodePlayer', () => ({
   DecodePlayer: ({
@@ -344,6 +352,20 @@ describe('LivePlayer の詰め替え', () => {
 
     expect(screen.queryByRole('button', { name: '読んでいる' })).toBeNull();
     expect(screen.getByText('オリジナル（4K、HEVC、サーバー側で処理）')).toBeTruthy();
+  });
+
+  test('サーバーで変換できない解像度なら、つなぎ直さずに理由を出す', async () => {
+    device.hevcUhd = true;
+    device.hls = true;
+    await openLive('Service:4101');
+    fireEvent.doubleClick(player());
+    await advance(0);
+
+    fireEvent.click(screen.getByRole('button', { name: '変換した映像を読んでいる' }));
+    await advanceSeconds(70);
+
+    expect(screen.getByRole('button', { name: '変換した映像を読んでいない' })).toBeTruthy();
+    expect(screen.getByText('映像の解像度が高すぎるため、サーバーで変換できません')).toBeTruthy();
   });
 
   test('再生の情報の画質を、メニューと同じ名前で出す', async () => {

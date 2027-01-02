@@ -51,6 +51,8 @@ type Props = {
   // startPosition は、録画で、読み始める位置 (秒)。画質を変えたときに、それまでの位置から続けるのに使う。
   startPosition?: number;
   onError?: (error: Error) => void;
+  // onTooLarge は、映像の解像度が高すぎて、kyusu が変換を拒んだときに、onError の代わりに呼ぶ。読み直しても結果は変わらない。
+  onTooLarge?: () => void;
   // onLoaded は、プレイリストを読み、再生を始められるようになったときに呼ぶ。
   onLoaded?: () => void;
   // underlay は、映像の上で、蓋 (coverRef) の下に重ねるもの (録画のデータ放送の層)。
@@ -104,6 +106,9 @@ function liveSyncConfig(lowLatency: boolean): {
       };
 }
 
+// tooLargeStatus は、映像の解像度が高すぎて変換しないときに、kyusu が返す状態コード (設計書 7.3)。
+const tooLargeStatus = 415;
+
 // HlsPlayer は、kyusu がトランスコードした HLS を hls.js で再生する (設計書 7.3)。
 // iPhone の Safari では、ManagedMediaSource の上で hls.js が動く。
 export function HlsPlayer({
@@ -119,6 +124,7 @@ export function HlsPlayer({
   onCaptionText,
   startPosition,
   onError,
+  onTooLarge,
   onLoaded,
   underlay,
   overlay,
@@ -153,10 +159,10 @@ export function HlsPlayer({
       }
     };
   }, [catchingUp, mediaRef]);
-  const handlers = useRef({ onError, onLoaded, onMedia, onSegment, onCaughtUp });
+  const handlers = useRef({ onError, onTooLarge, onLoaded, onMedia, onSegment, onCaughtUp });
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
-    handlers.current = { onError, onLoaded, onMedia, onSegment, onCaughtUp };
+    handlers.current = { onError, onTooLarge, onLoaded, onMedia, onSegment, onCaughtUp };
   });
   // 読み始める位置は、読み直すときにだけ使う。位置が変わるたびに読み直さないよう、ref で渡す。
   const start = useRef(startPosition);
@@ -445,6 +451,12 @@ export function HlsPlayer({
         if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && data.frag === undefined) {
           endSN = null;
           reportCaughtUp();
+        }
+        if (data.response?.code === tooLargeStatus && handlers.current.onTooLarge !== undefined) {
+          instance.stopLoad();
+          handlers.current.onTooLarge();
+
+          return;
         }
         // 致命的でないエラーは、hls.js が読み直して回復する。
         if (data.fatal) {
