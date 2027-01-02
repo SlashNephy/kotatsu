@@ -1,6 +1,7 @@
 package captionkeyword_test
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strconv"
@@ -315,6 +316,42 @@ func TestScenesHidesTimeshiftInRecording(t *testing.T) {
 	assert.Equal(t, []string{"ほかの局のみかん", "チャンクのこたつ", "チャンクのみかん"}, textsOf(f.scenes(t, f.userID)))
 }
 
+// cancelOnLog は、ログを残したときに cancel を呼ぶ slog.Handler。照合の途中で止める場面を作る。
+type cancelOnLog struct {
+	slog.Handler
+
+	cancel context.CancelFunc
+}
+
+func (h *cancelOnLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *cancelOnLog) Handle(context.Context, slog.Record) error {
+	h.cancel()
+
+	return nil
+}
+
+// TestWorkerStops は、照合の途中で止めるよう求められたら、その字幕を照合していないままにし、次の回に照合することを確認する。
+func TestWorkerStops(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	// 1 つ目の字幕キーワードを読めない正規表現にし、それを飛ばすログで止める。照合は ID の順なので、2 つ目の語は照合しないまま終わる。
+	broken := f.keyword(t, f.userID, "x")
+	f.exec(t, "UPDATE caption_keywords SET text = '(', regexp = true WHERE id = $1", broken.ID)
+	f.keyword(t, f.userID, wordOrange)
+	f.captions(t, tableARIB, f.recording(t, time.Hour), cuesJSON(t, wordOrange))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopped := captionkeyword.NewWorker(f.pool, f.clock, slog.New(&cancelOnLog{Handler: slog.DiscardHandler, cancel: cancel}))
+	require.ErrorIs(t, stopped.RunOnce(ctx), context.Canceled)
+	assert.Empty(t, f.scenes(t, f.userID))
+
+	f.match(t)
+	assert.Equal(t, []string{wordOrange}, textsOf(f.scenes(t, f.userID)))
+}
+
 // TestScenesPages は、再生できない場面を飛ばした分を後ろから補い、続きを、重複も抜けもなく返すことを確認する (設計書 6.6)。
 func TestScenesPages(t *testing.T) {
 	t.Parallel()
@@ -332,6 +369,7 @@ func TestScenesPages(t *testing.T) {
 	rest := f.query(t, f.userID, &captionkeyword.Query{KeywordID: nil, Before: &captionkeyword.Position{From: first[1].From, ID: first[1].ID}, Limit: 2, WithTimeshift: true})
 	assert.Equal(t, []string{firstOrange}, textsOf(rest))
 	assert.Empty(t, f.query(t, f.userID, &captionkeyword.Query{KeywordID: nil, Before: nil, Limit: 2, WithTimeshift: false}))
+	assert.Empty(t, f.query(t, f.userID, &captionkeyword.Query{KeywordID: nil, Before: nil, Limit: 0, WithTimeshift: true}))
 
 	// タイムシフトから外したサービスの場面は、破棄を待つだけで再生できない。
 	f.exec(t, "DELETE FROM timeshift_channels WHERE service_id = $1", serviceB)
@@ -407,6 +445,9 @@ func TestRejects(t *testing.T) {
 		"空の語":      inputOf(""),
 		"閉じていない括弧": {Text: "(", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
 		"大きな繰り返しを並べた正規表現": {Text: strings.Repeat(".{0,1000}", 3) + wordOrange, Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		"上限を少し超える、組の繰り返し": {Text: "(みかんこたつねこいぬ鳥.{0,4}){250}", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		"入れ子の繰り返し":        {Text: "((a{0,1000}){0,1000}){0,1000}", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		"長すぎる語":           inputOf(strings.Repeat("あ", 1001)),
 		"多すぎるサービス":        inputOf(wordOrange, make([]int64, 1001)...),
 	}
 	for name, input := range tests {
@@ -432,6 +473,7 @@ func TestCreateAcceptsPatterns(t *testing.T) {
 	f := newFixture(t)
 	for _, input := range []*captionkeyword.Input{
 		{Text: wordOrange + ".{0,1000}こたつ.{0,1000}猫", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		{Text: "(みかんこたつねこいぬ鳥.{0,4}){220}", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
 		inputOf(strings.Repeat(".{0,1000}", 3)),
 	} {
 		_, err := captionkeyword.Create(t.Context(), f.pool, f.clock, f.userID, input)

@@ -75,35 +75,65 @@ func (in *Input) normalize() ([]int64, error) {
 
 // compile は、語を照合できる形にする。照合に時間のかかる大きな正規表現は拒む。
 func compile(text string, regexp, caseSensitive bool) (*match.TextMatcher, error) {
-	// 長さの上限は CompileText が検証するので、正規表現の大きさはその後で数える。長すぎる語を展開しないようにする。
-	matcher, err := match.CompileText([]*match.TextKeyword{{Text: text, Regexp: regexp, CaseSensitive: caseSensitive}}, match.KeywordMatchAll)
-	if err != nil {
-		return nil, err
-	}
+	// 大きな正規表現は、コンパイルするだけで時間とメモリを使うので、コンパイルする前に拒む。
 	if regexp {
 		if err := checkPatternSize(text); err != nil {
 			return nil, err
 		}
 	}
 
-	return matcher, nil
+	return match.CompileText([]*match.TextKeyword{{Text: text, Regexp: regexp, CaseSensitive: caseSensitive}}, match.KeywordMatchAll)
 }
 
-// checkPatternSize は、正規表現 pattern を展開した命令が maxPatternInstructions を超えたら、エラーを返す。
+// checkPatternSize は、正規表現 pattern を展開した命令の数の見積もりが maxPatternInstructions を超えたら、エラーを返す。
+// 大文字と小文字を区別するかどうかは、命令の数を変えないので、渡さない。入れ子の繰り返しの回数を掛けて 1,000 を超えるものは、syntax.Parse が拒む。
 func checkPatternSize(pattern string) error {
 	parsed, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
 		return fmt.Errorf("failed to parse the regular expression: %w", err)
 	}
-	program, err := syntax.Compile(parsed.Simplify())
-	if err != nil {
-		return fmt.Errorf("failed to compile the regular expression: %w", err)
-	}
-	if len(program.Inst) > maxPatternInstructions {
-		return fmt.Errorf("the regular expression is too large: %d instructions, at most %d", len(program.Inst), maxPatternInstructions)
+	if size := patternInstructions(parsed); size > maxPatternInstructions {
+		return fmt.Errorf("the regular expression is too large: about %d instructions, at most %d", size, maxPatternInstructions)
 	}
 
 	return nil
+}
+
+// patternInstructions は、正規表現 re を展開した命令の数を、展開せずに見積もる。実際の数を下回らないようにする。
+func patternInstructions(re *syntax.Regexp) int {
+	size := 0
+	for _, sub := range re.Sub {
+		size += patternInstructions(sub)
+	}
+	switch re.Op {
+	case syntax.OpLiteral:
+		return len(re.Rune)
+	case syntax.OpCapture:
+		// 組の始まりと終わり。
+		return size + 2
+	case syntax.OpAlternate:
+		return size + len(re.Sub)
+	case syntax.OpPlus, syntax.OpQuest:
+		return size + 1
+	case syntax.OpStar:
+		// 空にも一致する式を繰り返すときは、分岐が 2 つになる。
+		return size + 2
+	case syntax.OpRepeat:
+		// 回数だけ並べ、省いてよい回には、省くかどうかの分岐が付く。上限がなければ、最後の 1 つを繰り返す。
+		copies := (size + 1) * max(re.Min, re.Max, 1)
+		if re.Max < 0 {
+			return copies + 1
+		}
+
+		return copies
+	case syntax.OpConcat:
+		return size
+	case syntax.OpNoMatch, syntax.OpEmptyMatch, syntax.OpCharClass, syntax.OpAnyCharNotNL, syntax.OpAnyChar,
+		syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+		return 1
+	}
+
+	return max(size, 1)
 }
 
 // Create は、ユーザー userID の字幕キーワードを作る。MaxPerUser 個あれば ErrTooMany を返す。
