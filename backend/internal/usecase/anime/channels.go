@@ -86,6 +86,7 @@ const (
 // subchannelSyobocalChannel は、しょぼいカレンダーで、メインと別のチャンネルを持つサブチャンネルの ChID を返す。
 // メインの ChID mainID と、サブチャンネルのサービス ID がメインからいくつ後か offset で検索する。Eテレ2 と Eテレ3、TOKYO MX2。
 // サブチャンネルで放送する番組は、しょぼいカレンダーではこれらのチャンネルに登録されるので、メインの ChID で検索すると、メインの別の番組に結びついてしまう。
+// メインと同じ番組を流している (イベント共有) ときは、メインの ChID で照合する (channelMap.channelOf)。
 func subchannelSyobocalChannel(mainID int32, offset int64) (int32, bool) {
 	switch {
 	case mainID == syobocalNHKETele && offset == 1:
