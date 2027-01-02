@@ -17,8 +17,20 @@ export const keyLabels: Readonly<Record<string, string>> = {
 };
 
 // splitKey は、`Shift+ArrowLeft` を、Shift と ArrowLeft に分ける。`+` のキーそのものは分けない。
+// 英大文字は、Shift と一緒に押すことが分かるよう、Shift とその文字に分ける。`N` とだけ出すと、`n` と見分けにくい。
 export function splitKey(key: string): string[] {
+  if (/^[A-Z]$/.test(key)) {
+    return ['Shift', key];
+  }
+
   return key.length > 1 && key.startsWith('Shift+') ? ['Shift', key.slice('Shift+'.length)] : [key];
+}
+
+// keyText は、キーを `Shift+←` のように 1 つの文字列にする。
+export function keyText(key: string): string {
+  return splitKey(key)
+    .map((part) => keyLabels[part] ?? part)
+    .join('+');
 }
 
 type Props = {

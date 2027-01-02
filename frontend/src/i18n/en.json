@@ -1894,6 +1894,7 @@
       "previousChannel": "Previous channel",
       "nextChannel": "Next channel",
       "lastChannel": "Back to last channel",
+      "nextEpisode": "Next recorded episode",
       "pictureInPicture": "Open in a separate window",
       "capture": "Save the current frame as an image",
       "copyPositionUrl": "Copy URL at current position",

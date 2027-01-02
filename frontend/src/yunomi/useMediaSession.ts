@@ -25,6 +25,7 @@ export function positionState(position: PlaybackPosition | null): MediaPositionS
 }
 
 // mediaSessionCommands は、OS の操作の名前と、それで呼ぶ操作。前と次のボタンは、ライブで前と次の局へ移る (#493)。
+// 録画では、次のボタンで、録ってある次のエピソードへ移る (#3273)。1 つの操作に並べたコマンドを、両方とも使える画面はない。
 const mediaSessionCommands: readonly (readonly [
   MediaSessionAction,
   PlayerCommandId,
@@ -45,6 +46,7 @@ const mediaSessionCommands: readonly (readonly [
   ],
   ['previoustrack', 'previousChannel', (commands) => runCommand(commands, 'previousChannel')],
   ['nexttrack', 'nextChannel', (commands) => runCommand(commands, 'nextChannel')],
+  ['nexttrack', 'nextEpisode', (commands) => runCommand(commands, 'nextEpisode')],
 ];
 
 // useMediaSession は、OS のメディア操作 (ロック画面やメディアキー) に、番組名、再生の状態と位置、操作を通知する (設計書 7.5)。
@@ -139,15 +141,13 @@ export function useMediaSession(
   // 使える操作だけを OS に出す。使える操作が変わったら (局の一覧を読んだ、データ放送を出したなど)、出し直す。
   const available = mediaSessionCommands
     .filter(([, id]) => commands[id] !== undefined)
-    .map(([action]) => action)
+    .map(([, id]) => id)
     .join(',');
   useEffect(() => {
     if (!enabled || !('mediaSession' in navigator)) {
       return;
     }
-    const actions = mediaSessionCommands.filter(([action]) =>
-      available.split(',').includes(action),
-    );
+    const actions = mediaSessionCommands.filter(([, id]) => available.split(',').includes(id));
     for (const [action, , run] of actions) {
       navigator.mediaSession.setActionHandler(action, (details) =>
         run(commandsRef.current, details),

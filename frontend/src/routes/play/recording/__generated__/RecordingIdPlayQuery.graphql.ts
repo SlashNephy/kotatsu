@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<e5897a2b2431354b44f34fc36ddd07fc>>
- * @relayHash 05f302fb1aa43d0da03175a0d84b8010
+ * @generated SignedSource<<ec946c4447cc38a8f35eafb205e36743>>
+ * @relayHash 8a62a9708899735ab8ba6167c15e7223
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 97e9da0fbc29b8eec027156030bc303a4cedd4a72b2e017d7aa8a37fa8fe3c2e
+// @relayRequestID 62727557deef98ff41e1bb38f10df007d3bbf356b5ecb4b9840369b9ebf87c02
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingAutoCaptionsState = "FAILED" | "GENERATED" | "NOT_CONFIGURED" | "NOT_GENERATED" | "QUEUED" | "RUNNING" | "%future added value";
@@ -69,6 +69,9 @@ export type RecordingIdPlayQuery$data = {
     readonly jikkyoNicologCommentsUrl: string;
     readonly jikkyoOtherCommentsUrl: string;
     readonly name: string;
+    readonly nextRecordedEpisode: {
+      readonly id: string;
+    } | null | undefined;
     readonly previewUrl: string | null | undefined;
     readonly recordedFrom: string;
     readonly recordedUntil: string | null | undefined;
@@ -159,25 +162,25 @@ v5 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "from",
+  "name": "id",
   "storageKey": null
 },
 v6 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "to",
+  "name": "from",
   "storageKey": null
 },
 v7 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "id",
+  "name": "to",
   "storageKey": null
 },
 v8 = [
-  (v7/*:: as any*/),
+  (v5/*:: as any*/),
   (v3/*:: as any*/)
 ],
 v9 = {
@@ -269,13 +272,25 @@ v10 = {
     {
       "alias": null,
       "args": null,
+      "concreteType": "Recording",
+      "kind": "LinkedField",
+      "name": "nextRecordedEpisode",
+      "plural": false,
+      "selections": [
+        (v5/*:: as any*/)
+      ],
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
       "concreteType": "RecordingGap",
       "kind": "LinkedField",
       "name": "gaps",
       "plural": true,
       "selections": [
-        (v5/*:: as any*/),
         (v6/*:: as any*/),
+        (v7/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -294,8 +309,8 @@ v10 = {
       "name": "cmSections",
       "plural": true,
       "selections": [
-        (v5/*:: as any*/),
-        (v6/*:: as any*/)
+        (v6/*:: as any*/),
+        (v7/*:: as any*/)
       ],
       "storageKey": null
     },
@@ -307,8 +322,8 @@ v10 = {
       "name": "autoCaptions",
       "plural": true,
       "selections": [
-        (v5/*:: as any*/),
         (v6/*:: as any*/),
+        (v7/*:: as any*/),
         (v4/*:: as any*/)
       ],
       "storageKey": null
@@ -528,7 +543,7 @@ v10 = {
       "name": "service",
       "plural": false,
       "selections": [
-        (v7/*:: as any*/),
+        (v5/*:: as any*/),
         (v3/*:: as any*/),
         {
           "alias": null,
@@ -672,7 +687,7 @@ return {
         "selections": [
           (v2/*:: as any*/),
           (v10/*:: as any*/),
-          (v7/*:: as any*/)
+          (v5/*:: as any*/)
         ],
         "storageKey": null
       },
@@ -685,7 +700,7 @@ return {
         "plural": false,
         "selections": [
           (v11/*:: as any*/),
-          (v7/*:: as any*/)
+          (v5/*:: as any*/)
         ],
         "storageKey": null
       },
@@ -693,7 +708,7 @@ return {
     ]
   },
   "params": {
-    "id": "97e9da0fbc29b8eec027156030bc303a4cedd4a72b2e017d7aa8a37fa8fe3c2e",
+    "id": "62727557deef98ff41e1bb38f10df007d3bbf356b5ecb4b9840369b9ebf87c02",
     "metadata": {},
     "name": "RecordingIdPlayQuery",
     "operationKind": "query",
@@ -702,6 +717,6 @@ return {
 };
 })();
 
-(node as any).hash = "cc384c7ea1ab74fbd28f49f15b7820b5";
+(node as any).hash = "d0bfe53f90fd65ab4ae84f7acc921f62";
 
 export default node;

@@ -154,6 +154,9 @@ const playQuery = graphql`
         videoFormat
         recordedFrom
         recordedUntil
+        nextRecordedEpisode {
+          id
+        }
         gaps {
           from
           to
@@ -389,6 +392,7 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
         };
   // channelId は、実況のチャンネルの ID。実況を切っているユーザーにもボタンを出すため、外部へ問い合わせずに返る値を使う (設計書 7.4)。
   const channelId = recording.service.jikkyoChannelId ?? null;
+  const nextEpisodeId = recording.nextRecordedEpisode?.id;
 
   return (
     <VodPlayer
@@ -473,6 +477,15 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
             params: { recordingId },
             state: listState,
           }),
+        onNextEpisode:
+          nextEpisodeId === undefined
+            ? undefined
+            : () =>
+                void navigate({
+                  to: '/play/recording/$recordingId',
+                  params: { recordingId: nextEpisodeId },
+                  state: listState,
+                }),
         // 読み込めなくても、見終えた映像のままにする。次のエピソードは、見終えた後の案内にすぎないからである。
         endScreen: (
           <ErrorBoundary resetKey={recordingId} fallback={() => null}>

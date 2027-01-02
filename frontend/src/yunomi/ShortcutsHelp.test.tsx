@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import '../i18n';
-import { ShortcutsHelp } from './ShortcutsHelp';
+import { keyText, ShortcutsHelp } from './ShortcutsHelp';
 
 afterEach(() => {
   cleanup();
@@ -34,6 +34,23 @@ describe('ShortcutsHelp', () => {
     ]);
   });
 
+  test('Shift と一緒に押す文字のキーは、Shift と文字に分けて並べる', () => {
+    render(
+      <MantineProvider env="test">
+        <ShortcutsHelp
+          opened
+          onClose={() => {}}
+          commands={{ nextEpisode: () => {} }}
+          target={{ current: null }}
+        />
+      </MantineProvider>,
+    );
+
+    expect(
+      screen.getAllByText(/^(Shift|N)$/, { selector: 'kbd' }).map((key) => key.textContent),
+    ).toEqual(['Shift', 'N']);
+  });
+
   test('ライブ視聴では、データ放送を出している間に使えるキーも並べる', () => {
     render(
       <MantineProvider env="test">
@@ -60,5 +77,18 @@ describe('ShortcutsHelp', () => {
       ['青・赤・緑・黄', 'AltBRGY'],
       ['数字', '0 〜 9'],
     ]);
+  });
+});
+
+describe('keyText', () => {
+  test.each([
+    { key: 'N', want: 'Shift+N' },
+    { key: 'n', want: 'n' },
+    { key: 'Shift+ArrowLeft', want: 'Shift+←' },
+    { key: ' ', want: 'Space' },
+    { key: '?', want: '?' },
+    { key: '+', want: '+' },
+  ])('$key は $want と書く', ({ key, want }) => {
+    expect(keyText(key)).toBe(want);
   });
 });

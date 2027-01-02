@@ -128,4 +128,18 @@ describe('useMediaSession', () => {
     rerender({ commands: { play: vi.fn() } });
     expect(handlers.has('nexttrack')).toBe(false);
   });
+
+  test('局を替えられない録画では、OS の次のボタンで、次のエピソードへ移る (#3273)', () => {
+    const nextChannel = vi.fn();
+    const nextEpisode = vi.fn();
+    const { rerender } = renderHook(({ commands }) => useMediaSession(player, commands), {
+      initialProps: { commands: { nextChannel } as PlayerCommands },
+    });
+    rerender({ commands: { nextEpisode } });
+
+    handlers.get('nexttrack')?.({ action: 'nexttrack' });
+
+    expect(nextEpisode).toHaveBeenCalledOnce();
+    expect(nextChannel).not.toHaveBeenCalled();
+  });
 });
