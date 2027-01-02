@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createDemoEnvironment, renderRoute } from '../../test/route';
@@ -65,5 +65,31 @@ describe('タイムシフトの字幕検索 (設計書 5.7)', () => {
     const url = new URL(link.getAttribute('href') ?? '', 'http://localhost');
     // 64.85 秒。切り上げると、字幕が出た後から始まる。
     expect(url.searchParams.get('t')).toBe('64');
+  });
+
+  test('条件を変えて探し直すときは、新しい条件だけで探し、同じ条件なら読み直す', async () => {
+    const { requested } = await setup('/timeshift');
+    const input = await screen.findByRole('textbox', { name: /字幕の文/ });
+    const submit = async (text: string, count: number) => {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: '検索' }));
+      await waitFor(() => expect(requested).toHaveLength(count));
+      await screen.findByText('夕方の番組');
+    };
+    await submit('みかん', 1);
+    await submit('こたつ', 2);
+    await submit('こたつ', 3);
+    expect(
+      requested.map((args) => (args as { keywords: { text: string }[] }).keywords[0]?.text),
+    ).toEqual(['みかん', 'こたつ', 'こたつ']);
+  });
+
+  test('タイムシフトで録っていない放送局での絞り込みは無視する', async () => {
+    const keywords = encodeURIComponent(
+      JSON.stringify([{ text: 'みかん', regexp: false, caseSensitive: false }]),
+    );
+    const { requested } = await setup(`/timeshift?keywords=${keywords}&service=Service%3A9999`);
+    await screen.findByText('夕方の番組');
+    expect(requested).toMatchObject([{ serviceId: null }]);
   });
 });

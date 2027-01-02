@@ -84,7 +84,7 @@ function formRows(search: CaptionSearch): KeywordRow[] {
 // CaptionSearchForm は、検索の条件のフォームと、決めた条件での結果。
 function CaptionSearchForm() {
   const { t } = useTranslation();
-  const search = Route.useSearch();
+  const requested = Route.useSearch();
   const navigate = Route.useNavigate();
   const { timeshiftServices: services } = useLazyLoadQuery<timeshiftCaptionServicesQuery>(
     graphql`
@@ -99,6 +99,11 @@ function CaptionSearchForm() {
     {},
     { fetchPolicy: 'store-and-network' },
   );
+  // recorded は、タイムシフトで録っている放送局の ID だけを返す。ブックマークなどで開いた後に録らなくなった放送局で絞り込むと、
+  // 選択欄には「すべての放送局」と出るのに、何も当たらない。
+  const recorded = (id: string | null | undefined) =>
+    services.some((candidate) => candidate.id === id) ? id : undefined;
+  const search = parseCaptionSearch({ ...requested, service: recorded(requested.service) });
   // 入力は、決めるまで URL に書かない。「戻る」などで URL の条件が変わったら、入力をそれに合わせる。
   const [rows, setRows] = useState(() => formRows(search));
   const [match, setMatch] = useState<KeywordMatch>(search.match ?? 'ALL');
@@ -111,14 +116,18 @@ function CaptionSearchForm() {
     setMatch(search.match ?? 'ALL');
     setService(search.service ?? null);
   }
-  // version は、検索のボタンを押した回数。バッファは刻々と変わるので、同じ条件でも読み直す。
+  // version は、同じ条件で検索し直した回数。バッファは刻々と変わるので、同じ条件でも読み直す。
   const [version, setVersion] = useState(0);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setVersion(version + 1);
-    const next = parseCaptionSearch({ keywords: rows, match, service });
-    // 同じ条件で探し直したときは、「戻る」で同じ結果に戻らないよう、履歴に積まない。
-    void navigate({ search: next, replace: JSON.stringify(next) === searchKey });
+    const next = parseCaptionSearch({ keywords: rows, match, service: recorded(service) });
+    if (JSON.stringify(next) === searchKey) {
+      setVersion(version + 1);
+
+      return;
+    }
+    // 条件が変わると URL から読み直すので、version は変えない。変えると、URL が変わる前に、前の条件でも探してしまう。
+    void navigate({ search: next });
   };
   if (services.length === 0) {
     return (
@@ -295,8 +304,9 @@ function Results({
             <Box className={rowLink.control}>
               <CaptionLines
                 keywords={keywords}
-                lines={matches.map((match) => ({
-                  key: match.from,
+                lines={matches.map((match, index) => ({
+                  // 同じ時刻に始まる字幕が並ぶことがある。
+                  key: `${match.from}:${index}`,
                   position: captionFormat.format(Date.parse(match.from)),
                   text: match.text,
                   auto: false,

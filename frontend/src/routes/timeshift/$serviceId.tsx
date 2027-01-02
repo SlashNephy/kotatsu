@@ -117,7 +117,7 @@ function ProgramList({ serviceId }: { serviceId: string }) {
       <Stack gap={4}>
         <Group justify="space-between">
           <PageTitle>{t('timeshift.title')}</PageTitle>
-          <CaptionSearchButton service={serviceId} />
+          {programs.length > 0 && <CaptionSearchButton service={serviceId} />}
         </Group>
         <Text size="sm" fw={700}>
           <ServiceLabel name={node.name} logoUrl={node.logoUrl} />

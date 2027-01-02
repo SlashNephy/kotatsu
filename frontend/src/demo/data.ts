@@ -654,7 +654,7 @@ export function createRootValue(
     services: () => services,
     pinnedServices: () => servicesOf(pinned),
     // デモはタイムシフトのバッファを持たない。
-    timeshiftServices: [],
+    timeshiftServices: () => [],
     guideViews: () => [...guideViews].map(([id, input]) => guideView(id, input)),
     watchRules: () => [...watchRules].map(([id, rule]) => watchRuleView(id, rule)),
     guide: (args: {
