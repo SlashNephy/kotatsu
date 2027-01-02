@@ -16,10 +16,11 @@ import (
 // 4 週おきの枠を見るのに要る期間 (28 週) を、平日に毎日録るルールでも読める件数にする。
 const maxActivityHistory = 200
 
-// ruleMatches は、1 回の照合で分かった、ルールごとの最後に一致した放送の始まり。
+// ruleMatches は、1 回の照合で分かった、ルールごとの、一致した放送の始まり。
 type ruleMatches struct {
-	// ruleIDs と startAts は、番組が一致したルールと、一致した番組のうち最も遅い始まり。同じ順に並べる。
+	// ruleIDs と nextAts と startAts は、番組が一致したルールと、一致した番組のうち最も早い始まりと、最も遅い始まり。同じ順に並べる。
 	ruleIDs  []uuid.UUID
+	nextAts  []time.Time
 	startAts []time.Time
 	// unmatched は、どの番組も一致しなかったルール。
 	unmatched []uuid.UUID
@@ -28,14 +29,17 @@ type ruleMatches struct {
 
 // newRuleMatches は、照合したルール rules と、絞り込む前の一致 matched から、ruleMatches を作る。
 func newRuleMatches(rules []*compiledRule, matched map[programKey]*desiredProgram, now time.Time) *ruleMatches {
-	last := map[uuid.UUID]time.Time{}
+	next, last := map[uuid.UUID]time.Time{}, map[uuid.UUID]time.Time{}
 	for _, d := range matched {
 		for _, r := range d.rules {
+			if first, ok := next[r.ID]; !ok || d.row.StartAt.Before(first) {
+				next[r.ID] = d.row.StartAt
+			}
 			last[r.ID] = latest(last[r.ID], d.row.StartAt)
 		}
 	}
 
-	m := &ruleMatches{ruleIDs: []uuid.UUID{}, startAts: []time.Time{}, unmatched: []uuid.UUID{}, now: now}
+	m := &ruleMatches{ruleIDs: []uuid.UUID{}, nextAts: []time.Time{}, startAts: []time.Time{}, unmatched: []uuid.UUID{}, now: now}
 	for _, r := range rules {
 		start, ok := last[r.ID]
 		if !ok {
@@ -44,20 +48,21 @@ func newRuleMatches(rules []*compiledRule, matched map[programKey]*desiredProgra
 			continue
 		}
 		m.ruleIDs = append(m.ruleIDs, r.ID)
+		m.nextAts = append(m.nextAts, next[r.ID])
 		m.startAts = append(m.startAts, start)
 	}
 
 	return m
 }
 
-// saveMatches は、ルールごとの最後に一致した放送を書く。
+// saveMatches は、ルールごとの一致した放送の始まりを書く。
 func (e *Engine) saveMatches(ctx context.Context, matches *ruleMatches) error {
 	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
 		if err := e.guard(ctx, tx); err != nil {
 			return err
 		}
 		q := sqlc.New(tx)
-		if err := q.SaveRuleMatches(ctx, sqlc.SaveRuleMatchesParams{RuleIds: matches.ruleIDs, StartAts: matches.startAts}); err != nil {
+		if err := q.SaveRuleMatches(ctx, sqlc.SaveRuleMatchesParams{RuleIds: matches.ruleIDs, NextAts: matches.nextAts, StartAts: matches.startAts, Now: matches.now}); err != nil {
 			return fmt.Errorf("failed to save the matched rules: %w", err)
 		}
 		if err := q.SaveRulesWithoutMatches(ctx, sqlc.SaveRulesWithoutMatchesParams{RuleIds: matches.unmatched, Now: matches.now}); err != nil {
@@ -89,8 +94,12 @@ func (r *Rules) Activities(ctx context.Context, db sqlc.DBTX, ids []uuid.UUID) (
 		if conditions, err := match.Decode(row.Conditions); err != nil || !conditions.HasTarget() {
 			continue
 		}
+		lastMatched := row.LastMatchedAt
+		if lastMatched == nil {
+			lastMatched = row.AiredAt
+		}
 		inputs[row.ID] = &ActivityInput{
-			History: []*Broadcast{}, LastMatchedAt: row.LastMatchedAt, ValidUntil: row.ValidUntil, GuideUntil: map[int64]time.Time{}, Now: now,
+			History: []*Broadcast{}, LastMatchedAt: lastMatched, ValidUntil: row.ValidUntil, GuideUntil: map[int64]time.Time{}, Now: now,
 		}
 		quiet = append(quiet, row.ID)
 	}

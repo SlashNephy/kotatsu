@@ -92,25 +92,28 @@ DELETE FROM rule_groups WHERE id = @id;
 LOCK TABLE rule_groups IN SHARE ROW EXCLUSIVE MODE;
 
 -- name: SaveRuleMatches :exec
--- 番組が一致したルールごとに、最後に一致した放送の始まりを書く (#3276)。start_ats は rule_ids と同じ順。
-INSERT INTO rule_matches AS m (rule_id, start_at)
-SELECT ru.id, i.start_at
-FROM (SELECT unnest(@rule_ids::uuid[]) AS rule_id, unnest(@start_ats::timestamptz[]) AS start_at) AS i
+-- これから始まる番組が一致したルールごとに、最も早い放送と最も遅い放送の始まりを書く (#3276)。next_ats と start_ats は rule_ids と同じ順。
+-- 前の照合で一致した放送が始まっていれば、aired_at に移す。次の回が始まる前に番組表から消えても、始まった放送に一致した記録を残すためである。
+INSERT INTO rule_matches AS m (rule_id, next_at, start_at)
+SELECT ru.id, i.next_at, i.start_at
+FROM (SELECT unnest(@rule_ids::uuid[]) AS rule_id, unnest(@next_ats::timestamptz[]) AS next_at, unnest(@start_ats::timestamptz[]) AS start_at) AS i
 JOIN rules ru ON ru.id = i.rule_id
-ON CONFLICT (rule_id) DO UPDATE SET start_at = excluded.start_at
-WHERE m.start_at IS DISTINCT FROM excluded.start_at;
+ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at,
+  aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= @now::timestamptz THEN m.start_at WHEN m.next_at <= @now::timestamptz THEN m.next_at END)
+WHERE m.start_at IS DISTINCT FROM excluded.start_at OR m.next_at IS DISTINCT FROM excluded.next_at;
 
 -- name: SaveRulesWithoutMatches :exec
 -- これから始まる番組のどれも一致しなかったルールを、照合済みにする (#3276)。
--- 前に一致した放送が始まっていれば残し、始まる前に番組表から消えるか一致しなくなった放送なら消す。
-INSERT INTO rule_matches AS m (rule_id, start_at)
-SELECT ru.id, NULL FROM rules ru WHERE ru.id = ANY(@rule_ids::uuid[])
-ON CONFLICT (rule_id) DO UPDATE SET start_at = NULL
-WHERE m.start_at > @now::timestamptz;
+-- 前の照合で一致した放送は、始まっていれば aired_at に移し、始まる前に番組表から消えるか一致しなくなったなら消す。
+INSERT INTO rule_matches AS m (rule_id)
+SELECT ru.id FROM rules ru WHERE ru.id = ANY(@rule_ids::uuid[])
+ON CONFLICT (rule_id) DO UPDATE SET next_at = NULL, start_at = NULL,
+  aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= @now::timestamptz THEN m.start_at WHEN m.next_at <= @now::timestamptz THEN m.next_at END)
+WHERE m.start_at IS NOT NULL;
 
 -- name: ListQuietRules :many
 -- rule_ids のうち、有効で、有効期間の内で、照合を済ませ、これから始まる番組のどれにも一致していないルール (#3276)。
-SELECT ru.id, ru.conditions, ru.valid_until, m.start_at AS last_matched_at
+SELECT ru.id, ru.conditions, ru.valid_until, m.start_at AS last_matched_at, m.aired_at
 FROM rules ru
 JOIN rule_matches m ON m.rule_id = ru.id
 WHERE ru.id = ANY(@rule_ids::uuid[]) AND ru.enabled
@@ -119,7 +122,7 @@ WHERE ru.id = ANY(@rule_ids::uuid[]) AND ru.enabled
 
 -- name: ListRuleHistory :many
 -- ルールごとに、ルールを最後に変えた後に始まった放送の録画を、新しい順に max_rows 件まで返す (#3276)。
--- 録画履歴にはドロップのある録画が残らないので、録画が残っていれば録画から、消した後は録画履歴から読む。録れなかった録画は含めない。
+-- 録画履歴にはドロップのある録画が残らないので、録画が残っていれば録画から、消した後は録画履歴から読む。録画中の録画と、録れなかった録画は含めない。
 SELECT ru.id AS rule_id, h.service_id, h.start_at, h.name, h.recording_id
 FROM rules ru
 CROSS JOIN LATERAL (
@@ -127,7 +130,7 @@ CROSS JOIN LATERAL (
   WHERE rh.rule_id = ru.id AND rh.start_at >= ru.updated_at AND rh.recording_id IS NULL
   UNION ALL
   SELECT rec.service_id, rec.start_at, rec.name, rec.id FROM recordings rec
-  WHERE rec.rule_id = ru.id AND rec.start_at >= ru.updated_at AND rec.state <> 'failed'
+  WHERE rec.rule_id = ru.id AND rec.start_at >= ru.updated_at AND rec.state NOT IN ('recording', 'failed')
   ORDER BY start_at DESC
   LIMIT @max_rows
 ) h

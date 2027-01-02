@@ -994,8 +994,12 @@ CREATE INDEX rules_group_id_idx ON rules (group_id);
 -- 録り損ねた放送やスキップした放送を、止まったルールの抜けた回に数えないために持つ。まだ照合していないルールには行がない。
 CREATE TABLE rule_matches (
   rule_id uuid PRIMARY KEY REFERENCES rules (id) ON DELETE CASCADE,
-  -- 放送の始まり。これから始まる放送に一致していれば、そのうち最も遅いもの。一致した放送を見ていなければ NULL。
-  start_at timestamptz
+  -- 前の照合で一致した、これから始まる放送のうち、最も早いものと最も遅いものの始まり。なければ NULL。
+  -- 照合で読むのはこれから始まる番組だけなので、始まった放送は、次の照合で aired_at に移す。
+  next_at timestamptz,
+  start_at timestamptz,
+  -- 始まった放送のうち、最後に一致していたものの始まり。なければ NULL。
+  aired_at timestamptz
 );
 
 -- 保存先プールの設定 (設計書 5.6、11.2)。マウント先は各ロールの設定で与え、優先順位と容量の閾値を DB に置く。

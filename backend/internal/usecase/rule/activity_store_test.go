@@ -19,7 +19,7 @@ func (f *engineFixture) lastMatchedAt(t *testing.T, ruleID uuid.UUID) *time.Time
 	t.Helper()
 
 	var start *time.Time
-	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT start_at FROM rule_matches WHERE rule_id = $1", ruleID).Scan(&start))
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT GREATEST(aired_at, start_at) FROM rule_matches WHERE rule_id = $1", ruleID).Scan(&start))
 
 	return start
 }
@@ -154,6 +154,31 @@ func TestEngineSavesLastMatches(t *testing.T) {
 	assert.Equal(t, started, last.UTC())
 }
 
+// TestEngineKeepsStartedMatches は、始まった放送に一致した記録が、次の回にも一致していた後で次の回が番組表から消えても残ることを確認する。
+// 残らないと、録り損ねた放送やスキップした放送を、抜けた回に数えてしまう。
+func TestEngineKeepsStartedMatches(t *testing.T) {
+	t.Parallel()
+
+	f := newEngineFixture(t)
+	r := f.createRule(t, `テスト番組 (5|6)$`, nil)
+	f.run(t)
+
+	// eventId 5 が始まり、6 はまだ始まらない。
+	started := testNow().Add(-time.Hour)
+	_, err := f.pool.Exec(t.Context(), "UPDATE rule_matches SET next_at = $2 WHERE rule_id = $1", r.ID, started)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), "DELETE FROM programs WHERE service_id = $1 AND event_id = 5", serviceID())
+	require.NoError(t, err)
+	f.run(t)
+	_, err = f.pool.Exec(t.Context(), "DELETE FROM programs WHERE service_id = $1 AND event_id = 6", serviceID())
+	require.NoError(t, err)
+	f.run(t)
+
+	last := f.lastMatchedAt(t, r.ID)
+	require.NotNil(t, last)
+	assert.Equal(t, started, last.UTC())
+}
+
 // TestRulesActivitiesReadRecordings は、録画が残っていれば、録画履歴に記録しないドロップのある録画も使い、失敗した録画は使わないことを確認する。
 // 最終回にドロップがあると、終わったルールでなく、止まったルールになってしまうからである。
 // 録画を消した後は、録画履歴に残したルールで見分ける。
@@ -189,7 +214,10 @@ func TestRulesActivitiesReadRecordings(t *testing.T) {
 	record(slot.AddDate(0, 0, -7), "毎週の番組 第4話[終]", "failed", 0)
 	assert.Nil(t, activity(), "a failed recording does not count")
 
-	final := record(slot.AddDate(0, 0, -14), "毎週の番組 第3話[終]", "completed_with_errors", 5)
+	final := record(slot.AddDate(0, 0, -14), "毎週の番組 第3話[終]", "recording", 0)
+	assert.Nil(t, activity(), "a recording in progress does not count")
+	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET state = 'completed_with_errors', judged_drops = 5 WHERE id = $1", final)
+	require.NoError(t, err)
 	got := activity()
 	require.NotNil(t, got)
 	assert.Equal(t, rule.ActivityStateEnded, got.State)

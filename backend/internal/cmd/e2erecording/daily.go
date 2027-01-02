@@ -94,7 +94,7 @@ func dailyProgram(ctx context.Context, s *stack) error {
 func (s *stack) checkRuleActivitySources(ctx context.Context, ruleID uuid.UUID, startAt time.Time) error {
 	var matched, recorded bool
 	if err := s.pool.QueryRow(ctx, `SELECT
-		EXISTS (SELECT 1 FROM rule_matches WHERE rule_id = $1 AND start_at = $2),
+		EXISTS (SELECT 1 FROM rule_matches WHERE rule_id = $1 AND GREATEST(aired_at, start_at) = $2),
 		EXISTS (SELECT 1 FROM recordings WHERE rule_id = $1 AND start_at = $2)`, ruleID, startAt).Scan(&matched, &recorded); err != nil {
 		return fmt.Errorf("failed to read the last match and the recording of the rule: %w", err)
 	}

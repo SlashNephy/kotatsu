@@ -1091,7 +1091,9 @@ type RuleGroup struct {
 
 type RuleMatch struct {
 	RuleID  uuid.UUID
+	NextAt  *time.Time
 	StartAt *time.Time
+	AiredAt *time.Time
 }
 
 type SchemaCompatibility struct {

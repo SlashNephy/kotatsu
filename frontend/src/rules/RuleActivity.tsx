@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { graphql, useFragment } from 'react-relay';
 
-import { zonedFormat } from '../futon';
+import { ProgramTitle, zonedFormat } from '../futon';
 import type { RuleActivity_rule$key } from './__generated__/RuleActivity_rule.graphql';
 
 const fragment = graphql`
@@ -38,7 +38,12 @@ export function RuleActivity({ rule, linked }: { rule: RuleActivity_rule$key; li
     : activity.missedCount > 1
       ? t('rules.activity.missed', { missed: activity.missedCount })
       : t('rules.activity.missedOnce');
-  const last = t('rules.activity.last', { date: dateFormat.format(Date.parse(startAt)), name });
+  const last = (
+    <>
+      {t('rules.activity.last', { date: dateFormat.format(Date.parse(startAt)) })}{' '}
+      <ProgramTitle name={name} />
+    </>
+  );
 
   return (
     <Group gap={6} align="baseline">

@@ -335,7 +335,7 @@ describe('止まったルールと終わったルール (#3276)', () => {
     expectedAt: null,
     lastRecorded: {
       service: null,
-      name: 'こたつ探偵 #12',
+      name: 'こたつ探偵　＃１２🈡',
       startAt: '2026-12-19T13:00:00Z',
       recordingId,
     },
@@ -344,11 +344,11 @@ describe('止まったルールと終わったルール (#3276)', () => {
   test('止まったルールに、抜けた回数と、最後の録画へのリンクを出す', async () => {
     await listed({ activity: activity('STALLED', 2, 'Recording:1') });
 
-    expect(screen.getByText('止まっています')).toBeDefined();
+    expect(screen.getByText('一致なし')).toBeDefined();
     expect(screen.getByText('条件に合う放送が2回続けて見つかりません。')).toBeDefined();
     expect(
       screen
-        .getByRole('link', { name: /^最後の録画: 12\/19.*こたつ探偵 #12$/ })
+        .getByRole('link', { name: /^最後の録画: 12\/19.*こたつ探偵 #12/ })
         .getAttribute('href'),
     ).toBe('/recordings/Recording%3A1');
   });
@@ -362,8 +362,8 @@ describe('止まったルールと終わったルール (#3276)', () => {
   test('終わったルールは、止まったルールと見分けられる。録画を消していれば、リンクにしない', async () => {
     await listed({ activity: activity('ENDED', 0, null) });
 
-    expect(screen.getByText('終わりました')).toBeDefined();
-    expect(screen.queryByText('止まっています')).toBeNull();
+    expect(screen.getByText('終了')).toBeDefined();
+    expect(screen.queryByText('一致なし')).toBeNull();
     expect(screen.getByText(/^最後の録画: /)).toBeDefined();
     expect(screen.queryByRole('link', { name: /^最後の録画: / })).toBeNull();
   });
@@ -371,6 +371,6 @@ describe('止まったルールと終わったルール (#3276)', () => {
   test('無効にしたルールには、状態を出さない', async () => {
     await listed({ enabled: false, activity: activity('STALLED', 2, null) });
 
-    expect(screen.queryByText('止まっています')).toBeNull();
+    expect(screen.queryByText('一致なし')).toBeNull();
   });
 });

@@ -1221,12 +1221,12 @@
     "validityOrder": "終了日が開始日より前です。開始日と同じか、後の日にしてください",
     "outOfValidity": "期間外",
     "activity": {
-      "stalled": "止まっています",
+      "stalled": "一致なし",
       "missedOnce": "条件に合う次の放送が見つかりません。",
       "missed": "条件に合う放送が{{missed}}回続けて見つかりません。",
-      "ended": "終わりました",
+      "ended": "終了",
       "endedReason": "最終回を録りました。",
-      "last": "最後の録画: {{date}} {{name}}"
+      "last": "最後の録画: {{date}}"
     },
     "select": "選択",
     "selectDone": "選択を終了",
