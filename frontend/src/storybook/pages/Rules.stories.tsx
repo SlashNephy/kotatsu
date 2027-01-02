@@ -61,6 +61,47 @@ function withStates(root: DemoRoot) {
   return {};
 }
 
+// withActivities は、「こたつ探偵」を止まったルールに、「縁側の午後」を終わったルールにする (#3276)。
+function withActivities(root: DemoRoot) {
+  const activityOf = (name: string) => {
+    const last = (weeks: number, title: string) => ({
+      service: null,
+      name: title,
+      startAt: new Date(Date.now() - weeks * 7 * day).toISOString(),
+      recordingId: 'Recording:1',
+    });
+    switch (name) {
+      case 'こたつ探偵':
+        return {
+          state: 'STALLED',
+          intervalWeeks: 1,
+          missedCount: 2,
+          expectedAt: new Date(Date.now() - 7 * day).toISOString(),
+          lastRecorded: last(2, 'こたつ探偵 #12「湯気の向こう」'),
+        };
+      case '縁側の午後':
+        return {
+          state: 'ENDED',
+          intervalWeeks: 1,
+          missedCount: 0,
+          expectedAt: null,
+          lastRecorded: last(3, '縁側の午後 最終回「春を待つ」[終]'),
+        };
+      default:
+        return null;
+    }
+  };
+
+  return {
+    rules: () =>
+      call<{ name: string }[]>(root, 'rules').map((rule) => ({
+        ...rule,
+        upcomingReservationCount: 0,
+        activity: activityOf(rule.name),
+      })),
+  };
+}
+
 // withGroups は、グループを 3 つ作り、「こたつ探偵」(Rule:1) を最初のグループに入れる。最後のグループは空にする。
 function withGroups(root: DemoRoot) {
   const ids = ['アニメ', 'ドラマ', '特番'].map(
@@ -101,6 +142,9 @@ export const SignedOut: Story = { args: { hold: signedOut('rulesListQuery') } };
 
 // 無効のルールと、有効期間の外のルール (#464) があるとき。メモも出す。
 export const States: Story = { args: { overrides: withStates } };
+
+// 止まったルールと、終わったルールがあるとき (#3276)。
+export const Activities: Story = { args: { overrides: withActivities } };
 
 // 視聴者ロールのユーザーから見たとき。作成、選ぶ、グループのボタンと、有効のスイッチを出さない。
 export const AsViewer: Story = {

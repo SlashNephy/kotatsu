@@ -1220,6 +1220,14 @@
     "validityDescription": "開始時刻が、開始日から終了日まで (終了日を含む) に入る番組だけを予約します。日付は{{zone}}で入れます。空なら区切りません",
     "validityOrder": "終了日が開始日より前です。開始日と同じか、後の日にしてください",
     "outOfValidity": "期間外",
+    "activity": {
+      "stalled": "止まっています",
+      "missedOnce": "条件に合う次の放送が見つかりません。",
+      "missed": "条件に合う放送が{{missed}}回続けて見つかりません。",
+      "ended": "終わりました",
+      "endedReason": "最終回を録りました。",
+      "last": "最後の録画: {{date}} {{name}}"
+    },
     "select": "選択",
     "selectDone": "選択を終了",
     "selectShown": "表示中の{{count}}件を選択",
