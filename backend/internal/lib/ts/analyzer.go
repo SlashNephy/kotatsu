@@ -253,6 +253,14 @@ func (a *Analyzer) Stats() *Stats {
 	}
 }
 
+// VideoFormat は、これまでに読んだ映像の形式を返す。まだ読んでいなければ nil を返す。Stats と違い、ほかの集計を作らない。
+func (a *Analyzer) VideoFormat() *VideoFormat {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return a.videoFormat
+}
+
 // PresentFollowing は、これまでに読んだ EIT[p/f] (自 TS) が示す、サービス serviceID の放送中と次の番組を返す。
 // まだ読んでいなければ nil を返す。書き込みと並行して呼べる。
 func (a *Analyzer) PresentFollowing(serviceID uint16) *PresentFollowing {

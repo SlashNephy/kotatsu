@@ -93,7 +93,11 @@ const vodPlaylistName = "encoder.m3u8"
 // ctx が終わったら、どちらのプロセスも止めて、ctx のエラーを返す。
 // どちらかのプロセスが失敗したら、もう一方も止めて、失敗したプロセスの標準エラー出力を添えたエラーを返す。
 func (t *Transcoder) Run(ctx context.Context, src io.Reader, preset *Preset, audio Audio, dir string) error {
-	return t.run(ctx, src, ffmpegArgs(t.cfg, preset, audio, dir, nil), io.Discard)
+	if preset.Passthrough || preset.AudioOnly {
+		return t.run(ctx, src, ffmpegArgs(t.cfg, preset, audio, dir, nil), io.Discard)
+	}
+
+	return t.runVideo(ctx, src, ffmpegArgs(t.cfg, preset, audio, dir, nil))
 }
 
 // RunVOD は、録画の仮想 HLS のセグメントを、opts.StartNumber 番目から書く。src は、k 番目のセグメントの手前の I フレームから流す。
@@ -103,8 +107,11 @@ func (t *Transcoder) Run(ctx context.Context, src io.Reader, preset *Preset, aud
 // FFmpeg の HLS の muxer は、出力の始まりからの時間で区切るので、起動した位置によって区切りがずれるからである。
 // セグメントは、書き終えてから名前を変えて置くので、ファイルがあれば書き終えている。最後のセグメントは、入力を読み終えたときだけ置く。
 func (t *Transcoder) RunVOD(ctx context.Context, src io.Reader, preset *Preset, audio Audio, dir string, opts *RunOptions) error {
-	if !preset.Passthrough {
+	if preset.AudioOnly {
 		return t.run(ctx, src, ffmpegArgs(t.cfg, preset, audio, dir, opts), io.Discard)
+	}
+	if !preset.Passthrough {
+		return t.runVideo(ctx, src, ffmpegArgs(t.cfg, preset, audio, dir, opts))
 	}
 	splitter, err := ts.NewSplitter(opts.Cuts, opts.Origin, VODSegmentDuration, func(i int) (ts.Segment, error) {
 		if opts.Started != nil {
@@ -168,6 +175,19 @@ func (f *segmentFile) Abort() error {
 	}
 
 	return nil
+}
+
+// runVideo は、映像を復号して変換する。映像の解像度が上限を超えていたら、すぐに止めて ErrVideoTooLarge を返す。
+func (t *Transcoder) runVideo(ctx context.Context, src io.Reader, args []string) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	checker := newSizeChecker(src, cancel)
+	err := t.run(runCtx, checker, args, io.Discard)
+	if checker.tooLarge.Load() && ctx.Err() == nil {
+		return ErrVideoTooLarge
+	}
+
+	return err
 }
 
 // run は、tsreadex と FFmpeg を動かす。FFmpeg の標準出力は stdout に書く。
@@ -332,6 +352,7 @@ func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod 
 	if vod == nil {
 		args = append(args, liveTimestampArgs()...)
 	}
+	args = append(args, "-max_pixels", strconv.Itoa(maxTranscodePixels))
 	args = append(args, "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:"+audio.streamIndex(), "-map", "0:d?")
 	hls := []string{
 		"-hls_list_size", strconv.Itoa(playlistSize),

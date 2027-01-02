@@ -530,6 +530,54 @@ describe('HlsPlayer', () => {
     expect(onError).toHaveBeenCalledTimes(want);
   });
 
+  test.each([
+    {
+      name: '変換できない解像度なら、切れたとは扱わずに通知する',
+      details: 'manifestLoadError',
+      fatal: true,
+      code: 415,
+      want: [1, 0],
+    },
+    {
+      name: '録画のセグメントが変換できない解像度なら、致命的なエラーになるのを待たずに通知する',
+      details: 'fragLoadError',
+      fatal: false,
+      code: 415,
+      want: [1, 0],
+    },
+    {
+      name: 'ほかの状態コードは、切れたと通知する',
+      details: 'manifestLoadError',
+      fatal: true,
+      code: 404,
+      want: [0, 1],
+    },
+  ])('$name', async ({ details, fatal, code, want }) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const onError = vi.fn();
+    const onTooLarge = vi.fn();
+    render(
+      <HlsPlayer
+        url="/playlist.m3u8"
+        mediaRef={mediaRef}
+        live
+        captions={false}
+        onError={onError}
+        onTooLarge={onTooLarge}
+      />,
+    );
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    act(() =>
+      fake.FakeHls.instances[0]?.emit('error', {
+        type: 'networkError',
+        details,
+        fatal,
+        response: { code },
+      }),
+    );
+    expect([onTooLarge.mock.calls.length, onError.mock.calls.length]).toEqual(want);
+  });
+
   // 追いつかない設定に変えても、hls.js は速めていた再生を等速に戻さない。
   test.each([
     ['低遅延モードを切る', { live: true, lowLatency: false }],

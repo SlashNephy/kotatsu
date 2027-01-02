@@ -79,6 +79,15 @@ describe('useVodTimeline', () => {
     expect(result.current.position).toBe(100);
   });
 
+  test('サーバーで変換できない解像度なら、読み直さずにすぐエラーにする', () => {
+    const { result } = renderTimeline({ convert: false, hls: true });
+    const loads = result.current.hlsStream.loads;
+
+    act(() => result.current.onTooLarge());
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.hlsStream.loads).toBe(loads);
+  });
+
   test.each([
     {
       name: '長さが決まっていれば、終わりに届く前に終わった配信を読み直す',

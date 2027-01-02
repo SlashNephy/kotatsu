@@ -210,11 +210,12 @@ export type LiveSource = {
 // Disconnection は、視聴が切れたことと、つなぎ直すまでの秒と、切れた理由とみなす録画。
 // stopped は、自動ではつなぎ直さない理由。つなぎ直しても映らないときに入れ、つなぎ直すなら null にする。
 // scrambled は、スクランブルされたまま届くと決まったとき (#1517)。signedOut は、ログインが切れていたとき (#3031)。
+// tooLarge は、映像の解像度が高すぎて、サーバーで変換できないとき。
 type Disconnection = {
   at: number;
   retryIn: number;
   recordings: { name: string; serviceName: string }[];
-  stopped: 'scrambled' | 'signedOut' | null;
+  stopped: 'scrambled' | 'signedOut' | 'tooLarge' | null;
 };
 
 // DisconnectionReason は、視聴が切れた理由と、つなぎ直すまでの秒を示す。ページの通知と、映像に重ねる通知で使う。
@@ -223,6 +224,9 @@ function DisconnectionReason({ disconnection }: { disconnection: Disconnection }
 
   if (disconnection.stopped === 'scrambled') {
     return <Text size="sm">{t('live.scrambled')}</Text>;
+  }
+  if (disconnection.stopped === 'tooLarge') {
+    return <Text size="sm">{t('player.tooLarge')}</Text>;
   }
   if (disconnection.stopped === 'signedOut') {
     // 映像に重ねる通知は黒い地なので、リンクの色を使わず、周りの文字の色と下線で示す。
@@ -474,6 +478,16 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     retryingImmediately.current = false;
     setDisconnection({ at: Date.now(), retryIn: 0, recordings: [], stopped: 'scrambled' });
   });
+
+  // onTooLarge は、サーバーで変換できない解像度の映像なら、つなぎ直すのをやめて、理由を出す。
+  // バッファの映像も同じ解像度なので、バッファを再生していたら、ライブに戻して止める。
+  const onTooLarge = () => {
+    if (timeshift.behind) {
+      timeshift.goLive();
+    }
+    retryingImmediately.current = false;
+    setDisconnection({ at: Date.now(), retryIn: 0, recordings: [], stopped: 'tooLarge' });
+  };
 
   // つなぎ直すまでを数える。数え終えたら、タイマーの処理の中でつなぎ直す (#2626)。
   // 残りが 0 で始まったら、待たずにつなぎ直す。
@@ -1019,6 +1033,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
               hint={adaptive.hint}
               onChange={(next) => {
                 restartBehind();
+                // 変換できない解像度で止めていても、変換しない画質なら再生できるので、読み直す。
+                setDisconnection((prev) => (prev?.stopped === 'tooLarge' ? null : prev));
                 setQuality(next);
               }}
             />
@@ -1237,6 +1253,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           overlay={videoOverlay}
           // チューナーを使われて切れると、hls.js が読み直しを諦めたところで、致命的なエラーになる。
           onError={onStreamLost}
+          onTooLarge={onTooLarge}
         />
       )}
     </PlayerBox>

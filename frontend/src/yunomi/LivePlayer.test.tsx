@@ -61,6 +61,25 @@ vi.mock('./TsPlayer', () => ({
     </>
   ),
 }));
+// サーバーで変換した映像のプレイヤーは、押すと、変換できない解像度だったことを通知するものに替える。
+vi.mock('./HlsPlayer', () => ({
+  HlsPlayer: ({
+    url,
+    onTooLarge,
+    controls,
+  }: {
+    url: string | null;
+    onTooLarge: () => void;
+    controls: ReactNode;
+  }) => (
+    <>
+      <button type="button" onClick={onTooLarge}>
+        {url === null ? '変換した映像を読んでいない' : '変換した映像を読んでいる'}
+      </button>
+      {controls}
+    </>
+  ),
+}));
 // この端末でデコードするプレイヤーは、映像に重ねるものも描く。映像として、device.paused のとおりに止まっているか再生している video を渡す。
 vi.mock('./DecodePlayer', () => ({
   DecodePlayer: ({
@@ -344,6 +363,36 @@ describe('LivePlayer の詰め替え', () => {
 
     expect(screen.queryByRole('button', { name: '読んでいる' })).toBeNull();
     expect(screen.getByText('オリジナル（4K、HEVC、サーバー側で処理）')).toBeTruthy();
+  });
+
+  test('サーバーで変換できない解像度なら、つなぎ直さずに理由を出し、変換しない画質に変えたら読み直す', async () => {
+    device.hevcUhd = true;
+    device.hls = true;
+    localStorage.setItem('kotatsu.player.quality', '720p');
+    const environment = createDemoEnvironment(() => ({
+      transcoding: () => ({
+        available: true,
+        presets: [
+          { name: 'source', height: 2160, codec: 'HEVC', passthrough: true, videoBitrate: 24_000 },
+          { name: '720p', height: 720, codec: 'H264', passthrough: false, videoBitrate: 3_500 },
+        ],
+      }),
+    }));
+    await renderRoute(Route, '/play/live/$serviceId', '/play/live/Service:4101', environment);
+    fireEvent.click(await screen.findByRole('button', { name: '変換した映像を読んでいる' }));
+    const message = '映像の解像度が高すぎるため、サーバーで変換できません';
+    await screen.findByText(message);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await advanceSeconds(70);
+    expect(screen.getByRole('button', { name: '変換した映像を読んでいない' })).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '設定' }));
+    fireEvent.click(await screen.findByRole('combobox', { name: '画質' }));
+    fireEvent.click(await screen.findByRole('option', { name: /サーバー側で処理/ }));
+    await advance(0);
+    expect(screen.getByRole('button', { name: '変換した映像を読んでいる' })).toBeTruthy();
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   test('再生の情報の画質を、メニューと同じ名前で出す', async () => {
