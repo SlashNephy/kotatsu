@@ -37,7 +37,7 @@ export const defaultKeymap: Keymap = {
   toggleDataBroadcast: ['d'],
   // b (back) で、直前に見ていた局へ戻る。もう一度押すと、元の局へ戻る (#816)。
   lastChannel: ['b'],
-  // N (Shift+n) で、録ってある次のエピソードへ移る (#3273)。押し間違えて再生を離れないよう、Shift と一緒に押す。
+  // Shift+N で、録ってある次のエピソードへ移る (#3273)。押し間違えて再生を離れないよう、Shift と一緒に押す。
   nextEpisode: ['N'],
   capture: ['s'],
   restart: ['r'],

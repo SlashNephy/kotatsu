@@ -9,7 +9,7 @@ import {
   type SimpleCommandId,
 } from './commands';
 import { keysFor, useKeymap } from './shortcuts';
-import { keyLabels, splitKey } from './ShortcutsHelp';
+import { keyText } from './ShortcutsHelp';
 import { controlsAttribute, onVideoSurface } from './useControlsVisibility';
 
 // プレイヤーを右クリックしたときのメニュー (#1140、設計書 7.5)。ブラウザの動画用のメニューの代わりに、
@@ -120,15 +120,7 @@ export function usePlayerContextMenu(commands: PlayerCommands): {
                 <Menu.Item
                   key={id}
                   onClick={() => runCommand(commands, id)}
-                  rightSection={
-                    key === undefined ? undefined : (
-                      <Kbd size="xs">
-                        {splitKey(key)
-                          .map((part) => keyLabels[part] ?? part)
-                          .join('+')}
-                      </Kbd>
-                    )
-                  }
+                  rightSection={key === undefined ? undefined : <Kbd size="xs">{keyText(key)}</Kbd>}
                 >
                   {t(`player.commands.${id}`)}
                 </Menu.Item>
