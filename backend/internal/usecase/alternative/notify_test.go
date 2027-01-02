@@ -25,6 +25,9 @@ const (
 	failedState = "failed"
 	// keyName は、通知の payload の番組名の項目。
 	keyName = "name"
+	// keyReservationID と keyRecordingID は、通知の payload の予約と録画の ID の項目。
+	keyReservationID = "reservationId"
+	keyRecordingID   = "recordingId"
 )
 
 // failedAt は、今の番組表の番組 target の、now の前日の録画。
@@ -147,7 +150,7 @@ func TestEnrichConflict(t *testing.T) {
 			}
 			userID := f.user(t, "alice")
 			reservationID := f.reserve(t, gr1(), target, true)
-			f.emit(t, domain.NotificationKindReservationConflict, map[string]any{"reservationId": reservationID.String()}, nil)
+			f.emit(t, domain.NotificationKindReservationConflict, map[string]any{keyReservationID: reservationID.String()}, nil)
 			f.dispatch(t)
 
 			url := ""
@@ -169,8 +172,8 @@ func TestEnrichMissing(t *testing.T) {
 		payload map[string]any
 		want    string
 	}{
-		{name: "消えた予約", kind: domain.NotificationKindReservationConflict, payload: map[string]any{"reservationId": id.New().String()}, want: "チューナーが足りず、録画できない見込みの予約があります"},
-		{name: "消えた録画", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{"recordingId": id.New().String(), keyName: title}, want: "「" + title + "」の録画に失敗しました"},
+		{name: "消えた予約", kind: domain.NotificationKindReservationConflict, payload: map[string]any{keyReservationID: id.New().String()}, want: "チューナーが足りず、録画できない見込みの予約があります"},
+		{name: "消えた録画", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{keyRecordingID: id.New().String(), keyName: title}, want: "「" + title + "」の録画に失敗しました"},
 		{name: "ID のない失敗", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{keyName: title}, want: "「" + title + "」の録画に失敗しました"},
 	}
 	for _, tt := range tests {
@@ -192,7 +195,7 @@ func (f *fixture) failure(t *testing.T, userID uuid.UUID) uuid.UUID {
 	t.Helper()
 
 	recordingID := f.record(t, failedAt(failedState))
-	f.emit(t, domain.NotificationKindRecordingFailed, map[string]any{"recordingId": recordingID.String(), keyName: title},
+	f.emit(t, domain.NotificationKindRecordingFailed, map[string]any{keyRecordingID: recordingID.String(), keyName: title},
 		&notification.Audience{UserIDs: []uuid.UUID{userID}, ByRule: false})
 
 	return recordingID
@@ -307,4 +310,58 @@ func TestRebroadcastAfterError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [][2]string{{"「" + title + "」の録画に失敗しました", ""}}, f.inbox(t, userID))
 	assert.Equal(t, 1, f.rebroadcast(t, now().Add(time.Hour)))
+}
+
+// TestRebroadcastByRule は、ルール予約の録画の再放送を、ルール予約の分を受け取らないユーザーには通知しないことを確認する。
+func TestRebroadcastByRule(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, airing(gr2(), 501, 48*time.Hour, title))
+	f.list(t, 501, false)
+	alice, bob := f.user(t, "alice"), f.user(t, "bob")
+	require.NoError(t, sqlc.New(f.pool).UpsertNotificationPreference(t.Context(), sqlc.UpsertNotificationPreferenceParams{
+		UserID: bob, Kind: domain.NotificationKindRerecordingAvailable, InApp: true, WebPush: true, RuleReservations: false, Now: now(),
+	}))
+	f.emit(t, domain.NotificationKindRecordingFailed, map[string]any{keyRecordingID: f.record(t, failedAt(failedState)).String(), keyName: title},
+		&notification.Audience{UserIDs: []uuid.UUID{alice, bob}, ByRule: true})
+	f.dispatch(t)
+	f.list(t, 501, true)
+	require.Equal(t, 1, f.rebroadcast(t, now().Add(time.Hour)))
+	f.dispatch(t)
+	assert.Len(t, f.inbox(t, alice), 2)
+	assert.Len(t, f.inbox(t, bob), 1)
+}
+
+// TestRebroadcastReserved は、もう予約されている再放送を、通知せずに失敗の通知に書き添え、その後は探さないことを確認する。
+func TestRebroadcastReserved(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, airing(gr2(), 501, 48*time.Hour, title))
+	f.exec(t, `UPDATE services SET name = '放送局'`)
+	f.list(t, 501, false)
+	userID := f.user(t, "alice")
+	recordingID := f.failure(t, userID)
+	f.dispatch(t)
+	f.list(t, 501, true)
+	reservationID := f.reserve(t, gr2(), 501, true)
+	assert.Zero(t, f.rebroadcast(t, now().Add(time.Hour)))
+	assert.Equal(t, [][2]string{
+		{"「" + title + "」の録画に失敗しました。同じエピソードは、11/18（水）03:00 放送局の放送を予約済みです", "/recordings/" + recordingID.String()},
+	}, f.inbox(t, userID))
+
+	f.exec(t, `DELETE FROM reservations WHERE id = $1`, reservationID)
+	assert.Zero(t, f.rebroadcast(t, now().Add(2*time.Hour)))
+}
+
+// TestEnrichTimeReservation は、番組の決まらない時刻予約の競合には、別の放送を書き添えないことを確認する。
+func TestEnrichTimeReservation(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, airing(gr1(), target, 2*time.Hour, title), airing(gr2(), 501, 48*time.Hour, title))
+	userID := f.user(t, "alice")
+	reservationID := f.reserve(t, gr1(), target, true)
+	f.exec(t, `UPDATE reservations SET kind = 'time', event_id = NULL WHERE id = $1`, reservationID)
+	f.emit(t, domain.NotificationKindReservationConflict, map[string]any{keyReservationID: reservationID.String()}, nil)
+	f.dispatch(t)
+	assert.Equal(t, [][2]string{{"チューナーが足りず、録画できない見込みの予約があります", ""}}, f.inbox(t, userID))
 }

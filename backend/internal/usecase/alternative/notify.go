@@ -43,17 +43,19 @@ func NewEnricher(opts *EnricherOptions) *Enricher {
 	return &Enricher{opts: opts}
 }
 
+// Enriches は、競合と録画の失敗のときに true を返す。
+func (e *Enricher) Enriches(kind domain.NotificationKind) bool {
+	return kind == domain.NotificationKindReservationConflict || kind == domain.NotificationKindRecordingFailed
+}
+
 // Enrich は、イベントの payload に、別の放送 (alternative) と、それを選べる画面のパス (url) を足す。
 // 録画の失敗では、別の放送が見つからないか、探せなければ、alternative を null にする。後から番組表に載った放送を、RebroadcastNotifier が探す。
 func (e *Enricher) Enrich(ctx context.Context, db sqlc.DBTX, event *notification.Event) (bool, error) {
 	if event.Kind == domain.NotificationKindReservationConflict {
 		return e.enrichConflict(ctx, db, event)
 	}
-	if event.Kind == domain.NotificationKindRecordingFailed {
-		return e.enrichFailure(ctx, db, event)
-	}
 
-	return false, nil
+	return e.enrichFailure(ctx, db, event)
 }
 
 func (e *Enricher) enrichConflict(ctx context.Context, db sqlc.DBTX, event *notification.Event) (bool, error) {

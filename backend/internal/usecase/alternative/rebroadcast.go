@@ -120,6 +120,8 @@ func (n *RebroadcastNotifier) notify(ctx context.Context, row *sqlc.Notification
 // RebroadcastArgs は、失敗した録画の再放送を探すジョブの引数。
 type RebroadcastArgs struct{}
 
+var _ river.JobArgs = new(RebroadcastArgs)
+
 // Kind はジョブの種類の名前を返す。
 func (RebroadcastArgs) Kind() string { return "rebroadcast_notify" }
 

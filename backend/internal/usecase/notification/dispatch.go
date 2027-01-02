@@ -53,6 +53,8 @@ type Hook interface {
 
 // Enricher は、イベントを配信する前に、payload に文の材料を足す処理。録画や割り当てのトランザクションでは探したくない、時間のかかる材料に使う。
 type Enricher interface {
+	// Enriches は、種類 kind のイベントに材料を足すことがあるかどうかを返す。
+	Enriches(kind domain.NotificationKind) bool
 	// Enrich は、イベントの payload に材料を足し、payload を変えたら true を返す。変えた後に失敗したら、true とエラーの両方を返す。
 	// db は読むだけに使う。書き込んでも、呼び出し元が取り消す。
 	Enrich(ctx context.Context, db sqlc.DBTX, event *Event) (bool, error)
@@ -132,7 +134,7 @@ func (d *Dispatcher) dispatchBatch(ctx context.Context) (int, error) {
 
 // enrich は、イベントの payload に材料を足し、DB にも残す。材料は、通知に要るものではないので、足せなくても、足さずに配信する。
 func (d *Dispatcher) enrich(ctx context.Context, tx pgx.Tx, row *sqlc.NotificationEvent) error {
-	if d.enricher == nil {
+	if d.enricher == nil || !d.enricher.Enriches(row.Kind) {
 		return nil
 	}
 	event, err := eventOf(row)
