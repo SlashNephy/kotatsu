@@ -7,6 +7,7 @@ import {
   broadcastFontUrl,
   usesExtendedFont,
 } from './broadcastFont';
+import { captionFeeder } from './captionFeeder';
 import { defaultCaptionStyle, rendererColor, type CaptionStyle } from './captionStyle';
 import {
   drcsGlyphs,
@@ -252,7 +253,7 @@ export function createCaptions(
       // 字幕と文字スーパーは、別のデータグループで届き、同時に出ることもあるので、別々に描く。
       layers = (['Caption', 'Superimpose'] as const).map((type) => {
         const controller = new ControllerClass();
-        const feeder = new FeederClass({ receive: { type } });
+        const feeder = captionFeeder(FeederClass, type);
         // 描画の領域を、映像の枠に合わせる。HTML や SVG で描く方法は、CSP で禁じたインラインの style を使うので選ばない。
         // 外字は、共有のテーブルで文字に置き換える (#825)。テーブルは描くたびに読まれるので、入れ替えれば次の字幕から効く。
         // テーブルに無い外字は、私用領域の文字に置き換え、なめらかにした path で描く (#1518)。
