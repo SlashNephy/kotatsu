@@ -4,6 +4,7 @@ import {
   Card,
   Checkbox,
   Chip,
+  Code,
   Group,
   MultiSelect,
   NumberInput,
@@ -486,9 +487,12 @@ export function KeywordRows({
               aria-label={t('rules.keywordRow', { label, index: index + 1 })}
               // 誤りは、欄の下に出し、Mantine が欄を不正とし、説明として結び付ける (#2545)。
               error={
-                errors[index] === undefined
-                  ? undefined
-                  : t('rules.keywordRowError', { reason: errors[index] })
+                errors[index] === undefined ? undefined : (
+                  <>
+                    {t('rules.keywordRowError')}{' '}
+                    <Code style={{ overflowWrap: 'anywhere' }}>{errors[index]}</Code>
+                  </>
+                )
               }
               data-keyword-text
               leftSection={icon}

@@ -89,7 +89,7 @@ describe('予約の一覧', () => {
     fireEvent.click(actions);
     const stop = await screen.findByRole('menuitem', { name: '録画を中止' });
     expect(screen.queryByRole('menuitem', { name: '無効にする' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: '削除' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '取り消す' })).toBeNull();
     fireEvent.click(stop);
 
     const dialog = await screen.findByRole('dialog', { name: '録画を中止' });
@@ -152,7 +152,7 @@ describe('予約の一覧', () => {
       }
       fireEvent.click(within(row).getByRole('button', { name: '予約の操作' }));
       await screen.findByRole('menuitem', { name: '無効にする' });
-      const remove = screen.queryByRole('menuitem', { name: '削除' });
+      const remove = screen.queryByRole('menuitem', { name: '取り消す' });
       if (remove !== null) {
         fireEvent.click(remove);
         found = true;
@@ -164,7 +164,7 @@ describe('予約の一覧', () => {
     expect(found).toBe(true);
     const disabled = rows().filter((row) => row.dataset.disabled === 'true').length;
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
