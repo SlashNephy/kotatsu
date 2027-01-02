@@ -352,6 +352,7 @@ func ffmpegArgs(cfg *config.Kyusu, preset *Preset, audio Audio, dir string, vod 
 	if vod == nil {
 		args = append(args, liveTimestampArgs()...)
 	}
+	args = append(args, "-max_pixels", strconv.Itoa(maxTranscodePixels))
 	args = append(args, "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:"+audio.streamIndex(), "-map", "0:d?")
 	hls := []string{
 		"-hls_list_size", strconv.Itoa(playlistSize),

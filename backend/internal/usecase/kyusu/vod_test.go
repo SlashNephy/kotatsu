@@ -905,6 +905,14 @@ func videoPTS(t *testing.T, data []byte) []time.Duration {
 
 	path := filepath.Join(t.TempDir(), "segment.ts")
 	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	return videoPTSOfFile(t, path)
+}
+
+// videoPTSOfFile は、path のセグメントの映像のパケットの PTS を、小さい順に返す。
+func videoPTSOfFile(t *testing.T, path string) []time.Duration {
+	t.Helper()
+
 	out, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-select_streams", "v:0",
 		"-show_entries", "packet=pts_time", "-of", "csv=p=0", path).Output()
 	require.NoError(t, err)

@@ -1033,6 +1033,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
               hint={adaptive.hint}
               onChange={(next) => {
                 restartBehind();
+                // 変換できない解像度で止めていても、変換しない画質なら再生できるので、読み直す。
+                setDisconnection((prev) => (prev?.stopped === 'tooLarge' ? null : prev));
                 setQuality(next);
               }}
             />

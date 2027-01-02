@@ -11,6 +11,10 @@ import (
 // maxTranscodeHeight は、変換する映像の縦のライン数の上限 (設計書 7.3、付録 A)。
 const maxTranscodeHeight = 2160
 
+// maxTranscodePixels は、FFmpeg に復号させるフレームの画素数の上限。sizeChecker が読むのは最初の解像度だけなので、途中で上限を超える映像に
+// 変わっても、FFmpeg がそのフレームのメモリを確保しないようにする。縦は、コーデックが 64 ラインの倍数に切り上げた大きさにする。
+const maxTranscodePixels = 4096 * 2176
+
 // ErrVideoTooLarge は、映像の解像度が maxTranscodeHeight を超えていて、変換しないことを表す。
 var ErrVideoTooLarge = errors.New("the video resolution is too high to transcode")
 
@@ -30,11 +34,7 @@ var _ io.Reader = new(sizeChecker)
 
 func newSizeChecker(src io.Reader, onTooLarge func()) *sizeChecker {
 	return &sizeChecker{
-		src: src,
-		analyzer: ts.NewAnalyzer(&ts.AnalyzerOptions{
-			Index: nil, CutoffPTS: nil, OnTOT: nil, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnBIT: nil, OnPresentFollowing: nil,
-		}),
-		onTooLarge: onTooLarge, tooLarge: atomic.Bool{},
+		src: src, analyzer: ts.NewAnalyzer(nil), onTooLarge: onTooLarge, tooLarge: atomic.Bool{},
 	}
 }
 
@@ -46,9 +46,9 @@ func (c *sizeChecker) Read(p []byte) (int, error) {
 	if c.analyzer == nil || n == 0 {
 		return n, err
 	}
-	// 解析器は、読めないデータを数えるだけで、エラーを返さない。
+	// Analyzer は、読めないデータを数えるだけで、エラーを返さない。
 	_, _ = c.analyzer.Write(p[:n])
-	video := c.analyzer.Stats().Video
+	video := c.analyzer.VideoFormat()
 	if video == nil {
 		return n, err
 	}

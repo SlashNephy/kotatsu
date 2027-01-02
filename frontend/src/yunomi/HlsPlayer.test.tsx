@@ -531,9 +531,28 @@ describe('HlsPlayer', () => {
   });
 
   test.each([
-    { name: '変換できない解像度なら、切れたとは扱わずに通知する', code: 415, want: [1, 0] },
-    { name: 'ほかの状態コードは、切れたと通知する', code: 404, want: [0, 1] },
-  ])('$name', async ({ code, want }) => {
+    {
+      name: '変換できない解像度なら、切れたとは扱わずに通知する',
+      details: 'manifestLoadError',
+      fatal: true,
+      code: 415,
+      want: [1, 0],
+    },
+    {
+      name: '録画のセグメントが変換できない解像度なら、致命的なエラーになるのを待たずに通知する',
+      details: 'fragLoadError',
+      fatal: false,
+      code: 415,
+      want: [1, 0],
+    },
+    {
+      name: 'ほかの状態コードは、切れたと通知する',
+      details: 'manifestLoadError',
+      fatal: true,
+      code: 404,
+      want: [0, 1],
+    },
+  ])('$name', async ({ details, fatal, code, want }) => {
     const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
     const onError = vi.fn();
     const onTooLarge = vi.fn();
@@ -551,8 +570,8 @@ describe('HlsPlayer', () => {
     act(() =>
       fake.FakeHls.instances[0]?.emit('error', {
         type: 'networkError',
-        details: 'manifestLoadError',
-        fatal: true,
+        details,
+        fatal,
         response: { code },
       }),
     );

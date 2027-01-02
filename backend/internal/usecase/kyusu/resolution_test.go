@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,6 +37,7 @@ func TestTranscoderRejectsLargeVideo(t *testing.T) {
 		{name: "上限を超える H.264", size: over, codec: h264, preset: vodTestPreset, want: kyusu.ErrVideoTooLarge},
 		{name: "上限ちょうど", size: "320x2160", codec: h264, preset: vodTestPreset, want: nil},
 		{name: "音声だけの画質", size: over, codec: h264, preset: kyusu.AudioOnlyPreset, want: nil},
+		{name: "映像を変換しない画質", size: over, codec: hevc, preset: kyusu.PassthroughPreset, want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,24 +46,70 @@ func TestTranscoderRejectsLargeVideo(t *testing.T) {
 			data := synthesizeTS(t, "testsrc2=s="+tt.size+":r=10", 2, "-c:v", tt.codec, "-threads", "2")
 			preset, ok := kyusu.PresetByName(tt.preset)
 			require.True(t, ok)
-			dir := t.TempDir()
-			err := transcoder.Run(t.Context(), bytes.NewReader(data), preset, kyusu.AudioFirst, dir)
-			entries, readErr := os.ReadDir(dir)
-			require.NoError(t, readErr)
-			if tt.want != nil {
-				require.ErrorIs(t, err, tt.want)
-				assert.Empty(t, entries)
-
-				return
+			// 録画の変換も、ライブ視聴の変換と同じ結果になる。
+			runs := map[string]func(dir string) error{
+				"ライブ視聴": func(dir string) error {
+					return transcoder.Run(t.Context(), bytes.NewReader(data), preset, kyusu.AudioFirst, dir)
+				},
+				"録画": func(dir string) error {
+					return transcoder.RunVOD(t.Context(), bytes.NewReader(data), preset, kyusu.AudioFirst, dir, &kyusu.RunOptions{StartNumber: 0, Trim: 0, Cuts: []int64{0}, Offset: 0, Origin: 0, Started: nil})
+				},
 			}
-			require.NoError(t, err)
-			assert.NotEmpty(t, entries)
+			for name, run := range runs {
+				dir := t.TempDir()
+				err := run(dir)
+				entries, readErr := os.ReadDir(dir)
+				require.NoError(t, readErr, name)
+				if tt.want != nil {
+					require.ErrorIs(t, err, tt.want, name)
+					assert.Empty(t, entries, name)
+
+					continue
+				}
+				require.NoError(t, err, name)
+				assert.NotEmpty(t, entries, name)
+			}
 		})
 	}
 }
 
+// TestTranscoderSkipsLargeFramesAfterSizeChange は、途中で上限を超える大きさに変わった映像を、変わる前までしか変換しないことを確認する。
+func TestTranscoderSkipsLargeFramesAfterSizeChange(t *testing.T) {
+	t.Parallel()
+
+	transcoder := newTranscoder(t)
+	preset, ok := kyusu.PresetByName(vodTestPreset)
+	require.True(t, ok)
+	// encode は、offset 秒から始まる 2 秒 (20 フレーム) の映像をつくる。
+	encode := func(size, offset string) []byte {
+		return synthesizeTS(t, "testsrc2=s="+size+":r=10", 2, "-c:v", "libx264", "-preset", "ultrafast", "-threads", "2", "-output_ts_offset", offset)
+	}
+	frames := func(after string) int {
+		dir := t.TempDir()
+		src := bytes.NewReader(append(encode("320x180", "0"), encode(after, "2")...))
+		// 復号できないフレームがあると、FFmpeg はエラーで終わることがあるので、書いたセグメントだけを見る。
+		_ = transcoder.Run(t.Context(), src, preset, kyusu.AudioFirst, dir)
+		segments, err := filepath.Glob(filepath.Join(dir, "segment*.ts"))
+		require.NoError(t, err)
+		count := 0
+		for _, segment := range segments {
+			count += len(videoPTSOfFile(t, segment))
+		}
+
+		return count
+	}
+
+	assert.Greater(t, frames("640x360"), 30)
+	assert.LessOrEqual(t, frames("4096x2304"), 30)
+}
+
 // tooLargeEncoder は、映像の解像度が上限を超えていたときの Transcoder を真似る。
 type tooLargeEncoder struct{}
+
+var (
+	_ kyusu.Encoder    = new(tooLargeEncoder)
+	_ kyusu.VODEncoder = new(tooLargeEncoder)
+)
 
 func (tooLargeEncoder) Run(context.Context, io.Reader, *kyusu.Preset, kyusu.Audio, string) error {
 	return kyusu.ErrVideoTooLarge
