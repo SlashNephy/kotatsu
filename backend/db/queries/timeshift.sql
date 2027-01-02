@@ -8,6 +8,14 @@ JOIN channel_types ct ON ct.type = s.channel_type
 WHERE NOT t.while_watching
 ORDER BY ct.sort_order, t.service_id;
 
+-- name: ListTimeshiftServiceIDs :many
+-- タイムシフトで録っているサービス。視聴している間だけ録っているものも含む。並びは ListTimeshiftChannels と同じにする。
+SELECT t.service_id
+FROM timeshift_channels t
+JOIN services s ON s.id = t.service_id
+JOIN channel_types ct ON ct.type = s.channel_type
+ORDER BY ct.sort_order, t.service_id;
+
 -- name: TouchTimeshiftWatch :one
 -- ライブ視聴が続いていることを記録する。視聴している間だけ録る設定が切れていれば、何も書かず、行を返さない。
 -- 配信を今流していること (timeshift_viewers) も、holder の行として一緒に書く。

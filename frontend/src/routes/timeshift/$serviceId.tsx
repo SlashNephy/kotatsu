@@ -24,6 +24,7 @@ import { readableParams } from '../../futon/readableId';
 import rowLink from '../../futon/rowLink.module.css';
 import { RecordingStateBadge } from '../../recordings/RecordingStateBadge';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
+import { CaptionSearchButton } from '../../timeshift/CaptionSearchButton';
 
 export const Route = createFileRoute('/timeshift/$serviceId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -114,7 +115,10 @@ function ProgramList({ serviceId }: { serviceId: string }) {
   return (
     <Stack gap="sm">
       <Stack gap={4}>
-        <PageTitle>{t('timeshift.title')}</PageTitle>
+        <Group justify="space-between">
+          <PageTitle>{t('timeshift.title')}</PageTitle>
+          <CaptionSearchButton service={serviceId} />
+        </Group>
         <Text size="sm" fw={700}>
           <ServiceLabel name={node.name} logoUrl={node.logoUrl} />
         </Text>

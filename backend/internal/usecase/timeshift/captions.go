@@ -35,6 +35,16 @@ type CaptionResult struct {
 	Matches []Caption
 }
 
+// ServiceIDs は、タイムシフトで録っているサービスの ID を、チャンネル種別の並び順、サービス ID の順に返す。視聴している間だけ録っているものも含む。
+func ServiceIDs(ctx context.Context, db sqlc.DBTX) ([]int64, error) {
+	ids, err := sqlc.New(db).ListTimeshiftServiceIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the timeshift services: %w", err)
+	}
+
+	return ids, nil
+}
+
 // SearchCaptions は、タイムシフトのバッファの番組を、ARIB 字幕の文で探し、始まりの新しい順に CaptionResultLimit 件まで返す (設計書 5.7、#3277)。
 // serviceID が nil なら、タイムシフトで録っているすべてのサービスから探す。上限を超えて返さなかった番組があるかも返す。
 func SearchCaptions(ctx context.Context, db sqlc.DBTX, matcher *match.TextMatcher, serviceID *int64, now time.Time) ([]*CaptionResult, bool, error) {

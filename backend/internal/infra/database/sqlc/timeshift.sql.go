@@ -1409,6 +1409,35 @@ func (q *Queries) ListTimeshiftPromotions(ctx context.Context, serviceID int64) 
 	return items, nil
 }
 
+const listTimeshiftServiceIDs = `-- name: ListTimeshiftServiceIDs :many
+SELECT t.service_id
+FROM timeshift_channels t
+JOIN services s ON s.id = t.service_id
+JOIN channel_types ct ON ct.type = s.channel_type
+ORDER BY ct.sort_order, t.service_id
+`
+
+// タイムシフトで録っているサービス。視聴している間だけ録っているものも含む。並びは ListTimeshiftChannels と同じにする。
+func (q *Queries) ListTimeshiftServiceIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listTimeshiftServiceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var service_id int64
+		if err := rows.Scan(&service_id); err != nil {
+			return nil, err
+		}
+		items = append(items, service_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listViewedTimeshiftServices = `-- name: ListViewedTimeshiftServices :many
 SELECT DISTINCT v.service_id FROM timeshift_viewers v
 JOIN system_settings st ON st.id = 1 AND st.timeshift_while_watching

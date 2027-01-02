@@ -59,3 +59,20 @@ func (r *Resolver) searchTimeshiftCaptions(
 
 	return &model.TimeshiftCaptionSearch{Results: results, Truncated: truncated}, nil
 }
+
+// timeshiftServices は、字幕の文で探せるサービスとして、タイムシフトで録っているサービスを返す。
+// timeshiftChannels と違って保持時間などの設定を含まないので、どのロールも読める。
+func (r *Resolver) timeshiftServices(ctx context.Context) ([]*model.Service, error) {
+	if _, err := viewer(ctx); err != nil {
+		return nil, err
+	}
+	if !r.store.HasTimeshiftDir() {
+		return []*model.Service{}, nil
+	}
+	ids, err := timeshift.ServiceIDs(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.loadServices(ctx, ids)
+}
