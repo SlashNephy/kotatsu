@@ -10,6 +10,7 @@ import { readableParams } from '../../../futon/readableId';
 import { captionStartSeconds } from '../../../recordings/captionMatches';
 import { LoadErrorAlert } from '../../../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
+import { rfc3339 } from '../../../yunomi/route';
 import type { ServiceIdPlayAtQuery } from './__generated__/ServiceIdPlayAtQuery.graphql';
 
 // PlayAtSearch は、URL のクエリ。at は、再生を始める放送の時刻 (RFC 3339)。
@@ -36,7 +37,7 @@ function PlayAtPage() {
       fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} rememberReturn />}
     >
       <Suspense fallback={<PageLoader />}>
-        {Number.isNaN(Date.parse(at)) ? (
+        {!rfc3339.test(at) || Number.isNaN(Date.parse(at)) ? (
           <Unplayable reason="invalid" />
         ) : (
           <PlayAt serviceId={serviceId} at={at} />

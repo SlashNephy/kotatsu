@@ -334,7 +334,7 @@ func TestBroadcastPlayback(t *testing.T) {
 		var got struct {
 			BroadcastPlayback result `json:"broadcastPlayback"`
 		}
-		require.Empty(t, child.query(t, playback, map[string]any{"serviceId": timeshiftServiceID(), "at": at}, &got))
+		require.Empty(t, child.query(t, playback, map[string]any{keyServiceID: timeshiftServiceID(), "at": at}, &got))
 
 		return got.BroadcastPlayback
 	}
@@ -362,16 +362,46 @@ func TestBroadcastPlayback(t *testing.T) {
 	require.NotNil(t, moved.TimeshiftProgram)
 	assert.True(t, restarted.Equal(moved.TimeshiftProgram.StartAt), "%s", moved.TimeshiftProgram.StartAt)
 
+	// 録画の範囲に入っていても、その時刻を録れていなければ (途切れ)、バッファを再生する。
 	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET recorded_from = $2, recorded_until = $3 WHERE id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
 	require.NoError(t, err)
+	gap := find(at)
+	assert.Nil(t, gap.Recording)
+	assert.NotNil(t, gap.TimeshiftProgram)
 	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET started_at = $2, ended_at = $3 WHERE recording_id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
 	require.NoError(t, err)
 	both := find(at)
 	assert.NotNil(t, both.Recording, "the recording lasts longer than the buffer")
 	assert.Nil(t, both.TimeshiftProgram)
 
-	assert.Equal(t, []string{codeBadUserInput}, child.query(t, playback, map[string]any{"serviceId": "x", "at": at}, nil))
+	assert.Equal(t, []string{codeBadUserInput}, child.query(t, playback, map[string]any{keyServiceID: "x", "at": at}, nil))
 	_, err = f.pool.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", child.userID)
 	require.NoError(t, err)
-	assert.Equal(t, []string{codeUnauthenticated}, child.query(t, playback, map[string]any{"serviceId": timeshiftServiceID(), "at": at}, nil))
+	assert.Equal(t, []string{codeUnauthenticated}, child.query(t, playback, map[string]any{keyServiceID: timeshiftServiceID(), "at": at}, nil))
+}
+
+// TestBroadcastPlaybackWithoutTimeshift は、タイムシフトのディレクトリがなくバッファを再生できない tenban が、バッファの番組を返さないことを確認する (設計書 6.6)。
+func TestBroadcastPlaybackWithoutTimeshift(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	seed := seedCaptionScenes(t, f)
+	var got struct {
+		BroadcastPlayback struct {
+			TimeshiftProgram *timeshiftProgram `json:"timeshiftProgram"`
+		} `json:"broadcastPlayback"`
+	}
+	require.Empty(t, f.query(t, `query($serviceId: ID!, $at: Time!) { broadcastPlayback(serviceId: $serviceId, at: $at) { timeshiftProgram { name } } }`,
+		map[string]any{keyServiceID: timeshiftServiceID(), "at": seed.startedAt.Add(time.Second)}, &got))
+	assert.Nil(t, got.BroadcastPlayback.TimeshiftProgram)
+}
+
+// TestBroadcastPlaybackURL は、再生の画面のパスに、サービスの素の ID と、秒より細かい UTC の時刻を入れることを確認する。
+// 始まったばかりの番組の最初の字幕では、秒に丸めると、番組の始まりより前の時刻になる。
+func TestBroadcastPlaybackURL(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 10, 10, 21, 3, 5, 402176000, time.FixedZone("JST", 9*60*60))
+	assert.Equal(t, "/play/at/1024?at=2026-10-10T12%3A03%3A05.402176Z", graph.BroadcastPlaybackURL(1024, at))
 }

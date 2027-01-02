@@ -456,6 +456,9 @@ CREATE INDEX notification_events_pending_idx ON notification_events (occurred_at
 -- 配信し終えたイベントを、保持期間を過ぎたものから消すのに使う (#551)。
 CREATE INDEX notification_events_dispatched_idx ON notification_events (occurred_at) WHERE dispatched_at IS NOT NULL;
 
+-- 字幕キーワードの通知を、同じ放送で既に通知したかを確認するときと、字幕キーワードと一緒に消すときに引く (設計書 6.6)。
+CREATE INDEX notification_events_caption_keyword_idx ON notification_events ((payload->>'keywordId')) WHERE kind = 'caption_keyword_found';
+
 -- 画面内の通知 (設計書 6.2)。既読はユーザーごとに管理する。
 CREATE TABLE notifications (
   id uuid PRIMARY KEY,

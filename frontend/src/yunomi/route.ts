@@ -286,8 +286,8 @@ export function vodDataBroadcastURL(streamUrl: string, start: number): string {
   return `${path}/data-broadcast?${params.toString()}`;
 }
 
-// rfc3339 は、タイムシフトのバッファの番組の始まり (from) に使う日時の文字。
-const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+// rfc3339 は、URL に入れる放送の時刻 (タイムシフトのバッファの番組の始まりなど) に使う日時の文字。
+export const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 // vodStreamQuery は、録画型の再生元の配信とデータ放送の配信に渡す問い合わせを、読み始める位置 (start) と、
 // タイムシフトのバッファの番組の始まり (from) だけで組み直す。受け取った問い合わせは、そのまま渡さない。

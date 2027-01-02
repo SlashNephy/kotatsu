@@ -74,7 +74,12 @@ describe('PlayAtPage', () => {
   test.each([
     { name: 'どこにも残っていない', target: url, want: 'この場面は再生できません' },
     { name: '時刻を読めない', target: '/play/at/1024?at=x', want: '再生する時刻を読めません' },
-  ])('$nameとき、理由と、ほかの場面へのリンクを示す', async ({ target, want }) => {
+    {
+      name: '時刻がなく日付だけの',
+      target: '/play/at/1024?at=2026-11-11',
+      want: '再生する時刻を読めません',
+    },
+  ])('$name とき、理由と、ほかの場面へのリンクを示す', async ({ target, want }) => {
     const { router } = await renderRoute(
       Route,
       '/play/at/$serviceId',

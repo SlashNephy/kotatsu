@@ -16,6 +16,7 @@ import (
 
 const (
 	// notifyWithin は、場面を通知する、放送からの時間の上限 (付録 A)。前の録画の字幕をまとめて生成したときに、通知が続かないようにする。
+	// 番組表の番組は、放送が終わってから 24 時間でアーカイブへ移すので (設計書 3.4)、これより長くすると、放送していた番組を番組表から見つけられない場面が出る。
 	notifyWithin = 24 * time.Hour
 	// unknownBroadcastMargin は、番組が分からないときに同じ放送とみなす、場面の前後の長さ (付録 A)。
 	unknownBroadcastMargin = time.Hour
@@ -33,8 +34,9 @@ type broadcast struct {
 	serviceName string
 }
 
+// contains は、時刻 at がこの番組の範囲に入ると分かっているかどうか。終わりが決まっていない番組は、後の時刻には次の番組が始まっているかもしれないので、false を返す。
 func (b *broadcast) contains(at time.Time) bool {
-	return !at.Before(b.from) && (b.until == nil || at.Before(*b.until))
+	return !at.Before(b.from) && b.until != nil && at.Before(*b.until)
 }
 
 // notify は、字幕 target で見つけた字幕キーワード keyword の場面 scenes を、登録したユーザーに通知する (設計書 6.6)。

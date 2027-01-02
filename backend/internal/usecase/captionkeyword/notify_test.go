@@ -214,6 +214,29 @@ func TestNotifyOncePerBroadcast(t *testing.T) {
 			},
 		},
 		{
+			name: "終わりが未定の番組と次の番組を、1 つの録画で録ったとき", want: 2,
+			steps: []func(*testing.T, *fixture){
+				func(t *testing.T, f *fixture) {
+					t.Helper()
+					f.guide(t, 1, "こたつ", 2*time.Hour, 0)
+					f.guide(t, 2, "ねこ", time.Hour, 30*time.Minute)
+					// 1 つ目の字幕は「こたつ」の終わりの 1 秒前、2 つ目は「ねこ」の始まりに出る。
+					f.captions(t, tableARIB, f.recording(t, time.Hour+time.Second), cuesJSON(t, wordOrange, wordOrange))
+				},
+			},
+		},
+		{
+			name: "番組表になく、12 時間を超えて続く番組", want: 1,
+			steps: []func(*testing.T, *fixture){
+				func(t *testing.T, f *fixture) {
+					t.Helper()
+					f.history(t, 20*time.Hour, 0)
+					f.chunk(t, serviceA, 6*time.Hour, orange(t))
+				},
+				func(t *testing.T, f *fixture) { t.Helper(); f.chunk(t, serviceA, 3*time.Hour, orange(t)) },
+			},
+		},
+		{
 			name: "イベント ID を使い回した、別の日の番組", want: 2,
 			steps: []func(*testing.T, *fixture){
 				func(t *testing.T, f *fixture) {

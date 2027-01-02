@@ -127,13 +127,13 @@ LEFT JOIN LATERAL (
     ORDER BY p.start_at DESC LIMIT 1)
   UNION ALL
   (SELECT 2, min(t.started_at), CASE WHEN bool_or(t.ended_at IS NULL) THEN NULL ELSE max(t.ended_at) END, max(t.name)
-    FROM timeshift_programs t
-    WHERE t.service_id = s.id AND t.started_at BETWEEN @at::timestamptz - interval '12 hours' AND @at::timestamptz + interval '12 hours'
-      AND t.event_id = (
-        SELECT c.event_id FROM timeshift_programs c
-        WHERE c.service_id = s.id AND c.started_at <= @at AND (c.ended_at IS NULL OR c.ended_at > @at)
-        ORDER BY c.started_at DESC LIMIT 1
-      )
+    FROM (
+      SELECT h.event_id, h.started_at FROM timeshift_programs h
+      WHERE h.service_id = s.id AND h.started_at <= @at AND (h.ended_at IS NULL OR h.ended_at > @at)
+      ORDER BY h.started_at DESC LIMIT 1
+    ) c
+    JOIN timeshift_programs t ON t.service_id = s.id AND t.event_id = c.event_id
+      AND t.started_at BETWEEN c.started_at - interval '12 hours' AND c.started_at + interval '12 hours'
     HAVING count(*) > 0)
   UNION ALL
   (SELECT 3, least(r.start_at, r.recorded_from), greatest(r.end_at, r.recorded_until), r.name
@@ -146,9 +146,9 @@ WHERE s.id = @service_id;
 -- 字幕キーワードの通知のうち、from_at から until_at までに放送した場面のものが、既にあるかどうか。until_at が NULL なら、終わりを問わない。
 SELECT EXISTS (
   SELECT 1 FROM notification_events
-  WHERE kind = 'caption_keyword_found' AND occurred_at >= @from_at
+  WHERE kind = 'caption_keyword_found'
     AND payload->>'keywordId' = @keyword_id::text AND (payload->>'serviceId')::bigint = @service_id::bigint
-    AND (payload->>'broadcastAt')::timestamptz >= @from_at
+    AND (payload->>'broadcastAt')::timestamptz >= @from_at::timestamptz
     AND (sqlc.narg(until_at)::timestamptz IS NULL OR (payload->>'broadcastAt')::timestamptz < sqlc.narg(until_at)::timestamptz)
 );
 
