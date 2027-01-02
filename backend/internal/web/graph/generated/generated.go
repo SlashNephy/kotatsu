@@ -73,6 +73,16 @@ type ComplexityRoot struct {
 		Queued           func(childComplexity int) int
 	}
 
+	AlternativeBroadcast struct {
+		Forecast func(childComplexity int) int
+		Program  func(childComplexity int) int
+	}
+
+	AlternativeBroadcastForecast struct {
+		State    func(childComplexity int) int
+		Worsened func(childComplexity int) int
+	}
+
 	AnimeChannel struct {
 		AnnictChannelID           func(childComplexity int) int
 		AnnictChannelIDOverride   func(childComplexity int) int
@@ -1405,6 +1415,7 @@ type ComplexityRoot struct {
 
 	Query struct {
 		APITokens                         func(childComplexity int) int
+		AlternativeBroadcasts             func(childComplexity int, program string) int
 		AnimeChannels                     func(childComplexity int) int
 		AnimeFollowingViewings            func(childComplexity int, tid int) int
 		AnimeFollowingWatching            func(childComplexity int) int
@@ -2492,6 +2503,7 @@ type QueryResolver interface {
 	SystemStatus(ctx context.Context) (*model.SystemStatus, error)
 	TunerServerHealth(ctx context.Context) (*model.TunerServerHealth, error)
 	StoragePoolNames(ctx context.Context) ([]string, error)
+	AlternativeBroadcasts(ctx context.Context, program string) ([]*model.AlternativeBroadcast, error)
 	AnimeChannels(ctx context.Context) ([]*model.AnimeChannel, error)
 	AnimeImports(ctx context.Context) ([]*model.AnimeImport, error)
 	AnimeImportToken(ctx context.Context) (*model.AnimeImportToken, error)
@@ -2710,6 +2722,32 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ARIBCaptionBackfill.Queued(childComplexity), true
+
+	case "AlternativeBroadcast.forecast":
+		if e.ComplexityRoot.AlternativeBroadcast.Forecast == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AlternativeBroadcast.Forecast(childComplexity), true
+	case "AlternativeBroadcast.program":
+		if e.ComplexityRoot.AlternativeBroadcast.Program == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AlternativeBroadcast.Program(childComplexity), true
+
+	case "AlternativeBroadcastForecast.state":
+		if e.ComplexityRoot.AlternativeBroadcastForecast.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AlternativeBroadcastForecast.State(childComplexity), true
+	case "AlternativeBroadcastForecast.worsened":
+		if e.ComplexityRoot.AlternativeBroadcastForecast.Worsened == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AlternativeBroadcastForecast.Worsened(childComplexity), true
 
 	case "AnimeChannel.annictChannelId":
 		if e.ComplexityRoot.AnimeChannel.AnnictChannelID == nil {
@@ -8677,6 +8715,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.APITokens(childComplexity), true
+	case "Query.alternativeBroadcasts":
+		if e.ComplexityRoot.Query.AlternativeBroadcasts == nil {
+			break
+		}
+
+		args, err := ec.field_Query_alternativeBroadcasts_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AlternativeBroadcasts(childComplexity, args["program"].(string)), true
 	case "Query.animeChannels":
 		if e.ComplexityRoot.Query.AnimeChannels == nil {
 			break
@@ -13076,6 +13125,34 @@ extend type Query {
   マウント先や空き容量は、管理者向けの systemStatus で返す。
   """
   storagePoolNames: [String!]!
+}
+`, BuiltIn: false},
+	{Name: "../schema/alternative_broadcasts.graphqls", Input: `"""
+番組と同じエピソードの、これから始まる別の放送 (#3275、設計書 4.4)。
+"""
+type AlternativeBroadcast {
+  "別の放送の番組。予約があるかどうかは、番組の reservation で分かる。"
+  program: Program!
+  "録れる見込み。無効にした予約のある放送では null。"
+  forecast: AlternativeBroadcastForecast
+}
+
+"""
+別の放送を録れる見込み。予約があれば今の割り当て、なければ、録画設定の既定値で 1 件だけ仮に予約した割り当て (設計書 4.5)。
+"""
+type AlternativeBroadcastForecast {
+  "PENDING にはならない。"
+  state: AssignmentState!
+  "仮に予約すると、割り当ての状態が悪くなる予約。今の割り当てで録画する予定の始まりの早い順に並べる。予約のある放送では空。"
+  worsened: [Reservation!]!
+}
+
+extend type Query {
+  """
+  番組 program と同じエピソードの、これから始まる別の放送を、放送の早い順に 10 件まで返す (#3275、設計書 4.4)。
+  同じイベントを共有する放送は含めない。番組表に番組がないか、同じエピソードの放送を判定できなければ空。DB には書かない。
+  """
+  alternativeBroadcasts(program: ID!): [AlternativeBroadcast!]!
 }
 `, BuiltIn: false},
 	{Name: "../schema/anime.graphqls", Input: `"""
@@ -19190,6 +19267,26 @@ func (ec *executionContext) childFields_ARIBCaptionBackfill(ctx context.Context,
 		return ec.fieldContext_ARIBCaptionBackfill_extractorVersion(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ARIBCaptionBackfill", field.Name)
+}
+
+func (ec *executionContext) childFields_AlternativeBroadcast(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "program":
+		return ec.fieldContext_AlternativeBroadcast_program(ctx, field)
+	case "forecast":
+		return ec.fieldContext_AlternativeBroadcast_forecast(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AlternativeBroadcast", field.Name)
+}
+
+func (ec *executionContext) childFields_AlternativeBroadcastForecast(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "state":
+		return ec.fieldContext_AlternativeBroadcastForecast_state(ctx, field)
+	case "worsened":
+		return ec.fieldContext_AlternativeBroadcastForecast_worsened(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AlternativeBroadcastForecast", field.Name)
 }
 
 func (ec *executionContext) childFields_AnimeChannel(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -25346,6 +25443,20 @@ func (ec *executionContext) field_Query___type_args(ctx context.Context, rawArgs
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_alternativeBroadcasts_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "program",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["program"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_animeFollowingViewings_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -26325,6 +26436,125 @@ func (ec *executionContext) _ARIBCaptionBackfill_extractorVersion(ctx context.Co
 }
 func (ec *executionContext) fieldContext_ARIBCaptionBackfill_extractorVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ARIBCaptionBackfill", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AlternativeBroadcast_program(ctx context.Context, field graphql.CollectedField, obj *model.AlternativeBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AlternativeBroadcast_program(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Program, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Program) graphql.Marshaler {
+			return ec.marshalNProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgram(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AlternativeBroadcast_program(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AlternativeBroadcast",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Program(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AlternativeBroadcast_forecast(ctx context.Context, field graphql.CollectedField, obj *model.AlternativeBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AlternativeBroadcast_forecast(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Forecast, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.AlternativeBroadcastForecast) graphql.Marshaler {
+			return ec.marshalOAlternativeBroadcastForecast2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcastForecast(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AlternativeBroadcast_forecast(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AlternativeBroadcast",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AlternativeBroadcastForecast(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AlternativeBroadcastForecast_state(ctx context.Context, field graphql.CollectedField, obj *model.AlternativeBroadcastForecast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AlternativeBroadcastForecast_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v domain.AssignmentState) graphql.Marshaler {
+			return ec.marshalNAssignmentState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐAssignmentState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AlternativeBroadcastForecast_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AlternativeBroadcastForecast", field, false, false, "AssignmentState")
+}
+
+func (ec *executionContext) _AlternativeBroadcastForecast_worsened(ctx context.Context, field graphql.CollectedField, obj *model.AlternativeBroadcastForecast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AlternativeBroadcastForecast_worsened(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Worsened, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Reservation) graphql.Marshaler {
+			return ec.marshalNReservation2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AlternativeBroadcastForecast_worsened(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AlternativeBroadcastForecast",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _AnimeChannel_serviceId(ctx context.Context, field graphql.CollectedField, obj *model.AnimeChannel) (ret graphql.Marshaler) {
@@ -50306,6 +50536,50 @@ func (ec *executionContext) fieldContext_Query_storagePoolNames(_ context.Contex
 	return graphql.NewScalarFieldContext("Query", field, true, true, "String")
 }
 
+func (ec *executionContext) _Query_alternativeBroadcasts(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_alternativeBroadcasts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AlternativeBroadcasts(ctx, fc.Args["program"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.AlternativeBroadcast) graphql.Marshaler {
+			return ec.marshalNAlternativeBroadcast2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcastᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_alternativeBroadcasts(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AlternativeBroadcast(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_alternativeBroadcasts_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_animeChannels(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -71662,6 +71936,82 @@ func (ec *executionContext) _ARIBCaptionBackfill(ctx context.Context, sel ast.Se
 	return out
 }
 
+var alternativeBroadcastImplementors = []string{"AlternativeBroadcast"}
+
+func (ec *executionContext) _AlternativeBroadcast(ctx context.Context, sel ast.SelectionSet, obj *model.AlternativeBroadcast) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, alternativeBroadcastImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AlternativeBroadcast")
+		case "program":
+			out.Values[i] = ec._AlternativeBroadcast_program(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "forecast":
+			out.Values[i] = ec._AlternativeBroadcast_forecast(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var alternativeBroadcastForecastImplementors = []string{"AlternativeBroadcastForecast"}
+
+func (ec *executionContext) _AlternativeBroadcastForecast(ctx context.Context, sel ast.SelectionSet, obj *model.AlternativeBroadcastForecast) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, alternativeBroadcastForecastImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AlternativeBroadcastForecast")
+		case "state":
+			out.Values[i] = ec._AlternativeBroadcastForecast_state(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "worsened":
+			out.Values[i] = ec._AlternativeBroadcastForecast_worsened(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var animeChannelImplementors = []string{"AnimeChannel"}
 
 func (ec *executionContext) _AnimeChannel(ctx context.Context, sel ast.SelectionSet, obj *model.AnimeChannel) graphql.Marshaler {
@@ -80697,6 +81047,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_storagePoolNames(ctx, field)
 				})
+		case "alternativeBroadcasts":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_alternativeBroadcasts(ctx, field)
+				})
 		case "animeChannels":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -86838,6 +87194,30 @@ func (ec *executionContext) marshalNARIBCaptionBackfill2ᚖgithubᚗcomᚋSlashN
 	return ec._ARIBCaptionBackfill(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAlternativeBroadcast2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcastᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AlternativeBroadcast) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAlternativeBroadcast2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcast(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAlternativeBroadcast2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcast(ctx context.Context, sel ast.SelectionSet, v *model.AlternativeBroadcast) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AlternativeBroadcast!")
+		return graphql.Null
+	}
+	return ec._AlternativeBroadcast(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAnimeChannel2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeChannelᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AnimeChannel) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -92192,6 +92572,13 @@ func (ec *executionContext) marshalN__TypeKind2string(ctx context.Context, sel a
 		graphql.AddInvalidNullFromMarshaler(ctx, "__TypeKind!")
 	}
 	return res
+}
+
+func (ec *executionContext) marshalOAlternativeBroadcastForecast2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAlternativeBroadcastForecast(ctx context.Context, sel ast.SelectionSet, v *model.AlternativeBroadcastForecast) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._AlternativeBroadcastForecast(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOAnimeLibraryBroadcast2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeLibraryBroadcast(ctx context.Context, sel ast.SelectionSet, v *model.AnimeLibraryBroadcast) graphql.Marshaler {

@@ -25,6 +25,9 @@ type Inputs struct {
 	Rows         []sqlc.ListAssignableReservationsRow
 	Reservations []*Reservation
 	Tuners       []*Tuner
+	// Defaults は、全体の録画設定の既定値。ShareByService は、相乗りの単位をサービスにするかどうか。どちらも、番組を仮に予約するのに使う (#3275)。
+	Defaults       *domain.RecordingSettings
+	ShareByService bool
 }
 
 // Load は、割り当ての入力を DB から読む。neko の割り当てと、画面の競合の試算 (#2568) は、同じ入力で計算する。
@@ -51,7 +54,7 @@ func Load(ctx context.Context, db sqlc.DBTX, defaults DefaultsFunc, now time.Tim
 		return nil, err
 	}
 
-	in := &Inputs{Rows: rows, Reservations: reservations, Tuners: tuners}
+	in := &Inputs{Rows: rows, Reservations: reservations, Tuners: tuners, Defaults: settings, ShareByService: shareByService}
 	// EDCB では、競合した予約を録りに行かない。延長が短くても試みなくなるので、延長した録画を数えない (#3305)。
 	if shareByService {
 		return in, nil
@@ -106,28 +109,12 @@ func inputs(
 		}
 		settings = settings.Resolve(overrides)
 
-		var service int64
-		if shareByService {
-			service = row.ServiceID
-		}
-		startMargin := time.Duration(settings.StartMarginSeconds) * time.Second
-		progress := progressOf(&row, startMargin, now)
-		reservation := &Reservation{
-			ID:          row.ID,
-			ChannelType: row.ChannelType,
-			Channel:     row.Channel,
-			Service:     service,
-			StartAt:     row.StartAt.UTC(),
-			EndAt:       row.EndAt.UTC(),
-			StartMargin: startMargin,
-			EndMargin:   time.Duration(settings.EndMarginSeconds) * time.Second,
-			Priority:    settings.Priority,
-			Recording:   progress.recording,
-			Tuner:       progress.tuner,
-			PlannedEnd:  progress.plannedEnd,
-			HeldSince:   progress.heldSince,
-			CutOff:      false,
-		}
+		reservation := newReservation(row.ID, &Program{
+			ServiceID: row.ServiceID, ChannelType: row.ChannelType, Channel: row.Channel, StartAt: row.StartAt, EndAt: row.EndAt,
+		}, settings, shareByService)
+		progress := progressOf(&row, reservation.StartMargin, now)
+		reservation.Recording, reservation.Tuner = progress.recording, progress.tuner
+		reservation.PlannedEnd, reservation.HeldSince = progress.plannedEnd, progress.heldSince
 		if progress.recording && row.HeldSince != nil && row.HeldLimitAt != nil {
 			reservation.cutOffAt(row.HeldSince.UTC(), row.HeldLimitAt.UTC())
 		}
