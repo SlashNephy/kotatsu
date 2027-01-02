@@ -75,13 +75,18 @@ func (in *Input) normalize() ([]int64, error) {
 
 // compile は、語を照合できる形にする。照合に時間のかかる大きな正規表現は拒む。
 func compile(text string, regexp, caseSensitive bool) (*match.TextMatcher, error) {
+	// 長さの上限は CompileText が検証するので、正規表現の大きさはその後で数える。長すぎる語を展開しないようにする。
+	matcher, err := match.CompileText([]*match.TextKeyword{{Text: text, Regexp: regexp, CaseSensitive: caseSensitive}}, match.KeywordMatchAll)
+	if err != nil {
+		return nil, err
+	}
 	if regexp {
 		if err := checkPatternSize(text); err != nil {
 			return nil, err
 		}
 	}
 
-	return match.CompileText([]*match.TextKeyword{{Text: text, Regexp: regexp, CaseSensitive: caseSensitive}}, match.KeywordMatchAll)
+	return matcher, nil
 }
 
 // checkPatternSize は、正規表現 pattern を展開した命令が maxPatternInstructions を超えたら、エラーを返す。
