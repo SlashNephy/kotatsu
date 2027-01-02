@@ -3,6 +3,7 @@
 
 import type { HighlightKeyword } from '../futon/highlight';
 import { splitProgramMarks } from '../futon/programMarks';
+import type { InvalidKeyword } from '../relay/environment';
 
 export type KeywordField = 'NAME' | 'DESCRIPTION' | 'EXTENDED';
 
@@ -218,7 +219,7 @@ export type KeywordErrors = {
 // 内容のない行は送らないので、送った行の位置は、画面の行の位置と合わないことがある。
 export function keywordErrorsOf(
   form: ConditionsForm,
-  invalid: readonly { list: 'keywords' | 'excludeKeywords'; index: number; reason: string }[],
+  invalid: readonly InvalidKeyword[],
 ): KeywordErrors {
   const errorsOf = (rows: KeywordRow[], list: 'keywords' | 'excludeKeywords') => {
     const sent = rows.flatMap((row, index) => (sentKeywordRow(row) ? [index] : []));

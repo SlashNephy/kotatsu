@@ -14,6 +14,7 @@ import type { ChangeChannel } from '../changes/dataChanges';
 import { ProgramList } from '../conditions/ProgramList';
 import { EmptyState, splitProgramMarks, toHalfWidth, CardTitle } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
+import { graphQLErrorDetails, type InvalidKeyword } from '../relay/environment';
 import { zonedFormat } from '../futon';
 
 type Props = {
@@ -22,7 +23,17 @@ type Props = {
   enabled: boolean;
   // onPrograms は、プレビューに出した番組を受け取る。ファイル名のテンプレートを当てはめる番組の候補に使う。
   onPrograms?: (programs: { id: string; name: string }[]) => void;
+  // onRejected は、tenban が条件を拒んだときに、送った入力と、キーワードの行の誤りを受け取る。条件の欄の、誤った行の下に理由を出すのに使う。
+  onRejected?: (rejected: RejectedInput) => void;
 };
+
+// RejectedInput は、tenban が拒んだ入力 (inputKey の戻り値) と、キーワードの行の誤り。
+export type RejectedInput = { key: string; keywords: InvalidKeyword[] };
+
+// inputKey は、プレビューの入力を比較するための文字列。入力を変えた後に、前の入力の誤りを出さないために使う。
+export function inputKey(input: Props['input']): string {
+  return JSON.stringify(input);
+}
 
 const query = graphql`
   query RulePreviewQuery($input: RuleInput!) {
@@ -72,7 +83,7 @@ type Warning = RulePreviewQuery$data['ruleWarnings'][number];
 type Warnings = { items: readonly Warning[]; input: Props['input'] };
 
 // RulePreview は、編集中のルールに一致するこれからの番組を、その場で示す (設計書 4.3)。
-export function RulePreview({ input, enabled, onPrograms }: Props) {
+export function RulePreview({ input, enabled, onPrograms, onRejected }: Props) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -82,15 +93,19 @@ export function RulePreview({ input, enabled, onPrograms }: Props) {
   const [loading, setLoading] = useState(false);
   // errorKey は、求められなかった入力 (key)。失敗を出すのは、今の入力の失敗のときだけにする (#2554)。
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  // badInput は、その失敗が、tenban が条件を拒んだものかどうか。待っても通らないので、条件の確認を促す。
+  const [badInput, setBadInput] = useState(false);
   const [selected, setSelected] = useState<string | undefined>(undefined);
   // 渡されるたびに作り直される関数で再取得しないよう、ref で持つ。
   const onProgramsRef = useRef(onPrograms);
+  const onRejectedRef = useRef(onRejected);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
     onProgramsRef.current = onPrograms;
+    onRejectedRef.current = onRejected;
   });
   // 入力の内容が変わったときと、番組表が変わったときだけ再取得する。
-  const key = JSON.stringify(input);
+  const key = inputKey(input);
   // 番組表が変わったら、一致する番組を再取得する (#867)。
   const epgChanges = useDataChanges(previewChannels);
 
@@ -136,8 +151,11 @@ export function RulePreview({ input, enabled, onPrograms }: Props) {
               );
             }
           },
-          () => {
+          (error: unknown) => {
             if (!cancelled) {
+              const { code, invalidKeywords } = graphQLErrorDetails(error);
+              onRejectedRef.current?.({ key, keywords: invalidKeywords });
+              setBadInput(code === 'BAD_USER_INPUT');
               setErrorKey(key);
               setWarnings(null);
             }
@@ -170,7 +188,7 @@ export function RulePreview({ input, enabled, onPrograms }: Props) {
         )}
         {errorKey === key && (
           <Alert color="amber" role="alert">
-            {t('rules.preview.error')}
+            {t(badInput ? 'rules.preview.badInput' : 'rules.preview.error')}
           </Alert>
         )}
         {enabled && warnings !== null && warnings.items.length > 0 && (

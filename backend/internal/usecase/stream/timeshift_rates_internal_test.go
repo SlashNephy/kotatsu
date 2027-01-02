@@ -243,7 +243,6 @@ func TestTimeshiftRatesMeasure(t *testing.T) {
 
 	store := kago.New(map[string]string{}, nil).WithDataDir(dataDir).WithTimeshiftDir(bufferDir)
 	rates := NewTimeshiftRates(NewTimeshiftSource(pool, store, 10*time.Millisecond))
-	rates.timeout = 500 * time.Millisecond
 
 	// 区間は、P フレームを 2 回と、I フレーム、PAT、PMT、PCR を 2 回。
 	span := func(p int64) *SpanRates {

@@ -371,6 +371,150 @@ func archiveProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64) {
 	require.NoError(t, err)
 }
 
+const (
+	// eteleService と etele2Service は、しょぼいカレンダーで別のチャンネルを持つ、Eテレ 1 と Eテレ 2 のサービス。
+	eteleService  = grNetworkID*100000 + 1032
+	etele2Service = grNetworkID*100000 + 1033
+	// eteleChannel と etele2Channel は、Eテレ 1 と Eテレ 2 の ChID。
+	eteleChannel  = 2
+	etele2Channel = 64
+)
+
+// newSharedFixture は、Eテレ 1 と Eテレ 2 に、11 月 2 日 9:00 から同じアニメ (イベント共有) を、10:00 から別々のアニメを置く。
+// しょぼいカレンダーは、共有している番組を Eテレ 1 のチャンネルにだけ持つ。
+func newSharedFixture(t *testing.T) (*pgxpool.Pool, *clocktest.Fake, *fakeSyobocal, *anime.Matcher) {
+	t.Helper()
+
+	db, clk, client, matcher := newMatchFixture(t)
+	_, err := db.Exec(t.Context(), `DELETE FROM programs`)
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO anime_channel_definitions (channel_type, network_id, sid, name, syobocal_channel_id)
+		VALUES ('GR', 0, 1032, 'Eテレ', $1)`, eteleChannel)
+	require.NoError(t, err)
+	for _, service := range []struct{ id, sid int64 }{{id: eteleService, sid: 1032}, {id: etele2Service, sid: 1033}} {
+		_, err := db.Exec(t.Context(), `INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+			VALUES ($1, $2, $3, 'テスト', 'テスト', 1, 'GR', '26', now(), now())`, service.id, grNetworkID, service.sid)
+		require.NoError(t, err)
+		insertProgram(t, db, service.id, 1, jst(2, 9, 0), jst(2, 9, 30), genreAnime)
+		insertProgram(t, db, service.id, 2, jst(2, 10, 0), jst(2, 10, 30), genreAnime)
+	}
+	// 地上波では、メインの番組は共有するすべてのサービスを、サブチャンネルの番組はメインだけを挙げる。
+	for serviceID, related := range map[int64]string{
+		eteleService:  `[{"type": "shared", "serviceId": 1032, "eventId": 1}, {"type": "shared", "serviceId": 1033, "eventId": 1}]`,
+		etele2Service: `[{"type": "shared", "serviceId": 1032, "eventId": 1}]`,
+	} {
+		_, err := db.Exec(t.Context(), `UPDATE programs SET related_items = $2::jsonb WHERE service_id = $1 AND event_id = 1`, serviceID, related)
+		require.NoError(t, err)
+	}
+	client.set([]*syobocal.Program{
+		syobocalProgram(400, 40, eteleChannel, jst(2, 9, 0), jst(2, 9, 30), "4", "", "", 0),
+		syobocalProgram(401, 41, eteleChannel, jst(2, 10, 0), jst(2, 10, 30), "1", "", "", 0),
+		syobocalProgram(402, 42, etele2Channel, jst(2, 10, 0), jst(2, 10, 30), "2", "", "", 0),
+	}, false)
+
+	return db, clk, client, matcher
+}
+
+// TestMatchSharedProgram は、サブチャンネルがメインと同じ番組を流している (イベント共有) ときは、サブチャンネルがしょぼいカレンダーで
+// 別のチャンネルを持っていても、メインのチャンネルで結びつけることを確認する。別の番組を流しているときは、自分のチャンネルで結びつける。
+func TestMatchSharedProgram(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		match func(t *testing.T, db *pgxpool.Pool, clk *clocktest.Fake, matcher *anime.Matcher) (*anime.MatchResult, error)
+	}{
+		{name: "horizon", match: func(t *testing.T, _ *pgxpool.Pool, _ *clocktest.Fake, matcher *anime.Matcher) (*anime.MatchResult, error) {
+			t.Helper()
+
+			return matcher.MatchHorizon(t.Context())
+		}},
+		{name: "changes", match: func(t *testing.T, db *pgxpool.Pool, _ *clocktest.Fake, matcher *anime.Matcher) (*anime.MatchResult, error) {
+			t.Helper()
+			_, err := matcher.MatchChanges(t.Context())
+			require.NoError(t, err)
+			recordEPGChange(t, db, etele2Service, jst(2, 9, 0), jst(2, 11, 0))
+
+			return matcher.MatchChanges(t.Context())
+		}},
+		{name: "finalize", match: func(t *testing.T, _ *pgxpool.Pool, clk *clocktest.Fake, matcher *anime.Matcher) (*anime.MatchResult, error) {
+			t.Helper()
+			clk.Set(jst(2, 11, 0))
+
+			return matcher.Finalize(t.Context())
+		}},
+		{name: "finalize the archived programs", match: func(t *testing.T, db *pgxpool.Pool, clk *clocktest.Fake, matcher *anime.Matcher) (*anime.MatchResult, error) {
+			t.Helper()
+			for _, eventID := range []int64{1, 2} {
+				archiveProgram(t, db, etele2Service, eventID)
+			}
+			_, err := db.Exec(t.Context(), `DELETE FROM programs`)
+			require.NoError(t, err)
+			_, err = db.Exec(t.Context(), `INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at)
+				SELECT service_id, start_at, event_id, start_at FROM program_archives`)
+			require.NoError(t, err)
+			clk.Set(jst(2, 11, 0))
+
+			return matcher.Finalize(t.Context())
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			db, clk, _, matcher := newSharedFixture(t)
+			result, err := tt.match(t, db, clk, matcher)
+			require.NoError(t, err)
+			assert.Zero(t, result.Deferred)
+
+			shared := episodesOfProgram(t, db, etele2Service, jst(2, 9, 0))
+			require.Len(t, shared, 1, "the shared program is linked by the channel of the main service")
+			assert.Equal(t, new(int32(40)), shared[0].TID)
+			own := episodesOfProgram(t, db, etele2Service, jst(2, 10, 0))
+			require.Len(t, own, 1, "the program of its own is linked by the channel of the subchannel")
+			assert.Equal(t, new(int32(42)), own[0].TID)
+		})
+	}
+}
+
+// TestMatchSharedProgramOverride は、管理者がサブチャンネルの ChID を上書きしていれば、イベント共有の番組にも上書きを使うことを確認する。
+func TestMatchSharedProgramOverride(t *testing.T) {
+	t.Parallel()
+
+	const overrideChannel = 77
+	db, clk, client, matcher := newSharedFixture(t)
+	client.set(append(client.programs, syobocalProgram(500, 50, overrideChannel, jst(2, 9, 0), jst(2, 9, 30), "9", "", "", 0)), false)
+	err := anime.NewChannels(clk, audit.NewRecorder(clk), nil).Update(t.Context(), db, audit.System("test"), etele2Service, &anime.ChannelChanges{
+		SyobocalChannelID: new(int32(overrideChannel)), ResetSyobocalChannelID: false, AnnictChannelID: nil, ResetAnnictChannelID: false,
+	})
+	require.NoError(t, err)
+
+	_, err = matcher.MatchHorizon(t.Context())
+	require.NoError(t, err)
+	episodes := episodesOfProgram(t, db, etele2Service, jst(2, 9, 0))
+	require.Len(t, episodes, 1)
+	assert.Equal(t, new(int32(50)), episodes[0].TID)
+}
+
+// TestMatchSharedProgramStaleChannel は、しょぼいカレンダーに問い合わせている間にメインのチャンネルの対応が変わったら、
+// イベント共有でメインのチャンネルを使ったサブチャンネルの番組も、前の対応で照合した結果を書かないことを確認する。
+func TestMatchSharedProgramStaleChannel(t *testing.T) {
+	t.Parallel()
+
+	db, clk, client, _ := newSharedFixture(t)
+	channels := anime.NewChannels(clk, audit.NewRecorder(clk), nil)
+	hooked := &hookedSyobocal{fakeSyobocal: client, called: atomic.Bool{}, hook: func() {
+		assert.NoError(t, channels.Update(t.Context(), db, audit.System("test"), eteleService, &anime.ChannelChanges{
+			SyobocalChannelID: new(int32(19)), ResetSyobocalChannelID: false, AnnictChannelID: nil, ResetAnnictChannelID: false,
+		}))
+	}}
+	result, err := anime.NewMatcher(db, clk, hooked, slog.New(slog.DiscardHandler)).MatchHorizon(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 3, result.Deferred)
+	assert.False(t, matchOf(t, db, etele2Service, jst(2, 9, 0)).found)
+	assert.True(t, matchOf(t, db, etele2Service, jst(2, 10, 0)).found, "the program of its own does not use the channel of the main service")
+}
+
 // TestMatchOffsetProgram は、繰り下げた放送と繰り上げた放送を、StTime と EdTime の放送時間で結びつけることを確認する。
 // db.php が返す StTime と EdTime は、StOffset だけずらした後の時刻なので、StOffset を重ねて足すと、前後の別の作品に結びつく。
 func TestMatchOffsetProgram(t *testing.T) {

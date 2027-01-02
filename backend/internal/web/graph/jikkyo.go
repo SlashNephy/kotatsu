@@ -21,7 +21,9 @@ func (r *Resolver) serviceJikkyo(ctx context.Context, service *model.Service) *m
 	}
 	channel, err := r.jikkyoClient.Channel(ctx, id)
 	if err != nil {
-		r.logger.WarnContext(ctx, "failed to look up the jikkyo channel", slog.String("channel", id), slog.Any("error", err))
+		if !abandoned(ctx, err) {
+			r.logger.WarnContext(ctx, "failed to look up the jikkyo channel", slog.String("channel", id), slog.Any("error", err))
+		}
 
 		return nil
 	}
@@ -65,7 +67,9 @@ func (r *Resolver) jikkyoAccess(ctx context.Context) domain.JikkyoAccess {
 	}
 	access, err := loadersFrom(ctx).JikkyoAccess.Load(ctx, principal.UserID)()
 	if err != nil {
-		r.logger.WarnContext(ctx, "failed to read whether jikkyo is enabled", slog.Any("error", err))
+		if !abandoned(ctx, err) {
+			r.logger.WarnContext(ctx, "failed to read whether jikkyo is enabled", slog.Any("error", err))
+		}
 
 		return domain.JikkyoAccess{SystemEnabled: false, UserEnabled: false}
 	}

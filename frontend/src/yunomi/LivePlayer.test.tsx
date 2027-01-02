@@ -343,7 +343,7 @@ describe('LivePlayer の詰め替え', () => {
     await advance(0);
 
     expect(screen.queryByRole('button', { name: '読んでいる' })).toBeNull();
-    expect(screen.getByText('オリジナル（4K、HEVC、kyusu）')).toBeTruthy();
+    expect(screen.getByText('オリジナル（4K、HEVC、サーバー側で処理）')).toBeTruthy();
   });
 
   test('再生の情報の画質を、メニューと同じ名前で出す', async () => {

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"os"
 	"time"
 	"uuid"
 
@@ -34,10 +33,6 @@ const (
 	maxDeletionsPerPool = 50
 	// auditRole は、容量の管理で録画を消す操作者のロール。
 	auditRole = "nekonote"
-	// segmentKind は、録画ファイル (セグメント) の種類。
-	segmentKind = "segment"
-	// otherKind は、録画ファイルのうち、インポートした MP4 のような TS 以外のファイルの種類。
-	otherKind = "other"
 )
 
 // Manager は、保存先プールの容量を管理する。
@@ -45,6 +40,7 @@ type Manager struct {
 	pool    *pgxpool.Pool
 	clock   clock.Clock
 	store   *kago.Store
+	finder  *Finder
 	library *library.Library
 	logger  *slog.Logger
 	// wait は、録画を消した後に空きが増えるのを待つ処理。テストで差し替える。
@@ -53,7 +49,7 @@ type Manager struct {
 
 // NewManager は Manager を返す。store は、このインスタンスにマウントされたプール。
 func NewManager(pool *pgxpool.Pool, clk clock.Clock, store *kago.Store, recorder audit.Recorder, logger *slog.Logger) *Manager {
-	return &Manager{pool: pool, clock: clk, store: store, library: library.New(clk, recorder, store, logger), logger: logger, wait: sleep}
+	return &Manager{pool: pool, clock: clk, store: store, finder: NewFinder(pool, store), library: library.New(clk, recorder, store, logger), logger: logger, wait: sleep}
 }
 
 // PoolResult は、1 つのプールの確認の結果。
@@ -157,40 +153,23 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 	skipped := int32(0)
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
 	for attempts := 0; !waiting && free < threshold && m.clock.Now().Before(deadline) && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
-		candidates, err := sqlc.New(m.pool).ListDeletableRecordings(ctx, sqlc.ListDeletableRecordingsParams{
-			PoolID: row.ID, Mounted: mounted, MaxCount: 1, Skip: skipped,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to list deletable recordings: %w", err)
-		}
-		if len(candidates) == 0 {
-			break
-		}
-		// このプールに録画ファイルが 1 つも見つからない録画は、消してもこのプールの空きが増えない。プールの実体がマウントされず、
-		// 空のディレクトリを計測しているときに、録画の記録を消し続けないよう、消さない (#513)。
-		// ほかのプールのファイルは数えない。数えると、セグメントがプールにまたがる録画を、ほかのプールのファイルごと消してしまう (#2307)。
-		// インポートしたファイル (external) も、録画を消しても残すので数えない。
-		// 続けて上限まで見つからなければ、マウントされていないとみなして、この回はやめる。
-		// 録画ファイルを消せない録画も、記録だけを消すことになるので、同じく飛ばす。
-		found, size, err := m.hasFiles(ctx, candidates[0].ID, row.ID)
-		if errors.Is(err, errNotRemovable) {
-			m.logger.WarnContext(ctx, "skipped a recording whose files cannot be removed; check the permissions and the mount options of the storage pool",
-				slog.String("recording_id", candidates[0].ID.String()), slog.String("pool_id", row.ID), slog.Any("error", err))
-			skipped++
-
-			continue
-		}
+		// 消すと並びがずれ、空きが足りればそこでやめるので、1 件ずつ読む。
+		page, err := m.finder.page(ctx, row.ID, mounted, skipped, 1)
 		if err != nil {
 			return nil, err
 		}
-		if !found {
-			m.logger.WarnContext(ctx, "skipped a recording whose files are not found in the storage pool; the pool may not be mounted",
-				slog.String("recording_id", candidates[0].ID.String()), slog.String("pool_id", row.ID))
+		if len(page) == 0 {
+			break
+		}
+		candidate := page[0]
+		if candidate.skip != nil {
+			m.logger.WarnContext(ctx, "skipped a recording that cannot free up the storage pool; check that the pool is mounted, the permissions and the mount options",
+				slog.String("recording_id", candidate.RecordingID.String()), slog.String("pool_id", row.ID), slog.Any("error", candidate.skip))
 			skipped++
 
 			continue
 		}
-		deleted, err := m.delete(ctx, candidates[0].ID, row.ID)
+		deleted, err := m.delete(ctx, candidate.RecordingID, row.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +178,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 		}
 		result.Deleted++
 		var grew bool
-		if free, grew, err = m.judge(ctx, row, state, free, size); err != nil {
+		if free, grew, err = m.judge(ctx, row, state, free, candidate.Size); err != nil {
 			return nil, err
 		}
 		// 消しても空きが増えなければ (スナップショットや、ファイルを開いたままの視聴者)、録画を次々に消さないよう、この回はやめる (#513)。
@@ -303,41 +282,4 @@ func CheckPeriodicJob() *river.PeriodicJob {
 		},
 		&river.PeriodicJobOpts{ID: "storage_capacity_check", RunOnStart: true},
 	)
-}
-
-// errNotRemovable は、録画ファイルを消せないことを表す。
-var errNotRemovable = errors.New("the recording files cannot be removed")
-
-// hasFiles は、録画の録画ファイル (セグメントと、TS 以外のファイル) のうち、プール poolID に見つかるものがあるかと、その大きさの合計を返す。
-// 録画を消しても残すインポートしたファイル (external) は数えない。見つかったファイルのうち、消せないものがあれば errNotRemovable を返す。
-func (m *Manager) hasFiles(ctx context.Context, recordingID uuid.UUID, poolID string) (bool, int64, error) {
-	files, err := sqlc.New(m.pool).ListRecordingFiles(ctx, recordingID)
-	if err != nil {
-		return false, 0, fmt.Errorf("failed to list the recording files: %w", err)
-	}
-	found, size := false, int64(0)
-	for i := range files {
-		if files[i].PoolID != poolID || files[i].External || (files[i].Kind != segmentKind && files[i].Kind != otherKind) {
-			continue
-		}
-		path, err := m.store.Path(files[i].PoolID, files[i].Path)
-		if err != nil {
-			continue
-		}
-		info, err := os.Stat(path)
-		if errors.Is(err, os.ErrPermission) {
-			// ディレクトリに入る権限がなければ、あるかどうかも分からず、消せもしない。
-			return true, 0, fmt.Errorf("%w: %w", errNotRemovable, err)
-		}
-		if err != nil {
-			continue
-		}
-		found = true
-		size += info.Size()
-		if err := m.store.CheckRemovable(files[i].PoolID, files[i].Path); err != nil {
-			return true, 0, fmt.Errorf("%w: %w", errNotRemovable, err)
-		}
-	}
-
-	return found, size, nil
 }

@@ -367,6 +367,22 @@ func TestSyncerSyncsAllAfterApplyFailure(t *testing.T) {
 	}, waitFor, tick)
 }
 
+// TestSyncAllWithNULInProgram は、番組の文字列に、PostgreSQL に保存できない NUL が入っていても、番組表の全体を同期できることを確認する。
+func TestSyncAllWithNULInProgram(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.fake.AddProgram(&faketuner.Program{
+		ID: programID(100), EventID: 100, ServiceID: grServiceID, NetworkID: grNetworkID,
+		StartAt: testNow().Add(6 * time.Hour).UnixMilli(), Duration: time.Hour.Milliseconds(),
+		IsFree: true, Name: "NUL の入った\x00番組", Description: "概要\x00",
+	})
+	_, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, fixturePrograms+1, f.count(t, "SELECT count(*) FROM programs"))
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE name = 'NUL の入った番組' AND description = '概要'"))
+}
+
 // TestSyncerSyncsServicesOnServiceEvents は、サービスのイベントでは、全量を照合せずに、サービスの一覧と、
 // 増えたか変わったサービスの番組だけを照合することを確認する (#2035)。
 // Mirakurun 互換のチューナーサーバーは、EPG の取得が進むたびに service の update を送るので、そのたびに全量を照合すると、
