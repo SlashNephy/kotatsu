@@ -3092,7 +3092,10 @@
   },
   "playAt": {
     "gone": "This scene can no longer be played",
-    "goneHint": "There is no recording of it, and it is gone from timeshift."
+    "goneHint": "There is no recording of it, and it is gone from timeshift.",
+    "invalid": "The playback time could not be read",
+    "invalidHint": "The URL may have been cut off.",
+    "scenes": "See caption keyword scenes"
   },
   "captionKeywords": {
     "title": "Caption keywords",

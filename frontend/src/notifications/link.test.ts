@@ -9,6 +9,11 @@ describe('notificationPath', () => {
       url: '/play/live/U2VydmljZToxMDI0',
       want: '/play/live/U2VydmljZToxMDI0',
     },
+    {
+      name: 'クエリのあるパス',
+      url: '/play/at/1024?at=2026-10-10T12%3A03%3A05Z',
+      want: '/play/at/1024?at=2026-10-10T12%3A03%3A05Z',
+    },
     { name: 'パスがない', url: null, want: null },
     { name: '空文字列', url: '', want: null },
     { name: 'ほかのオリジンの URL', url: 'https://example.com/live', want: null },

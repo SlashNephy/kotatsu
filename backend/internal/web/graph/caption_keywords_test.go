@@ -329,12 +329,12 @@ func TestBroadcastPlayback(t *testing.T) {
 		TimeshiftProgram *timeshiftProgram `json:"timeshiftProgram"`
 	}
 	child := f.as(t, "child", domain.RoleViewer)
+	playback := `query($serviceId: ID!, $at: Time!) { broadcastPlayback(serviceId: $serviceId, at: $at) { recording { id } timeshiftProgram { name startAt service { id } } } }`
 	find := func(at time.Time) result {
 		var got struct {
 			BroadcastPlayback result `json:"broadcastPlayback"`
 		}
-		require.Empty(t, child.query(t, `query($serviceId: ID!, $at: Time!) { broadcastPlayback(serviceId: $serviceId, at: $at) { recording { id } timeshiftProgram { name startAt service { id } } } }`,
-			map[string]any{"serviceId": timeshiftServiceID(), "at": at}, &got))
+		require.Empty(t, child.query(t, playback, map[string]any{"serviceId": timeshiftServiceID(), "at": at}, &got))
 
 		return got.BroadcastPlayback
 	}
@@ -352,12 +352,26 @@ func TestBroadcastPlayback(t *testing.T) {
 	assert.Nil(t, shifted.Recording)
 	require.NotNil(t, shifted.TimeshiftProgram)
 	assert.Equal(t, "こたつ", shifted.TimeshiftProgram.Name)
+	assert.True(t, seed.startedAt.Equal(shifted.TimeshiftProgram.StartAt))
 
-	_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET recorded_from = $2, recorded_until = $3 WHERE id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
+	// 録り直して履歴の行が分かれ、先頭の行を破棄すると、番組の始まりが変わる。
+	restarted := seed.startedAt.Add(500 * time.Millisecond)
+	_, err := f.pool.Exec(t.Context(), "UPDATE timeshift_programs SET started_at = $1", restarted)
+	require.NoError(t, err)
+	moved := find(at)
+	require.NotNil(t, moved.TimeshiftProgram)
+	assert.True(t, restarted.Equal(moved.TimeshiftProgram.StartAt), "%s", moved.TimeshiftProgram.StartAt)
+
+	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET recorded_from = $2, recorded_until = $3 WHERE id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
 	require.NoError(t, err)
 	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET started_at = $2, ended_at = $3 WHERE recording_id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
 	require.NoError(t, err)
 	both := find(at)
 	assert.NotNil(t, both.Recording, "the recording lasts longer than the buffer")
 	assert.Nil(t, both.TimeshiftProgram)
+
+	assert.Equal(t, []string{codeBadUserInput}, child.query(t, playback, map[string]any{"serviceId": "x", "at": at}, nil))
+	_, err = f.pool.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", child.userID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{codeUnauthenticated}, child.query(t, playback, map[string]any{"serviceId": timeshiftServiceID(), "at": at}, nil))
 }

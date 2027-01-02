@@ -1,10 +1,11 @@
-import { createFileRoute, Navigate } from '@tanstack/react-router';
+import { Anchor } from '@mantine/core';
+import { createFileRoute, Link, Navigate } from '@tanstack/react-router';
 import { CaptionsOff } from 'lucide-react';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
-import { EmptyState, ErrorBoundary, PageLoader } from '../../../futon';
+import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../../futon';
 import { readableParams } from '../../../futon/readableId';
 import { captionStartSeconds } from '../../../recordings/captionMatches';
 import { LoadErrorAlert } from '../../../relay/LoadErrorAlert';
@@ -35,7 +36,11 @@ function PlayAtPage() {
       fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} rememberReturn />}
     >
       <Suspense fallback={<PageLoader />}>
-        {Number.isNaN(Date.parse(at)) ? <Gone /> : <PlayAt serviceId={serviceId} at={at} />}
+        {Number.isNaN(Date.parse(at)) ? (
+          <Unplayable reason="invalid" />
+        ) : (
+          <PlayAt serviceId={serviceId} at={at} />
+        )}
       </Suspense>
     </ErrorBoundary>
   );
@@ -92,11 +97,26 @@ function PlayAt({ serviceId, at }: { serviceId: string; at: string }) {
     );
   }
 
-  return <Gone />;
+  return <Unplayable reason="gone" />;
 }
 
-function Gone() {
+// Unplayable は、再生できないことと、ほかの場面を選べる画面へのリンク。reason は、どこにも残っていないか、時刻を読めないか。
+function Unplayable({ reason }: { reason: 'gone' | 'invalid' }) {
   const { t } = useTranslation();
+  useDocumentTitle([t(`playAt.${reason}`)]);
 
-  return <EmptyState icon={CaptionsOff} title={t('playAt.gone')} hint={t('playAt.goneHint')} />;
+  return (
+    <EmptyState
+      icon={CaptionsOff}
+      title={t(`playAt.${reason}`)}
+      hint={
+        <>
+          {t(`playAt.${reason}Hint`)}{' '}
+          <Anchor component={Link} to="/caption-keywords" size="sm">
+            {t('playAt.scenes')}
+          </Anchor>
+        </>
+      }
+    />
+  );
 }

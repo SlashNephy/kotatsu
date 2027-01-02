@@ -72,9 +72,9 @@ describe('PlayAtPage', () => {
   });
 
   test.each([
-    { name: 'どこにも残っていない', target: url },
-    { name: '時刻を読めない', target: '/play/at/1024?at=x' },
-  ])('$nameとき、再生できないことを示す', async ({ target }) => {
+    { name: 'どこにも残っていない', target: url, want: 'この場面は再生できません' },
+    { name: '時刻を読めない', target: '/play/at/1024?at=x', want: '再生する時刻を読めません' },
+  ])('$nameとき、理由と、ほかの場面へのリンクを示す', async ({ target, want }) => {
     const { router } = await renderRoute(
       Route,
       '/play/at/$serviceId',
@@ -82,7 +82,10 @@ describe('PlayAtPage', () => {
       createDemoEnvironment(),
     );
 
-    expect(await screen.findByText('この場面は再生できません')).toBeTruthy();
+    expect(await screen.findByText(want)).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: '字幕キーワードの場面を見る' }).getAttribute('href'),
+    ).toBe('/caption-keywords');
     expect(router.state.location.pathname).toBe('/play/at/1024');
   });
 });
