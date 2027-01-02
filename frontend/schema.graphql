@@ -4051,6 +4051,10 @@ enum NotificationKind {
   """
   RESERVATION_CONFLICT
   """
+  続けて録れていたルールに、一致する番組がなくなった (#3276)。ルールを作ったユーザーに届く。
+  """
+  RULE_STALLED
+  """
   空き容量の不足
   """
   STORAGE_LOW

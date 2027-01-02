@@ -5,6 +5,7 @@ export const notificationKinds = {
   RECORDING_STOPPED: 'notifications.kind.RECORDING_STOPPED',
   RECORDING_FAILED: 'notifications.kind.RECORDING_FAILED',
   RESERVATION_CONFLICT: 'notifications.kind.RESERVATION_CONFLICT',
+  RULE_STALLED: 'notifications.kind.RULE_STALLED',
   STORAGE_LOW: 'notifications.kind.STORAGE_LOW',
   TUNER_SERVER_UNREACHABLE: 'notifications.kind.TUNER_SERVER_UNREACHABLE',
   WATCH_REMINDER: 'notifications.kind.WATCH_REMINDER',

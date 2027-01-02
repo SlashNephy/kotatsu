@@ -35,16 +35,18 @@ type RunnerOptions struct {
 // Runner は、EPG、ルール、視聴ルールが変わるたびに、ルールの照合を走らせる (設計書 4.3、4.8)。
 type Runner struct {
 	engine *Engine
-	pool   *pgxpool.Pool
-	logger *slog.Logger
-	opts   RunnerOptions
+	// stalled は、止まったルールを通知する。nil なら通知しない。
+	stalled *StalledNotifier
+	pool    *pgxpool.Pool
+	logger  *slog.Logger
+	opts    RunnerOptions
 	// unconditioned は、条件なしとして照合から外したと、ログに出したルール (#1501)。
 	// 条件なしのルールは、人が直すまで外れ続けるので、照合のたびに警告を出さず、外れ始めたときに 1 回だけ出す。
 	unconditioned map[uuid.UUID]bool
 }
 
-// NewRunner は Runner を作る。opts は nil でもよい。
-func NewRunner(engine *Engine, pool *pgxpool.Pool, logger *slog.Logger, opts *RunnerOptions) *Runner {
+// NewRunner は Runner を作る。stalled と opts は nil でもよい。
+func NewRunner(engine *Engine, stalled *StalledNotifier, pool *pgxpool.Pool, logger *slog.Logger, opts *RunnerOptions) *Runner {
 	o := RunnerOptions{Debounce: DefaultDebounce, Interval: DefaultInterval, PollOnly: false, PollInterval: notify.DefaultPollInterval}
 	if opts != nil {
 		o.PollOnly = opts.PollOnly
@@ -59,7 +61,7 @@ func NewRunner(engine *Engine, pool *pgxpool.Pool, logger *slog.Logger, opts *Ru
 		}
 	}
 
-	return &Runner{engine: engine, pool: pool, logger: logger, opts: o, unconditioned: map[uuid.UUID]bool{}}
+	return &Runner{engine: engine, stalled: stalled, pool: pool, logger: logger, opts: o, unconditioned: map[uuid.UUID]bool{}}
 }
 
 // Run は、ctx が終わるまで、起動したとき、EPG、ルール、視聴ルールのどれかが変わったとき、Interval ごとに照合する。
@@ -84,6 +86,12 @@ func (r *Runner) runOnce(ctx context.Context) {
 	}
 	if result.MatchesError != nil && ctx.Err() == nil {
 		r.logger.WarnContext(ctx, "failed to save the last matches of rules; the reservations are kept", slog.Any("error", result.MatchesError))
+	}
+	// 一致した放送を書けなかったら、古い記録で誤って通知しないよう、次の照合に任せる。
+	if result.MatchesError == nil && r.stalled != nil {
+		if err := r.stalled.Run(ctx); err != nil && ctx.Err() == nil {
+			r.logger.WarnContext(ctx, "failed to notify stalled rules; will retry after the next match", slog.Any("error", err))
+		}
 	}
 	unconditioned := map[uuid.UUID]bool{}
 	for ruleID, err := range result.Skipped {

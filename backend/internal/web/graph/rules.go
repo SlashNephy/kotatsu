@@ -17,6 +17,11 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
+// RuleURL は、ルールの編集画面のパスを返す。止まったルールの通知を押したときに開く (設計書 6.2、#3276)。
+func RuleURL(ruleID uuid.UUID) string {
+	return "/rules/" + GlobalID(ruleType, ruleID.String())
+}
+
 const (
 	ruleType = "Rule"
 	// maxRules は、ルールを件数で分けて読むときに、一度に返す件数の上限。

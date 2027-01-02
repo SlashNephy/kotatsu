@@ -26,6 +26,8 @@ const (
 	// ActivitySlots は、枠が続いているかを見る回数。ActivityRecordedSlots は、そのうち録れている必要のある回数 (付録 A)。
 	ActivitySlots         = 4
 	ActivityRecordedSlots = 3
+	// ActivityNotifyMissed は、止まったルールを通知する、続けて抜けた回数 (設計書 6.2、付録 A)。
+	ActivityNotifyMissed = 3
 	// finalMark は、最終回の記号。
 	finalMark = "終"
 )

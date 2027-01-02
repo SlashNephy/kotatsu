@@ -343,7 +343,7 @@ func TestPreferences(t *testing.T) {
 			},
 			want: func() []*domain.NotificationPreference {
 				preferences := defaults()
-				preferences[4].WebPush = false
+				preferences[5].WebPush = false
 				preferences[0].RuleReservations = false
 
 				return preferences

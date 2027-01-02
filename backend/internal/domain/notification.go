@@ -18,6 +18,7 @@ import (
 // recording_stopped // 録画中にユーザーが中止したこと。やめた本人が知っているので、ユーザーには届けず、Webhook でだけ送る。
 // recording_failed
 // reservation_conflict
+// rule_stalled // 続けて録れていたルールに、一致する番組がなくなったことを通知する (#3276)。ルールを作ったユーザーに届ける。
 // storage_low
 // tuner_server_unreachable
 // watch_reminder // 視聴予約した番組の放送が近いことを通知する (設計書 4.8)。予約したユーザーだけに届け、Webhook では送らない。

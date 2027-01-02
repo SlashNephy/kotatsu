@@ -291,6 +291,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingFailed
       RESERVATION_CONFLICT:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindReservationConflict
+      RULE_STALLED:
+        value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRuleStalled
       STORAGE_LOW:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindStorageLow
       TUNER_SERVER_UNREACHABLE:

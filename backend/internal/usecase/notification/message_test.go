@@ -277,6 +277,28 @@ func TestMessage(t *testing.T) {
 	}
 }
 
+// TestRuleStalledMessage は、止まったルールの通知に、ルールの名前と続けて抜けた回数を書くことを確認する (#3276)。
+func TestRuleStalledMessage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		payload map[string]any
+		want    string
+	}{
+		{name: "DB から読み直した payload", payload: map[string]any{"ruleName": "こたつ探偵", "missedCount": float64(3)}, want: "ルール「こたつ探偵」の条件に合う放送が3回続けて見つかりません"},
+		{name: "作ったばかりの payload", payload: map[string]any{"ruleName": "こたつ探偵", "missedCount": 4}, want: "ルール「こたつ探偵」の条件に合う放送が4回続けて見つかりません"},
+		{name: "名前も回数もない payload", payload: map[string]any{}, want: "ルールの条件に合う放送が続けて見つかりません"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, notification.Message(domain.NotificationKindRuleStalled, tt.payload, time.UTC))
+		})
+	}
+}
+
 // TestMessageEscaped は、番組名、放送されていた番組名、サービス名を、escape で書き換えることを確認する (#1010)。
 func TestMessageEscaped(t *testing.T) {
 	t.Parallel()

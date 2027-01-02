@@ -98,7 +98,7 @@ INSERT INTO rule_matches AS m (rule_id, next_at, start_at)
 SELECT ru.id, i.next_at, i.start_at
 FROM (SELECT unnest(@rule_ids::uuid[]) AS rule_id, unnest(@next_ats::timestamptz[]) AS next_at, unnest(@start_ats::timestamptz[]) AS start_at) AS i
 JOIN rules ru ON ru.id = i.rule_id
-ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at,
+ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at, stalled_at = NULL, notified_at = NULL,
   aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= @now::timestamptz THEN m.start_at WHEN m.next_at <= @now::timestamptz THEN m.next_at END)
 WHERE m.start_at IS DISTINCT FROM excluded.start_at OR m.next_at IS DISTINCT FROM excluded.next_at;
 
@@ -119,6 +119,23 @@ JOIN rule_matches m ON m.rule_id = ru.id
 WHERE ru.id = ANY(@rule_ids::uuid[]) AND ru.enabled
   AND (ru.valid_from IS NULL OR ru.valid_from <= @now::timestamptz) AND (ru.valid_until IS NULL OR ru.valid_until > @now::timestamptz)
   AND (m.start_at IS NULL OR m.start_at <= @now::timestamptz);
+
+-- name: ListUnmatchedRuleIDs :many
+-- 前の照合で、これから始まる番組のどれにも一致しなかったルール (#3276)。
+SELECT rule_id FROM rule_matches WHERE start_at IS NULL;
+
+-- name: ClaimStalledRules :many
+-- 通知する回数だけ抜けたルールのうち、まだ通知していないものを、通知したことにして返す (#3276)。
+-- stalled_at が NULL のルールは、初めて見たときにもう止まっていたので、呼び出し側は通知しない。
+UPDATE rule_matches m SET notified_at = @now::timestamptz
+FROM rules ru
+WHERE ru.id = m.rule_id AND m.rule_id = ANY(@rule_ids::uuid[]) AND m.start_at IS NULL AND m.notified_at IS NULL
+RETURNING ru.id, ru.name, ru.created_by, m.stalled_at;
+
+-- name: MarkStalledRules :exec
+-- 止まったルールと最初にみなした日時を書く (#3276)。
+UPDATE rule_matches SET stalled_at = @now::timestamptz
+WHERE rule_id = ANY(@rule_ids::uuid[]) AND start_at IS NULL AND stalled_at IS NULL;
 
 -- name: ListRuleHistory :many
 -- ルールごとに、ルールを最後に変えた後に始まった放送の録画を、新しい順に max_rows 件まで返す (#3276)。

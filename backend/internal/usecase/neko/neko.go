@@ -63,6 +63,8 @@ type Options struct {
 	Location *time.Location
 	// Rules は、ルールの照合の設定。nil なら既定値を使う。
 	Rules *rule.RunnerOptions
+	// RuleURL は、ルールの編集画面のパスを返す。止まったルールの通知を押したときに開く (#3276)。nil なら通知しない。
+	RuleURL func(ruleID uuid.UUID) string
 	// Assign は、チューナーの割り当ての設定。nil なら既定値を使う。
 	Assign *assign.RunnerOptions
 	// Follow は、番組の変更への追従の設定。nil なら既定値を使う。
@@ -127,7 +129,12 @@ func Run(ctx context.Context, logger *slog.Logger, opts *Options) error {
 			reservations := reserve.NewReservations(opts.Clock, audit.NewRecorder(opts.Clock))
 			engine := rule.NewEngine(opts.DB, opts.Clock, opts.Location, rule.Guard(guard), reservations)
 
-			return rule.NewRunner(engine, opts.DB, logger.With(slog.String("component", "rules")), opts.Rules).Run(ctx)
+			var stalled *rule.StalledNotifier
+			if opts.RuleURL != nil {
+				stalled = rule.NewStalledNotifier(opts.DB, opts.Clock, rule.Guard(guard), opts.RuleURL)
+			}
+
+			return rule.NewRunner(engine, stalled, opts.DB, logger.With(slog.String("component", "rules")), opts.Rules).Run(ctx)
 		})
 		eg.Go(func() error {
 			reservations := reserve.NewReservations(opts.Clock, audit.NewRecorder(opts.Clock))
