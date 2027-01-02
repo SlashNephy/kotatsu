@@ -28,6 +28,8 @@ const (
 	// maxPatternInstructions は、正規表現を展開した命令の数の上限 (付録 A)。照合の時間は命令の数に比例する。回数の多い繰り返しを並べると、
 	// 語の長さの上限に収まっていても、1 人の字幕キーワードで全員の照合が遅れる。「.{0,1000}」のような繰り返し 2 つ分は収まる値にする。
 	maxPatternInstructions = 5000
+	// maxEstimate は、繰り返しの回数を掛ける前の、命令の数の見積もりの上限。どのような入れ子でも桁があふれないよう、上限を十分に超えたところで止める。
+	maxEstimate = 1_000_000
 )
 
 var (
@@ -91,7 +93,8 @@ func compile(text string, regexp, caseSensitive bool) (*match.TextMatcher, error
 }
 
 // checkPatternSize は、正規表現 pattern を展開した命令の数の見積もりが maxPatternInstructions を超えたら、エラーを返す。
-// 大文字と小文字を区別するかどうかは、命令の数を変えないので、渡さない。入れ子の繰り返しの回数を掛けて 1,000 を超えるものは、syntax.Parse が拒む。
+// 大文字と小文字を区別するかどうかは、命令の数を変えないので、渡さない。入れ子の繰り返しの回数を掛けて 1,000 を超えるものは、
+// syntax.Parse が拒む。ただし、0 回の繰り返しの中は、回数に数えない。
 func checkPatternSize(pattern string) error {
 	parsed, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
@@ -124,8 +127,12 @@ func patternInstructions(re *syntax.Regexp) int {
 		// 空にも一致する式を繰り返すときは、分岐が 2 つになる。
 		return size + 2
 	case syntax.OpRepeat:
+		// 0 回の繰り返しは、空の正規表現になる。中の大きさを掛けていくと、桁があふれて上限をすり抜ける。
+		if re.Max == 0 {
+			return 1
+		}
 		// 回数だけ並べ、省いてよい回には、省くかどうかの分岐が付く。上限がなければ、最後の 1 つを繰り返す。
-		copies := (size + 1) * max(re.Min, re.Max, 1)
+		copies := (min(size, maxEstimate) + 1) * max(re.Min, re.Max, 1)
 		if re.Max < 0 {
 			return copies + 1
 		}
