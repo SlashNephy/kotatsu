@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,6 +80,10 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
+	// 個人に届ける通知は、Webhook の設定に種類が残っていても送らない。字幕キーワードの通知の語は、管理者にも見せない (設計書 6.6)。
+	if !slices.Contains(domain.WebhookNotificationKinds(), event.Kind) {
+		return nil
+	}
 	webhookIDs, err := sqlc.New(tx).ListWebhooksForKind(ctx, string(event.Kind))
 	if err != nil {
 		return fmt.Errorf("failed to list webhooks: %w", err)

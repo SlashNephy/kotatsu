@@ -270,7 +270,7 @@ func urgency(kind domain.NotificationKind) string {
 	case domain.NotificationKindRecordingFailed, domain.NotificationKindStorageLow, domain.NotificationKindTunerServerUnreachable:
 		return "high"
 	case domain.NotificationKindRecordingStarted, domain.NotificationKindRecordingCompleted, domain.NotificationKindRecordingStopped, domain.NotificationKindReservationConflict,
-		domain.NotificationKindWatchReminder, domain.NotificationKindAnimeRecorded, domain.NotificationKindAnimeRecordFailed,
+		domain.NotificationKindWatchReminder, domain.NotificationKindCaptionKeywordFound, domain.NotificationKindAnimeRecorded, domain.NotificationKindAnimeRecordFailed,
 		domain.NotificationKindDramaRecorded, domain.NotificationKindDramaRecordFailed, domain.NotificationKindScrambledRecordings, domain.NotificationKindLineupChanged:
 		return "normal"
 	default:

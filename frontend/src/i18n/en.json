@@ -102,6 +102,7 @@
       "STORAGE_LOW": "Low storage space",
       "TUNER_SERVER_UNREACHABLE": "Tuner server unreachable",
       "WATCH_REMINDER": "Watch reminder program starting",
+      "CAPTION_KEYWORD_FOUND": "Caption keyword appeared",
       "ANIME_RECORDED": "An anime you watched was recorded",
       "ANIME_RECORD_FAILED": "An anime you watched could not be recorded",
       "DRAMA_RECORDED": "A drama you watched was recorded",
@@ -3104,6 +3105,13 @@
       "search": "Search recordings"
     }
   },
+  "playAt": {
+    "gone": "This scene can no longer be played",
+    "goneHint": "There is no recording of it, and it is gone from timeshift.",
+    "invalid": "The playback time could not be read",
+    "invalidHint": "The URL may have been cut off.",
+    "scenes": "See caption keyword scenes"
+  },
   "captionKeywords": {
     "title": "Caption keywords",
     "scenesTab": "Scenes",
@@ -3128,10 +3136,10 @@
     "scenesError": "Couldn't load the scenes. Please try again later.",
     "limit": "You can add up to {{count}} caption keywords",
     "invalid": "This word cannot be added. Check the regular expression, or reduce its repeat counts.",
-    "rematched": "If you save a different word or matching option, the scenes found so far are removed from the list.",
+    "rematched": "If you save a different word or matching option, the scenes and notifications so far are removed.",
     "saveError": "Couldn't save. Please try again later.",
     "deleteTitle": "Delete caption keyword",
-    "deleteConfirm": "Are you sure you want to delete \"{{text}}\"? Its scenes are also removed from the list. Recordings are kept.",
+    "deleteConfirm": "Are you sure you want to delete \"{{text}}\"? Its scenes and notifications are also removed. Recordings are kept.",
     "deleteError": "Couldn't delete. Please try again later."
   },
   "captures": {

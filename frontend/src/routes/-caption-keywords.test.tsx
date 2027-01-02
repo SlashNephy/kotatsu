@@ -138,9 +138,9 @@ describe('CaptionKeywordsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'みかんの操作' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '編集' }));
     await waitFor(() => expect((text() as HTMLInputElement).value).toBe('みかん'));
-    expect(screen.queryByText(/これまでの場面は一覧から消えます/)).toBeNull();
+    expect(screen.queryByText(/これまでの場面と通知は消えます/)).toBeNull();
     fireEvent.change(text(), { target: { value: '三毛猫' } });
-    expect(screen.getByText(/これまでの場面は一覧から消えます/)).toBeTruthy();
+    expect(screen.getByText(/これまでの場面と通知は消えます/)).toBeTruthy();
     fireEvent.submit(text().closest('form')!);
     expect(await screen.findByRole('link', { name: '三毛猫' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'みかん' })).toBeNull();

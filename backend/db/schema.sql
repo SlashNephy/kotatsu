@@ -436,7 +436,7 @@ CREATE TABLE notification_events (
   kind text NOT NULL CHECK (kind IN (
     'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
     'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
-    'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
+    'watch_reminder', 'caption_keyword_found', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
   )),
   occurred_at timestamptz NOT NULL,
@@ -455,6 +455,9 @@ CREATE INDEX notification_events_pending_idx ON notification_events (occurred_at
 
 -- 配信し終えたイベントを、保持期間を過ぎたものから消すのに使う (#551)。
 CREATE INDEX notification_events_dispatched_idx ON notification_events (occurred_at) WHERE dispatched_at IS NOT NULL;
+
+-- 字幕キーワードの通知を、同じ放送で既に通知したかを確認するときと、字幕キーワードと一緒に消すときに引く (設計書 6.6)。
+CREATE INDEX notification_events_caption_keyword_idx ON notification_events ((payload->>'keywordId')) WHERE kind = 'caption_keyword_found';
 
 -- 画面内の通知 (設計書 6.2)。既読はユーザーごとに管理する。
 CREATE TABLE notifications (
@@ -477,7 +480,7 @@ CREATE TABLE notification_preferences (
   kind text NOT NULL CHECK (kind IN (
     'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
     'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
-    'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
+    'watch_reminder', 'caption_keyword_found', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
   )),
   -- 画面内の通知で受け取るかどうか。

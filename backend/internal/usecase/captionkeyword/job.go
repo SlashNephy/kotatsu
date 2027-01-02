@@ -62,7 +62,7 @@ func PeriodicJob() *river.PeriodicJob {
 	)
 }
 
-// Worker は、まだ照合していない字幕を字幕キーワードと照合し、一致した場面を DB に残す (設計書 6.6)。
+// Worker は、まだ照合していない字幕を字幕キーワードと照合し、一致した場面を DB に残して、登録したユーザーに通知する (設計書 6.6)。
 // 字幕を書くジョブと分け、照合に失敗しても、字幕を書き直さず、字幕の文の検索にも影響しないようにする。
 type Worker struct {
 	river.WorkerDefaults[Args]
@@ -70,13 +70,15 @@ type Worker struct {
 	db     usersettings.Beginner
 	clock  clock.Clock
 	logger *slog.Logger
+	// playURL は、サービスの放送を、その時刻から再生する画面のパスを返す。通知を押したときに開く。
+	playURL func(serviceID int64, at time.Time) string
 }
 
 var _ river.Worker[Args] = new(Worker)
 
-// NewWorker は Worker を返す。
-func NewWorker(db usersettings.Beginner, clk clock.Clock, logger *slog.Logger) *Worker {
-	return &Worker{WorkerDefaults: river.WorkerDefaults[Args]{}, db: db, clock: clk, logger: logger}
+// NewWorker は Worker を返す。playURL は、サービスの放送を、その時刻から再生する画面のパスを返す。
+func NewWorker(db usersettings.Beginner, clk clock.Clock, logger *slog.Logger, playURL func(serviceID int64, at time.Time) string) *Worker {
+	return &Worker{WorkerDefaults: river.WorkerDefaults[Args]{}, db: db, clock: clk, logger: logger, playURL: playURL}
 }
 
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error {
@@ -129,7 +131,7 @@ func (w *Worker) matchNext(ctx context.Context, take func(ctx context.Context, q
 			return fmt.Errorf("failed to take unmatched captions: %w", err)
 		}
 		found = true
-		if err := w.match(ctx, q, target); err != nil {
+		if err := w.match(ctx, tx, target); err != nil {
 			return err
 		}
 		if err := target.mark(ctx); err != nil {
@@ -142,8 +144,9 @@ func (w *Worker) matchNext(ctx context.Context, take func(ctx context.Context, q
 	return found, err
 }
 
-// match は、字幕 target を字幕キーワードと照合し、場面を書く。
-func (w *Worker) match(ctx context.Context, q *sqlc.Queries, target *captions) error {
+// match は、字幕 target を字幕キーワードと照合し、場面と、その通知を書く。
+func (w *Worker) match(ctx context.Context, tx pgx.Tx, target *captions) error {
+	q := sqlc.New(tx)
 	keywords, err := q.ListAllCaptionKeywords(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list the caption keywords: %w", err)
@@ -173,7 +176,11 @@ func (w *Worker) match(ctx context.Context, q *sqlc.Queries, target *captions) e
 		if matcher == nil {
 			continue
 		}
-		for _, scene := range FindScenes(matcher, cues) {
+		scenes := FindScenes(matcher, cues)
+		if err := w.notify(ctx, tx, &keywords[i], target, scenes); err != nil {
+			return err
+		}
+		for _, scene := range scenes {
 			params.Ids = append(params.Ids, id.New())
 			params.KeywordIds = append(params.KeywordIds, keywords[i].ID)
 			params.FromAts = append(params.FromAts, target.startedAt.Add(scene.Start))

@@ -259,11 +259,16 @@ func (a *UserAdmin) erase(ctx context.Context, db Database, actor *audit.Actor, 
 			finishers = append(finishers, finish)
 		}
 		q := sqlc.New(tx)
-		if err := q.RemoveUserFromNotificationAudiences(ctx, userID); err != nil {
-			return fmt.Errorf("failed to remove the user from the notification audiences: %w", err)
-		}
 		if _, err := q.DeleteUser(ctx, userID); err != nil {
 			return fmt.Errorf("failed to delete the user: %w", err)
+		}
+		// 字幕キーワードの通知には、語と字幕の文が入っている (設計書 6.6)。照合のジョブが書いている通知も残さないよう、
+		// 字幕キーワードをユーザーと一緒に消し、その書き込みを待ってから消す。
+		if err := q.DeleteUserCaptionKeywordNotifications(ctx, userID); err != nil {
+			return fmt.Errorf("failed to delete the caption keyword notifications: %w", err)
+		}
+		if err := q.RemoveUserFromNotificationAudiences(ctx, userID); err != nil {
+			return fmt.Errorf("failed to remove the user from the notification audiences: %w", err)
 		}
 
 		return a.record(ctx, tx, actor, "user.deleted", userID, map[string]any{summaryUsername: row.Username})

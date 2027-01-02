@@ -219,7 +219,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, media.aribCaptions)
 	river.AddWorker(workers, aribcaption.NewTimeshiftWorker(media.aribCaptions))
 	// 取り出した字幕と生成した字幕を、ユーザーが登録した字幕キーワードと照合する (#3277、設計書 6.6)。
-	river.AddWorker(workers, captionkeyword.NewWorker(deps.DB, deps.Clock, logger.With(slog.String("component", "captionkeyword"))))
+	river.AddWorker(workers, captionkeyword.NewWorker(deps.DB, deps.Clock, logger.With(slog.String("component", "captionkeyword")), graph.BroadcastPlaybackURL))
 	river.AddWorker(workers, media.captionModels)
 	river.AddWorker(workers, media.transcode)
 	river.AddWorker(workers, media.tvtplay)

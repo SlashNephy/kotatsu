@@ -340,3 +340,35 @@ func TestMessageEscaped(t *testing.T) {
 		})
 	}
 }
+
+// TestMessageCaptionKeyword は、字幕キーワードの通知の文に、語、放送の時刻、サービス名、番組名、字幕の文を書くことを確認する (設計書 6.6)。
+func TestMessageCaptionKeyword(t *testing.T) {
+	t.Parallel()
+
+	tokyo, err := time.LoadLocation("Asia/Tokyo")
+	require.NoError(t, err)
+	tests := []struct {
+		name    string
+		payload map[string]any
+		want    string
+	}{
+		{
+			name:    "番組名がある",
+			payload: map[string]any{"keyword": "みかん", "caption": "甘い みかん", "broadcastAt": "2026-10-10T12:03:05.5Z", keyName: programName, keyServiceName: serviceName},
+			want:    "「みかん」が字幕に出ました。10/10（土）21:03:05 NHK総合「こたつ特集」: 甘い みかん",
+		},
+		{
+			name:    "番組名が分からない",
+			payload: map[string]any{"keyword": "茶", "caption": "お茶", "broadcastAt": "2026-10-10T12:03:05Z", keyName: "", keyServiceName: serviceName},
+			want:    "「茶」が字幕に出ました。10/10（土）21:03:05 NHK総合: お茶",
+		},
+		{name: "材料がない", payload: map[string]any{}, want: "登録した字幕キーワードが字幕に出ました"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, notification.Message(domain.NotificationKindCaptionKeywordFound, tt.payload, tokyo))
+		})
+	}
+}

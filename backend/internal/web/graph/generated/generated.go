@@ -371,6 +371,11 @@ type ComplexityRoot struct {
 		ReceivedAt func(childComplexity int) int
 	}
 
+	BroadcastPlayback struct {
+		Recording        func(childComplexity int) int
+		TimeshiftProgram func(childComplexity int) int
+	}
+
 	BulkOperationPayload struct {
 		Processed func(childComplexity int) int
 		Skipped   func(childComplexity int) int
@@ -1454,6 +1459,7 @@ type ComplexityRoot struct {
 		AribCaptionBackfill               func(childComplexity int) int
 		AuditEvents                       func(childComplexity int, first int, after *string, filter *model.AuditEventFilter) int
 		Backup                            func(childComplexity int) int
+		BroadcastPlayback                 func(childComplexity int, serviceID string, at time.Time) int
 		CalendarFeed                      func(childComplexity int) int
 		CaptionKeywords                   func(childComplexity int) int
 		CaptionModels                     func(childComplexity int) int
@@ -2566,6 +2572,7 @@ type QueryResolver interface {
 	Backup(ctx context.Context) (*model.BackupStatus, error)
 	CalendarFeed(ctx context.Context) (*model.CalendarFeed, error)
 	IptvFeed(ctx context.Context) (*model.IptvFeed, error)
+	BroadcastPlayback(ctx context.Context, serviceID string, at time.Time) (*model.BroadcastPlayback, error)
 	CaptionKeywords(ctx context.Context) ([]*model.CaptionKeyword, error)
 	CaptionScenes(ctx context.Context, first int, after *string, keywordID *string) (*model.CaptionSceneConnection, error)
 	CaptionModels(ctx context.Context) ([]*model.CaptionModelSlot, error)
@@ -3916,6 +3923,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BroadcastClock.ReceivedAt(childComplexity), true
+
+	case "BroadcastPlayback.recording":
+		if e.ComplexityRoot.BroadcastPlayback.Recording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BroadcastPlayback.Recording(childComplexity), true
+	case "BroadcastPlayback.timeshiftProgram":
+		if e.ComplexityRoot.BroadcastPlayback.TimeshiftProgram == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BroadcastPlayback.TimeshiftProgram(childComplexity), true
 
 	case "BulkOperationPayload.processed":
 		if e.ComplexityRoot.BulkOperationPayload.Processed == nil {
@@ -8992,6 +9012,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Backup(childComplexity), true
+	case "Query.broadcastPlayback":
+		if e.ComplexityRoot.Query.BroadcastPlayback == nil {
+			break
+		}
+
+		args, err := ec.field_Query_broadcastPlayback_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.BroadcastPlayback(childComplexity, args["serviceId"].(string), args["at"].(time.Time)), true
 	case "Query.calendarFeed":
 		if e.ComplexityRoot.Query.CalendarFeed == nil {
 			break
@@ -14376,7 +14407,18 @@ type CaptionSceneConnection {
   pageInfo: PageInfo!
 }
 
+"""
+放送の時刻から再生する先 (設計書 6.6)。その時刻を残している録画があれば recording を、なければバッファの番組を timeshiftProgram に返す。
+どちらも残っていなければ、両方とも null。
+"""
+type BroadcastPlayback {
+  recording: Recording
+  timeshiftProgram: TimeshiftProgram
+}
+
 extend type Query {
+  "サービスの時刻 at の放送を再生する先を探す。字幕キーワードの通知を押したときに使う。"
+  broadcastPlayback(serviceId: ID!, at: Time!): BroadcastPlayback!
   "ログイン中のユーザーの字幕キーワードを、作った順に返す。1 ユーザーあたり 50 個まで持てる。"
   captionKeywords: [CaptionKeyword!]!
   """
@@ -16265,6 +16307,8 @@ enum NotificationKind {
   TUNER_SERVER_UNREACHABLE
   "視聴予約した番組の放送が近い (設計書 4.8)。予約したユーザーだけに届き、Webhook では送らない。"
   WATCH_REMINDER
+  "字幕キーワードに一致した字幕が放送に出た (設計書 6.6)。登録したユーザーだけに届く。"
+  CAPTION_KEYWORD_FOUND
   "見たアニメを Annict や AniList に記録した (#927)。見たユーザーだけに届き、Webhook では送らない。"
   ANIME_RECORDED
   "見たアニメを Annict や AniList に記録できなかった (#927)。見たユーザーだけに届き、Webhook では送らない。"
@@ -20228,6 +20272,16 @@ func (ec *executionContext) childFields_BroadcastClock(ctx context.Context, fiel
 		return ec.fieldContext_BroadcastClock_receivedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type BroadcastClock", field.Name)
+}
+
+func (ec *executionContext) childFields_BroadcastPlayback(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "recording":
+		return ec.fieldContext_BroadcastPlayback_recording(ctx, field)
+	case "timeshiftProgram":
+		return ec.fieldContext_BroadcastPlayback_timeshiftProgram(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BroadcastPlayback", field.Name)
 }
 
 func (ec *executionContext) childFields_BulkOperationPayload(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -25982,6 +26036,28 @@ func (ec *executionContext) field_Query_auditEvents_args(ctx context.Context, ra
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_broadcastPlayback_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "serviceId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["serviceId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "at",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["at"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_captionScenes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -31497,6 +31573,70 @@ func (ec *executionContext) _BroadcastClock_receivedAt(ctx context.Context, fiel
 }
 func (ec *executionContext) fieldContext_BroadcastClock_receivedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("BroadcastClock", field, false, false, "Time")
+}
+
+func (ec *executionContext) _BroadcastPlayback_recording(ctx context.Context, field graphql.CollectedField, obj *model.BroadcastPlayback) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BroadcastPlayback_recording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Recording) graphql.Marshaler {
+			return ec.marshalORecording2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecording(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BroadcastPlayback_recording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BroadcastPlayback",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BroadcastPlayback_timeshiftProgram(ctx context.Context, field graphql.CollectedField, obj *model.BroadcastPlayback) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BroadcastPlayback_timeshiftProgram(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TimeshiftProgram, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TimeshiftProgram) graphql.Marshaler {
+			return ec.marshalOTimeshiftProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftProgram(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BroadcastPlayback_timeshiftProgram(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BroadcastPlayback",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftProgram(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _BulkOperationPayload_processed(ctx context.Context, field graphql.CollectedField, obj *model.BulkOperationPayload) (ret graphql.Marshaler) {
@@ -52115,6 +52255,50 @@ func (ec *executionContext) fieldContext_Query_iptvFeed(_ context.Context, field
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_IptvFeed(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_broadcastPlayback(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_broadcastPlayback(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().BroadcastPlayback(ctx, fc.Args["serviceId"].(string), fc.Args["at"].(time.Time))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BroadcastPlayback) graphql.Marshaler {
+			return ec.marshalNBroadcastPlayback2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBroadcastPlayback(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_broadcastPlayback(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BroadcastPlayback(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_broadcastPlayback_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -75419,6 +75603,44 @@ func (ec *executionContext) _BroadcastClock(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var broadcastPlaybackImplementors = []string{"BroadcastPlayback"}
+
+func (ec *executionContext) _BroadcastPlayback(ctx context.Context, sel ast.SelectionSet, obj *model.BroadcastPlayback) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, broadcastPlaybackImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BroadcastPlayback")
+		case "recording":
+			out.Values[i] = ec._BroadcastPlayback_recording(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "timeshiftProgram":
+			out.Values[i] = ec._BroadcastPlayback_timeshiftProgram(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var bulkOperationPayloadImplementors = []string{"BulkOperationPayload"}
 
 func (ec *executionContext) _BulkOperationPayload(ctx context.Context, sel ast.SelectionSet, obj *model.BulkOperationPayload) graphql.Marshaler {
@@ -82797,6 +83019,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_iptvFeed(ctx, field)
 				})
+		case "broadcastPlayback":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_broadcastPlayback(ctx, field)
+				})
 		case "captionKeywords":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -89719,6 +89947,14 @@ func (ec *executionContext) marshalNBoolean2bool(ctx context.Context, sel ast.Se
 	return res
 }
 
+func (ec *executionContext) marshalNBroadcastPlayback2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBroadcastPlayback(ctx context.Context, sel ast.SelectionSet, v *model.BroadcastPlayback) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "BroadcastPlayback!")
+		return graphql.Null
+	}
+	return ec._BroadcastPlayback(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNBulkOperationPayload2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBulkOperationPayload(ctx context.Context, sel ast.SelectionSet, v *model.BulkOperationPayload) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "BulkOperationPayload!")
@@ -91823,6 +92059,7 @@ var (
 		"STORAGE_LOW":              domain.NotificationKindStorageLow,
 		"TUNER_SERVER_UNREACHABLE": domain.NotificationKindTunerServerUnreachable,
 		"WATCH_REMINDER":           domain.NotificationKindWatchReminder,
+		"CAPTION_KEYWORD_FOUND":    domain.NotificationKindCaptionKeywordFound,
 		"ANIME_RECORDED":           domain.NotificationKindAnimeRecorded,
 		"ANIME_RECORD_FAILED":      domain.NotificationKindAnimeRecordFailed,
 		"DRAMA_RECORDED":           domain.NotificationKindDramaRecorded,
@@ -91839,6 +92076,7 @@ var (
 		domain.NotificationKindStorageLow:             "STORAGE_LOW",
 		domain.NotificationKindTunerServerUnreachable: "TUNER_SERVER_UNREACHABLE",
 		domain.NotificationKindWatchReminder:          "WATCH_REMINDER",
+		domain.NotificationKindCaptionKeywordFound:    "CAPTION_KEYWORD_FOUND",
 		domain.NotificationKindAnimeRecorded:          "ANIME_RECORDED",
 		domain.NotificationKindAnimeRecordFailed:      "ANIME_RECORD_FAILED",
 		domain.NotificationKindDramaRecorded:          "DRAMA_RECORDED",

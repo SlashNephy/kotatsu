@@ -59,6 +59,7 @@ const notificationKinds = [
   'STORAGE_LOW',
   'TUNER_SERVER_UNREACHABLE',
   'WATCH_REMINDER',
+  'CAPTION_KEYWORD_FOUND',
   'ANIME_RECORDED',
   'ANIME_RECORD_FAILED',
   'DRAMA_RECORDED',
@@ -550,6 +551,8 @@ export function createRootValue(
     librarySearch: notFound('library not found'),
     libraryFile: notFound('library file not found'),
     timeshiftProgram: notFound('timeshift program not found'),
+    // デモには、字幕キーワードの通知もバッファもない。
+    broadcastPlayback: () => ({ recording: null, timeshiftProgram: null }),
     oauthAuthorization: notFound('authorization request not found'),
     // デモには、裏で動くジョブ (River) がない (設計書 11.3)。
     jobs: () => ({ nodes: [], endCursor: null }),

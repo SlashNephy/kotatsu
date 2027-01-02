@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -154,6 +155,9 @@ func TestEnqueuerQueuesDeliveries(t *testing.T) {
 	assert.Equal(t, []queued{{SubscriptionID: target, EventID: eventID, UserID: f.ownerOf(t, target), MaxAttempts: 5}}, got)
 }
 
+// urgencyNormal は、急がない通知の Urgency ヘッダーの値。
+const urgencyNormal = "normal"
+
 // TestDeliverWorkerSendsEncryptedNotification は、通知の文を購読の公開鍵で暗号化し、VAPID で署名して送り、
 // ブラウザが復号できることを確認する (設計書 6.2)。
 func TestDeliverWorkerSendsEncryptedNotification(t *testing.T) {
@@ -174,14 +178,23 @@ func TestDeliverWorkerSendsEncryptedNotification(t *testing.T) {
 		},
 		{
 			name: "録画の完了", kind: domain.NotificationKindRecordingCompleted, payload: map[string]any{nameKey: "みかん紀行"},
-			wantBody: "「みかん紀行」の録画が終わりました", wantUrgency: "normal",
+			wantBody: "「みかん紀行」の録画が終わりました", wantUrgency: urgencyNormal,
 		},
 		{
 			name: "視聴予約の通知は、押すとライブ視聴を開く", kind: domain.NotificationKindWatchReminder,
 			payload: map[string]any{
 				nameKey: "こたつの時間", "serviceName": "NHK総合", "startAt": "2026-10-10T12:05:00Z", "url": "/play/live/U2VydmljZToxMDI0",
 			},
-			wantBody: "21:05 から NHK総合で「こたつの時間」が始まります", wantUrgency: "normal", wantURL: "/play/live/U2VydmljZToxMDI0",
+			wantBody: "21:05 から NHK総合で「こたつの時間」が始まります", wantUrgency: urgencyNormal, wantURL: "/play/live/U2VydmljZToxMDI0",
+		},
+		{
+			name: "最も長い字幕キーワードの通知も、本文の上限に収まる", kind: domain.NotificationKindCaptionKeywordFound,
+			payload: map[string]any{
+				nameKey: strings.Repeat("番", 100), "serviceName": strings.Repeat("局", 20), "keyword": strings.Repeat("茶", 50) + "…", "caption": strings.Repeat("字", 100) + "…",
+				"broadcastAt": "2026-10-10T12:03:05Z", "url": "/play/at/3273601024?at=2026-10-10T12%3A03%3A05Z",
+			},
+			wantBody:    "「" + strings.Repeat("茶", 50) + "…」が字幕に出ました。10/10（土）21:03:05 " + strings.Repeat("局", 20) + "「" + strings.Repeat("番", 100) + "」: " + strings.Repeat("字", 100) + "…",
+			wantUrgency: urgencyNormal, wantURL: "/play/at/3273601024?at=2026-10-10T12%3A03%3A05Z",
 		},
 	}
 	for _, tt := range tests {
