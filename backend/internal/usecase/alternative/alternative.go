@@ -30,8 +30,13 @@ const (
 
 // Broadcast は、同じエピソードの別の放送。
 type Broadcast struct {
-	ServiceID int64
-	EventID   int64
+	ServiceID   int64
+	EventID     int64
+	Name        string
+	ServiceName string
+	StartAt     time.Time
+	// Reserved は、有効な予約があるかどうか。
+	Reserved bool
 	// Forecast は、録れる見込み。予約を無効にした放送では nil。
 	Forecast *Forecast
 }
@@ -168,7 +173,10 @@ func find(
 	simulation := assign.Simulate(in)
 	broadcasts := make([]*Broadcast, 0, len(candidates))
 	for _, c := range candidates {
-		broadcasts = append(broadcasts, &Broadcast{ServiceID: c.row.ServiceID, EventID: c.row.EventID, Forecast: forecast(simulation, c)})
+		broadcasts = append(broadcasts, &Broadcast{
+			ServiceID: c.row.ServiceID, EventID: c.row.EventID, Name: c.row.Name, ServiceName: c.row.ServiceName, StartAt: c.row.StartAt,
+			Reserved: c.reservation != nil && c.reservation.Enabled, Forecast: forecast(simulation, c),
+		})
 	}
 
 	return broadcasts, nil

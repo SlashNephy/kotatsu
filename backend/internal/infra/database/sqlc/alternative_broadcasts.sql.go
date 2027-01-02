@@ -54,7 +54,7 @@ func (q *Queries) GetAlternativeSource(ctx context.Context, arg GetAlternativeSo
 
 const listAlternativeCandidates = `-- name: ListAlternativeCandidates :many
 SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.description_normalized, p.extended_normalized, p.series_episode, p.related_items,
-  s.channel_type, s.channel
+  s.channel_type, s.channel, s.name AS service_name
 FROM programs p
 JOIN services s ON s.id = p.service_id
 JOIN channel_types ct ON ct.type = s.channel_type AND ct.enabled
@@ -97,6 +97,7 @@ type ListAlternativeCandidatesRow struct {
 	RelatedItems          []byte
 	ChannelType           string
 	Channel               string
+	ServiceName           string
 }
 
 // 同じエピソードかもしれない、これから始まる、終了時刻の決まった番組を、放送の早い順に返す (#3275)。次のどれかに当たる番組に絞り、
@@ -139,6 +140,7 @@ func (q *Queries) ListAlternativeCandidates(ctx context.Context, arg ListAlterna
 			&i.RelatedItems,
 			&i.ChannelType,
 			&i.Channel,
+			&i.ServiceName,
 		); err != nil {
 			return nil, err
 		}

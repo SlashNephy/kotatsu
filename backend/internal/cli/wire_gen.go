@@ -8,6 +8,7 @@ package cli
 
 import (
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
+	"github.com/SlashNephy/kotatsu/internal/usecase/alternative"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
@@ -160,10 +161,12 @@ func newStreamParts(deps *Deps) *streamParts {
 }
 
 // newNotificationParts は、nekonote で通知を配信する部品を作る。inserter は、配信するときにジョブを入れる River のクライアント。
-func newNotificationParts(deps *Deps, inserter *jobs.Client) (*notificationParts, error) {
-	pool := poolOf(deps)
+func newNotificationParts(deps *Deps, logger *slog.Logger, inserter *jobs.Client) (*notificationParts, error) {
 	clock := clockOf(deps)
-	dispatcher := newDispatcher(pool, clock, inserter)
+	enricherOptions := newEnricherOptions(deps, clock)
+	enricher := alternative.NewEnricher(enricherOptions)
+	pool := poolOf(deps)
+	dispatcher := newDispatcher(enricher, logger, pool, clock, inserter)
 	dispatchWorker := notification.NewDispatchWorker(dispatcher)
 	dbRecorder := audit.NewRecorder(clock)
 	cliAppSecret := appSecretOf(deps)
@@ -182,11 +185,14 @@ func newNotificationParts(deps *Deps, inserter *jobs.Client) (*notificationParts
 	}
 	webpushDeliverWorker := newWebPushDeliverWorker(deps, pool, service, clock, location)
 	notifyWorker := newWatchNotifyWorker(pool, clock)
+	rebroadcastNotifier := alternative.NewRebroadcastNotifier(pool, enricherOptions)
+	rebroadcastWorker := alternative.NewRebroadcastWorker(rebroadcastNotifier)
 	cliNotificationParts := &notificationParts{
 		dispatch:        dispatchWorker,
 		webhookDelivery: deliverWorker,
 		webPushDelivery: webpushDeliverWorker,
 		watchNotify:     notifyWorker,
+		rebroadcast:     rebroadcastWorker,
 	}
 	return cliNotificationParts, nil
 }

@@ -223,6 +223,7 @@ func TestNotificationPreferences(t *testing.T) {
 		{Kind: kindRecordingBegan, InApp: true, WebPush: true, RuleReservations: true},
 		{Kind: kindRecordingDone, InApp: true, WebPush: true, RuleReservations: true},
 		{Kind: kindRecordingFailed, InApp: true, WebPush: true, RuleReservations: true},
+		{Kind: "RERECORDING_AVAILABLE", InApp: true, WebPush: true, RuleReservations: true},
 		{Kind: "RESERVATION_CONFLICT", InApp: true, WebPush: true, RuleReservations: true},
 		{Kind: kindStorageLow, InApp: true, WebPush: true, RuleReservations: true},
 		{Kind: "TUNER_SERVER_UNREACHABLE", InApp: true, WebPush: true, RuleReservations: true},
@@ -242,7 +243,7 @@ func TestNotificationPreferences(t *testing.T) {
 	input := map[string]any{keyKind: kindStorageLow, keyInApp: false, keyWebPush: true}
 	require.Empty(t, f.query(t, updatePreference, map[string]any{varInput: input}, &updated))
 	assert.Equal(t, preference{Kind: kindStorageLow, InApp: false, WebPush: true, RuleReservations: true}, updated.UpdateNotificationPreference)
-	want[4].InApp = false
+	want[5].InApp = false
 	assert.Equal(t, want, list())
 
 	// ルール予約の分を切ったあと、ruleReservations を省いて変えても、切ったままにする。

@@ -388,6 +388,7 @@ const reservationKinds = new Set<string>([
   'RECORDING_STARTED',
   'RECORDING_COMPLETED',
   'RECORDING_FAILED',
+  'RERECORDING_AVAILABLE',
   'RESERVATION_CONFLICT',
 ]);
 

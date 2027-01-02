@@ -14,7 +14,7 @@ WHERE service_id = @service_id AND event_id = @event_id;
 --   - 概要が元の番組と同じ。シリーズ名の前に飾りの付いた放送の話数からも、毎週同じ概要を見分ける。
 --   - 元の番組と時間が重なる。サブタイトルだけが読める番組は、時間が重なるときだけ同じエピソードとみなす。
 SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.description_normalized, p.extended_normalized, p.series_episode, p.related_items,
-  s.channel_type, s.channel
+  s.channel_type, s.channel, s.name AS service_name
 FROM programs p
 JOIN services s ON s.id = p.service_id
 JOIN channel_types ct ON ct.type = s.channel_type AND ct.enabled

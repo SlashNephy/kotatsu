@@ -282,6 +282,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingStopped
       RECORDING_FAILED:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRecordingFailed
+      RERECORDING_AVAILABLE:
+        value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindRerecordingAvailable
       RESERVATION_CONFLICT:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindReservationConflict
       STORAGE_LOW:

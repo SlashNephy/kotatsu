@@ -2,12 +2,15 @@ package cli
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/config"
+	"github.com/SlashNephy/kotatsu/internal/usecase/alternative"
 	"github.com/SlashNephy/kotatsu/internal/usecase/aribcaption"
 	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
@@ -23,12 +26,13 @@ import (
 )
 
 // notificationParts は、nekonote で、通知するイベントを配信し、Webhook と Web Push で送るジョブの Worker (設計書 6.2)。
-// 視聴予約を、放送の少し前に通知するジョブの Worker も持つ (設計書 4.8)。
+// 視聴予約を、放送の少し前に通知するジョブ (設計書 4.8) と、失敗した録画の再放送を探して通知するジョブ (#3275) の Worker も持つ。
 type notificationParts struct {
 	dispatch        *notification.DispatchWorker
 	webhookDelivery *webhook.DeliverWorker
 	webPushDelivery *webpush.DeliverWorker
 	watchNotify     *watch.NotifyWorker
+	rebroadcast     *alternative.RebroadcastWorker
 }
 
 // locationOf は、表示のタイムゾーンを返す (設計書 8.1)。通知の本文の日時に使う。
@@ -63,13 +67,21 @@ func newWatchNotifyWorker(pool *pgxpool.Pool, clk clock.Clock) *watch.NotifyWork
 	return watch.NewNotifyWorker(watch.NewNotifier(pool, clk, graph.ServiceLiveURL))
 }
 
+// newEnricherOptions は、通知に書き添える別の放送を探す部品に渡すものを返す (#3275)。
+func newEnricherOptions(deps *Deps, clk clock.Clock) *alternative.EnricherOptions {
+	return &alternative.EnricherOptions{
+		Clock: clk, Defaults: settings.RecordingDefaults, ShareByService: deps.Config.Tuner.Kind == config.TunerKindEDCB,
+		ConflictURL: graph.ReservationConflictURL, RecordingURL: graph.RecordingURL,
+	}
+}
+
 // newDispatcher は、通知するイベントを、ユーザーごとの画面内の通知に配信する部品を作る。
 // 配信するときに、Webhook と Web Push の配信、録画ファイルをつなぐジョブ、CM の区間を見分けるジョブ、字幕を自動生成するジョブ、
 // ARIB 字幕の文を取り出すジョブ、変換のジョブ、
-// 録画を始めたときの代表画像のジョブを inserter で入れる。
-func newDispatcher(pool *pgxpool.Pool, clk clock.Clock, inserter *jobs.Client) *notification.Dispatcher {
+// 録画を始めたときの代表画像のジョブを inserter で入れる。競合と録画の失敗の通知には、別の放送を書き添える (#3275)。
+func newDispatcher(enricher *alternative.Enricher, logger *slog.Logger, pool *pgxpool.Pool, clk clock.Clock, inserter *jobs.Client) *notification.Dispatcher {
 	return notification.NewDispatcher(pool, clk,
 		webhook.NewEnqueuer(inserter), webpush.NewEnqueuer(inserter), segjoin.NewEnqueuer(inserter),
 		cmdetect.NewEnqueuer(inserter, clk), autocaption.NewEnqueuer(inserter, clk), aribcaption.NewEnqueuer(inserter), transcode.NewEnqueuer(inserter),
-		thumbnail.NewStartEnqueuer(inserter, clk))
+		thumbnail.NewStartEnqueuer(inserter, clk)).WithEnricher(enricher, logger.With(slog.String("component", "notification")))
 }

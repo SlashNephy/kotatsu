@@ -13,6 +13,7 @@ import (
 
 const (
 	keyName         = "name"
+	keyAlternative  = "alternative"
 	keyServiceName  = "serviceName"
 	keyNotBroadcast = "notBroadcast"
 	keyStartAt      = "startAt"
@@ -337,6 +338,50 @@ func TestMessageEscaped(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, notification.MessageEscaped(tt.kind, tt.payload, time.UTC, mark))
+		})
+	}
+}
+
+// TestAlternativeMessage は、録れなかった番組の別の放送 (#3275) の書き方を確認する。
+func TestAlternativeMessage(t *testing.T) {
+	t.Parallel()
+
+	alternative := func(reserved bool) map[string]any {
+		return map[string]any{
+			keyName:        programName,
+			keyAlternative: map[string]any{keyServiceName: "ＢＳ１１", keyStartAt: "2026-10-10T12:00:00Z", "reserved": reserved},
+		}
+	}
+	tests := []struct {
+		name    string
+		kind    domain.NotificationKind
+		payload map[string]any
+		want    string
+	}{
+		{
+			name: "録画の失敗", kind: domain.NotificationKindRecordingFailed, payload: alternative(false),
+			want: "「<こたつ特集>」の録画に失敗しました。同じエピソードを、10/10（土）12:00 <BS11>の放送で録り直せます",
+		},
+		{
+			name: "予約済み", kind: domain.NotificationKindRecordingFailed, payload: alternative(true),
+			want: "「<こたつ特集>」の録画に失敗しました。同じエピソードは、10/10（土）12:00 <BS11>の放送を予約済みです",
+		},
+		{
+			name: "まだ見つかっていない", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{keyName: programName, keyAlternative: nil},
+			want: "「<こたつ特集>」の録画に失敗しました",
+		},
+		{
+			name: "後から載った再放送", kind: domain.NotificationKindRerecordingAvailable, payload: alternative(false),
+			want: "録画に失敗した「<こたつ特集>」を、10/10（土）12:00 <BS11>の放送で録り直せます",
+		},
+		{name: "材料のない再放送", kind: domain.NotificationKindRerecordingAvailable, payload: map[string]any{}, want: "録画に失敗した番組を録り直せます"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			escape := func(text string) string { return "<" + text + ">" }
+			assert.Equal(t, tt.want, notification.MessageEscaped(tt.kind, tt.payload, time.UTC, escape))
 		})
 	}
 }

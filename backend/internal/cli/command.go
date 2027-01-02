@@ -51,6 +51,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/query"
+	"github.com/SlashNephy/kotatsu/internal/usecase/alternative"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -186,7 +187,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 		return nil, nil, err
 	}
 	// 通知を配信し、Webhook と Web Push で送る。視聴予約は、放送の少し前に通知する (設計書 4.8)。組み方は notifications.go に置く。
-	notifications, err := newNotificationParts(deps, inserter)
+	notifications, err := newNotificationParts(deps, logger, inserter)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -194,6 +195,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, notifications.webhookDelivery)
 	river.AddWorker(workers, notifications.webPushDelivery)
 	river.AddWorker(workers, notifications.watchNotify)
+	river.AddWorker(workers, notifications.rebroadcast)
 	// 保存先プールの容量と、タイムシフトのバッファ (設計書 5.7、6.1)。組み方は storagejobs.go に置く。
 	storage, err := newStorageJobParts(deps, logger)
 	if err != nil {
@@ -274,7 +276,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 
 	return workers, append([]*river.PeriodicJob{
 		audit.PrunePeriodicJob(), library.PruneProgressPeriodicJob(), networkactivity.PrunePeriodicJob(), auth.PruneSessionsPeriodicJob(), notification.DispatchPeriodicJob(), notification.PrunePeriodicJob(), capacity.CheckPeriodicJob(),
-		watch.NotifyPeriodicJob(), oauth.PrunePeriodicJob(), timeshift.PrunePeriodicJob(),
+		watch.NotifyPeriodicJob(), alternative.RebroadcastPeriodicJob(), oauth.PrunePeriodicJob(), timeshift.PrunePeriodicJob(),
 		recording.ReapPromotionsPeriodicJob(), segjoin.SweepPeriodicJob(), anime.ImportPeriodicJob(), anime.NicologPeriodicJob(), animerecord.PrunePeriodicJob(),
 		animerecord.WishlistPeriodicJob(), dramarecord.PrunePeriodicJob(), thumbnail.LivePeriodicJob(), backup.PeriodicJob(),
 	}, slices.Concat(anime.MatchPeriodicJobs(), drama.MatchPeriodicJobs())...), nil

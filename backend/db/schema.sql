@@ -434,7 +434,7 @@ CREATE TABLE system_settings (
 CREATE TABLE notification_events (
   id uuid PRIMARY KEY,
   kind text NOT NULL CHECK (kind IN (
-    'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
+    'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed', 'rerecording_available',
     'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
     'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
@@ -475,7 +475,7 @@ CREATE INDEX notifications_event_id_idx ON notifications (event_id);
 CREATE TABLE notification_preferences (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN (
-    'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
+    'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed', 'rerecording_available',
     'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
     'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'

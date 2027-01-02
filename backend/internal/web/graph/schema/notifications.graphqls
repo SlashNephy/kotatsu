@@ -10,6 +10,8 @@ enum NotificationKind {
   RECORDING_STOPPED
   "録画の失敗"
   RECORDING_FAILED
+  "失敗した録画の再放送が、後から番組表に載った (#3275)。失敗の通知と同じユーザーに届く。"
+  RERECORDING_AVAILABLE
   "新たな競合の発生"
   RESERVATION_CONFLICT
   "空き容量の不足"

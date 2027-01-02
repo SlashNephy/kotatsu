@@ -36,6 +36,7 @@ const kindKeys = {
   network_activity_prune: 'admin.jobs.kinds.network_activity_prune',
   notification_dispatch: 'admin.jobs.kinds.notification_dispatch',
   notification_prune: 'admin.jobs.kinds.notification_prune',
+  rebroadcast_notify: 'admin.jobs.kinds.rebroadcast_notify',
   oauth_prune: 'admin.jobs.kinds.oauth_prune',
   recording_analyze: 'admin.jobs.kinds.recording_analyze',
   recording_chapters: 'admin.jobs.kinds.recording_chapters',

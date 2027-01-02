@@ -413,6 +413,16 @@ func (r *Resolver) readManifest(owner uuid.UUID) (*thumbnail.Manifest, error) {
 	return &manifest, nil
 }
 
+// RecordingURL は、録画の詳細のパスを返す。録画の失敗と、録り直せる放送の通知を押したときに開く (設計書 6.2、#3275)。
+func RecordingURL(recordingID uuid.UUID) string {
+	return "/recordings/" + recordingID.String()
+}
+
+// ReservationConflictURL は、予約とチューナーを取り合っている予約を比較する画面のパスを返す。競合の通知を押したときに開く (設計書 6.2、#3275)。
+func ReservationConflictURL(reservationID uuid.UUID) string {
+	return "/reservations/conflicts/" + reservationID.String()
+}
+
 // imageURL は、録画の画像 name の URL のパスを返す。データディレクトリの、セグメントのファイル owner のディレクトリになければ nil を返す。
 // 画像はブラウザにしばらく使い回させるので、作り直したら URL が変わるよう、ファイルの更新日時を添える (#476)。配信する側は、クエリを見ない。
 // 画像は、GET /internal/media/recordings/{id}/{file} で配信する (thumbnail.ImageHandler)。
