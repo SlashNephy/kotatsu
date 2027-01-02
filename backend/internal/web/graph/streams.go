@@ -151,20 +151,28 @@ func (r *Resolver) transcoding(ctx context.Context) (*model.Transcoding, error) 
 // bs4kChannelType は、BS4K のチャンネル種別。Mahiron が返す (設計書 3.1)。
 const bs4kChannelType = "BS4K"
 
-// videoFormat は、映像の解像度 (分からなければ nil) とチャンネル種別から、映像の種類を決める (#806)。
+// bs8kServiceID は、チャンネル種別が BS4K と同じ、8K のサービスの ID。
+const bs8kServiceID = 1100102
+
+// videoFormat は、映像の解像度 (分からなければ nil)、サービス、チャンネル種別から、映像の種類を決める (#806)。
+// チャンネル種別では 4K と 8K を見分けられないので、8K のサービスは、2160p と分かっているときを除き、SHV にする。
 // BS4K のチャンネルは、番組の解像度が分からなくても、2K と書かれていても、MPEG-2 ではないので UHD にする。
-func videoFormat(resolution *string, channelType string) model.VideoFormat {
+func videoFormat(resolution *string, serviceID int64, channelType string) model.VideoFormat {
 	switch {
 	case resolution != nil && *resolution == "4320p":
 		return model.VideoFormatShv
-	case resolution != nil && *resolution == "2160p", channelType == bs4kChannelType:
+	case resolution != nil && *resolution == "2160p":
+		return model.VideoFormatUhd
+	case serviceID == bs8kServiceID:
+		return model.VideoFormatShv
+	case channelType == bs4kChannelType:
 		return model.VideoFormatUhd
 	default:
 		return model.VideoFormatHd
 	}
 }
 
-// serviceVideoFormat は、サービスで放送中の番組の映像の種類を返す。放送中の番組がなければ、チャンネル種別から決める。
+// serviceVideoFormat は、サービスで放送中の番組の映像の種類を返す。放送中の番組がなければ、サービスとチャンネル種別から決める。
 func (r *Resolver) serviceVideoFormat(ctx context.Context, obj *model.Service) (model.VideoFormat, error) {
 	resolution, err := r.queries.GetPresentVideoResolution(ctx, query.GetPresentVideoResolutionParams{
 		ServiceID: obj.MirakurunID(), Now: r.clock.Now(),
@@ -173,17 +181,17 @@ func (r *Resolver) serviceVideoFormat(ctx context.Context, obj *model.Service) (
 		return "", fmt.Errorf("failed to get the video resolution of the present program: %w", err)
 	}
 
-	return videoFormat(resolution, obj.ChannelTypeKey), nil
+	return videoFormat(resolution, obj.MirakurunID(), obj.ChannelTypeKey), nil
 }
 
-// recordingVideoFormat は、録画の映像の種類を、録画を始めたときの番組の解像度と、サービスのチャンネル種別から返す。
+// recordingVideoFormat は、録画の映像の種類を、録画の解像度と、サービスとそのチャンネル種別から返す。
 func (r *Resolver) recordingVideoFormat(ctx context.Context, obj *model.Recording) (model.VideoFormat, error) {
 	service, err := loadersFrom(ctx).Services.Load(ctx, obj.ServiceKey)()
 	if err != nil {
 		return "", err
 	}
 
-	return videoFormat(obj.VideoResolution, service.ChannelType), nil
+	return videoFormat(obj.VideoResolution, service.ID, service.ChannelType), nil
 }
 
 // errLiveRatesUnavailable は、内訳を数えられない (セッションを渡されない、kyusu を使えないなど) ときのエラー。
