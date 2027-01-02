@@ -150,7 +150,9 @@ func (h *CommentsHandler) serve(w http.ResponseWriter, r *http.Request, s *span,
 	}
 	comments, err := h.client.Comments(r.Context(), id, from, to)
 	if err != nil {
-		h.logger.WarnContext(r.Context(), "failed to fetch the jikkyo comments", logAttr, slog.String("channel", id), slog.Any("error", err))
+		if !abandoned(r.Context(), err) {
+			h.logger.WarnContext(r.Context(), "failed to fetch the jikkyo comments", logAttr, slog.String("channel", id), slog.Any("error", err))
+		}
 		http.Error(w, "failed to fetch the jikkyo comments", http.StatusBadGateway)
 
 		return
@@ -218,6 +220,13 @@ func (h *CommentsHandler) write(w http.ResponseWriter, r *http.Request, resp *co
 }
 
 func (h *CommentsHandler) internalError(w http.ResponseWriter, r *http.Request, err error) {
-	h.logger.ErrorContext(r.Context(), "failed to serve the jikkyo comments", slog.Any("error", err))
+	if !abandoned(r.Context(), err) {
+		h.logger.ErrorContext(r.Context(), "failed to serve the jikkyo comments", slog.Any("error", err))
+	}
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}
+
+// abandoned は、err が、画面を閉じるなどで要求を取り消したためのものかを返す。取り消しと重なった、ほかの失敗では false にする。
+func abandoned(ctx context.Context, err error) bool {
+	return errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled)
 }

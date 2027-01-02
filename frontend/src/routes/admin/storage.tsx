@@ -7,6 +7,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { AdminPage } from '../../admin/AdminPage';
+import { DeletionCandidates } from '../../admin/DeletionCandidates';
 import { useDataChanges } from '../../changes/DataChanges';
 import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
@@ -71,7 +72,13 @@ function StorageSettings() {
     { fetchKey: `${adminChanges}`, fetchPolicy: 'store-and-network' },
   );
   // 「再読み込み」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
-  const { refresh, state: refreshState } = useRefresh<storageQuery>(query, {}, data);
+  const { refresh: refreshPools, state: refreshState } = useRefresh<storageQuery>(query, {}, data);
+  // refreshes は、読み直した回数。削除候補も一緒に読み直すために数える。
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = () => {
+    refreshPools();
+    setRefreshes((n) => n + 1);
+  };
   const { save } = useAutoSave();
   const { pools } = data.systemStatus;
 
@@ -88,6 +95,7 @@ function StorageSettings() {
             <PoolEditor
               key={pool.id}
               pool={pool}
+              revision={`${adminChanges}:${refreshes}`}
               onSave={(input) =>
                 save(async () => {
                   await mutate<storagePoolMutation>(
@@ -196,6 +204,7 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
 // 確認は、欄の値と食い違わないよう、欄を書き換えるか、保存してある閾値がほかで変わったら取り下げる。
 function PoolEditor({
   pool,
+  revision,
   onSave,
 }: {
   pool: {
@@ -206,6 +215,7 @@ function PoolEditor({
     freeBytes: number | null | undefined;
     totalBytes: number | null | undefined;
   };
+  revision: string;
   onSave: (input: StoragePoolInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
@@ -277,6 +287,10 @@ function PoolEditor({
           onSave={saveMinFree}
         />
       </SimpleGrid>
+      {/* 閾値が 0 のプールでは、録画を自動で消さない。 */}
+      {pool.minFreeBytes > 0 && (
+        <DeletionCandidates poolId={pool.id} minFreeBytes={pool.minFreeBytes} revision={revision} />
+      )}
     </Stack>
   );
 }

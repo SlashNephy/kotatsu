@@ -1393,6 +1393,15 @@ func TestRecordingsByKeywordConditions(t *testing.T) {
 		assert.False(t, next.Recordings.PageInfo.HasNextPage)
 	})
 
+	t.Run("rejects a too large regular expression", func(t *testing.T) {
+		t.Parallel()
+
+		tooLarge := keyword(oversizedPattern, "NAME")
+		tooLarge.Regexp = true
+		filter := map[string]any{varKeywords: []keywordVar{tooLarge}}
+		assert.Equal(t, []string{codeBadUserInput + ":keywords[0]"}, f.query(t, listRecordings, map[string]any{varFirst: 10, varFilter: filter}, nil))
+	})
+
 	t.Run("rejects the extended description", func(t *testing.T) {
 		t.Parallel()
 

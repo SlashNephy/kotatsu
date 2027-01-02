@@ -1,6 +1,7 @@
 package recording_test
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 	"time"
@@ -39,6 +40,26 @@ func assertRunning(t *testing.T, done <-chan error, message string) {
 		require.FailNow(t, message, "%v", err)
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+// updateBeforeReload は、録画中の Recorder が予約を読み直すのを待たせ、その間に query で予約を書き換える。
+// 書き換える前の予約を読んだ Recorder が、判定する前にテストが時計を進めると、前の予定の終わりで録画を止めてしまう。
+// 読み直すのを待たせてから書き換えれば、前の判定は終わっていて、次の判定は書き換えた後の予約を読む。
+func (f *fixture) updateBeforeReload(t *testing.T, query string, args ...any) {
+	t.Helper()
+
+	tx, err := f.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, err = tx.Exec(t.Context(), "LOCK TABLE reservations IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return f.count(t, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%GetReservationForRecording %'`) > 0
+	}, waitTimeout, 10*time.Millisecond)
+	_, err = tx.Exec(t.Context(), query, args...)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(t.Context()))
 }
 
 // movedCase は、録り始めた後に番組が上限より後ろへ動くか延びる場面。
@@ -129,6 +150,21 @@ func (o *overtime) reassign(t *testing.T) {
 	o.f.assign(t)
 }
 
+// waitForLeftAir は、放送中だった番組が放送中でなくなる場面なら、録画がそれを EIT[p/f] から読んで記録するまで待つ。
+// 読む前にテストが上限まで時計を進めると、録画は上限で放送が終わったとみなし、後ろのマージンの分だけ待つ。時計は進まないので、終わらなくなる。
+func (o *overtime) waitForLeftAir(t *testing.T, tt *movedCase) {
+	t.Helper()
+
+	if !tt.aired || tt.after[0] == overtimeEvent {
+		return
+	}
+	require.Eventually(t, func() bool {
+		_, ended := o.f.broadcastTimes(t, o.reservationID)
+
+		return ended != nil
+	}, waitTimeout, 10*time.Millisecond)
+}
+
 // assertStoppedAtLimit は、録画が上限で終わり、tt のとおりの状態になったことを確認する。
 func (o *overtime) assertStoppedAtLimit(t *testing.T, tt *movedCase) {
 	t.Helper()
@@ -175,6 +211,7 @@ func TestRecorderStopsMovedProgramAtLimit(t *testing.T) {
 					require.NoError(t, err)
 				}
 				o.stream.next(t, o.section(tt.after[0], tt.after[1]))
+				o.waitForLeftAir(t, &tt)
 				f.clock.Advance(extensionLimit().Add(-time.Minute).Sub(f.clock.Now()))
 				o.stream.next(t, o.section(tt.after[0], tt.after[1]))
 				assertRunning(t, o.done, "the recording stopped before the limit")
@@ -231,6 +268,7 @@ func TestRecorderStopsMovedProgramAtLimitAfterTakeOver(t *testing.T) {
 					f.clock.Advance(time.Minute)
 					stream, done := o.takeOver(t, false)
 					stream.next(t, o.section(tt.after[0], tt.after[1]))
+					o.waitForLeftAir(t, &tt)
 					f.clock.Advance(extensionLimit().Add(-time.Minute).Sub(f.clock.Now()))
 					stream.next(t, o.section(tt.after[0], tt.after[1]))
 					assertRunning(t, done, "the recording stopped before the limit")
@@ -292,8 +330,7 @@ func TestRecorderFollowsTimeReservationPastLimit(t *testing.T) {
 	_, done := f.session(t, recorder, reservationID)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 	stream.next(t, nullPacket())
-	_, err = f.pool.Exec(t.Context(), "UPDATE reservations SET end_at = end_at + interval '5 hours', planned_end_at = planned_end_at + interval '5 hours' WHERE id = $1", reservationID)
-	require.NoError(t, err)
+	f.updateBeforeReload(t, "UPDATE reservations SET end_at = end_at + interval '5 hours', planned_end_at = planned_end_at + interval '5 hours' WHERE id = $1", reservationID)
 
 	f.clock.Advance(extensionLimit().Add(time.Hour).Sub(f.clock.Now()))
 	stream.next(t, nullPacket())
@@ -314,6 +351,7 @@ func TestMovedProgramIsNotRecordedAgain(t *testing.T) {
 	o := movedRecording(t, f, &tt)
 	o.reassign(t)
 	o.stream.next(t, o.section(tt.after[0], tt.after[1]))
+	o.waitForLeftAir(t, &tt)
 	f.clock.Advance(extensionLimit().Add(-time.Minute).Sub(f.clock.Now()))
 	o.stream.next(t, o.section(tt.after[0], tt.after[1]))
 	assertRunning(t, o.done, "the recording stopped before the limit")

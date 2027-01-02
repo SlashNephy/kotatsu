@@ -902,6 +902,13 @@ type DeleteReservationPayload struct {
 	Reservation *Reservation `json:"reservation,omitempty"`
 }
 
+// 空き容量が足りなくなったときに、容量の管理が消す録画 (設計書 6.1、#3274)。
+type DeletionCandidate struct {
+	Recording *Recording `json:"recording"`
+	// そのプールにある録画ファイルのうち、録画と一緒に消すものの大きさの合計 (バイト)。
+	Size int64 `json:"size"`
+}
+
 // 番組や録画に結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。エピソードを決められなければ、作品だけを持つ。
 type DramaEpisode struct {
 	Series       *DramaSeries      `json:"series"`

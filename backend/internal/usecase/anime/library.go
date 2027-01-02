@@ -129,14 +129,14 @@ func (m *Matcher) MatchLibrary(ctx context.Context, broadcast *LibraryBroadcast)
 	if err != nil {
 		return nil, err
 	}
-	channelID := channels[broadcast.ServiceID]
+	channelID := channels.ids[broadcast.ServiceID]
 	// 終わりが壊れていて、問い合わせる日が多すぎるファイルは、インポートした録画と同じく、番組名の解析で照合する (#1417)。
 	if channelID != 0 && dayCount(broadcast.StartAt, broadcast.EndAt) > maxImportedDays {
 		channelID = 0
 	}
 	t := &target{
 		serviceID: broadcast.ServiceID, eventID: 0, startAt: broadcast.StartAt, endAt: broadcast.EndAt, name: broadcast.Name,
-		series: nil, channelID: channelID, fetchedAfter: broadcast.EndAt, recordingID: uuid.Nil(), library: true, archived: false,
+		series: nil, sharedFrom: 0, channelID: channelID, fetchedAfter: broadcast.EndAt, recordingID: uuid.Nil(), library: true, archived: false,
 	}
 	if err := m.match(ctx, []*target{t}, true, result); err != nil {
 		return nil, err
