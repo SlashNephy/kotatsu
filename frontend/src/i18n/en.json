@@ -1889,6 +1889,7 @@
       "toggleMute": "Toggle mute",
       "setMuted": "Set mute",
       "toggleFullscreen": "Toggle full screen",
+      "toggleWindowFill": "Toggle fill window",
       "volumeUp": "Volume up",
       "volumeDown": "Volume down",
       "setVolume": "Set volume",
@@ -1971,6 +1972,8 @@
     "settings": "Settings",
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
+    "windowFill": "Fill window",
+    "exitWindowFill": "Exit fill window",
     "quality": "Quality",
     "captions": "Captions",
     "autoCaptions": {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { saveFullscreenLandscape } from './landscapeLock';
 import { PlayerTileContext } from './playerTile';
 import { useFullscreen } from './useFullscreen';
+import { unfillWindow } from './windowFill';
 
 const lock = vi.fn((_orientation: string) => Promise.resolve());
 const unlock = vi.fn();
@@ -256,5 +257,146 @@ describe('useFullscreen の並べた画面 (#2925)', () => {
     await act(async () => second.result.current.toggle());
     expect(second.result.current.active).toBe(false);
     Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+  });
+});
+
+describe('useFullscreen のウィンドウいっぱいの表示 (#3327)', () => {
+  // renderFillable は、全画面の API が使える端末で、文書に入れたプレイヤーを描く。
+  function renderFillable(doc?: Document) {
+    const box = document.createElement('div');
+    document.body.append(box);
+    const requestFullscreen = vi.fn(() => {
+      setFullscreen(box);
+
+      return Promise.resolve();
+    });
+    box.requestFullscreen = requestFullscreen;
+    const view = renderHook(() => useFullscreen({ current: box }, null, doc));
+
+    return { ...view, box, requestFullscreen };
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: vi.fn(() => {
+        setFullscreen(null);
+
+        return Promise.resolve();
+      }),
+    });
+  });
+
+  afterEach(() => {
+    // 途中で失敗しても、広げた表示を次のテストに残さない。
+    unfillWindow();
+    Reflect.deleteProperty(document, 'fullscreenEnabled');
+    Reflect.deleteProperty(document, 'exitFullscreen');
+    document.body.replaceChildren();
+  });
+
+  test('全画面にせずに広げ、もう一度押すか Esc で戻す', async () => {
+    const { result, box, requestFullscreen } = renderFillable();
+
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(result.current).toMatchObject({ active: true, windowFilled: true });
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    expect(box.style.position).toBe('fixed');
+
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(result.current).toMatchObject({ active: false, windowFilled: false });
+
+    await act(async () => result.current.toggleWindowFill?.());
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(result.current).toMatchObject({ active: false, windowFilled: false });
+    expect(box.style.position).toBe('');
+  });
+
+  test('広げている間は、ページのスクロールバーを隠し、戻したら元に戻す', async () => {
+    document.documentElement.style.overflow = 'clip';
+    const { result } = renderFillable();
+
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(document.documentElement.style.overflow).toBe('clip');
+    document.documentElement.style.overflow = '';
+  });
+
+  test('広げている間に全画面を押したら、広げた表示を戻して全画面にする', async () => {
+    const { result, box } = renderFillable();
+
+    await act(async () => result.current.toggleWindowFill?.());
+    await act(async () => result.current.toggle());
+    expect(fullscreenElement).toBe(box);
+    expect(result.current).toMatchObject({ active: true, windowFilled: false });
+    expect(box.style.position).toBe('');
+  });
+
+  test('全画面の間に押したら、全画面を抜けて広げる', async () => {
+    const { result, box } = renderFillable();
+
+    await act(async () => result.current.toggle());
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(fullscreenElement).toBeNull();
+    expect(result.current).toMatchObject({ active: true, windowFilled: true });
+    expect(box.style.position).toBe('fixed');
+  });
+
+  test('全画面の API が使えなければ、全画面の操作と同じになるので、操作を出さない', () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    const { result } = renderFillable();
+
+    expect(result.current.toggleWindowFill).toBeNull();
+  });
+
+  test('広げたまま別のウィンドウに出したら、元のウィンドウの表示を戻す', async () => {
+    const box = document.createElement('div');
+    document.body.append(box);
+    const { result, rerender } = renderHook(
+      ({ doc }: { doc: Document }) => useFullscreen({ current: box }, box, doc),
+      { initialProps: { doc: document } },
+    );
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(result.current.windowFilled).toBe(true);
+
+    rerender({ doc: document.implementation.createHTMLDocument('pip') });
+    expect(result.current).toMatchObject({ active: false, windowFilled: false });
+    expect(box.style.position).toBe('');
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+
+  test('全画面を拒まれて広げている間に押したら、縮めず、利用者が選んだ表示にする', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result, box, requestFullscreen } = renderFillable();
+    requestFullscreen.mockImplementationOnce(() => Promise.reject(new TypeError('not allowed')));
+    await act(async () => result.current.toggle());
+    expect(result.current).toMatchObject({ active: true, windowFilled: false });
+
+    await act(async () => result.current.toggleWindowFill?.());
+    expect(result.current).toMatchObject({ active: true, windowFilled: true });
+    expect(box.style.position).toBe('fixed');
+    warn.mockRestore();
+  });
+
+  test('全画面を抜ける間にプレイヤーが外れたら、広げない', async () => {
+    const { result, box } = renderFillable();
+    await act(async () => result.current.toggle());
+
+    await act(async () => {
+      result.current.toggleWindowFill?.();
+      box.remove();
+    });
+    expect(result.current.windowFilled).toBe(false);
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+
+  test('別のウィンドウに出している間は、操作を出さない', () => {
+    const { result } = renderFillable(document.implementation.createHTMLDocument('pip'));
+
+    expect(result.current.toggleWindowFill).toBeNull();
   });
 });

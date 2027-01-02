@@ -4,7 +4,9 @@ import { unlockOrientation } from './landscapeLock';
 
 // windowFill は、全画面の代わりに、ウィンドウいっぱいに広げている要素 (#2775)。全画面の要素 (document.fullscreenElement) と同じく、
 // プレイヤーの外に持つ。ライブ視聴で局を替えてプレイヤーを作り直しても、外枠を広げたまま残すためである (#2812)。
-let windowFill: { element: HTMLElement; style: string } | null = null;
+// chosen は、全画面の代わりではなく、利用者が選んで広げたか (#3327)。overflow は、広げる前のページの overflow。
+let windowFill: { element: HTMLElement; style: string; chosen: boolean; overflow: string } | null =
+  null;
 const windowFillListeners = new Set<() => void>();
 
 function notifyWindowFill() {
@@ -18,6 +20,11 @@ export function windowFillElement(): HTMLElement | null {
   return windowFill?.element ?? null;
 }
 
+// windowFillChosen は、広げているのが、利用者が選んだものか (#3327) を返す。
+export function windowFillChosen(): boolean {
+  return windowFill?.chosen ?? false;
+}
+
 // onWindowFillKey は、広げている間の Esc で、全画面と同じく戻す。
 function onWindowFillKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -26,12 +33,21 @@ function onWindowFillKey(event: KeyboardEvent) {
 }
 
 // fillWindow は、element をウィンドウいっぱいに広げる。全画面の API と違ってブラウザの枠は消えないが、映像と操作バーを大きく出せる。
-// すでに広げていれば、何もしない (広げる前の style を上書きしない)。
-export function fillWindow(element: HTMLElement) {
-  if (windowFill !== null) {
+// すでに広げていれば、何もしない (広げる前の style を上書きしない)。画面から外れた要素も広げない。全画面を抜けるか拒まれるのを待つ間に
+// 画面を離れると、戻す機会がなく、ページをスクロールできないままになるからである。
+// ページのスクロールバーが残ると、映像の右端に重なるので、広げている間は隠す。
+export function fillWindow(element: HTMLElement, chosen = false) {
+  if (windowFill !== null || !element.isConnected) {
     return;
   }
-  windowFill = { element, style: element.style.cssText };
+  const root = element.ownerDocument.documentElement;
+  windowFill = {
+    element,
+    style: element.style.cssText,
+    chosen,
+    overflow: root.style.overflow,
+  };
+  root.style.overflow = 'hidden';
   Object.assign(element.style, {
     position: 'fixed',
     inset: '0',
@@ -51,9 +67,10 @@ export function unfillWindow() {
   if (windowFill === null) {
     return;
   }
-  const { element, style } = windowFill;
+  const { element, style, overflow } = windowFill;
   windowFill = null;
   element.style.cssText = style;
+  element.ownerDocument.documentElement.style.overflow = overflow;
   element.ownerDocument.removeEventListener('keydown', onWindowFillKey);
   notifyWindowFill();
 }

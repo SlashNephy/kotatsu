@@ -1816,6 +1816,7 @@
       "toggleMute": "ミュートを切り替える",
       "setMuted": "ミュートを設定する",
       "toggleFullscreen": "全画面を切り替える",
+      "toggleWindowFill": "ウィンドウいっぱいの表示を切り替える",
       "volumeUp": "音量を上げる",
       "volumeDown": "音量を下げる",
       "setVolume": "音量を設定する",
@@ -1898,6 +1899,8 @@
     "settings": "設定",
     "fullscreen": "全画面",
     "exitFullscreen": "全画面を終える",
+    "windowFill": "ウィンドウいっぱいに広げる",
+    "exitWindowFill": "元の大きさに戻す",
     "quality": "画質",
     "captions": "字幕",
     "autoCaptions": {

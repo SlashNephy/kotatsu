@@ -32,6 +32,8 @@ export type PlayerCommandArgs = {
   setVolume: [volume: number];
   selectAudio: [id: string];
   toggleFullscreen: [];
+  // toggleWindowFill は、全画面にせずに、プレイヤーをウィンドウいっぱいに広げるのを切り替える (#3327)。
+  toggleWindowFill: [];
   toggleDataBroadcast: [];
   // pressKey は、データ放送のリモコンのボタンを押す。
   pressKey: [key: RemoteKey];
@@ -94,6 +96,7 @@ export const playerCommands: Readonly<Record<PlayerCommandId, PlayerCommandDefin
   toggleMute: { repeatable: false },
   setMuted: { repeatable: false },
   toggleFullscreen: { repeatable: false },
+  toggleWindowFill: { repeatable: false },
   volumeUp: { repeatable: true },
   volumeDown: { repeatable: true },
   setVolume: { repeatable: false },

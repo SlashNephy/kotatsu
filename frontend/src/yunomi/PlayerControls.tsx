@@ -13,7 +13,9 @@ import {
 import {
   Keyboard,
   Maximize,
+  Expand,
   Minimize,
+  Shrink,
   Pause,
   Play,
   RotateCcw,
@@ -526,6 +528,29 @@ export function FullscreenButton({
       command="toggleFullscreen"
       label={active ? t('player.exitFullscreen') : t('player.fullscreen')}
       icon={active ? Minimize : Maximize}
+    />
+  );
+}
+
+// WindowFillButton は、全画面にせずに、プレイヤーをウィンドウいっぱいに広げる (#3327)。
+export function WindowFillButton({
+  active,
+  commands,
+}: {
+  active: boolean;
+  commands: PlayerCommands;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <CommandButton
+      commands={commands}
+      command="toggleWindowFill"
+      label={active ? t('player.exitWindowFill') : t('player.windowFill')}
+      icon={active ? Shrink : Expand}
+      // 狭い画面では、広げても大きさがほとんど変わらない。右クリック (Android では長押し) のメニューと w のキーは残す。
+      // 広げている間は、戻すボタンを出しておく。
+      optional={!active}
     />
   );
 }

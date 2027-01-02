@@ -9,6 +9,7 @@ import {
   releaseFullscreen,
   subscribeWindowFill,
   unfillWindow,
+  windowFillChosen,
   windowFillElement,
 } from './windowFill';
 
@@ -25,8 +26,13 @@ export function useFullscreen(
   target: HTMLElement | null = null,
   doc: Document = document,
 ): {
+  // active は、全画面か、ウィンドウいっぱいに広げているか。どちらも、映像の外が見えない。
   active: boolean;
   toggle: () => void;
+  // windowFilled は、利用者が選んで、ウィンドウいっぱいに広げているか (#3327)。全画面の代わりに広げているときは false。
+  windowFilled: boolean;
+  // toggleWindowFill は、全画面にせずに、ウィンドウいっぱいに広げるのを切り替える (#3327)。使えないときは null。
+  toggleWindowFill: (() => void) | null;
 } {
   // 全画面かは、文書から読む。局を替えて作り直したプレイヤーも、全画面のまま描き始め、描いてから見張り始めるまでの変化も取りこぼさない。
   // 全画面の API のないブラウザ (iPhone の Safari など) では、fullscreenElement が undefined になる。
@@ -47,14 +53,18 @@ export function useFullscreen(
     () => owns(doc.fullscreenElement),
   );
   const filled = useSyncExternalStore(subscribeWindowFill, () => owns(windowFillElement()));
+  const chosen = useSyncExternalStore(subscribeWindowFill, windowFillChosen);
   const mini = useWatchMini();
 
+  const detached = doc !== document;
   useEffect(() => {
-    // 小さなプレイヤーに移ったら、全画面と同じく、広げた表示を戻す。
-    if (mini) {
+    // 小さなプレイヤーに移ったら、全画面と同じく、広げた表示を戻す。別のウィンドウに出したときも戻す。戻さないと、元のウィンドウに
+    // 残った外枠が、画面を黒く覆ったままになる (#3327)。並べた画面で、ほかの枚を広げていれば、そのままにする。
+    const element = windowFillElement();
+    if (mini || (detached && element !== null && (!scoped || element === target))) {
       unfillWindow();
     }
-  }, [mini]);
+  }, [mini, detached, scoped, target]);
 
   useEffect(() => {
     // 戻るボタンや Esc で抜けたときも、固定した向きを戻す。
@@ -71,10 +81,52 @@ export function useFullscreen(
     };
   }, [doc]);
 
+  // fillTarget は、全画面にするか広げる要素を返す。
+  const fillTarget = () => {
+    const box = boxRef.current;
+
+    return box !== null &&
+      target !== null &&
+      target.ownerDocument === box.ownerDocument &&
+      target.contains(box)
+      ? target
+      : box;
+  };
+  // 全画面の API が使えないときは、全画面の操作で広げるので、同じ操作を 2 つ出さない。別のウィンドウは、いつもウィンドウいっぱいに映す。
+  const fillable =
+    !detached && doc.fullscreenEnabled !== false && typeof doc.exitFullscreen === 'function';
+
   return {
     active: fullscreen || filled,
+    windowFilled: filled && chosen,
+    toggleWindowFill: fillable
+      ? () => {
+          // 全画面の代わりに広げていれば、縮めずに、利用者が選んだ表示にする。
+          if (owns(windowFillElement()) && windowFillChosen()) {
+            unfillWindow();
+
+            return;
+          }
+          unfillWindow();
+          const element = fillTarget();
+          if (element === null) {
+            return;
+          }
+          if (doc.fullscreenElement == null) {
+            fillWindow(element, true);
+
+            return;
+          }
+          // 全画面の間は、抜けてから広げる。抜けられなければ、全画面のままにする。
+          void doc
+            .exitFullscreen()
+            .then(() => fillWindow(element, true))
+            .catch(() => {});
+        }
+      : null,
     toggle: () => {
-      if (owns(windowFillElement())) {
+      // 全画面の代わりに広げていれば戻す。利用者が選んで広げていれば、戻してから全画面にする。
+      if (owns(windowFillElement()) && !windowFillChosen()) {
         unfillWindow();
 
         return;
@@ -84,11 +136,8 @@ export function useFullscreen(
       const box = boxRef.current;
       const doc = box?.ownerDocument ?? document;
       if (doc.fullscreenElement == null || (scoped && !owns(doc.fullscreenElement))) {
-        const element =
-          box != null && target !== null && target.ownerDocument === doc && target.contains(box)
-            ? target
-            : box;
-        if (element == null) {
+        const element = fillTarget();
+        if (element === null) {
           return;
         }
         if (doc.fullscreenEnabled === false || typeof element.requestFullscreen !== 'function') {

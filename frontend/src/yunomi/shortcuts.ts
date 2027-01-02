@@ -32,6 +32,8 @@ export const defaultKeymap: Keymap = {
   toggleCaptions: ['c'],
   toggleMute: ['m'],
   toggleFullscreen: ['f'],
+  // w (window) で、全画面にせずにウィンドウいっぱいに広げる (#3327)。
+  toggleWindowFill: ['w'],
   volumeUp: ['ArrowUp'],
   volumeDown: ['ArrowDown'],
   toggleDataBroadcast: ['d'],
