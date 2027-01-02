@@ -5,10 +5,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -88,6 +92,58 @@ func (f *fixture) waitForSegment(t *testing.T, reservationID uuid.UUID) {
 	require.Eventually(t, func() bool { return len(f.files(t, reservationID)) > 0 }, waitTimeout, 10*time.Millisecond)
 }
 
+// waitForBroadcastStart は、録画が EIT[p/f] を読み、予約した番組が放送中になったことを記録するまで待つ。
+func (f *fixture) waitForBroadcastStart(t *testing.T, reservationID uuid.UUID) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		started, _ := f.broadcastTimes(t, reservationID)
+
+		return started != nil
+	}, waitTimeout, 10*time.Millisecond)
+}
+
+// reloadCounter は、Recorder が予約を読み始めた回数を数える。
+type reloadCounter struct {
+	count atomic.Int64
+}
+
+var _ pgx.QueryTracer = new(reloadCounter)
+
+func (c *reloadCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, "name: GetReservationForRecording ") {
+		c.count.Add(1)
+	}
+
+	return ctx
+}
+
+func (c *reloadCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// waitForCheck は、録画中の Recorder が、呼んだ後の時刻と予約で、終わりの判定を 1 回終えるまで待つ。
+// 判定は 1 つずつ順に進むので、呼んだ後に 2 回目の読み直しが始まれば、1 回目の判定は終わっている。
+func (c *reloadCounter) waitForCheck(t *testing.T) {
+	t.Helper()
+
+	before := c.count.Load()
+	require.Eventually(t, func() bool { return c.count.Load() >= before+2 }, waitTimeout, 10*time.Millisecond)
+}
+
+// countReloads は、f.pool を、予約を読み始めた回数を数えるプールに替える。この後に作る Recorder が使う。
+func (f *fixture) countReloads(t *testing.T) *reloadCounter {
+	t.Helper()
+
+	counter := new(reloadCounter)
+	config := f.pool.Config()
+	config.ConnConfig.Tracer = counter
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	f.pool = pool
+
+	return counter
+}
+
 // TestRecorderYieldsTunerToHigherPriority は、後ろの優先度の高い予約に本編の終わりを削られた「一部のみ」の録画が、
 // 番組が放送中でも予定の終わりで止まり、後ろの予約を始まりから録れることを確認する (recording-first、設計書 5.1)。
 func TestRecorderYieldsTunerToHigherPriority(t *testing.T) {
@@ -118,13 +174,21 @@ func TestRecorderYieldsTunerToHigherPriority(t *testing.T) {
 			require.Equal(t, domain.AssignmentStateOK, f.allocation(t, high).state)
 			require.Equal(t, f.allocation(t, high).start, cut.end)
 
-			lowRecorder, _ := f.newRecorder(t, client, nil)
+			reloads := f.countReloads(t)
+			logs := newMessageRecorder()
+			lowRecorder, _ := f.newRecorderWithLogger(t, client, nil, nil, slog.New(logs))
 			_, lowDone := f.session(t, lowRecorder, low)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 			f.waitForSegment(t, low)
+			// EIT[p/f] を読む前に予定の終わりを過ぎると、放送されなかったかどうかを決められない。
+			if tt.wantNotBroadcast {
+				logs.waitForMessage(t, "the program is following on EIT[p/f]")
+			} else {
+				f.waitForBroadcastStart(t, low)
+			}
 			// 予定の終わりより前に、予約を読み直させる。
 			f.clock.Advance(cut.end.Add(-time.Minute).Sub(f.clock.Now()))
-			time.Sleep(100 * time.Millisecond)
+			reloads.waitForCheck(t)
 			f.clock.Advance(cut.end.Sub(f.clock.Now()))
 			require.NoError(t, wait(t, lowDone))
 			var notBroadcast bool
@@ -188,8 +252,7 @@ func TestRecorderYieldsTunerAfterHandover(t *testing.T) {
 	slow := &slowOpener{StreamOpener: client, onOpen: func() { f.clock.Advance(cut.end.Sub(f.clock.Now())) }}
 	second, _ := f.newRecorderIn(t, dir, f.pool, slow, nil, nil, slog.New(slog.DiscardHandler), nil)
 	_, secondDone := f.sessionWith(t, second, assignment(2))
-	require.Eventually(t, func() bool { return f.segments(t, low) == 2 }, waitTimeout, 10*time.Millisecond)
-	f.clock.Advance(time.Second)
+	// 何も届かないうちに終わると、空のセグメントは消えるので、セグメントの数では待たない。
 	require.NoError(t, wait(t, secondDone))
 	var notBroadcast bool
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT not_broadcast FROM recordings WHERE reservation_id = $1", low).Scan(&notBroadcast))
@@ -257,14 +320,16 @@ func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
 			planned := f.allocation(t, reservationID)
 			require.Equal(t, domain.AssignmentStatePartial, planned.state)
 
+			reloads := f.countReloads(t)
 			recorder, _ := f.newRecorder(t, client, nil)
 			stop, done := f.session(t, recorder, reservationID)
 			f.clock.Advance(planned.start.Sub(f.clock.Now()))
 			f.waitForSegment(t, reservationID)
+			f.waitForBroadcastStart(t, reservationID)
 			f.clock.Advance(planned.end.Add(-time.Minute).Sub(f.clock.Now()))
-			time.Sleep(100 * time.Millisecond)
+			reloads.waitForCheck(t)
 			tt.beforeEnd(t, f, reservationID)
-			time.Sleep(100 * time.Millisecond)
+			reloads.waitForCheck(t)
 			f.clock.Advance(planned.end.Add(time.Second).Sub(f.clock.Now()))
 			select {
 			case err := <-done:
