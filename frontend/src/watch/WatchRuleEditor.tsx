@@ -20,10 +20,10 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
 import { ConditionsFields, type ServiceOption } from '../conditions/ConditionsFields';
-import { durationsReversed, hasConditions } from '../conditions/form';
+import { durationsReversed, hasConditions, keywordErrorsOf } from '../conditions/form';
 import { graphQLErrorDetails } from '../relay/environment';
 import classes from '../rules/RuleEditor.module.css';
-import { RulePreview } from '../rules/RulePreview';
+import { inputKey, RulePreview, type RejectedInput } from '../rules/RulePreview';
 import { useSyncedForm } from '../rules/useSyncedForm';
 import type { WatchRuleEditorCreateMutation } from './__generated__/WatchRuleEditorCreateMutation.graphql';
 import type { WatchRuleEditorDeleteMutation } from './__generated__/WatchRuleEditorDeleteMutation.graphql';
@@ -129,6 +129,8 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
   } = useSyncedForm(initial, sameWatchRule);
   const [result, setResult] = useState<'saved' | 'error' | 'limit' | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // rejected は、プレビューで tenban が拒んだ入力。今の入力と同じ間だけ、誤った行の下に理由を出す。
+  const [rejected, setRejected] = useState<RejectedInput | null>(null);
   const [create, creating] = useMutation<WatchRuleEditorCreateMutation>(graphql`
     mutation WatchRuleEditorCreateMutation($input: WatchRuleInput!) {
       createWatchRule(input: $input) {
@@ -149,6 +151,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
     }
   `);
   const input = toWatchRuleInput(form);
+  const previewInput = toPreviewInput(form);
   const conditionsGiven = hasConditions(form);
   const invalid = durationsReversed(form);
   const set = (patch: Partial<WatchRuleForm>) => {
@@ -231,6 +234,11 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
               onChange={set}
               channelTypes={channelTypes}
               services={services}
+              keywordErrors={
+                rejected?.key === inputKey(previewInput)
+                  ? keywordErrorsOf(form, rejected.keywords)
+                  : undefined
+              }
             />
             {!conditionsGiven && <Alert color="amber">{t('rules.noConditions')}</Alert>}
             {outdated && (
@@ -291,7 +299,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 5 }}>
         <Box className={classes.preview}>
-          <RulePreview input={toPreviewInput(form)} enabled={conditionsGiven} />
+          <RulePreview input={previewInput} enabled={conditionsGiven} onRejected={setRejected} />
         </Box>
       </Grid.Col>
       {deleting && watchRuleId !== undefined && (

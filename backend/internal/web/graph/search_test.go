@@ -98,6 +98,9 @@ func searchVariables(conditions conditionsInput, archive *archiveInput, first in
 	return variables
 }
 
+// oversizedPattern は、短くても、展開すると大きさの上限を超える正規表現 (設計書 3.5)。
+const oversizedPattern = ".{0,1000}.{0,1000}.{0,1000}"
+
 func keyword(text string, regexp bool) keywordInput {
 	return keywordInput{Text: text, Regexp: regexp, CaseSensitive: false, Fields: []string{fieldName}}
 }
@@ -297,6 +300,14 @@ func TestSearchProgramsRejectsInvalidInput(t *testing.T) {
 			variables: searchVariables(conditionsInput{
 				Keywords:        []keywordInput{keyword("ニュース", false), keyword("[", true)},
 				ExcludeKeywords: []keywordInput{keyword("(", true)},
+			}, nil, 10, nil),
+			want: codeBadUserInput + ":keywords[1]:excludeKeywords[0]",
+		},
+		{
+			name: "too large regular expressions in both lists",
+			variables: searchVariables(conditionsInput{
+				Keywords:        []keywordInput{keyword("ニュース", false), keyword(oversizedPattern, true)},
+				ExcludeKeywords: []keywordInput{keyword(oversizedPattern, true)},
 			}, nil, 10, nil),
 			want: codeBadUserInput + ":keywords[1]:excludeKeywords[0]",
 		},

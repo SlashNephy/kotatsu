@@ -1,8 +1,12 @@
 package graph_test
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -13,6 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/jikkyoclient"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/jikkyo"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
@@ -80,6 +85,41 @@ func TestServiceJikkyo(t *testing.T) {
 			assert.Equal(t, tt.want, ids)
 		})
 	}
+}
+
+// TestServiceJikkyoCanceled は、NX-Jikkyo の応答を待つ間に画面が問い合わせを取り消しても、警告を記録しないことを確認する。
+func TestServiceJikkyoCanceled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	release := make(chan struct{})
+	nx := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		cancel()
+		<-release
+	}))
+	t.Cleanup(nx.Close)
+	t.Cleanup(func() { close(release) })
+	table, err := jikkyo.NewTable(nil, clock.Real{}, nil)
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	client := jikkyoclient.NewClient(&jikkyoclient.ClientOptions{NXJikkyoURL: nx.URL, KakologURL: nx.URL, HTTPClient: httpclienttest.New(t), Clock: nil})
+	f := newFixture(t, &graph.Options{JikkyoTable: table, JikkyoClient: client, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	f.syncEPG(t)
+	enableJikkyo(t, f)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.server.URL+"/graphql", strings.NewReader(`{"query":"{ services { jikkyo { id } } }"}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", contentTypeJSON)
+	req.Header.Set("Cookie", auth.CookieName+"="+f.token)
+	resp, err := httpclienttest.New(t).Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	require.ErrorIs(t, err, context.Canceled)
+	// サーバーを閉じると、処理中の問い合わせが終わるまで待つ。
+	f.server.Close()
+	assert.Empty(t, logs.String())
 }
 
 // enableJikkyo は、全体の設定とユーザーの設定の両方で実況を有効にする。

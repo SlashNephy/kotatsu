@@ -87,8 +87,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
           # DB を使うテストをすべて流すと、4 コアでも、同時に使う接続が既定の上限の 100 を超えることがある。
+          # DB は残さないので、手元の postgres-test と同じく、ディスクへの書き込みを待たない。
+          # 待つと、DB を消すたびに走るチェックポイントに並んだテストが、時間切れになる。
           # services のコンテナには postgres の起動の引数を渡せないので、initdb で設定に書く。
-          POSTGRES_INITDB_ARGS: -c max_connections=300
+          POSTGRES_INITDB_ARGS: -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         ports:
           - 5432:5432
         options: >-
@@ -168,6 +170,7 @@ jobs:
         image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
         env:
           POSTGRES_PASSWORD: postgres
+          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         ports:
           - 5432:5432
         options: >-
@@ -821,7 +824,7 @@ jobs:
         image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_INITDB_ARGS: -c max_connections=300
+          POSTGRES_INITDB_ARGS: -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         ports:
           - 5432:5432
         options: >-
@@ -902,6 +905,7 @@ jobs:
         image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
         env:
           POSTGRES_PASSWORD: postgres
+          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         ports:
           - 5432:5432
         options: >-

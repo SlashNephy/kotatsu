@@ -118,6 +118,78 @@ func inferSharedEvents(programs []*tunerserver.Program, streams streams) []*tune
 	return result
 }
 
+// completeSharedEvents は、番組が shared に挙げる番組が、さらに shared に挙げる番組も、その番組の shared に足す (設計書 3.3)。
+// 放送の EIT では、メインチャンネルの番組はサブチャンネルの番組をすべて挙げるが、サブチャンネルの番組はメインチャンネルの番組しか挙げない。
+// 上流のままにすると、サブチャンネルどうしが同じイベントを流していると分からず、サブチャンネルだけに一致するルールが、同じ放送を両方で録る。
+//
+// 上流の番組だけを渡す。DB の番組には、足した後の shared が入っているので、混ぜると、上流で共有しなくなった番組が残り続ける。
+// 関連を足す番組は複製して返し、programs の要素は書き換えない。
+func completeSharedEvents(programs []*tunerserver.Program) []*tunerserver.Program {
+	related := map[programKey][]*domain.RelatedItem{}
+	for _, p := range programs {
+		related[upstreamKey(p)] = p.RelatedItems
+	}
+
+	result := slices.Clone(programs)
+	for i, p := range programs {
+		networkID := int64(p.NetworkID)
+		seen := map[programKey]bool{upstreamKey(p): true}
+		mentioned := sharedKeys(networkID, p.RelatedItems)
+		for _, key := range mentioned {
+			seen[key] = true
+		}
+		added := []*domain.RelatedItem{}
+		for _, key := range mentioned {
+			for _, other := range sharedKeys(key.serviceID/serviceIDBase, related[key]) {
+				if seen[other] {
+					continue
+				}
+				seen[other] = true
+				item := &domain.RelatedItem{
+					Type: relatedShared, NetworkID: 0, ServiceID: int(other.serviceID % serviceIDBase), EventID: int(other.eventID),
+				}
+				// 上流と同じく、同じネットワークならネットワーク ID は書かない。
+				if network := other.serviceID / serviceIDBase; network != networkID {
+					item.NetworkID = int(network)
+				}
+				added = append(added, item)
+			}
+		}
+		if len(added) == 0 {
+			continue
+		}
+		slices.SortFunc(added, func(a, b *domain.RelatedItem) int {
+			return cmp.Or(cmp.Compare(a.NetworkID, b.NetworkID), cmp.Compare(a.ServiceID, b.ServiceID), cmp.Compare(a.EventID, b.EventID))
+		})
+		clone := *p
+		clone.RelatedItems = slices.Concat(p.RelatedItems, added)
+		result[i] = &clone
+	}
+
+	return result
+}
+
+// sharedKeys は、ネットワーク networkID の番組の関連 items のうち、shared の番組を返す。
+func sharedKeys(networkID int64, items []*domain.RelatedItem) []programKey {
+	keys := []programKey{}
+	for _, item := range items {
+		if item.Type != relatedShared {
+			continue
+		}
+		network := int64(item.NetworkID)
+		if network == 0 {
+			network = networkID
+		}
+		keys = append(keys, programKey{serviceID: network*serviceIDBase + int64(item.ServiceID), eventID: int64(item.EventID)})
+	}
+
+	return keys
+}
+
+func upstreamKey(p *tunerserver.Program) programKey {
+	return programKey{serviceID: serviceKey(p), eventID: int64(p.EventID)}
+}
+
 func serviceKey(p *tunerserver.Program) int64 {
 	return int64(p.NetworkID)*serviceIDBase + int64(p.ServiceID)
 }

@@ -151,7 +151,10 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 	if opts == nil {
 		opts = &graph.Options{}
 	}
-	opts.DB, opts.Clock, opts.Logger = pool, clk, slog.New(slog.DiscardHandler)
+	opts.DB, opts.Clock = pool, clk
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
+	}
 	opts.SecondFactors, err = auth.NewSecondFactors(clk, audit.NewRecorder(clk), "kotatsu-graph-test-application-key-0123456789")
 	require.NoError(tb, err)
 	// 強度の判定は、-race で遅い zxcvbn-ts の代わりに、決まったパスワードと、ユーザー名を含むパスワードを弱いとみなすものにする。
