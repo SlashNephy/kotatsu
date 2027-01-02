@@ -40,6 +40,8 @@ type Loaders struct {
 	RuleIDs *dataloader.Loader[uuid.UUID, []uuid.UUID]
 	// UpcomingReservationCounts は、ルールに一致した予約のうち、終わっていないものの件数。
 	UpcomingReservationCounts *dataloader.Loader[uuid.UUID, int]
+	// RuleActivities は、止まったか終わったルールの状態 (#3276)。どちらでもないルールでは nil にする。
+	RuleActivities *dataloader.Loader[uuid.UUID, *rule.Activity]
 	// Reservations は、ID の予約。見つからない予約では nil にする。
 	Reservations *dataloader.Loader[uuid.UUID, *domain.Reservation]
 	// ProgramReservations は、番組の予約。予約のない番組では nil にする。
@@ -149,6 +151,7 @@ func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule
 
 			return counts, make([]error, len(ids))
 		}),
+		RuleActivities: newRuleActivitiesLoader(db, rules),
 		Reservations: newLoader(func(ctx context.Context, ids []uuid.UUID) ([]*domain.Reservation, []error) {
 			byID, err := q.ListReservationsByIDs(ctx, ids)
 			if err != nil {
@@ -385,6 +388,23 @@ func failAll[V any](n int, err error) ([]V, []error) {
 	}
 
 	return make([]V, n), errs
+}
+
+// newRuleActivitiesLoader は、止まったか終わったルールの状態をまとめて読む dataloader を作る (#3276)。
+func newRuleActivitiesLoader(db *pgxpool.Pool, rules *rule.Rules) *dataloader.Loader[uuid.UUID, *rule.Activity] {
+	return newLoader(func(ctx context.Context, ids []uuid.UUID) ([]*rule.Activity, []error) {
+		byID, err := rules.Activities(ctx, db, ids)
+		if err != nil {
+			return failAll[*rule.Activity](len(ids), err)
+		}
+		activities := make([]*rule.Activity, 0, len(ids))
+		for _, ruleID := range ids {
+			// 止まっても終わってもいないルールは、結果にないので nil になる。
+			activities = append(activities, byID[ruleID])
+		}
+
+		return activities, make([]error, len(ids))
+	})
 }
 
 // orderBy は、キーの順に値を並べる。見つからないキーには NOT_FOUND のエラーを返す。

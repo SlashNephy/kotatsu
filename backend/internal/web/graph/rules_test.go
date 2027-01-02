@@ -213,6 +213,71 @@ func TestRules(t *testing.T) {
 	assert.ElementsMatch(t, []string{"rule.create", "rule.update", "rule.disable", "rule.enable", "rule.delete"}, actions)
 }
 
+// TestRuleActivity は、毎週録っていたルールに一致する番組がなくなると、止まったルールの状態と最後に録った録画を返すことを確認する (#3276)。
+// 録れているルールでは null を返す。
+func TestRuleActivity(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	services := f.serviceIDs(t)
+	var created struct {
+		CreateRule ruleResult `json:"createRule"`
+	}
+	require.Empty(t, f.query(t, createRule, ruleVariables("", testProgramRule(services)), &created))
+	_, rawID, err := graph.ParseGlobalID(created.CreateRule.ID)
+	require.NoError(t, err)
+
+	type activity struct {
+		State         string    `json:"state"`
+		IntervalWeeks int       `json:"intervalWeeks"`
+		MissedCount   int       `json:"missedCount"`
+		ExpectedAt    time.Time `json:"expectedAt"`
+		LastRecorded  struct {
+			Service struct {
+				Name string `json:"name"`
+			} `json:"service"`
+			Name        string    `json:"name"`
+			StartAt     time.Time `json:"startAt"`
+			RecordingID *string   `json:"recordingId"`
+		} `json:"lastRecorded"`
+	}
+	var got struct {
+		Rules []struct {
+			Activity *activity `json:"activity"`
+		} `json:"rules"`
+	}
+	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name startAt recordingId } } } }`
+	require.Empty(t, f.query(t, query, nil, &got))
+	require.Len(t, got.Rules, 1)
+	assert.Nil(t, got.Rules[0].Activity)
+
+	now := f.clock.Now().UTC()
+	slot := now.Truncate(time.Hour)
+	for n := 1; n <= 3; n++ {
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at, rule_id)
+			SELECT gen_random_uuid(), id, '毎週の番組', '毎週の番組', $1, $1, $1, $2 FROM services WHERE name = 'こたつテスト1'`, slot.AddDate(0, 0, -7*n), rawID)
+		require.NoError(t, err)
+	}
+	_, err = f.pool.Exec(t.Context(), "UPDATE rules SET updated_at = $1", slot.AddDate(0, 0, -28))
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), "INSERT INTO rule_matches (rule_id) VALUES ($1)", rawID)
+	require.NoError(t, err)
+
+	require.Empty(t, f.query(t, query, nil, &got))
+	require.Len(t, got.Rules, 1)
+	stalled := got.Rules[0].Activity
+	require.NotNil(t, stalled)
+	assert.Equal(t, "STALLED", stalled.State)
+	assert.Equal(t, 1, stalled.IntervalWeeks)
+	assert.Equal(t, 1, stalled.MissedCount)
+	assert.Equal(t, slot, stalled.ExpectedAt.UTC())
+	assert.Equal(t, "こたつテスト1", stalled.LastRecorded.Service.Name)
+	assert.Equal(t, "毎週の番組", stalled.LastRecorded.Name)
+	assert.Equal(t, slot.AddDate(0, 0, -7), stalled.LastRecorded.StartAt.UTC())
+	assert.Nil(t, stalled.LastRecorded.RecordingID)
+}
+
 func TestRuleErrors(t *testing.T) {
 	t.Parallel()
 

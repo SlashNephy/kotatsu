@@ -245,6 +245,29 @@ func toRule(r *rule.Rule) *model.Rule {
 	}
 }
 
+// ruleActivity は、ルールが止まったか終わっていれば、その状態を返す。どちらでもなければ nil を返す (#3276)。
+func (r *Resolver) ruleActivity(ctx context.Context, obj *model.Rule) (*model.RuleActivity, error) {
+	activity, err := loadersFrom(ctx).RuleActivities.Load(ctx, obj.Key)()
+	if err != nil || activity == nil {
+		return nil, err
+	}
+	services, err := r.loadServices(ctx, []int64{activity.Last.ServiceID})
+	if err != nil {
+		return nil, err
+	}
+	last := &model.RuleLastRecorded{Service: nil, Name: activity.Last.Name, StartAt: activity.Last.StartAt, RecordingID: nil}
+	if len(services) > 0 {
+		last.Service = services[0]
+	}
+	if activity.Last.RecordingID != nil {
+		last.RecordingID = new(GlobalID(recordingType, activity.Last.RecordingID.String()))
+	}
+
+	return &model.RuleActivity{
+		State: activity.State, IntervalWeeks: activity.IntervalWeeks, MissedCount: activity.Missed, ExpectedAt: activity.ExpectedAt, LastRecorded: last,
+	}, nil
+}
+
 func toProgramConditions(c *match.Conditions) *model.ProgramConditions {
 	timeRanges := make([]*model.TimeRange, 0, len(c.TimeRanges))
 	for _, tr := range c.TimeRanges {

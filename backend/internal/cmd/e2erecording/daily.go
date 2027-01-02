@@ -25,6 +25,7 @@ const (
 
 // dailyProgram は、毎日同じ番組名とサブタイトルで流れ、話数のない番組を、前の日に録画済みでも、同じエピソードをまとめるルールが
 // 予約し、録り終えることを確認する (設計書 4.4)。
+// 止まったルールを見分けるのに使う、ルールに最後に一致した放送と、ルールで録った録画が残ることも確認する (設計書 4.3)。
 func dailyProgram(ctx context.Context, s *stack) error {
 	serviceID, err := s.startRecordingStack(ctx)
 	if err != nil {
@@ -38,7 +39,7 @@ func dailyProgram(ctx context.Context, s *stack) error {
 		return err
 	}
 	clk := clock.Real{}
-	if _, err := rule.NewRules(clk, audit.NewRecorder(clk)).Create(ctx, s.pool, audit.System("e2e"), &rule.Input{
+	created, err := rule.NewRules(clk, audit.NewRecorder(clk)).Create(ctx, s.pool, audit.System("e2e"), &rule.Input{
 		Name: name, Memo: "", Enabled: true,
 		Conditions: &match.Conditions{
 			Keywords:     []*match.Keyword{{Text: name, Regexp: false, CaseSensitive: false, Fields: []match.Field{match.FieldName}}},
@@ -48,7 +49,8 @@ func dailyProgram(ctx context.Context, s *stack) error {
 		},
 		Overrides: nil, ValidFrom: nil, ValidUntil: nil, AvoidDuplicates: false, DuplicateWindowDays: nil, FollowEventRelay: false,
 		BundleSameEpisodes: true, SkipEarlierEpisodes: false, GroupID: nil, KeepGroup: false,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("failed to create the rule: %w", err)
 	}
 	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
@@ -81,5 +83,27 @@ func dailyProgram(ctx context.Context, s *stack) error {
 		return err
 	}
 
-	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
+	if err := s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
+		return err
+	}
+
+	return s.checkRuleActivitySources(ctx, created.ID, startAt)
+}
+
+// checkRuleActivitySources は、startAt に始まった放送が、ルールに最後に一致した放送と、ルールで録った録画に残っていることを確認する。
+func (s *stack) checkRuleActivitySources(ctx context.Context, ruleID uuid.UUID, startAt time.Time) error {
+	var matched, recorded bool
+	if err := s.pool.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM rule_matches WHERE rule_id = $1 AND start_at = $2),
+		EXISTS (SELECT 1 FROM recordings WHERE rule_id = $1 AND start_at = $2)`, ruleID, startAt).Scan(&matched, &recorded); err != nil {
+		return fmt.Errorf("failed to read the last match and the recording of the rule: %w", err)
+	}
+	if !matched {
+		return errors.New("the last match of the rule was not saved")
+	}
+	if !recorded {
+		return errors.New("the recording does not have the rule")
+	}
+
+	return nil
 }

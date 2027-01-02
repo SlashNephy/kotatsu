@@ -108,6 +108,13 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/usecase/captionmodel.StatePlaced
       FAILED:
         value: github.com/SlashNephy/kotatsu/internal/usecase/captionmodel.StateFailed
+  RuleActivityState:
+    model: github.com/SlashNephy/kotatsu/internal/usecase/rule.ActivityState
+    enum_values:
+      STALLED:
+        value: github.com/SlashNephy/kotatsu/internal/usecase/rule.ActivityStateStalled
+      ENDED:
+        value: github.com/SlashNephy/kotatsu/internal/usecase/rule.ActivityStateEnded
   SkipReason:
     model: github.com/SlashNephy/kotatsu/internal/usecase/rule.SkipReason
     enum_values:
@@ -439,6 +446,10 @@ models:
         resolver: true
   Rule:
     model: github.com/SlashNephy/kotatsu/internal/web/graph/model.Rule
+    fields:
+      # 止まったかどうかは、要るときにだけ、ルールをまとめて判断する (#3276)。
+      activity:
+        resolver: true
   RuleInput:
     fields:
       # 省いたこと (今のグループを残す) と null (グループから外す) を分ける (#1493)。

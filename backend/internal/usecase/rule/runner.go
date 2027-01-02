@@ -82,6 +82,9 @@ func (r *Runner) runOnce(ctx context.Context) {
 
 		return
 	}
+	if result.MatchesError != nil && ctx.Err() == nil {
+		r.logger.WarnContext(ctx, "failed to save the last matches of rules; the reservations are kept", slog.Any("error", result.MatchesError))
+	}
 	unconditioned := map[uuid.UUID]bool{}
 	for ruleID, err := range result.Skipped {
 		if errors.Is(err, ErrUnconditioned) {

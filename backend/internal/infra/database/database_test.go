@@ -894,6 +894,66 @@ func TestMigrateRereadsSeriesWithDashVariants(t *testing.T) {
 	}
 }
 
+// TestMigrateFillsRulesOfRecordingHistory は、録画が残っている録画履歴に、録画を録ったルールを埋めることを確認する (#3276)。
+// 手動で録った録画の履歴と、録画を消した履歴は NULL のままにする。
+func TestMigrateFillsRulesOfRecordingHistory(t *testing.T) {
+	t.Parallel()
+
+	const version = 20270102020000
+	versions := database.MigrationVersions()
+	pool := open(t, databasetest.New(t))
+	logger := slog.New(slog.DiscardHandler)
+	require.NoError(t, database.MigrateTo(t.Context(), logger, pool, versions[slices.Index(versions, version)-1]))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	const serviceID = 3273601024
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	ruleID := id.New()
+	exec("INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
+	exec(`INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+		VALUES ($1, 32736, 1024, 'テレビ', 'テレビ', 1, 'GR', '27', $2, $2)`, serviceID, now)
+	exec(`INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay, created_at, updated_at)
+		VALUES ($1, 'テスト', '', true, '{}', '{}', false, true, $2, $2)`, ruleID, now)
+
+	tests := []struct {
+		name string
+		// recorded は、録画が残っているかどうか。ruleID は、録画を録ったルール。
+		recorded bool
+		ruleID   *uuid.UUID
+	}{
+		{name: "ルールで録った録画が残っている", recorded: true, ruleID: &ruleID},
+		{name: "手動で録った録画が残っている", recorded: true, ruleID: nil},
+		{name: "録画を消した", recorded: false, ruleID: nil},
+	}
+	histories := make([]uuid.UUID, len(tests))
+	for i, tt := range tests {
+		histories[i] = id.New()
+		var recordingID *uuid.UUID
+		if tt.recorded {
+			recordingID = new(id.New())
+			exec(`INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, rule_id, created_at, updated_at)
+				VALUES ($1, $2, $3, 'テスト', '', $4, $4, 'completed', $4, $5, $4, $4)`, recordingID, serviceID, i, now, tt.ruleID)
+		}
+		exec(`INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at, recording_id)
+			VALUES ($1, $2, 'テスト', 'テスト', $3, $3, $3, $4)`, histories[i], serviceID, now, recordingID)
+	}
+
+	require.NoError(t, database.MigrateTo(t.Context(), logger, pool, version))
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got *uuid.UUID
+			require.NoError(t, pool.QueryRow(t.Context(), "SELECT rule_id FROM recording_history WHERE id = $1", histories[i]).Scan(&got))
+			assert.Equal(t, tt.ruleID, got)
+		})
+	}
+}
+
 // TestOpenGivesUpSilentServer は、接続を受け付けても応答しないサーバーにつなぐとき、待ち続けずにエラーを返すことを確認する。
 // 待ち続けると、プールの枠を埋め、DB が戻ってもつなぎ直せない。待つ上限は、接続文字列の connect_timeout で変えられる。
 func TestOpenGivesUpSilentServer(t *testing.T) {

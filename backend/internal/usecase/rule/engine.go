@@ -91,6 +91,8 @@ type Result struct {
 	// WishlistCreated と WishlistDeleted は、見たいリストの作品の放送の通知 (#1234) で付けた視聴予約と、外した視聴予約の数。
 	WishlistCreated int
 	WishlistDeleted int
+	// MatchesError は、ルールに最後に一致した放送 (設計書 4.3、#3276) を書けなかった理由。書けなくても、予約はできている。
+	MatchesError error
 }
 
 // newResult は、空の照合の結果を返す。
@@ -98,6 +100,7 @@ func newResult() *Result {
 	return &Result{
 		Created: 0, Deleted: 0, Linked: 0, Unlinked: 0, Skipped: map[uuid.UUID]error{},
 		WatchCreated: 0, WatchDeleted: 0, WatchSkipped: map[uuid.UUID]error{}, DismissalsPruned: 0, WishlistCreated: 0, WishlistDeleted: 0,
+		MatchesError: nil,
 	}
 }
 
@@ -114,6 +117,7 @@ func compareKeys(a, b programKey) int {
 // Run は、ルールの照合を 1 回行う。すべて 1 つのトランザクションで読み書きする。
 func (e *Engine) Run(ctx context.Context) (*Result, error) {
 	result := newResult()
+	var matches *ruleMatches
 	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
 		if err := e.guard(ctx, tx); err != nil {
 			return err
@@ -132,6 +136,8 @@ func (e *Engine) Run(ctx context.Context) (*Result, error) {
 		if err != nil {
 			return err
 		}
+		// 止まったルールを見分けるのには、重複の回避などで絞り込む前の一致を使う (#3276)。
+		matches = newRuleMatches(rules, matched, now)
 		// 前のエピソードを比較する相手を選ぶのにも、apply と同じ残し方を使うので、絞り込む前に作る。
 		keep := newKeepPolicy(rules, matched)
 		desired, err := e.narrow(ctx, tx, now, matched, nil, keep, result)
@@ -151,6 +157,8 @@ func (e *Engine) Run(ctx context.Context) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to match rules: %w", err)
 	}
+	// 予約を確定してから書く。止まったルールを見分けるためだけの記録なので、書けなくても予約は残す。
+	result.MatchesError = e.saveMatches(ctx, matches)
 
 	return result, nil
 }

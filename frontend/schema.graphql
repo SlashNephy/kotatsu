@@ -6322,9 +6322,48 @@ type Rule implements Node {
   """
   upcomingReservationCount: Int!
   """
+  予約が入らなくなったルールの状態 (設計書 4.3、#3276)。止まっても終わってもいないか、録画が少ないなどで判断できなければ null。
+  """
+  activity: RuleActivity
+  """
   ルールが入るグループ (#1493)。どのグループにも入らなければ null (一覧の「その他」)。
   """
   group: RuleGroup
+}
+"""
+予約が入らなくなったルールの状態と、そう判断した理由 (設計書 4.3、#3276)。
+"""
+type RuleActivity {
+  state: RuleActivityState!
+  """
+  続いていた放送の間隔 (週)。
+  """
+  intervalWeeks: Int!
+  """
+  続けて抜けた放送の回数。ENDED では 0。
+  """
+  missedCount: Int!
+  """
+  抜けた放送のうち、最初の放送が始まるはずだった時刻。ENDED では null。
+  """
+  expectedAt: Time
+  """
+  最後に録った録画。
+  """
+  lastRecorded: RuleLastRecorded!
+}
+"""
+予約が入らなくなったルールの状態。
+"""
+enum RuleActivityState {
+  """
+  止まったルール。続いていた放送の時刻まで番組表が届いているのに、一致する番組がない。
+  """
+  STALLED
+  """
+  終わったルール。最後に録った録画が最終回だった。
+  """
+  ENDED
 }
 type RuleConnection {
   edges: [RuleEdge!]!
@@ -6418,6 +6457,27 @@ input RuleInput {
   updateRule で省くと、今のグループを変えない。createRule で省くと、どのグループにも入れない。
   """
   groupId: ID
+}
+"""
+ルールで最後に録った録画。録画を消しても残る。
+"""
+type RuleLastRecorded {
+  """
+  録った局。サービスが消えていれば null。
+  """
+  service: Service
+  """
+  録った番組名。
+  """
+  name: String!
+  """
+  放送の始まり。
+  """
+  startAt: Time!
+  """
+  録画の ID (Recording の ID)。録画を消していれば null。
+  """
+  recordingId: ID
 }
 """
 ルールの照合を重くする書き方 (#904、設計書 3.5)。警告にとどめ、保存は止めない。
