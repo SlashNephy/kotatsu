@@ -1,9 +1,9 @@
-// 受け取りの速さを計測する (#1513)。届いた量を時刻とともに記録し、ウィンドウの中の速さを返す。
+// 受信速度を計測する (#1513)。届いた量を時刻とともに記録し、ウィンドウの中の速さを返す。
 
 // Received は、届いた量。transferMs は、そのチャンクを読むのにかかった時間 (HLS のセグメント)。分からなければ null。
 type Received = { at: number; bytes: number; transferMs: number | null };
 
-// ReceiveMeter は、届いた量から、受け取りの速さ (bps) を出す。時刻はミリ秒。
+// ReceiveMeter は、届いた量から、受信速度 (bps) を出す。時刻はミリ秒。
 export class ReceiveMeter {
   #received: Received[] = [];
   #startedAt: number | null = null;

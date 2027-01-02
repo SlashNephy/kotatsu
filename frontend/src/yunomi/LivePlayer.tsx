@@ -372,7 +372,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     setChasing(timeshift.behind);
   }
   // 回線が足りなければ段階を下げ、余裕が戻れば上げる (#1513)。ライブは実時間でしか届かないのでプローブのデータで、
-  // バッファの再生は先に読むので受け取りの速さで、余裕を確認する。
+  // バッファの再生は先に読むので受信速度で、余裕を確認する。
   const adaptive = useAdaptiveQuality(
     media,
     {

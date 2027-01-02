@@ -238,7 +238,7 @@ export function useNetworkQuality(
           probeAbort.current = null;
         }
         const now = performance.now();
-        // プローブの間に映像が受け取った速さを添える。試しと映像は同じ回線を分け合う。
+        // プローブの間の映像の受信速度を添える。試しと映像は同じ回線を分け合う。
         controller.probed(
           now,
           outcome.kind === 'measured' && now > startedAt

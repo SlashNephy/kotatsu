@@ -158,7 +158,7 @@ function playDecoded(mode: NetworkMode, lines: { bps: number | null; seconds: nu
   return { steps, status };
 }
 
-describe('この端末でデコードする経路の、受け取りの速さ', () => {
+describe('この端末でデコードする経路の、受信速度', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
