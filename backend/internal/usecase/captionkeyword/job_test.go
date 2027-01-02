@@ -447,6 +447,7 @@ func TestRejects(t *testing.T) {
 		"大きな繰り返しを並べた正規表現": {Text: strings.Repeat(".{0,1000}", 3) + wordOrange, Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
 		"上限を少し超える、組の繰り返し": {Text: "(みかんこたつねこいぬ鳥.{0,4}){250}", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
 		"入れ子の繰り返し":        {Text: "((a{0,1000}){0,1000}){0,1000}", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		"長すぎる正規表現":        {Text: strings.Repeat("あ", 1001), Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
 		"長すぎる語":           inputOf(strings.Repeat("あ", 1001)),
 		"多すぎるサービス":        inputOf(wordOrange, make([]int64, 1001)...),
 	}
