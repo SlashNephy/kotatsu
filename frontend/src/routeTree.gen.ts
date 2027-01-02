@@ -58,6 +58,7 @@ import { Route as SettingsPasswordRouteImport } from './routes/settings/password
 import { Route as SettingsPlayerRouteImport } from './routes/settings/player'
 import { Route as SettingsSecurityRouteImport } from './routes/settings/security'
 import { Route as SettingsSessionsRouteImport } from './routes/settings/sessions'
+import { Route as TimeshiftIndexRouteImport } from './routes/timeshift/index'
 import { Route as TimeshiftServiceIdRouteImport } from './routes/timeshift/$serviceId'
 import { Route as GuideChannelServiceIdRouteImport } from './routes/guide/channel.$serviceId'
 import { Route as PlayLiveServiceIdRouteImport } from './routes/play/live/$serviceId'
@@ -312,6 +313,11 @@ const SettingsSessionsRoute = SettingsSessionsRouteImport.update({
   path: '/settings/sessions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TimeshiftIndexRoute = TimeshiftIndexRouteImport.update({
+  id: '/timeshift/',
+  path: '/timeshift/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TimeshiftServiceIdRoute = TimeshiftServiceIdRouteImport.update({
   id: '/timeshift/$serviceId',
   path: '/timeshift/$serviceId',
@@ -406,6 +412,7 @@ export interface FileRoutesByFullPath {
   '/recordings/': typeof RecordingsIndexRoute
   '/rules/': typeof RulesIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/timeshift/': typeof TimeshiftIndexRoute
   '/guide/channel/$serviceId': typeof GuideChannelServiceIdRoute
   '/play/live/$serviceId': typeof PlayLiveServiceIdRoute
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
@@ -465,6 +472,7 @@ export interface FileRoutesByTo {
   '/recordings': typeof RecordingsIndexRoute
   '/rules': typeof RulesIndexRoute
   '/settings': typeof SettingsIndexRoute
+  '/timeshift': typeof TimeshiftIndexRoute
   '/guide/channel/$serviceId': typeof GuideChannelServiceIdRoute
   '/play/live/$serviceId': typeof PlayLiveServiceIdRoute
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
@@ -525,6 +533,7 @@ export interface FileRoutesById {
   '/recordings/': typeof RecordingsIndexRoute
   '/rules/': typeof RulesIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/timeshift/': typeof TimeshiftIndexRoute
   '/guide/channel/$serviceId': typeof GuideChannelServiceIdRoute
   '/play/live/$serviceId': typeof PlayLiveServiceIdRoute
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
@@ -586,6 +595,7 @@ export interface FileRouteTypes {
     | '/recordings/'
     | '/rules/'
     | '/settings/'
+    | '/timeshift/'
     | '/guide/channel/$serviceId'
     | '/play/live/$serviceId'
     | '/play/offline/$recordingId'
@@ -645,6 +655,7 @@ export interface FileRouteTypes {
     | '/recordings'
     | '/rules'
     | '/settings'
+    | '/timeshift'
     | '/guide/channel/$serviceId'
     | '/play/live/$serviceId'
     | '/play/offline/$recordingId'
@@ -704,6 +715,7 @@ export interface FileRouteTypes {
     | '/recordings/'
     | '/rules/'
     | '/settings/'
+    | '/timeshift/'
     | '/guide/channel/$serviceId'
     | '/play/live/$serviceId'
     | '/play/offline/$recordingId'
@@ -764,6 +776,7 @@ export interface RootRouteChildren {
   RecordingsIndexRoute: typeof RecordingsIndexRoute
   RulesIndexRoute: typeof RulesIndexRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
+  TimeshiftIndexRoute: typeof TimeshiftIndexRoute
   GuideChannelServiceIdRoute: typeof GuideChannelServiceIdRoute
   PlayLiveServiceIdRoute: typeof PlayLiveServiceIdRoute
   PlayOfflineRecordingIdRoute: typeof PlayOfflineRecordingIdRoute
@@ -1118,6 +1131,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsSessionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/timeshift/': {
+      id: '/timeshift/'
+      path: '/timeshift'
+      fullPath: '/timeshift/'
+      preLoaderRoute: typeof TimeshiftIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/timeshift/$serviceId': {
       id: '/timeshift/$serviceId'
       path: '/timeshift/$serviceId'
@@ -1228,6 +1248,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecordingsIndexRoute: RecordingsIndexRoute,
   RulesIndexRoute: RulesIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
+  TimeshiftIndexRoute: TimeshiftIndexRoute,
   GuideChannelServiceIdRoute: GuideChannelServiceIdRoute,
   PlayLiveServiceIdRoute: PlayLiveServiceIdRoute,
   PlayOfflineRecordingIdRoute: PlayOfflineRecordingIdRoute,

@@ -2106,7 +2106,22 @@
     "reserved": "予約しました",
     "promoteError": "録画に残せませんでした。時間をおいてやり直してください。",
     "promoteDescription": "タイムシフトに残っている分を、録画として保存します。",
-    "promoteOnAirDescription": "予約を作成し、放送の終わりまで録画します。"
+    "promoteOnAirDescription": "予約を作成し、放送の終わりまで録画します。",
+    "searchTitle": "タイムシフトの字幕検索",
+    "searchOpen": "字幕で検索",
+    "searchKeywords": "字幕の文",
+    "searchKeywordsDescription": "放送の字幕に、すべてのキーワードがある番組を出します（AND検索）。キーワードは、同じ番組の別々の字幕にあってもかまいません。放送中の字幕は、検索できるようになるまで数分かかります。",
+    "searchKeywordsAnyDescription": "放送の字幕に、いずれかのキーワードがある番組を出します（OR検索）。放送中の字幕は、検索できるようになるまで数分かかります。",
+    "searchService": "放送局",
+    "searchAllServices": "すべての放送局",
+    "searchSubmit": "検索",
+    "searchBadKeywords": "この条件では検索できません。正規表現の書き方を確認するか、条件を絞ってください",
+    "searchError": "検索できませんでした。時間をおいてやり直してください。",
+    "searchEmpty": "字幕の一致する番組はありません",
+    "searchEmptyHint": "放送中の字幕は、検索できるようになるまで数分かかります。キーワードを変えるか、少し待ってからやり直してください。",
+    "searchTruncated": "一致する番組が多いので、新しい{{count}}番組だけを出しています。キーワードを足して絞り込めます",
+    "searchDisabled": "タイムシフトで録っている放送局はありません",
+    "searchDisabledHint": "管理者がタイムシフトの放送局を追加すると、字幕で検索できます。"
   },
   "admin": {
     "forbidden": "この画面は管理者だけが使えます",

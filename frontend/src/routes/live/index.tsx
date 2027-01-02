@@ -18,10 +18,12 @@ import {
   PageTitle,
 } from '../../futon';
 import type { liveServicesQuery } from './__generated__/liveServicesQuery.graphql';
+import type { liveTimeshiftServicesQuery } from './__generated__/liveTimeshiftServicesQuery.graphql';
 import { NowPlayingGrid } from '../../guide/NowPlayingGrid';
 import { NowPlayingTabs } from '../../guide/NowPlayingTabs';
 import { nowPlayingTabs, useNowPlayingTabs } from '../../guide/useNowPlayingTabs';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
+import { CaptionSearchButton } from '../../timeshift/CaptionSearchButton';
 
 export const Route = createFileRoute('/live/')({
   component: LivePage,
@@ -41,16 +43,24 @@ function LivePage() {
     <Stack gap="sm">
       <Group justify="space-between">
         <PageTitle>{t('live.title')}</PageTitle>
-        {/* 複数の局を 1 つの画面に並べて見る (#2925)。 */}
-        <Button
-          component={Link}
-          to="/live/multi"
-          variant="default"
-          size="xs"
-          leftSection={<LayoutGrid size={14} />}
-        >
-          {t('live.multi.open')}
-        </Button>
+        <Group gap="xs">
+          {/* ボタンを出せなくても一覧は使えるので、読み込み中と失敗したときは何も出さない。 */}
+          <ErrorBoundary fallback={() => null}>
+            <Suspense fallback={null}>
+              <TimeshiftSearch />
+            </Suspense>
+          </ErrorBoundary>
+          {/* 複数の局を 1 つの画面に並べて見る (#2925)。 */}
+          <Button
+            component={Link}
+            to="/live/multi"
+            variant="default"
+            size="xs"
+            leftSection={<LayoutGrid size={14} />}
+          >
+            {t('live.multi.open')}
+          </Button>
+        </Group>
       </Group>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
@@ -59,6 +69,23 @@ function LivePage() {
       </ErrorBoundary>
     </Stack>
   );
+}
+
+// TimeshiftSearch は、タイムシフトの字幕検索を開くボタン (#3277)。タイムシフトで録っている放送局がなければ出さない。
+function TimeshiftSearch() {
+  const { timeshiftServices } = useLazyLoadQuery<liveTimeshiftServicesQuery>(
+    graphql`
+      query liveTimeshiftServicesQuery {
+        timeshiftServices {
+          id
+        }
+      }
+    `,
+    {},
+    { fetchPolicy: 'store-and-network' },
+  );
+
+  return timeshiftServices.length === 0 ? null : <CaptionSearchButton />;
 }
 
 type LiveRange = { now: number; from: string; to: string };

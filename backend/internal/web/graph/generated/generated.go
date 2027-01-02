@@ -1488,6 +1488,7 @@ type ComplexityRoot struct {
 		TimeshiftCaptionSearch            func(childComplexity int, keywords []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch, serviceID *string) int
 		TimeshiftChannels                 func(childComplexity int) int
 		TimeshiftProgram                  func(childComplexity int, serviceID string, startAt time.Time) int
+		TimeshiftServices                 func(childComplexity int) int
 		TimeshiftStreamRates              func(childComplexity int, service string, at time.Time) int
 		TranscodePresets                  func(childComplexity int) int
 		Transcoding                       func(childComplexity int) int
@@ -2591,6 +2592,7 @@ type QueryResolver interface {
 	TimeshiftAvailable(ctx context.Context) (bool, error)
 	TimeshiftChannels(ctx context.Context) ([]*model.TimeshiftChannel, error)
 	TimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftProgram, error)
+	TimeshiftServices(ctx context.Context) ([]*model.Service, error)
 	TimeshiftCaptionSearch(ctx context.Context, keywords []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch, serviceID *string) (*model.TimeshiftCaptionSearch, error)
 	UnknownDrcs(ctx context.Context) ([]*model.UnknownDrcs, error)
 	Users(ctx context.Context) ([]*model.User, error)
@@ -9334,6 +9336,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TimeshiftProgram(childComplexity, args["serviceId"].(string), args["startAt"].(time.Time)), true
+	case "Query.timeshiftServices":
+		if e.ComplexityRoot.Query.TimeshiftServices == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.TimeshiftServices(childComplexity), true
 	case "Query.timeshiftStreamRates":
 		if e.ComplexityRoot.Query.TimeshiftStreamRates == nil {
 			break
@@ -18891,6 +18899,11 @@ extend type Service {
 }
 
 extend type Query {
+  """
+  タイムシフトで録っているサービスを、チャンネル種別の並び順、サービス ID の順に返す。視聴している間だけ録っているサービスも含む。
+  この tenban にタイムシフトのディレクトリがなければ、再生できないので、空を返す。
+  """
+  timeshiftServices: [Service!]!
   """
   タイムシフトのバッファの番組を、放送の ARIB 字幕の文で探す (設計書 5.7、#3277)。始まりの新しい順に、最大 100 件返す。
   キーワードは録画の字幕の検索 (RecordingFilter.captionKeywords) と同じく、字幕の 1 つずつに照らす。すべてに一致を求めるときも、キーワードは同じ番組の別々の字幕にあってよい。
@@ -53365,6 +53378,38 @@ func (ec *executionContext) fieldContext_Query_timeshiftProgram(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_timeshiftServices(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_timeshiftServices(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().TimeshiftServices(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Service) graphql.Marshaler {
+			return ec.marshalNService2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐServiceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_timeshiftServices(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Service(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_timeshiftCaptionSearch(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -81594,6 +81639,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_timeshiftProgram(ctx, field)
+				})
+		case "timeshiftServices":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_timeshiftServices(ctx, field)
 				})
 		case "timeshiftCaptionSearch":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,

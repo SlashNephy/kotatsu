@@ -2183,7 +2183,22 @@
     "reserved": "Reserved",
     "promoteError": "Could not save as a recording. Please try again later.",
     "promoteDescription": "Saves the part still in the timeshift buffer as a recording.",
-    "promoteOnAirDescription": "Creates a reservation and records until the end of the broadcast."
+    "promoteOnAirDescription": "Creates a reservation and records until the end of the broadcast.",
+    "searchTitle": "Time shift caption search",
+    "searchOpen": "Search captions",
+    "searchKeywords": "Caption text",
+    "searchKeywordsDescription": "Shows programs whose broadcast captions contain all keywords (AND). Keywords may appear in different captions of the same program. Captions on air take a few minutes to become searchable.",
+    "searchKeywordsAnyDescription": "Shows programs whose broadcast captions contain any of the keywords (OR). Captions on air take a few minutes to become searchable.",
+    "searchService": "Channel",
+    "searchAllServices": "All channels",
+    "searchSubmit": "Search",
+    "searchBadKeywords": "Cannot search with these conditions. Check the regular expressions or narrow down the conditions.",
+    "searchError": "Could not search. Please try again later.",
+    "searchEmpty": "No programs with matching captions",
+    "searchEmptyHint": "Captions on air take a few minutes to become searchable. Change the keywords, or try again after a while.",
+    "searchTruncated": "Too many programs match, so only the latest {{count}} are shown. Add keywords to narrow them down.",
+    "searchDisabled": "No channels are recorded for time shift",
+    "searchDisabledHint": "You can search captions after an administrator adds a time shift channel."
   },
   "admin": {
     "forbidden": "Only administrators can use this screen",

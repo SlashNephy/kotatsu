@@ -663,6 +663,8 @@ export function createRootValue(
     node: ({ id }: { id: string }) => node(id),
     services: () => services,
     pinnedServices: () => servicesOf(pinned),
+    // デモはタイムシフトのバッファを持たない。
+    timeshiftServices: () => [],
     guideViews: () => [...guideViews].map(([id, input]) => guideView(id, input)),
     watchRules: () => [...watchRules].map(([id, rule]) => watchRuleView(id, rule)),
     guide: (args: {

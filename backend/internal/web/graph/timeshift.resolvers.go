@@ -52,6 +52,11 @@ func (r *queryResolver) TimeshiftProgram(ctx context.Context, serviceID string, 
 	return r.timeshiftProgram(ctx, serviceID, startAt)
 }
 
+// TimeshiftServices is the resolver for the timeshiftServices field.
+func (r *queryResolver) TimeshiftServices(ctx context.Context) ([]*model.Service, error) {
+	return r.timeshiftServices(ctx)
+}
+
 // TimeshiftCaptionSearch is the resolver for the timeshiftCaptionSearch field.
 func (r *queryResolver) TimeshiftCaptionSearch(ctx context.Context, keywords []*model.CaptionKeywordInput, keywordMatch match.KeywordMatch, serviceID *string) (*model.TimeshiftCaptionSearch, error) {
 	return r.searchTimeshiftCaptions(ctx, keywords, keywordMatch, serviceID)

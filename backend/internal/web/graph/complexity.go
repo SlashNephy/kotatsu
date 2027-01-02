@@ -131,6 +131,7 @@ func setListComplexity(c *generated.ComplexityRoot) {
 		return listComplexity(1, childComplexity, unpagedListItems)
 	}
 	c.Query.PinnedServices = unpaged
+	c.Query.TimeshiftServices = unpaged
 	c.Query.WatchReservations = unpaged
 	c.Query.Users = unpaged
 	c.GuideView.Services = unpaged

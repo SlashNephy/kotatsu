@@ -74,7 +74,7 @@ export function parseRecordingListSearch(search: Record<string, unknown>): Recor
 }
 
 // parseCaptionKeywords は、字幕の文で探すキーワードの配列を読む。語は前後の空白を除き、語のない行は破棄する。
-function parseCaptionKeywords(value: unknown): CaptionKeyword[] {
+export function parseCaptionKeywords(value: unknown): CaptionKeyword[] {
   if (!Array.isArray(value)) {
     return [];
   }
