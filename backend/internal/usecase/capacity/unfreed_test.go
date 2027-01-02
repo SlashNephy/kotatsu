@@ -430,6 +430,32 @@ func TestRunOnceKeepsDeletingWhileRecording(t *testing.T) {
 	}
 }
 
+// TestRunOnceCountsGrowthDespiteWrites は、消した空きが戻るまでの間に、録画の書き込みで空きが減っても、計測のたびに増えた分だけを足して
+// 空きが増えたとみなし、消し続けることを確認する。消す前と後の空き容量の差は、消したファイルの大きさの半分に届かない。
+func TestRunOnceCountsGrowthDespiteWrites(t *testing.T) {
+	t.Parallel()
+
+	const (
+		commit = 30 * time.Second
+		size   = 600 * mib
+	)
+	d := newSimulation(t, 100*gib)
+	d.releaseAt = func(now time.Time, _ int64) (time.Time, bool) { return now.Truncate(commit).Add(commit), true }
+	for range 40 {
+		d.add(t, size)
+	}
+	d.add(t, 60*gib)
+	d.f.setThreshold(t, 50*gib)
+	d.writers, d.writtenSince = 8, d.f.clock.Now()
+	require.Less(t, size-d.writers*recordingRate*int64(commit.Seconds()), size/2)
+
+	for range 3 {
+		result := d.run(t)
+		assert.False(t, result.Paused, domain.InvariantNoFutileDeletion)
+		assert.Greater(t, result.Deleted, 1)
+	}
+}
+
 // TestRunOnceFinishesBeforeNextCheck は、空きが遅れて戻るプールで多くの録画を消すときも、ジョブの時間の上限までに確認を終え、
 // 残りを次の確認で消すことを確認する。
 func TestRunOnceFinishesBeforeNextCheck(t *testing.T) {
