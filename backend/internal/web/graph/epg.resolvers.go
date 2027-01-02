@@ -132,7 +132,7 @@ func (r *queryResolver) Node(ctx context.Context, id string) (model.Node, error)
 		return r.rule(ctx, id)
 	case ruleGroupType:
 		return r.ruleGroup(ctx, id)
-	case guideViewType, watchRuleType:
+	case guideViewType, watchRuleType, captionKeywordType:
 		return r.ownNode(ctx, typeName, id)
 	default:
 		return nil, NewError(CodeBadUserInput, "unknown type "+typeName)

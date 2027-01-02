@@ -17,7 +17,7 @@ func RecordingsCues(ctx context.Context, db sqlc.DBTX, recordingIDs []uuid.UUID)
 	}
 	out := make(map[uuid.UUID][]Cue, len(rows))
 	for _, row := range rows {
-		cues, err := decodeCues(row.Cues)
+		cues, err := DecodeCues(row.Cues)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decode the ARIB captions of recording %s: %w", row.RecordingID, err)
 		}

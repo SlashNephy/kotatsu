@@ -1274,8 +1274,13 @@ CREATE TABLE recording_auto_captions (
   search_grams text[] NULL,
   -- search_grams_generated_at は、search_grams を作った字幕の generated_at。generated_at と違えば、gram は今の字幕のものでない。
   -- カラムを知らない古いバイナリが字幕を書き直すと、gram は古いまま残るので、この日時で見分け、検索の候補に残す。
-  search_grams_generated_at timestamptz NULL
+  search_grams_generated_at timestamptz NULL,
+  -- scenes_matched_at は、字幕キーワード (設計書 6.6、#3277) と照合した字幕の generated_at。generated_at と違えば、今の字幕はまだ照合していない。
+  scenes_matched_at timestamptz NULL
 );
+
+-- まだ字幕キーワードと照合していない字幕を検索するのに使う。
+CREATE INDEX recording_auto_captions_scenes_unmatched_idx ON recording_auto_captions (recording_id) WHERE scenes_matched_at IS DISTINCT FROM generated_at;
 
 CREATE INDEX recording_auto_captions_search_grams_idx ON recording_auto_captions USING gin (search_grams);
 -- gram が今の字幕のものでない字幕。検索で gram のインデックスと OR で合わせて読み、kotatsu migrate で作り直す字幕を探すのにも使う。
@@ -1292,8 +1297,13 @@ CREATE TABLE recording_arib_captions (
   extracted_at timestamptz NOT NULL,
   cues jsonb NOT NULL,
   -- search_grams は、字幕の文を正規化して作った検索の gram (match.TextGrams)。cues と一緒に書くので、いつも今の cues のもの。
-  search_grams text[] NOT NULL
+  search_grams text[] NOT NULL,
+  -- scenes_matched_at は、字幕キーワード (設計書 6.6、#3277) と照合した字幕の extracted_at。extracted_at と違えば、今の字幕はまだ照合していない。
+  scenes_matched_at timestamptz NULL
 );
+
+-- まだ字幕キーワードと照合していない字幕を検索するのに使う。
+CREATE INDEX recording_arib_captions_scenes_unmatched_idx ON recording_arib_captions (recording_id) WHERE scenes_matched_at IS DISTINCT FROM extracted_at;
 
 CREATE INDEX recording_arib_captions_search_grams_idx ON recording_arib_captions USING gin (search_grams);
 
@@ -1669,8 +1679,56 @@ CREATE INDEX timeshift_chunks_service_started_at_idx ON timeshift_chunks (servic
 CREATE TABLE timeshift_arib_captions (
   chunk_id uuid PRIMARY KEY REFERENCES timeshift_chunks (id) ON DELETE CASCADE,
   extracted_at timestamptz NOT NULL,
-  cues jsonb NOT NULL
+  cues jsonb NOT NULL,
+  -- scenes_matched_at は、字幕キーワード (設計書 6.6、#3277) と照合した字幕の extracted_at。extracted_at と違えば、今の字幕はまだ照合していない。
+  scenes_matched_at timestamptz NULL
 );
+
+-- まだ字幕キーワードと照合していない字幕を検索するのに使う。
+CREATE INDEX timeshift_arib_captions_scenes_unmatched_idx ON timeshift_arib_captions (chunk_id) WHERE scenes_matched_at IS DISTINCT FROM extracted_at;
+
+-- ユーザーが登録した、字幕に出たら知りたい語 (設計書 6.6、#3277)。本人にだけ見せる。
+CREATE TABLE caption_keywords (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  text text NOT NULL,
+  -- text を正規表現 (RE2) として扱うかどうか。
+  regexp boolean NOT NULL,
+  case_sensitive boolean NOT NULL,
+  -- 対象のサービス。空なら、すべてのサービス。
+  service_ids bigint[] NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL
+);
+
+-- ユーザーごとに、作った順に引くのに使う。
+CREATE INDEX caption_keywords_user_id_created_at_idx ON caption_keywords (user_id, created_at, id);
+
+-- 字幕キーワードに一致した字幕の場面 (設計書 6.6、#3277)。録画かタイムシフトのチャンクのどちらかに属し、消すと一緒に消える。
+CREATE TABLE caption_scenes (
+  id uuid PRIMARY KEY,
+  keyword_id uuid NOT NULL REFERENCES caption_keywords (id) ON DELETE CASCADE,
+  recording_id uuid REFERENCES recordings (id) ON DELETE CASCADE,
+  chunk_id uuid REFERENCES timeshift_chunks (id) ON DELETE CASCADE,
+  -- 字幕の種類。放送の ARIB 字幕 (arib) か、録画の音声から自動生成した字幕 (auto)。
+  source text NOT NULL CHECK (source IN ('arib', 'auto')),
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  -- 字幕を出す区間の始まりと終わりの、放送の時刻。
+  from_at timestamptz NOT NULL,
+  to_at timestamptz NOT NULL,
+  text text NOT NULL,
+  -- 前後の字幕の文。なければ空。
+  text_before text NOT NULL,
+  text_after text NOT NULL,
+  created_at timestamptz NOT NULL,
+  CHECK (num_nonnulls(recording_id, chunk_id) = 1)
+);
+
+-- 字幕キーワードごとに、放送の新しい順に引くのに使う。
+CREATE INDEX caption_scenes_keyword_id_from_at_idx ON caption_scenes (keyword_id, from_at DESC, id DESC);
+-- 録画とチャンクを消すときと、照合し直して置き換えるときに検索するのに使う。
+CREATE INDEX caption_scenes_recording_id_idx ON caption_scenes (recording_id) WHERE recording_id IS NOT NULL;
+CREATE INDEX caption_scenes_chunk_id_idx ON caption_scenes (chunk_id) WHERE chunk_id IS NOT NULL;
 
 -- 破棄したタイムシフトのチャンクが録っていた範囲 (設計書 5.7)。破棄のジョブが、チャンクを消すときに記録する。
 -- 再生の時間は途切れた区間を含めないので、起点より後のチャンクを破棄した後も、残ったチャンクの位置をずらさずに求めるのに使う。
