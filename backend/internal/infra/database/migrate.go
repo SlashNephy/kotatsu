@@ -83,6 +83,9 @@ func Migrate(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pg
 	if err := fillRecordingHistorySeries(ctx, logger, migrationPool); err != nil {
 		return err
 	}
+	if err := fillRecordingsSeries(ctx, logger, migrationPool); err != nil {
+		return err
+	}
 	if err := fillCapturesNormalized(ctx, logger, migrationPool); err != nil {
 		return err
 	}
@@ -322,6 +325,41 @@ func fillRecordingHistorySeries(ctx context.Context, logger *slog.Logger, pool *
 	}
 	if filled > 0 {
 		logger.InfoContext(ctx, "recording history series filled", slog.Int("count", filled))
+	}
+
+	return nil
+}
+
+// fillRecordingsSeries は、シリーズ名のカラムがない録画のカラムを埋める (#3273、設計書 4.4)。
+// 埋め方と、Go で埋める理由は、録画履歴 (fillRecordingHistorySeries) と同じ。
+func fillRecordingsSeries(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error {
+	q := sqlc.New(pool)
+	filled := 0
+	for {
+		rows, err := q.ListRecordingsWithoutSeries(ctx, fillBatchSize)
+		if err != nil {
+			return fmt.Errorf("failed to list the recordings without series: %w", err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		params := make([]sqlc.SetRecordingSeriesParams, 0, len(rows))
+		for _, row := range rows {
+			params = append(params, sqlc.SetRecordingSeriesParams{ID: row.ID, Name: row.Name, Series: episode.SeriesOf(row.Name)})
+		}
+		errs := []error{}
+		q.SetRecordingSeries(ctx, params).Exec(func(i int, err error) {
+			if err != nil {
+				errs = append(errs, fmt.Errorf("failed to set the series of recording %s: %w", params[i].ID, err))
+			}
+		})
+		if err := errors.Join(errs...); err != nil {
+			return err
+		}
+		filled += len(rows)
+	}
+	if filled > 0 {
+		logger.InfoContext(ctx, "recordings series filled", slog.Int("count", filled))
 	}
 
 	return nil

@@ -825,6 +825,7 @@ type Recording struct {
 	Extended              []byte
 	NameNormalized        *string
 	DescriptionNormalized *string
+	Series                *string
 	StartAt               time.Time
 	EndAt                 time.Time
 	State                 domain.RecordingState

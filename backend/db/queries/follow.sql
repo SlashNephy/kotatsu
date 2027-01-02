@@ -38,6 +38,7 @@ UPDATE recordings SET
   description = @description,
   extended = @extended,
   name_normalized = @name_normalized,
+  series = @series::text,
   description_normalized = @description_normalized,
   updated_at = @now
 WHERE reservation_id = @reservation_id;

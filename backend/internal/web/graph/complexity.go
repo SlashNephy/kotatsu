@@ -161,6 +161,8 @@ func setElementReadComplexity(c *generated.ComplexityRoot) {
 	}
 	// 続きの放送は、録画ごとに、シリーズの放送、予約、録画履歴を探す。
 	c.Recording.NextEpisodes = heavyRead
+	// 次のエピソードの録画も、録画ごとに、シリーズの録画を探す。
+	c.Recording.NextRecordedEpisode = heavyRead
 	// ルールのキーワードは、番組ごとに、同じサービスの番組名を部分一致で探す。
 	c.Program.RuleKeyword = heavyRead
 }

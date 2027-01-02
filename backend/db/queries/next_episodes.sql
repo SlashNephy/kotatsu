@@ -217,3 +217,49 @@ JOIN recording_history h ON h.series ^@ k.stem AND h.series <> k.stem;
 SELECT p.series::text AS series FROM programs p WHERE p.series = ANY(@series::text[]) AND p.episode_number IS NOT NULL
 UNION
 SELECT h.series::text AS series FROM recording_history h WHERE h.series = ANY(@series::text[]);
+
+-- name: ListRecordingsOfSeries :many
+-- シリーズ名が series のどれかの録画の、エピソードを読み取る元を返す (#3273)。録画履歴に入らない録画にも、サブタイトルのない
+-- エピソードがあるかを確認する。シリーズ名は話数のない録画にも入るので、話数があるかは、呼ぶ側が読む。
+SELECT rec.name, rec.description, rec.extended,
+  p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
+LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
+WHERE rec.series = ANY(@series::text[]);
+
+-- name: ListRecordedSeriesNextCandidates :many
+-- シリーズ名が series の録画 (recording_id を除く) の、エピソードを読み取る元と、選ぶのに使う状態 (#3273)。
+-- family なら、シリーズ名が series で始まる録画も返す。同じ作品かは、呼ぶ側が番組名を読み直して確認する。
+-- シリーズ名のカラムを埋めていない録画も、見落とさないよう返す。録画中の録画と失敗した録画は返さない。
+-- 話数を記述子から読む番組を、開始の時刻でも絞る理由は GetRecordingNextEpisodeSource と同じ。
+SELECT rec.id, rec.name, rec.description, rec.extended,
+  p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode,
+  rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
+FROM (SELECT @series::text AS series, @family::boolean AS family) AS k
+CROSS JOIN recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
+LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
+WHERE rec.id <> @recording_id AND rec.state NOT IN ('recording', 'failed')
+  AND (rec.series = k.series OR (rec.series ^@ k.series AND k.family) OR rec.series IS NULL);
+
+-- name: ListRecordedAnimeNextCandidates :many
+-- しょぼいカレンダーの TID に結びついた録画 (recording_id を除く) のうち、結びついた話数がどれも count より大きいもの (#3273)。
+-- 複数のエピソードに結びついた録画は、最も小さい話数で返す。話数の分からないエピソードを含む録画は、見終えたエピソードかもしれないので返さない。
+SELECT rec.id, min(e.count_start)::double precision AS episode_number, rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
+FROM recording_anime_episodes e
+JOIN recordings rec ON rec.id = e.recording_id
+WHERE e.syobocal_tid = @syobocal_tid::integer AND rec.id <> @recording_id AND rec.state NOT IN ('recording', 'failed')
+GROUP BY rec.id
+HAVING min(COALESCE(e.count_start, 0)) > @count::double precision;
+
+-- name: ListRecordedDramaNextCandidates :many
+-- TMDB の作品 tmdb_series_id のエピソードに結びついた録画 (recording_id を除く) のうち、シーズン season_number の番号が
+-- episode_number より大きいものと、次のシーズン next_season_number の第 1 話 (#3273)。
+SELECT rec.id, m.season_number::integer AS season_number, m.episode_number::integer AS episode_number,
+  rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
+FROM recording_drama_matches m
+JOIN recordings rec ON rec.id = m.recording_id
+WHERE m.tmdb_series_id = @tmdb_series_id::integer AND rec.id <> @recording_id AND rec.state NOT IN ('recording', 'failed')
+  AND ((m.season_number = @season_number::integer AND m.episode_number > @episode_number::integer)
+    OR (m.season_number = @next_season_number::integer AND m.episode_number = 1));

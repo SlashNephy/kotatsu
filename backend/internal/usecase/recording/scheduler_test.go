@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
@@ -519,6 +520,10 @@ func TestSchedulerRecordsMissedRecordings(t *testing.T) {
 				Scan(&state, &reason, &recordingID))
 			assert.Equal(t, "failed", state)
 			assert.Equal(t, "recorder_unavailable", reason)
+			var name string
+			var series *string
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT name, series FROM recordings WHERE id = $1", recordingID).Scan(&name, &series))
+			assert.Equal(t, new(episode.SeriesOf(name)), series)
 			var notified string
 			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT payload->>'recordingId' FROM notification_events WHERE kind = 'recording_failed'").Scan(&notified))
 			assert.Equal(t, recordingID, notified)

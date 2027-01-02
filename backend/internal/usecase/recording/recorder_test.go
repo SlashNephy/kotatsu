@@ -1934,9 +1934,11 @@ func TestRecorderCopiesRuleAndGenres(t *testing.T) {
 
 	var ruleID *uuid.UUID
 	var ruleName *string
-	var genres, extended string
-	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT rule_id, rule_name, genres::text, extended::text FROM recordings WHERE reservation_id = $1",
-		reservationID).Scan(&ruleID, &ruleName, &genres, &extended))
+	var genres, extended, name string
+	var series *string
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT rule_id, rule_name, genres::text, extended::text, name, series FROM recordings WHERE reservation_id = $1",
+		reservationID).Scan(&ruleID, &ruleName, &genres, &extended, &name, &series))
+	assert.Equal(t, new(episode.SeriesOf(name)), series)
 	assert.Equal(t, &older, ruleID)
 	assert.Equal(t, new("古いルール"), ruleName)
 	assert.JSONEq(t, `[{"lv1":7,"lv2":0}]`, genres)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"uuid"
 )
 
@@ -450,6 +451,59 @@ func (q *Queries) ListRecordedAnimeCountsBatch(ctx context.Context, tids []int32
 	return items, nil
 }
 
+const listRecordedAnimeNextCandidates = `-- name: ListRecordedAnimeNextCandidates :many
+SELECT rec.id, min(e.count_start)::double precision AS episode_number, rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
+FROM recording_anime_episodes e
+JOIN recordings rec ON rec.id = e.recording_id
+WHERE e.syobocal_tid = $1::integer AND rec.id <> $2 AND rec.state NOT IN ('recording', 'failed')
+GROUP BY rec.id
+HAVING min(COALESCE(e.count_start, 0)) > $3::double precision
+`
+
+type ListRecordedAnimeNextCandidatesParams struct {
+	SyobocalTid int32
+	RecordingID uuid.UUID
+	Count       float64
+}
+
+type ListRecordedAnimeNextCandidatesRow struct {
+	ID              uuid.UUID
+	EpisodeNumber   float64
+	State           domain.RecordingState
+	ScrambleWarning bool
+	JudgedDrops     int64
+	StartAt         time.Time
+}
+
+// しょぼいカレンダーの TID に結びついた録画 (recording_id を除く) のうち、結びついた話数がどれも count より大きいもの (#3273)。
+// 複数のエピソードに結びついた録画は、最も小さい話数で返す。話数の分からないエピソードを含む録画は、見終えたエピソードかもしれないので返さない。
+func (q *Queries) ListRecordedAnimeNextCandidates(ctx context.Context, arg ListRecordedAnimeNextCandidatesParams) ([]ListRecordedAnimeNextCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordedAnimeNextCandidates, arg.SyobocalTid, arg.RecordingID, arg.Count)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordedAnimeNextCandidatesRow{}
+	for rows.Next() {
+		var i ListRecordedAnimeNextCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EpisodeNumber,
+			&i.State,
+			&i.ScrambleWarning,
+			&i.JudgedDrops,
+			&i.StartAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecordedDramaEpisodes = `-- name: ListRecordedDramaEpisodes :many
 SELECT DISTINCT tmdb_episode_number::double precision AS episode_number
 FROM recording_history
@@ -514,6 +568,70 @@ func (q *Queries) ListRecordedDramaEpisodesBatch(ctx context.Context, arg ListRe
 	for rows.Next() {
 		var i ListRecordedDramaEpisodesBatchRow
 		if err := rows.Scan(&i.KeySeriesID, &i.KeySeason, &i.EpisodeNumber); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordedDramaNextCandidates = `-- name: ListRecordedDramaNextCandidates :many
+SELECT rec.id, m.season_number::integer AS season_number, m.episode_number::integer AS episode_number,
+  rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
+FROM recording_drama_matches m
+JOIN recordings rec ON rec.id = m.recording_id
+WHERE m.tmdb_series_id = $1::integer AND rec.id <> $2 AND rec.state NOT IN ('recording', 'failed')
+  AND ((m.season_number = $3::integer AND m.episode_number > $4::integer)
+    OR (m.season_number = $5::integer AND m.episode_number = 1))
+`
+
+type ListRecordedDramaNextCandidatesParams struct {
+	TmdbSeriesID     int32
+	RecordingID      uuid.UUID
+	SeasonNumber     int32
+	EpisodeNumber    int32
+	NextSeasonNumber int32
+}
+
+type ListRecordedDramaNextCandidatesRow struct {
+	ID              uuid.UUID
+	SeasonNumber    int32
+	EpisodeNumber   int32
+	State           domain.RecordingState
+	ScrambleWarning bool
+	JudgedDrops     int64
+	StartAt         time.Time
+}
+
+// TMDB の作品 tmdb_series_id のエピソードに結びついた録画 (recording_id を除く) のうち、シーズン season_number の番号が
+// episode_number より大きいものと、次のシーズン next_season_number の第 1 話 (#3273)。
+func (q *Queries) ListRecordedDramaNextCandidates(ctx context.Context, arg ListRecordedDramaNextCandidatesParams) ([]ListRecordedDramaNextCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordedDramaNextCandidates,
+		arg.TmdbSeriesID,
+		arg.RecordingID,
+		arg.SeasonNumber,
+		arg.EpisodeNumber,
+		arg.NextSeasonNumber,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordedDramaNextCandidatesRow{}
+	for rows.Next() {
+		var i ListRecordedDramaNextCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SeasonNumber,
+			&i.EpisodeNumber,
+			&i.State,
+			&i.ScrambleWarning,
+			&i.JudgedDrops,
+			&i.StartAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -592,6 +710,117 @@ func (q *Queries) ListRecordedSeriesFamilyEpisodesBatch(ctx context.Context, ste
 			&i.Name,
 			&i.Description,
 			&i.SeriesEpisode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordedSeriesNextCandidates = `-- name: ListRecordedSeriesNextCandidates :many
+SELECT rec.id, rec.name, rec.description, rec.extended,
+  p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode,
+  rec.state, rec.scramble_warning, rec.judged_drops, rec.start_at
+FROM (SELECT $1::text AS series, $2::boolean AS family) AS k
+CROSS JOIN recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
+LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
+WHERE rec.id <> $3 AND rec.state NOT IN ('recording', 'failed')
+  AND (rec.series = k.series OR (rec.series ^@ k.series AND k.family) OR rec.series IS NULL)
+`
+
+type ListRecordedSeriesNextCandidatesParams struct {
+	Series      string
+	Family      bool
+	RecordingID uuid.UUID
+}
+
+type ListRecordedSeriesNextCandidatesRow struct {
+	ID                    uuid.UUID
+	Name                  string
+	Description           string
+	Extended              []byte
+	ProgramSeriesEpisode  *int32
+	ArchivedSeriesEpisode *int32
+	State                 domain.RecordingState
+	ScrambleWarning       bool
+	JudgedDrops           int64
+	StartAt               time.Time
+}
+
+// シリーズ名が series の録画 (recording_id を除く) の、エピソードを読み取る元と、選ぶのに使う状態 (#3273)。
+// family なら、シリーズ名が series で始まる録画も返す。同じ作品かは、呼ぶ側が番組名を読み直して確認する。
+// シリーズ名のカラムを埋めていない録画も、見落とさないよう返す。録画中の録画と失敗した録画は返さない。
+// 話数を記述子から読む番組を、開始の時刻でも絞る理由は GetRecordingNextEpisodeSource と同じ。
+func (q *Queries) ListRecordedSeriesNextCandidates(ctx context.Context, arg ListRecordedSeriesNextCandidatesParams) ([]ListRecordedSeriesNextCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordedSeriesNextCandidates, arg.Series, arg.Family, arg.RecordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordedSeriesNextCandidatesRow{}
+	for rows.Next() {
+		var i ListRecordedSeriesNextCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Extended,
+			&i.ProgramSeriesEpisode,
+			&i.ArchivedSeriesEpisode,
+			&i.State,
+			&i.ScrambleWarning,
+			&i.JudgedDrops,
+			&i.StartAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordingsOfSeries = `-- name: ListRecordingsOfSeries :many
+SELECT rec.name, rec.description, rec.extended,
+  p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
+LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
+WHERE rec.series = ANY($1::text[])
+`
+
+type ListRecordingsOfSeriesRow struct {
+	Name                  string
+	Description           string
+	Extended              []byte
+	ProgramSeriesEpisode  *int32
+	ArchivedSeriesEpisode *int32
+}
+
+// シリーズ名が series のどれかの録画の、エピソードを読み取る元を返す (#3273)。録画履歴に入らない録画にも、サブタイトルのない
+// エピソードがあるかを確認する。シリーズ名は話数のない録画にも入るので、話数があるかは、呼ぶ側が読む。
+func (q *Queries) ListRecordingsOfSeries(ctx context.Context, series []string) ([]ListRecordingsOfSeriesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingsOfSeries, series)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordingsOfSeriesRow{}
+	for rows.Next() {
+		var i ListRecordingsOfSeriesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Description,
+			&i.Extended,
+			&i.ProgramSeriesEpisode,
+			&i.ArchivedSeriesEpisode,
 		); err != nil {
 			return nil, err
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -330,7 +331,7 @@ func (s *Scheduler) recordUnstarted(
 		}
 		inserted, err := q.InsertMissedRecording(ctx, sqlc.InsertMissedRecordingParams{
 			ID: recordingID, ReservationID: &row.ID, ServiceID: row.ServiceID, EventID: row.EventID, Name: row.Name, Description: row.Description,
-			Extended: row.Extended, NameNormalized: new(domain.Normalize(row.Name)), DescriptionNormalized: new(domain.Normalize(row.Description)),
+			Extended: row.Extended, NameNormalized: new(domain.Normalize(row.Name)), Series: episode.SeriesOf(row.Name), DescriptionNormalized: new(domain.Normalize(row.Description)),
 			StartAt: row.StartAt, EndAt: row.EndAt, FailureReason: &reason, RecordedFrom: recordedFrom, Now: now,
 		})
 		if err != nil {

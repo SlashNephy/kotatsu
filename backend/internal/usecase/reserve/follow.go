@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
@@ -208,6 +209,7 @@ func (f *Follower) update(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservat
 		Description:           row.ProgramDescription,
 		Extended:              row.ProgramExtended,
 		NameNormalized:        new(domain.Normalize(row.ProgramName)),
+		Series:                episode.SeriesOf(row.ProgramName),
 		DescriptionNormalized: new(domain.Normalize(row.ProgramDescription)),
 		Now:                   now,
 		ReservationID:         &row.ID,

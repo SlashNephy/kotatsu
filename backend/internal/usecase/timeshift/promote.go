@@ -14,6 +14,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -131,7 +132,7 @@ func (p *Promoter) enqueue(
 	}
 	q := sqlc.New(db)
 	insert := sqlc.InsertPromotedRecordingParams{
-		ID: id.New(), ServiceID: serviceID, EventID: &program.EventID, Name: program.Name, Description: "", NameNormalized: nil, DescriptionNormalized: nil,
+		ID: id.New(), ServiceID: serviceID, EventID: &program.EventID, Name: program.Name, Description: "", NameNormalized: nil, Series: "", DescriptionNormalized: nil,
 		StartAt: program.StartedAt, EndAt: *program.EndedAt, Audios: []byte("[]"), VideoResolution: nil, Genres: []byte("[]"), Extended: []byte("{}"),
 		RecordedFrom: time.Time{}, Now: now,
 	}
@@ -150,6 +151,7 @@ func (p *Promoter) enqueue(
 	from := minTime(insert.StartAt, program.StartedAt).Add(-time.Duration(settings.StartMarginSeconds) * time.Second)
 	to := maxTime(insert.EndAt, *program.EndedAt).Add(time.Duration(settings.EndMarginSeconds) * time.Second)
 	insert.RecordedFrom = from
+	insert.Series = episode.SeriesOf(insert.Name)
 	insert.NameNormalized, insert.DescriptionNormalized = new(domain.Normalize(insert.Name)), new(domain.Normalize(insert.Description))
 
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

@@ -1050,6 +1050,9 @@ CREATE TABLE recordings (
   -- カラムを知らない古いバイナリが書いた録画では NULL になり、検索では正規化していない番組名と概要に当てる。
   name_normalized text,
   description_normalized text,
+  -- 番組名から読んだシリーズ名 (設計書 4.4)。次のエピソードの録画を探すのに使う (#3273)。読めない番組名では空にする。
+  -- カラムを足す前の録画と、カラムを知らない古いバイナリが書いた録画では NULL になり、kotatsu migrate が埋める。
+  series text,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
   -- 状態は、録画中 (recording)、完了 (completed)、ドロップあり (completed_with_errors)、途切れあり (partial)、中止 (stopped)、失敗 (failed) のどれか。
@@ -1337,6 +1340,9 @@ CREATE INDEX recordings_recorded_from_id_idx ON recordings (recorded_from DESC, 
 
 -- ルールで録画を絞るのと、ルールを消したときに録画の rule_id を NULL にするのに使う (#468)。
 CREATE INDEX recordings_rule_id_idx ON recordings (rule_id) WHERE rule_id IS NOT NULL;
+-- 次のエピソードの録画 (#3273) を、シリーズ名の完全一致と前方一致で検索する。録画履歴と同じく、前方一致には SP-GiST を使う。
+CREATE INDEX recordings_series_idx ON recordings (series);
+CREATE INDEX recordings_series_prefix_idx ON recordings USING spgist (series);
 -- 番組表で、番組の録画があるかをまとめて引く (#1278)。
 CREATE INDEX recordings_service_id_event_id_idx ON recordings (service_id, event_id);
 -- 録画中の録画を探すのと、状態ごとに録画を数えるのに使う。

@@ -240,6 +240,7 @@ func TestApplyRecording(t *testing.T) {
 	assert.Equal(t, int64(knownServiceID), serviceID)
 	assert.Equal(t, new(int64(1)), eventID)
 	assert.Equal(t, "テスト番組", name)
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM recordings WHERE series = 'テスト番組'"))
 	assert.Equal(t, "合成した映像と音声です。", description)
 	assert.Equal(t, "completed", state)
 	assert.True(t, start.Equal(startAt), startAt)

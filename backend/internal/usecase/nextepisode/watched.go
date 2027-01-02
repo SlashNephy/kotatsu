@@ -211,7 +211,7 @@ func groupWatched(rows []sqlc.ListWatchedNextEpisodeSourcesRow) []*watchedSeries
 // mergeFamilies は、番組名にサブタイトルが入ってシリーズ名がエピソードごとに変わったとき、見たエピソードを、サブタイトルを除いた作品名のシリーズにまとめる (#2023)。
 //
 // 「作品名 サブタイトル #N」の番組名は、サブタイトルまでをシリーズ名に読むので、エピソードごとに別のシリーズになる。番組名だけでは、最後の語がサブタイトルか
-// 作品名の一部かを決められないので、サブタイトルのないエピソード (「作品名 #N」) が、見たエピソード、番組表、録画履歴のどれかにあるときだけ、まとめる。
+// 作品名の一部かを決められないので、サブタイトルのないエピソード (「作品名 #N」) が、見たエピソード、番組表、録画履歴、録画のどれかにあるときだけ、まとめる。
 // まとめたシリーズは、見たエピソードの最大の話数を持ち、作品名のシリーズ名の番組に加えて、番組名の作品名が同じ番組も続きの候補にする。
 // 見たエピソードの再放送 (サブタイトルのない番組名のことがある) を、見たエピソードより前のものとして外し、次のエピソード (サブタイトルのある番組名) を出すためである。
 func mergeFamilies(ctx context.Context, q *sqlc.Queries, series []*watchedSeries) ([]*watchedSeries, error) {
@@ -265,14 +265,14 @@ func mergeFamilies(ctx context.Context, q *sqlc.Queries, series []*watchedSeries
 	return merged, nil
 }
 
-// knownStems は、サブタイトルのないエピソードがあると分かった作品名 (見たシリーズ名か、話数のある番組表の番組か、録画履歴のシリーズ名) の集合と、
+// knownStems は、サブタイトルのないエピソードがあると分かった作品名 (見たシリーズ名か、話数のある番組表の番組か、録画履歴のシリーズ名か、話数のある録画) の集合と、
 // 作品名をさらにサブタイトルを除ける限りたどる関数を返す (#2023)。stems は、見たエピソードから読んだ作品名。
 func knownStems(
 	ctx context.Context, q *sqlc.Queries, series []*watchedSeries, stems []string,
 ) (map[string]bool, func(string) string, error) {
-	rows, err := q.ListKnownSeries(ctx, stems)
+	rows, err := listKnownSeries(ctx, q, stems)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list the known series: %w", err)
+		return nil, nil, err
 	}
 	known := map[string]bool{}
 	for _, name := range rows {

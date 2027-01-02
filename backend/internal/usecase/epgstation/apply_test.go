@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
@@ -751,6 +752,10 @@ func TestApplyRecordings(t *testing.T) {
 			got, err := pgx.CollectExactlyOneRow(rows, pgx.RowToAddrOfStructByPos[importedRecording])
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
+			var name string
+			var series *string
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT name, series FROM recordings WHERE id = $1", recordingID).Scan(&name, &series))
+			assert.Equal(t, new(episode.SeriesOf(name)), series)
 
 			rows, err = f.pool.Query(t.Context(), "SELECT kind, pool_id, path, size FROM recording_files WHERE recording_id = $1 ORDER BY kind", recordingID)
 			require.NoError(t, err)

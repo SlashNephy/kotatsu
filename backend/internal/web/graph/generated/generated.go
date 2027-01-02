@@ -1537,6 +1537,7 @@ type ComplexityRoot struct {
 		LiveStats                func(childComplexity int) int
 		Name                     func(childComplexity int) int
 		NextEpisodes             func(childComplexity int) int
+		NextRecordedEpisode      func(childComplexity int) int
 		NotBroadcast             func(childComplexity int) int
 		PreviewURL               func(childComplexity int) int
 		ProgramLost              func(childComplexity int) int
@@ -2608,6 +2609,7 @@ type RecordingResolver interface {
 	WatchFrame(ctx context.Context, obj *model.Recording) (*model.PreviewFrame, error)
 
 	NextEpisodes(ctx context.Context, obj *model.Recording) ([]*model.Program, error)
+	NextRecordedEpisode(ctx context.Context, obj *model.Recording) (*model.Recording, error)
 
 	AnimeEpisodes(ctx context.Context, obj *model.Recording) ([]*model.AnimeEpisode, error)
 	DramaEpisode(ctx context.Context, obj *model.Recording) (*model.DramaEpisode, error)
@@ -9593,6 +9595,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.NextEpisodes(childComplexity), true
+	case "Recording.nextRecordedEpisode":
+		if e.ComplexityRoot.Recording.NextRecordedEpisode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.NextRecordedEpisode(childComplexity), true
 	case "Recording.notBroadcast":
 		if e.ComplexityRoot.Recording.NotBroadcast == nil {
 			break
@@ -16810,6 +16818,12 @@ type Recording implements Node {
   同じイベントを共有する放送は 1 つにする。シリーズか話数を読めない録画 (ニュースや帯番組など) では空になる。
   """
   nextEpisodes: [Program!]!
+  """
+  録ってある録画のうち、この録画のシリーズの次のエピソード (#3273、設計書 4.4)。話数がこの録画より大きいもののうち、最も小さいものを返す。
+  シリーズの決め方は nextEpisodes と同じ。録画中の録画と失敗した録画は選ばず、同じエピソードの録画が複数あれば、乱れの少ないものを選ぶ。
+  見終えた録画も飛ばさない。シリーズか話数を読めない録画と、次のエピソードの録画がないときは null になる。
+  """
+  nextRecordedEpisode: Recording
   "同じエピソードの別の放送の実況の過去ログを読む URL のパス (#1361)。"
   jikkyoOtherCommentsUrl: String!
   "上映会のコメント (NICOLOG) を読む URL のパス (#1363)。"
@@ -21648,6 +21662,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_jikkyoCommentsUrl(ctx, field)
 	case "nextEpisodes":
 		return ec.fieldContext_Recording_nextEpisodes(ctx, field)
+	case "nextRecordedEpisode":
+		return ec.fieldContext_Recording_nextRecordedEpisode(ctx, field)
 	case "jikkyoOtherCommentsUrl":
 		return ec.fieldContext_Recording_jikkyoOtherCommentsUrl(ctx, field)
 	case "jikkyoNicologCommentsUrl":
@@ -54872,6 +54888,38 @@ func (ec *executionContext) fieldContext_Recording_nextEpisodes(_ context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _Recording_nextRecordedEpisode(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_nextRecordedEpisode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Recording().NextRecordedEpisode(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Recording) graphql.Marshaler {
+			return ec.marshalORecording2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecording(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_nextRecordedEpisode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Recording",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Recording_jikkyoOtherCommentsUrl(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -81554,6 +81602,12 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Recording_nextEpisodes(ctx, field, obj)
+				})
+		case "nextRecordedEpisode":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Recording_nextRecordedEpisode(ctx, field, obj)
 				})
 		case "jikkyoOtherCommentsUrl":
 			out.Values[i] = ec._Recording_jikkyoOtherCommentsUrl(ctx, field, obj)

@@ -113,10 +113,10 @@ func (q *Queries) InsertExternalRecordingFile(ctx context.Context, arg InsertExt
 }
 
 const insertFileImportedRecording = `-- name: InsertFileImportedRecording :exec
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, name_normalized, series, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
-VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8,
-  $9, $10, 'completed', NULL, false, 0, 0, 0, $11, $12, $13, $13)
+VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8::text, $9,
+  $10, $11, 'completed', NULL, false, 0, 0, 0, $12, $13, $14, $14)
 `
 
 type InsertFileImportedRecordingParams struct {
@@ -127,6 +127,7 @@ type InsertFileImportedRecordingParams struct {
 	Description           string
 	Extended              []byte
 	NameNormalized        *string
+	Series                string
 	DescriptionNormalized *string
 	StartAt               time.Time
 	EndAt                 time.Time
@@ -145,6 +146,7 @@ func (q *Queries) InsertFileImportedRecording(ctx context.Context, arg InsertFil
 		arg.Description,
 		arg.Extended,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.StartAt,
 		arg.EndAt,
@@ -182,11 +184,11 @@ func (q *Queries) InsertImportSource(ctx context.Context, arg InsertImportSource
 }
 
 const insertImportedRecording = `-- name: InsertImportedRecording :exec
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, genres, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, genres, name_normalized, series, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, judged_drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
-VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9,
-  $10, $11, $12, NULL,
-  $13, $14, $14, $15, $16, $10, $11, $17, $17)
+VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9::text, $10,
+  $11, $12, $13, NULL,
+  $14, $15, $15, $16, $17, $11, $12, $18, $18)
 `
 
 type InsertImportedRecordingParams struct {
@@ -198,6 +200,7 @@ type InsertImportedRecordingParams struct {
 	Extended              []byte
 	Genres                []byte
 	NameNormalized        *string
+	Series                string
 	DescriptionNormalized *string
 	StartAt               time.Time
 	EndAt                 time.Time
@@ -221,6 +224,7 @@ func (q *Queries) InsertImportedRecording(ctx context.Context, arg InsertImporte
 		arg.Extended,
 		arg.Genres,
 		arg.NameNormalized,
+		arg.Series,
 		arg.DescriptionNormalized,
 		arg.StartAt,
 		arg.EndAt,

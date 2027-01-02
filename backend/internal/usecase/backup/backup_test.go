@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -160,9 +161,11 @@ func insertSeed(t *testing.T, pool *pgxpool.Pool, dataDir string) *seed {
 		{`INSERT INTO reservations (id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, settings, created_at, updated_at)
 VALUES ($1, 'rule', 3273601024, 100, $2, $3, 'ニュース', '', '{}', '[]', '{}', $4, $4)`, []any{reservationID, testNow().Add(time.Hour), testNow().Add(2 * time.Hour), testNow()}},
 		{"INSERT INTO reservation_rules (reservation_id, rule_id) VALUES ($1, $2)", []any{reservationID, ruleID}},
-		{`INSERT INTO recordings (id, api_id, service_id, event_id, name, description, name_normalized, description_normalized, start_at, end_at, state,
+		{`INSERT INTO recordings (id, api_id, service_id, event_id, name, description, name_normalized, description_normalized, series, start_at, end_at, state,
 recorded_from, created_at, updated_at)
-VALUES ($1, 41, 3273601024, 99, 'きのうのニュース', '', 'きのうのニュース', '', $2, $3, 'completed', $2, $2, $2)`, []any{s.recordingID, testNow().Add(-2 * time.Hour), testNow().Add(-time.Hour)}},
+VALUES ($1, 41, 3273601024, 99, 'きのうのニュース', '', 'きのうのニュース', '', $4, $2, $3, 'completed', $2, $2, $2)`, []any{
+			s.recordingID, testNow().Add(-2 * time.Hour), testNow().Add(-time.Hour), episode.SeriesOf("きのうのニュース"),
+		}},
 		{`INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, created_at)
 VALUES ($1, $2, 'segment', 'main', 'news.m2ts', 1024, $3, $3)`, []any{uuid.New(), s.recordingID, testNow().Add(-2 * time.Hour)}},
 		{"INSERT INTO watch_progress (user_id, recording_id, position_ms, updated_at) VALUES ($1, $2, 60000, $3)", []any{s.userID, s.recordingID, testNow()}},

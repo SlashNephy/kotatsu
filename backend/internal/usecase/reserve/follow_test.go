@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
@@ -151,9 +152,14 @@ func TestFollowerUpdatesRescheduledPrograms(t *testing.T) {
 			assert.Equal(t, tt.wantEnd, got.EndAt)
 			assert.JSONEq(t, tt.wantExtended, string(got.Extended))
 			var recordingStart, recordingEnd time.Time
-			var recordingExtended string
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT start_at, end_at, extended::text FROM recordings WHERE id = $1", recordingID).
-				Scan(&recordingStart, &recordingEnd, &recordingExtended))
+			var recordingExtended, recordingName string
+			var recordingSeries *string
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT start_at, end_at, extended::text, name, series FROM recordings WHERE id = $1", recordingID).
+				Scan(&recordingStart, &recordingEnd, &recordingExtended, &recordingName, &recordingSeries))
+			// 録画の番組情報を書き直したときは、シリーズ名も書き直す (#3273)。
+			if tt.wantUpdated > 0 {
+				assert.Equal(t, new(episode.SeriesOf(recordingName)), recordingSeries)
+			}
 			assert.Equal(t, tt.wantStart, recordingStart.UTC())
 			assert.Equal(t, tt.wantEnd, recordingEnd.UTC())
 			assert.JSONEq(t, tt.wantExtended, recordingExtended)
