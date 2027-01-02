@@ -101,7 +101,7 @@ describe('RulePage', () => {
     expect(save().disabled).toBe(false);
   });
 
-  test('誤ったキーワードの行の下に理由を出し、直したら消す', async () => {
+  test('誤ったキーワードの行の下に理由を出し、修正したら消す', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const environment = createDemoEnvironment({ previewRule: rejectBadKeywords });
     await renderRoute(Route, '/rules/$ruleId', '/rules/new', environment);

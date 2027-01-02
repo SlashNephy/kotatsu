@@ -65,6 +65,7 @@ func TestValidateInputLimitsRegexpSize(t *testing.T) {
 		{name: "含めるキーワードと除外するキーワードを合わせて数える", keywords: patterns(20, largestPattern), exclude: patterns(6, largestPattern), want: []string{"excludeKeywords[5]"}},
 		{name: "1 つで超えた行は合計に数えない", keywords: slices.Concat(patterns(1, oversizedPattern), patterns(25, largestPattern)), exclude: []*match.Keyword{}, want: []string{firstRow}},
 		{name: "読めない正規表現も一緒に返す", keywords: slices.Concat(patterns(1, oversizedPattern), patterns(1, "(")), exclude: []*match.Keyword{}, want: []string{firstRow, "keywords[1]"}},
+		{name: "桁があふれるほど入れ子にした繰り返し", keywords: patterns(1, "(?:(?:(?:(?:(?:(?:a{1000}){1000}){1000}){1000}){1000}){1000}){5}"), exclude: []*match.Keyword{}, want: []string{firstRow}},
 		{name: "正規表現でないキーワードは数えない", keywords: literals, exclude: literals, want: []string{}},
 		{name: "語を並べただけの正規表現は、上限まで並べても通る", keywords: wordLists, exclude: wordLists, want: []string{}},
 	}

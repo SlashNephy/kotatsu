@@ -291,6 +291,36 @@ func TestRuleErrors(t *testing.T) {
 	})
 }
 
+// TestStoredOversizedRule は、上限を付ける前に保存した大きな正規表現のルールを、無効にして消せることを確認する (設計書 3.5)。
+// 重いルールを止められなくならないようにするため。条件も保存し直す編集は拒む。
+func TestStoredOversizedRule(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	input := testProgramRule(f.serviceIDs(t))
+	var created struct {
+		CreateRule ruleResult `json:"createRule"`
+	}
+	require.Empty(t, f.query(t, createRule, ruleVariables("", input), &created))
+	id := created.CreateRule.ID
+	tag, err := f.pool.Exec(t.Context(), `UPDATE rules SET conditions = jsonb_set(jsonb_set(conditions,
+		'{conditions,keywords,0,text}', to_jsonb($1::text)), '{conditions,keywords,0,regexp}', 'true')`, oversizedPattern)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), tag.RowsAffected())
+
+	var disabled struct {
+		SetRuleEnabled ruleResult `json:"setRuleEnabled"`
+	}
+	require.Empty(t, f.query(t, setEnabled, map[string]any{"id": id, varEnabled: false}, &disabled))
+	assert.False(t, disabled.SetRuleEnabled.Enabled)
+	assert.Equal(t, oversizedPattern, disabled.SetRuleEnabled.Conditions.Keywords[0].Text)
+
+	input.Conditions.Keywords = []keywordInput{keyword(oversizedPattern, true)}
+	assert.Equal(t, []string{codeBadUserInput + ":keywords[0]"}, f.query(t, updateRule, ruleVariables(id, input), nil))
+	assert.Empty(t, f.query(t, deleteRule, map[string]any{"id": id}, nil))
+}
+
 // TestPreviewRule は、プレビューが、ルールの照合と同じく、放送が始まった番組、終了時刻が未定の番組、有効期間の外の番組を含めないことを確認する。
 func TestPreviewRule(t *testing.T) {
 	t.Parallel()

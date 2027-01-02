@@ -27,6 +27,7 @@ type TextKeyword struct {
 }
 
 // CompileText は、利用者が送ったキーワードを、正規表現の大きさの上限も含めて検証し、文と照合できる形にする。keywordMatch は、すべてといずれかのどちらに一致を求めるか。
+// 誤っている行があれば、行ごとの KeywordError をまとめて返す。
 func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatcher, error) {
 	if len(keywords) == 0 || len(keywords) > maxKeywords {
 		return nil, fmt.Errorf("%w: the number of keywords must be 1 to %d", ErrInvalidConditions, maxKeywords)
@@ -34,13 +35,20 @@ func CompileText(keywords []*TextKeyword, keywordMatch KeywordMatch) (*TextMatch
 	if !keywordMatch.IsValid() {
 		return nil, fmt.Errorf("%w: unknown keyword match %q", ErrInvalidConditions, keywordMatch)
 	}
-	m := &TextMatcher{keywords: make([]*compiledKeyword, 0, len(keywords)), keywordMatch: keywordMatch, required: []string{}}
-	required := map[string]struct{}{}
+	// 誤っている行をすべて返し、誤りがあれば 1 つも照合できる形にしないよう、先に全部の行を検証する。
 	budget := new(sizeBudget)
+	errs := make([]error, 0, len(keywords))
 	for i, k := range keywords {
 		if err := validateTextKeyword(k, budget); err != nil {
-			return nil, &KeywordError{List: "keywords", Index: i, Reason: err.Error()}
+			errs = append(errs, &KeywordError{List: "keywords", Index: i, Reason: err.Error()})
 		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	m := &TextMatcher{keywords: make([]*compiledKeyword, 0, len(keywords)), keywordMatch: keywordMatch, required: []string{}}
+	required := map[string]struct{}{}
+	for _, k := range keywords {
 		compiled, err := compileKeyword(&Keyword{Text: k.Text, Regexp: k.Regexp, CaseSensitive: k.CaseSensitive, Fields: []Field{}})
 		if err != nil {
 			return nil, err

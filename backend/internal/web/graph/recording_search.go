@@ -126,8 +126,13 @@ func recordingCaptionMatcher(filter *model.RecordingFilter) (*match.TextMatcher,
 		keywords = append(keywords, &match.TextKeyword{Text: k.Text, Regexp: k.Regexp, CaseSensitive: k.CaseSensitive})
 	}
 	matcher, err := match.CompileText(keywords, keywordMatch)
-	if keyword, ok := errors.AsType[*match.KeywordError](err); ok {
-		return nil, &match.KeywordError{List: "captionKeywords", Index: keyword.Index, Reason: keyword.Reason}
+	if rows := keywordErrors(err); len(rows) > 0 {
+		errs := make([]error, 0, len(rows))
+		for _, row := range rows {
+			errs = append(errs, &match.KeywordError{List: "captionKeywords", Index: row.Index, Reason: row.Reason})
+		}
+
+		return nil, errors.Join(errs...)
 	}
 	if err != nil {
 		return nil, NewError(CodeBadUserInput, "invalid captionKeywords: "+err.Error())

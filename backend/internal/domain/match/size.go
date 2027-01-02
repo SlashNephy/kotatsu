@@ -61,6 +61,7 @@ func patternInstructions(re *syntax.Regexp) int {
 		// 空にも一致する式を繰り返すときは、分岐が 2 つになる。
 		return size + 2
 	case syntax.OpRepeat:
+		// 入れ子の繰り返しは、掛け合わせた回数が 1,000 を超えると syntax.Parse が拒むので、桁あふれしない。
 		// 回数だけ並べ、省いてよい回には、省くかどうかの分岐が付く。上限がなければ、最後の 1 つを繰り返す。
 		copies := (size + 1) * max(re.Min, re.Max, 1)
 		if re.Max < 0 {

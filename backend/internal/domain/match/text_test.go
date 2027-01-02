@@ -134,3 +134,15 @@ func TestCompileTextRejectsInvalidKeywords(t *testing.T) {
 		})
 	}
 }
+
+// TestCompileTextReportsEveryInvalidRow は、誤っている行が複数あれば、すべての行を返すことを確認する。
+func TestCompileTextReportsEveryInvalidRow(t *testing.T) {
+	t.Parallel()
+
+	_, err := match.CompileText([]*match.TextKeyword{
+		{Text: oversizedPattern, Regexp: true, CaseSensitive: false},
+		{Text: "猫", Regexp: false, CaseSensitive: false},
+		{Text: "(", Regexp: true, CaseSensitive: false},
+	}, match.KeywordMatchAll)
+	assert.Equal(t, []string{"keywords[0]", "keywords[2]"}, invalidRows(t, err))
+}
