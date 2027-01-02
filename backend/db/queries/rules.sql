@@ -133,7 +133,7 @@ WHERE ru.id = m.rule_id AND m.rule_id = ANY(@rule_ids::uuid[]) AND m.start_at IS
 RETURNING ru.id, ru.name, ru.created_by, m.stalled_at;
 
 -- name: MarkStalledRules :exec
--- 止まったルールと最初にみなした日時を書く (#3276)。
+-- まだ通知する回数だけ抜けていないルールに、止まったと最初にみなした日時を書く (#3276)。
 UPDATE rule_matches SET stalled_at = @now::timestamptz
 WHERE rule_id = ANY(@rule_ids::uuid[]) AND start_at IS NULL AND stalled_at IS NULL;
 

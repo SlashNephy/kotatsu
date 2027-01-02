@@ -607,7 +607,7 @@ type MarkStalledRulesParams struct {
 	RuleIds []uuid.UUID
 }
 
-// 止まったルールと最初にみなした日時を書く (#3276)。
+// まだ通知する回数だけ抜けていないルールに、止まったと最初にみなした日時を書く (#3276)。
 func (q *Queries) MarkStalledRules(ctx context.Context, arg MarkStalledRulesParams) error {
 	_, err := q.db.Exec(ctx, markStalledRules, arg.Now, arg.RuleIds)
 	return err

@@ -52,17 +52,18 @@ func (n *StalledNotifier) Run(ctx context.Context) error {
 			if activity.State != ActivityStateStalled {
 				continue
 			}
-			stalled = append(stalled, ruleID)
 			if activity.Missed >= ActivityNotifyMissed {
 				reached = append(reached, ruleID)
+			} else {
+				stalled = append(stalled, ruleID)
 			}
 		}
-		// 止まったとみなした日時を書く前に読み、初めて見たルールを見分ける。
 		claimed, err := q.ClaimStalledRules(ctx, sqlc.ClaimStalledRulesParams{RuleIds: reached, Now: now})
 		if err != nil {
 			return fmt.Errorf("failed to claim the stalled rules: %w", err)
 		}
 		for _, row := range claimed {
+			// まだ通知する回数に達していないときに見ていなければ、初めて見たルールである。
 			if row.StalledAt == nil {
 				continue
 			}

@@ -134,6 +134,26 @@ func TestStalledNotifierSkipsKnownRules(t *testing.T) {
 	f.notifyStalled(t)
 
 	assert.Empty(t, f.stalledEvents(t))
+	var stalledAt, notifiedAt *time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT stalled_at, notified_at FROM rule_matches WHERE rule_id = $1", created.ID).Scan(&stalledAt, &notifiedAt))
+	assert.Nil(t, stalledAt)
+	assert.NotNil(t, notifiedAt)
+}
+
+// TestStalledNotifierIgnoresEndedRules は、最終回を録り終えたルールを通知しないことを確認する (設計書 4.3、6.2)。
+func TestStalledNotifierIgnoresEndedRules(t *testing.T) {
+	t.Parallel()
+
+	f := newEngineFixture(t)
+	created := f.createRule(t, `^毎週の番組$`, nil)
+	f.recordWeekly(t, created.ID, testNow().Truncate(time.Hour), 4)
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_history SET name = '毎週の番組[終]' WHERE start_at = (SELECT max(start_at) FROM recording_history)")
+	require.NoError(t, err)
+	f.notifyStalled(t)
+	f.passWeeks(t, 2)
+	f.notifyStalled(t)
+
+	assert.Empty(t, f.stalledEvents(t))
 }
 
 // TestStalledNotifierRemembersWhileGuideIsMissing は、番組表が届かず判断できない間があっても、同じルールを再び通知しないことを確認する (設計書 6.2)。

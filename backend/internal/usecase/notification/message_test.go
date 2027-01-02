@@ -35,6 +35,12 @@ const (
 	keyUnreachable = "unreachable"
 )
 
+// keyRuleName と keyMissedCount は、止まったルールの通知の項目 (#3276)。
+const (
+	keyRuleName    = "ruleName"
+	keyMissedCount = "missedCount"
+)
+
 // keyDestination と keyEpisodes は、見たアニメの記録の通知の項目 (#927)。
 const (
 	keyDestination = "destination"
@@ -286,8 +292,8 @@ func TestRuleStalledMessage(t *testing.T) {
 		payload map[string]any
 		want    string
 	}{
-		{name: "DB から読み直した payload", payload: map[string]any{"ruleName": "こたつ探偵", "missedCount": float64(3)}, want: "ルール「こたつ探偵」の条件に合う放送が3回続けて見つかりません"},
-		{name: "作ったばかりの payload", payload: map[string]any{"ruleName": "こたつ探偵", "missedCount": 4}, want: "ルール「こたつ探偵」の条件に合う放送が4回続けて見つかりません"},
+		{name: "DB から読み直した payload", payload: map[string]any{keyRuleName: "こたつ探偵", keyMissedCount: float64(3)}, want: "ルール「こたつ探偵」の条件に合う放送が3回続けて見つかりません"},
+		{name: "作ったばかりの payload", payload: map[string]any{keyRuleName: "こたつ探偵", keyMissedCount: 4}, want: "ルール「こたつ探偵」の条件に合う放送が4回続けて見つかりません"},
 		{name: "名前も回数もない payload", payload: map[string]any{}, want: "ルールの条件に合う放送が続けて見つかりません"},
 	}
 	for _, tt := range tests {
@@ -351,6 +357,10 @@ func TestMessageEscaped(t *testing.T) {
 			payload: map[string]any{keyLineupKind: "GR", keyUnreachable: []string{"22", "<https://example.com|27>"}},
 			want: "地上波の <22>ch・<<https://example.com|27>>ch の選局が続けて失敗しています。" +
 				"周波数が変わったのなら、チューナーサーバーで地上波を再スキャンすれば選局できるようになります",
+		},
+		{
+			name: "止まったルールの名前", kind: domain.NotificationKindRuleStalled,
+			payload: map[string]any{keyRuleName: "*こたつ探偵*", keyMissedCount: 3}, want: "ルール「<*こたつ探偵*>」の条件に合う放送が3回続けて見つかりません",
 		},
 		{name: "名前がなければ書き換えない", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{}, want: "録画に失敗しました"},
 	}
