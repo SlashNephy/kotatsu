@@ -496,7 +496,7 @@
       "watchPositionsClearTitle": "再生位置の削除",
       "watchPositionsClearConfirm": "本当に再生位置をすべて削除しますか？「続きから見る」の一覧が空になり、どの録画も始まりから再生します。この操作は元に戻すことができません。",
       "watchPositionsCleared": "{{count}}件の再生位置を消しました",
-      "watchPositionsClearFailed": "再生位置を消せませんでした。時間をおいてやり直してください。",
+      "watchPositionsClearFailed": "再生位置を削除できませんでした。時間をおいてやり直してください。",
       "deleteAccount": "アカウントの削除",
       "deleteAccountHelp": "アカウントと、再生位置、キャプチャ、通知、連携などの個人のデータを消し、この端末に保存した録画も消します。録画、予約、ルールは家族で共有しているので残ります。監査ログは保持期間が過ぎるまで残ります。消したアカウントは元に戻せません。最後の管理者は消せません",
       "deleteAccountAction": "アカウントを削除",
@@ -948,7 +948,7 @@
       "programs": "番組",
       "recordings": "録画",
       "libraryFiles": "ライブラリ",
-      "searchingLibraries": "探しています…",
+      "searchingLibraries": "探しています",
       "incompleteLibraries": "最後まで探せなかったライブラリがあります: {{libraries}}",
       "reservations": "録画予約",
       "watchReservations": "視聴予約",
@@ -1063,13 +1063,13 @@
     "selectRecording": "録画中の予約は選べません",
     "enableSelected": "選択した{{count}}件を有効にする",
     "disableSelected": "選択した{{count}}件を無効にする",
-    "deleteSelected": "選択した{{count}}件を削除",
-    "deleteSelectedTitle": "予約の削除",
-    "deleteSelectedConfirm": "本当に選択した{{count}}件の予約を削除しますか？ルール予約は削除せずに無効にします。",
+    "deleteSelected": "選択した{{count}}件を取り消す",
+    "deleteSelectedTitle": "予約を取り消す",
+    "deleteSelectedConfirm": "選択した{{count}}件の予約を取り消します。録画は行いません。ルールで入った予約は、取り消さずに無効にします。",
     "bulk": {
       "enabled": "{{count}}件の予約を有効にしました",
       "disabled": "{{count}}件の予約を無効にしました",
-      "deleted": "{{count}}件の予約を削除しました",
+      "deleted": "{{count}}件の予約を取り消しました",
       "skipped": "（{{count}}件は、録画中か見つからなかったため飛ばしました）"
     },
     "settings": {
@@ -1158,10 +1158,10 @@
     "disable": "無効にする",
     "actions": "予約の操作",
     "onAir": "放送中",
-    "delete": "削除",
-    "deleteTitle": "予約の削除",
-    "deleteDescription": "本当に予約を削除しますか？録画は行いません。",
-    "deleteError": "操作できませんでした。時間をおいてやり直してください。",
+    "delete": "取り消す",
+    "deleteTitle": "予約を取り消す",
+    "deleteDescription": "この予約を取り消します。録画は行いません。",
+    "deleteError": "取り消せませんでした。時間をおいてやり直してください。",
     "cancel": "キャンセル",
     "moreError": "続きを読み込めませんでした。時間をおいてやり直してください。",
     "toggleError": "切り替えられませんでした。時間をおいてやり直してください。",
@@ -1557,7 +1557,7 @@
       "STORAGE_FULL": "保存先の容量が足りませんでした",
       "PROGRAM_NOT_FOUND": "番組が見つかりませんでした",
       "CANCELLED": "録画を取り消しました",
-      "RECORDER_UNAVAILABLE": "録画を始める時刻に、録画できる mikan がいませんでした",
+      "RECORDER_UNAVAILABLE": "録画を始める時刻に、録画を担当するサーバーが動いていませんでした",
       "TUNER_PREEMPTED": "録画中に、EDCB の予約にチューナーを取られ、つなぎ直せませんでした",
       "TUNING_REFUSED": "チューナーサーバーが選局を拒否しました（チャンネルがないか、選局に失敗しました）",
       "unknown": "録画に失敗しました"
@@ -1904,7 +1904,7 @@
       "badge": "自動生成"
     },
     "dataBroadcast": "データ放送",
-    "dataBroadcastReceiving": "データ受信中",
+    "dataBroadcastReceiving": "データを受信しています",
     "dataBroadcastEnded": "データ放送を受け取れなくなりました",
     "remote": {
       "title": "リモコン",
@@ -1946,14 +1946,14 @@
     "copied": "画像をコピーしました",
     "pip": "PiP",
     "pipBack": "PiPを終了",
-    "pipActive": "PiPで再生中です",
+    "pipActive": "PiPで再生しています",
     "pipError": "PiPを開始できませんでした",
     "original": "オリジナル（この端末で変換）",
     "decoded": "オリジナル（この端末でデコード）",
     "preset": "{{name}}",
     "presetHevc": "{{name}}（HEVC）",
     "remuxed": "オリジナル（4K、HEVC）",
-    "passthrough": "オリジナル（4K、HEVC、kyusu）",
+    "passthrough": "オリジナル（4K、HEVC、サーバー側で処理）",
     "auto": "自動",
     "autoWith": "自動（{{detail}}）",
     "originalShort": "オリジナル",
@@ -1970,9 +1970,9 @@
     "audioOnly": "音声のみ",
     "unavailable": {
       "title": "この端末では再生できません",
-      "noTranscoder": "この端末ではブラウザの中で映像を変換できず、サーバー側でのトランスコードも使えません。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
+      "noTranscoder": "この端末ではブラウザの中で映像を変換できず、サーバー側でのトランスコードも使えません。サーバーにFFmpegとtsreadexを入れると、サーバー側で変換した映像で再生できます",
       "noPlayer": "この端末のブラウザは、Media Source Extensionsに対応していないので、映像を再生できません",
-      "uhdNoTranscoder": "この端末のブラウザは、BS4Kの映像（HEVC）を再生できないので、サーバー側でのトランスコードが要ります。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
+      "uhdNoTranscoder": "この端末のブラウザは、BS4Kの映像（HEVC）を再生できないので、サーバー側でのトランスコードが要ります。サーバーにFFmpegとtsreadexを入れると、サーバー側で変換した映像で再生できます",
       "shv": "8Kの番組は、ブラウザでは再生できません"
     },
     "languages": {
@@ -2144,7 +2144,7 @@
       "confirmButton": "削除",
       "cancel": "キャンセル",
       "cleaned": "録画を {{deleted}} 件消し、セグメントの記録を {{pruned}} 件消しました (消さなかった録画: {{skipped}} 件)",
-      "cleanUpError": "消せませんでした。時間をおいてやり直してください。"
+      "cleanUpError": "削除できませんでした。時間をおいてやり直してください。"
     },
     "libraryArtifacts": {
       "title": "ライブラリの生成ファイル",
@@ -2160,7 +2160,7 @@
       "cancel": "キャンセル",
       "cleared": "{{count}} 個のファイル ({{size}}) を消しました",
       "busy": "ほかの削除が終わっていません。時間をおいてやり直してください",
-      "clearError": "消せませんでした。時間をおいてやり直してください。"
+      "clearError": "削除できませんでした。時間をおいてやり直してください。"
     },
     "orphan": {
       "title": "DBにないファイル",
@@ -2184,7 +2184,7 @@
       "confirmButton": "削除",
       "cancel": "キャンセル",
       "deleted": "{{deleted}} 件消しました (確認し直して消さなかったもの: {{skipped}} 件)",
-      "deleteError": "消せませんでした。時間をおいてやり直してください。"
+      "deleteError": "削除できませんでした。時間をおいてやり直してください。"
     },
     "rename": {
       "title": "録画ファイルの名前を変更",
@@ -2993,7 +2993,7 @@
     "loadError": "キャプチャを読めませんでした。時間をおいてやり直してください。",
     "unavailable": "このサーバーは、データディレクトリを設定していないので、キャプチャを残せません",
     "actionError": "画像を読めませんでした。時間をおいてやり直してください。",
-    "deleteError": "キャプチャを消せませんでした。時間をおいてやり直してください。",
+    "deleteError": "キャプチャを削除できませんでした。時間をおいてやり直してください。",
     "save": "保存",
     "copy": "コピー",
     "delete": "削除",
@@ -3449,7 +3449,7 @@
     "up": "上のフォルダへ",
     "fileNotFound": "ファイルが見つかりません",
     "unsupported": "このファイルは再生できません。188 バイトのパケットの TS だけを再生できます（Blu-ray の .m2ts は再生できません）",
-    "indexing": "シークの準備中",
+    "indexing": "シークの準備をしています",
     "indexingStatus": "シークの準備をしています。{{seconds}} までシークできます",
     "writing": "このファイルは書いている途中なので、シークの準備をしていません。頭から再生できます",
     "myDrive": "マイドライブ",
