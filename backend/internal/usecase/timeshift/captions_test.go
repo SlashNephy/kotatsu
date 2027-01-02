@@ -1,6 +1,7 @@
 package timeshift_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -100,8 +101,10 @@ func TestMatchCaptions(t *testing.T) {
 			}
 			matcher, err := match.CompileText(keywords, tt.match)
 			require.NoError(t, err)
+			results, err := timeshift.MatchCaptions(t.Context(), matcher, 1, tt.programs, tt.captions)
+			require.NoError(t, err)
 			got := []hit{}
-			for _, result := range timeshift.MatchCaptions(matcher, 1, tt.programs, tt.captions) {
+			for _, result := range results {
 				texts := []string{}
 				for _, m := range result.Matches {
 					texts = append(texts, m.Text)
@@ -127,7 +130,24 @@ func TestMatchCaptionsLimit(t *testing.T) {
 	}
 	matcher, err := match.CompileText([]*match.TextKeyword{{Text: wordOrange, Regexp: false, CaseSensitive: false}}, match.KeywordMatchAll)
 	require.NoError(t, err)
-	got := timeshift.MatchCaptions(matcher, 1, []*timeshift.PlayableProgram{program}, captions)
+	got, err := timeshift.MatchCaptions(t.Context(), matcher, 1, []*timeshift.PlayableProgram{program}, captions)
+	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, captions[:20], got[0].Matches)
+}
+
+// TestMatchCaptionsCanceled は、検索の時間の上限を過ぎたら、残りの番組を照らさずにエラーを返すことを確認する。
+func TestMatchCaptionsCanceled(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	program := &timeshift.PlayableProgram{
+		EventID: 1, Name: "", StartedAt: base, EndedAt: nil, PlayableFrom: base, Gaps: []timeshift.Gap{}, FromStart: true, Promoting: false,
+	}
+	matcher, err := match.CompileText([]*match.TextKeyword{{Text: wordOrange, Regexp: false, CaseSensitive: false}}, match.KeywordMatchAll)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = timeshift.MatchCaptions(ctx, matcher, 1, []*timeshift.PlayableProgram{program}, []timeshift.Caption{{From: base, To: base.Add(time.Second), Text: wordOrange}})
+	require.ErrorIs(t, err, context.Canceled)
 }

@@ -53,7 +53,11 @@ func SearchCaptions(ctx context.Context, db sqlc.DBTX, matcher *match.TextMatche
 		if err != nil {
 			return nil, false, fmt.Errorf("service %d: %w", id, err)
 		}
-		results = append(results, MatchCaptions(matcher, id, programs, found)...)
+		matched, err := MatchCaptions(ctx, matcher, id, programs, found)
+		if err != nil {
+			return nil, false, fmt.Errorf("service %d: %w", id, err)
+		}
+		results = append(results, matched...)
 	}
 	slices.SortFunc(results, func(a, b *CaptionResult) int {
 		if c := b.Program.StartedAt.Compare(a.Program.StartedAt); c != 0 {
@@ -72,9 +76,13 @@ func SearchCaptions(ctx context.Context, db sqlc.DBTX, matcher *match.TextMatche
 // MatchCaptions は、サービス serviceID の番組 programs のうち、字幕の文が matcher に一致するものを、始まりの新しい順に返す。
 // programs も captions も、始まりの順に並べて渡す。キーワードは番組を単位に照らす。チャンクは一定の長さで区切っただけなので、単位にしない。
 // 字幕は、始まりの時刻に放送していた番組のものとする。再生できる範囲の外の字幕は、押しても再生できないので照らさない。
-func MatchCaptions(matcher *match.TextMatcher, serviceID int64, programs []*PlayableProgram, captions []Caption) []*CaptionResult {
+// 照合は DB を読まないので、番組ごとに ctx を確認し、打ち切られていたらエラーを返す。
+func MatchCaptions(ctx context.Context, matcher *match.TextMatcher, serviceID int64, programs []*PlayableProgram, captions []Caption) ([]*CaptionResult, error) {
 	results := []*CaptionResult{}
 	for _, program := range slices.Backward(programs) {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("canceled while matching the captions: %w", err)
+		}
 		texts, within := []string{}, []Caption{}
 		for _, caption := range captions {
 			if caption.From.Before(program.PlayableFrom) || (program.EndedAt != nil && !caption.From.Before(*program.EndedAt)) {
@@ -97,5 +105,5 @@ func MatchCaptions(matcher *match.TextMatcher, serviceID int64, programs []*Play
 		results = append(results, &CaptionResult{ServiceID: serviceID, Program: program, Matches: matches})
 	}
 
-	return results
+	return results, nil
 }
