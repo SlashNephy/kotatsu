@@ -571,6 +571,27 @@ func (q *Queries) GetTimeshiftPromotionProgram(ctx context.Context, arg GetTimes
 	return i, err
 }
 
+const insertTimeshiftARIBCaptions = `-- name: InsertTimeshiftARIBCaptions :execrows
+INSERT INTO timeshift_arib_captions (chunk_id, extracted_at, cues)
+SELECT c.id, $1, $2 FROM timeshift_chunks c WHERE c.id = $3
+ON CONFLICT (chunk_id) DO NOTHING
+`
+
+type InsertTimeshiftARIBCaptionsParams struct {
+	Now     time.Time
+	Cues    []byte
+	ChunkID uuid.UUID
+}
+
+// チャンクから取り出した ARIB 字幕の文を書く。読んでいる間にチャンクが破棄されていれば、書かずに 0 を返す。
+func (q *Queries) InsertTimeshiftARIBCaptions(ctx context.Context, arg InsertTimeshiftARIBCaptionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertTimeshiftARIBCaptions, arg.Now, arg.Cues, arg.ChunkID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertTimeshiftAssignment = `-- name: InsertTimeshiftAssignment :exec
 INSERT INTO timeshift_assignments (id, service_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
 VALUES ($1, $2, $3, 'waiting', 0, NULL, NULL, $4, $4)
@@ -951,6 +972,49 @@ func (q *Queries) ListServiceChannels(ctx context.Context, goneBefore time.Time)
 	return items, nil
 }
 
+const listTimeshiftARIBCaptions = `-- name: ListTimeshiftARIBCaptions :many
+SELECT c.id, c.service_id, c.started_at, a.cues
+FROM timeshift_arib_captions a
+JOIN timeshift_chunks c ON c.id = a.chunk_id
+JOIN timeshift_channels t ON t.service_id = c.service_id
+WHERE a.cues <> '[]'::jsonb AND ($1::bigint IS NULL OR c.service_id = $1::bigint)
+ORDER BY c.service_id, c.started_at, c.id
+`
+
+type ListTimeshiftARIBCaptionsRow struct {
+	ID        uuid.UUID
+	ServiceID int64
+	StartedAt time.Time
+	Cues      []byte
+}
+
+// タイムシフトで録っているサービスのチャンクの ARIB 字幕の文を、サービスごとに始まりの順に返す (#3277)。
+// service_id を渡せば、そのサービスのものだけにする。字幕のないチャンクは返さない。
+func (q *Queries) ListTimeshiftARIBCaptions(ctx context.Context, serviceID *int64) ([]ListTimeshiftARIBCaptionsRow, error) {
+	rows, err := q.db.Query(ctx, listTimeshiftARIBCaptions, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTimeshiftARIBCaptionsRow{}
+	for rows.Next() {
+		var i ListTimeshiftARIBCaptionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.StartedAt,
+			&i.Cues,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTimeshiftAssignments = `-- name: ListTimeshiftAssignments :many
 SELECT id, service_id, priority, state, generation, holder, lease_expires_at, stream_generation, created_at, updated_at FROM timeshift_assignments ORDER BY created_at, id
 `
@@ -1219,6 +1283,53 @@ func (q *Queries) ListTimeshiftChunksSince(ctx context.Context, arg ListTimeshif
 			&i.Path,
 			&i.StartedAt,
 			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTimeshiftChunksWithoutCaptions = `-- name: ListTimeshiftChunksWithoutCaptions :many
+SELECT c.id, c.path, s.sid, coalesce(p.path, '')::text AS previous_path
+FROM timeshift_chunks c
+JOIN timeshift_channels t ON t.service_id = c.service_id
+JOIN services s ON s.id = c.service_id
+LEFT JOIN LATERAL (
+  SELECT b.path FROM timeshift_chunks b WHERE b.service_id = c.service_id AND b.ended_at = c.started_at ORDER BY b.started_at DESC, b.id LIMIT 1
+) p ON true
+WHERE c.ended_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM timeshift_arib_captions a WHERE a.chunk_id = c.id)
+ORDER BY c.ended_at DESC, c.id
+`
+
+type ListTimeshiftChunksWithoutCaptionsRow struct {
+	ID           uuid.UUID
+	Path         string
+	Sid          int64
+	PreviousPath string
+}
+
+// 書き終えたチャンクのうち、ARIB 字幕の文を取り出していないもの (#3277)。タイムシフトから外したサービスのものは、破棄を待つだけなので除く。
+// 新しい場面を早く探せるよう、終わりの遅いものから返す。previous_path は、途切れずに続いていた直前のチャンク。なければ空。
+func (q *Queries) ListTimeshiftChunksWithoutCaptions(ctx context.Context) ([]ListTimeshiftChunksWithoutCaptionsRow, error) {
+	rows, err := q.db.Query(ctx, listTimeshiftChunksWithoutCaptions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTimeshiftChunksWithoutCaptionsRow{}
+	for rows.Next() {
+		var i ListTimeshiftChunksWithoutCaptionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.Sid,
+			&i.PreviousPath,
 		); err != nil {
 			return nil, err
 		}

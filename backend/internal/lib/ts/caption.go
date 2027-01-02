@@ -129,6 +129,14 @@ func (s *CaptionScanner) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// Cut は、別の TS を続けて読む前に、途中までしか届いていないパケットを破棄し、ここまでに読んだパケットの数を返す。
+// パケットの番号 (Caption.Packet) は 1 から数えるので、この数より後の番号の字幕文が、続けて読んだ TS のものになる。
+func (s *CaptionScanner) Cut() int64 {
+	s.carryLen = 0
+
+	return s.packets
+}
+
 // Captions は、ここまでに集めた字幕文を、届いた順に返す。組み立て終えていない最後の PES も読む。
 func (s *CaptionScanner) Captions() []Caption {
 	s.flush()

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
@@ -62,6 +63,10 @@ func setHeavyFieldComplexity(c *generated.ComplexityRoot) {
 		}
 
 		return listComplexity(1, childComplexity, first)
+	}
+	// タイムシフトの番組を字幕の文で探すときも、録画と同じ枠で、バッファの字幕のすべてを照らす (#3277)。
+	c.Query.TimeshiftCaptionSearch = func(childComplexity int, _ []*model.CaptionKeywordInput, _ match.KeywordMatch, _ *string) int {
+		return listComplexity(heavyFieldComplexity, childComplexity, unpagedListItems)
 	}
 	// 重複でスキップした番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
 	c.Query.SkippedDuplicates = func(childComplexity int) int {

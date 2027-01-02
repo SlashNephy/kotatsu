@@ -132,3 +132,41 @@ extend type Service {
   """
   timeshiftBuffer: TimeshiftBuffer
 }
+
+extend type Query {
+  """
+  タイムシフトのバッファの番組を、放送の ARIB 字幕の文で探す (設計書 5.7、#3277)。始まりの新しい順に、最大 100 件返す。
+  キーワードは録画の字幕の検索 (RecordingFilter.captionKeywords) と同じく、字幕の 1 つずつに照らす。すべてに一致を求めるときも、キーワードは同じ番組の別々の字幕にあってよい。
+  書いている途中のチャンクの字幕は、書き終えて取り出すまで探せない。serviceId を省くと、タイムシフトで録っているすべてのサービスから探す。
+  """
+  timeshiftCaptionSearch(keywords: [CaptionKeywordInput!]!, keywordMatch: KeywordMatch! = ALL, serviceId: ID): TimeshiftCaptionSearch!
+}
+
+"""
+タイムシフトのバッファの番組を、字幕の文で探した結果 (#3277)。
+"""
+type TimeshiftCaptionSearch {
+  results: [TimeshiftCaptionResult!]!
+  "一致した番組が最大の件数を超え、古いものを返していないかどうか。"
+  truncated: Boolean!
+}
+
+"""
+字幕の文が一致した、タイムシフトのバッファの番組 (#3277)。
+"""
+type TimeshiftCaptionResult {
+  program: TimeshiftProgram!
+  "どれかのキーワードを含む字幕を、始まりの順に最大 20 件返す。"
+  matches: [TimeshiftCaptionMatch!]!
+}
+
+"""
+字幕の文で探したときに当たった、タイムシフトの字幕の 1 つ (#3277)。
+"""
+type TimeshiftCaptionMatch {
+  "字幕を出す区間の始まりと終わり。放送の時刻で、再生の位置にするには、番組の playableFrom からの時間から途切れた分 (gaps) を詰める。"
+  from: Time!
+  to: Time!
+  "字幕の本文。複数の行は改行でつなぐ。"
+  text: String!
+}

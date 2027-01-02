@@ -1252,6 +1252,12 @@ type TerrestrialLineup struct {
 	ObservedAt        time.Time
 }
 
+type TimeshiftAribCaption struct {
+	ChunkID     uuid.UUID
+	ExtractedAt time.Time
+	Cues        []byte
+}
+
 type TimeshiftAssignment struct {
 	ID               uuid.UUID
 	ServiceID        int64
