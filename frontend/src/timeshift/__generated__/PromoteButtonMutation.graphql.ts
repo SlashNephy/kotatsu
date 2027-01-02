@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<22f753dc7522f000c82ccc62df3b3e4e>>
- * @relayHash 49bfd526172dfd055ab025ca7c613241
+ * @generated SignedSource<<865a1f5ef314622c10973cfbdeb1ed14>>
+ * @relayHash 89f7a18375530a9ebd4363b2070dad17
  * @lightSyntaxTransform
  */
 
@@ -8,14 +8,14 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 617ddd266679c56bbba6c170ecedb2e6c120262a4bac1e1796f0d96139e132f9
+// @relayRequestID 8f489685e77c96a1acac0884d02a9fc8c2e570446e46b7ff62f081aa1ea2d5e0
 
 import { ConcreteRequest } from 'relay-runtime';
-export type ServiceIdTimeshiftPromoteMutation$variables = {
+export type PromoteButtonMutation$variables = {
   serviceId: string;
   startAt: string;
 };
-export type ServiceIdTimeshiftPromoteMutation$data = {
+export type PromoteButtonMutation$data = {
   readonly promoteTimeshiftProgram: {
     readonly recording: {
       readonly id: string;
@@ -25,9 +25,9 @@ export type ServiceIdTimeshiftPromoteMutation$data = {
     } | null | undefined;
   };
 };
-export type ServiceIdTimeshiftPromoteMutation = {
-  response: ServiceIdTimeshiftPromoteMutation$data;
-  variables: ServiceIdTimeshiftPromoteMutation$variables;
+export type PromoteButtonMutation = {
+  response: PromoteButtonMutation$data;
+  variables: PromoteButtonMutation$variables;
 };
 
 const node: ConcreteRequest = (function(){
@@ -101,7 +101,7 @@ return {
     "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
-    "name": "ServiceIdTimeshiftPromoteMutation",
+    "name": "PromoteButtonMutation",
     "selections": (v2/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
@@ -110,19 +110,19 @@ return {
   "operation": {
     "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
-    "name": "ServiceIdTimeshiftPromoteMutation",
+    "name": "PromoteButtonMutation",
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "id": "617ddd266679c56bbba6c170ecedb2e6c120262a4bac1e1796f0d96139e132f9",
+    "id": "8f489685e77c96a1acac0884d02a9fc8c2e570446e46b7ff62f081aa1ea2d5e0",
     "metadata": {},
-    "name": "ServiceIdTimeshiftPromoteMutation",
+    "name": "PromoteButtonMutation",
     "operationKind": "mutation",
     "text": null
   }
 };
 })();
 
-(node as any).hash = "f7a3fd77e522c96be86757e4a06480a9";
+(node as any).hash = "ba99026e1dc79bd8c5a08a621c4b6363";
 
 export default node;

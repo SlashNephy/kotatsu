@@ -123,6 +123,13 @@ type WatchRuleInput = {
   conditions: ProgramConditionsInput;
 };
 
+type CaptionKeywordSettingsInput = {
+  text: string;
+  regexp?: boolean | null;
+  caseSensitive?: boolean | null;
+  serviceIds?: string[] | null;
+};
+
 type WatchRule = { input: WatchRuleInput; createdAt: number; updatedAt: number };
 
 const genreCondition = (genre: GenreInput) => ({ lv1: genre.lv1, lv2: genre.lv2 ?? null });
@@ -154,6 +161,17 @@ export function createRootValue(
   let nextGuideView = 1;
   // watchRules は、デモのユーザーの視聴ルール (設計書 4.8)。watchRuleReserved は、視聴ルールが付けた視聴予約の番組。
   const watchRules = new Map<string, WatchRule>();
+  // captionKeywords は、デモのユーザーの字幕キーワード (設計書 6.6)。
+  const captionKeywords = new Map<string, CaptionKeywordSettingsInput>();
+  let nextCaptionKeyword = 1;
+  const captionKeywordView = (id: string, input: CaptionKeywordSettingsInput) => ({
+    __typename: 'CaptionKeyword',
+    id,
+    text: input.text,
+    regexp: input.regexp ?? false,
+    caseSensitive: input.caseSensitive ?? false,
+    services: () => servicesOf(input.serviceIds ?? []),
+  });
   const watchRuleReserved = new Set<string>();
   let nextWatchRule = 1;
   let viewerSettingsVersion = 0;
@@ -667,6 +685,9 @@ export function createRootValue(
     timeshiftServices: () => [],
     guideViews: () => [...guideViews].map(([id, input]) => guideView(id, input)),
     watchRules: () => [...watchRules].map(([id, rule]) => watchRuleView(id, rule)),
+    captionKeywords: () => [...captionKeywords].map(([id, input]) => captionKeywordView(id, input)),
+    // デモには字幕を取り出すサーバーがないので、場面は見つからない。
+    captionScenes: ({ first }: { first: number }) => paginate([], first, null),
     guide: (args: {
       from: string;
       to: string;
@@ -1246,6 +1267,29 @@ export function createRootValue(
     },
     deleteGuideView: ({ id }: { id: string }) => {
       guideViews.delete(id);
+      viewerSettingsChanged();
+
+      return id;
+    },
+    createCaptionKeyword: ({ input }: { input: CaptionKeywordSettingsInput }) => {
+      const id = `CaptionKeyword:${nextCaptionKeyword}`;
+      nextCaptionKeyword += 1;
+      captionKeywords.set(id, input);
+      viewerSettingsChanged();
+
+      return captionKeywordView(id, input);
+    },
+    updateCaptionKeyword: ({ id, input }: { id: string; input: CaptionKeywordSettingsInput }) => {
+      if (!captionKeywords.has(id)) {
+        throw new Error('the caption keyword is not found');
+      }
+      captionKeywords.set(id, input);
+      viewerSettingsChanged();
+
+      return captionKeywordView(id, input);
+    },
+    deleteCaptionKeyword: ({ id }: { id: string }) => {
+      captionKeywords.delete(id);
       viewerSettingsChanged();
 
       return id;

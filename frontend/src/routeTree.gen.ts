@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AnimeRouteImport } from './routes/anime'
 import { Route as AuthorizeRouteImport } from './routes/authorize'
+import { Route as CaptionKeywordsRouteImport } from './routes/caption-keywords'
 import { Route as CapturesRouteImport } from './routes/captures'
 import { Route as DramaRouteImport } from './routes/drama'
 import { Route as FindRouteImport } from './routes/find'
@@ -86,6 +87,11 @@ const AnimeRoute = AnimeRouteImport.update({
 const AuthorizeRoute = AuthorizeRouteImport.update({
   id: '/authorize',
   path: '/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CaptionKeywordsRoute = CaptionKeywordsRouteImport.update({
+  id: '/caption-keywords',
+  path: '/caption-keywords',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CapturesRoute = CapturesRouteImport.update({
@@ -366,6 +372,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/anime': typeof AnimeRoute
   '/authorize': typeof AuthorizeRoute
+  '/caption-keywords': typeof CaptionKeywordsRoute
   '/captures': typeof CapturesRoute
   '/drama': typeof DramaRoute
   '/find': typeof FindRoute
@@ -426,6 +433,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/anime': typeof AnimeRoute
   '/authorize': typeof AuthorizeRoute
+  '/caption-keywords': typeof CaptionKeywordsRoute
   '/captures': typeof CapturesRoute
   '/drama': typeof DramaRoute
   '/find': typeof FindRoute
@@ -487,6 +495,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/anime': typeof AnimeRoute
   '/authorize': typeof AuthorizeRoute
+  '/caption-keywords': typeof CaptionKeywordsRoute
   '/captures': typeof CapturesRoute
   '/drama': typeof DramaRoute
   '/find': typeof FindRoute
@@ -549,6 +558,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/anime'
     | '/authorize'
+    | '/caption-keywords'
     | '/captures'
     | '/drama'
     | '/find'
@@ -609,6 +619,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/anime'
     | '/authorize'
+    | '/caption-keywords'
     | '/captures'
     | '/drama'
     | '/find'
@@ -669,6 +680,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/anime'
     | '/authorize'
+    | '/caption-keywords'
     | '/captures'
     | '/drama'
     | '/find'
@@ -730,6 +742,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AnimeRoute: typeof AnimeRoute
   AuthorizeRoute: typeof AuthorizeRoute
+  CaptionKeywordsRoute: typeof CaptionKeywordsRoute
   CapturesRoute: typeof CapturesRoute
   DramaRoute: typeof DramaRoute
   FindRoute: typeof FindRoute
@@ -814,6 +827,13 @@ declare module '@tanstack/react-router' {
       path: '/authorize'
       fullPath: '/authorize'
       preLoaderRoute: typeof AuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/caption-keywords': {
+      id: '/caption-keywords'
+      path: '/caption-keywords'
+      fullPath: '/caption-keywords'
+      preLoaderRoute: typeof CaptionKeywordsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/captures': {
@@ -1202,6 +1222,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AnimeRoute: AnimeRoute,
   AuthorizeRoute: AuthorizeRoute,
+  CaptionKeywordsRoute: CaptionKeywordsRoute,
   CapturesRoute: CapturesRoute,
   DramaRoute: DramaRoute,
   FindRoute: FindRoute,

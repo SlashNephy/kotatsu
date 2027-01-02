@@ -374,7 +374,7 @@ function MarkChips({
 }
 
 // ServiceMultiSelect は、サービスを選ぶ欄。同じ名前のサービスが別の種別にもあるので、種別とサービス ID を添える。
-function ServiceMultiSelect({
+export function ServiceMultiSelect({
   label,
   description,
   icon,
