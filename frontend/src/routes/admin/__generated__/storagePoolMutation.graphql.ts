@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<c52ef2769de0df50008adf7bd6b344c6>>
- * @relayHash 925e3ff7806c0d121c9d93350422ccf5
+ * @generated SignedSource<<dba2431cce16aa95e9c2e3073f1fa962>>
+ * @relayHash 6190fc49c81fbe97c5c0b2c592866897
  * @lightSyntaxTransform
  */
 
@@ -8,10 +8,12 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 0cd372ed5d2830859e3dbb7c5a1ff027c26492b1f77908904840570ab7a5c89d
+// @relayRequestID 2f283c6a3a26c7636ee4f43d895eb995f13bf052493b9a11fadb405f59c8dc65
 
 import { ConcreteRequest } from 'relay-runtime';
+export type DeletionOrder = "OLDEST_FIRST" | "WATCHED_FIRST" | "%future added value";
 export type StoragePoolInput = {
+  deletionOrder?: DeletionOrder | null | undefined;
   minFreeBytes?: number | null | undefined;
   priority?: number | null | undefined;
 };
@@ -21,6 +23,7 @@ export type storagePoolMutation$variables = {
 };
 export type storagePoolMutation$data = {
   readonly updateStoragePool: {
+    readonly deletionOrder: DeletionOrder;
     readonly id: string;
     readonly minFreeBytes: number;
     readonly priority: number;
@@ -84,6 +87,13 @@ v1 = [
         "kind": "ScalarField",
         "name": "minFreeBytes",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "deletionOrder",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -107,7 +117,7 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "id": "0cd372ed5d2830859e3dbb7c5a1ff027c26492b1f77908904840570ab7a5c89d",
+    "id": "2f283c6a3a26c7636ee4f43d895eb995f13bf052493b9a11fadb405f59c8dc65",
     "metadata": {},
     "name": "storagePoolMutation",
     "operationKind": "mutation",
@@ -116,6 +126,6 @@ return {
 };
 })();
 
-(node as any).hash = "8f8089acc4a189b28dcf8b52d01a6863";
+(node as any).hash = "5e9a35772d2a9dd6986e2baa388e33ca";
 
 export default node;

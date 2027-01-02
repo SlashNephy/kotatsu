@@ -8,6 +8,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 )
@@ -33,6 +34,8 @@ type Candidate struct {
 	RecordingID uuid.UUID
 	// Size は、そのプールにある録画ファイルのうち、録画と一緒に消すものの大きさの合計。
 	Size int64
+	// Watched は、予約した人が見終えた録画として、先に消すかどうか。消す順が古い順のプールでは、いつも false。
+	Watched bool
 	// skip は、消しても空きが増えないので飛ばす理由。飛ばさないなら nil。
 	skip error
 }
@@ -53,22 +56,22 @@ func NewFinder(db sqlc.DBTX, store *kago.Store) *Finder {
 func (f *Finder) List(ctx context.Context, poolID string, limit int32) ([]*Candidate, error) {
 	candidates := []*Candidate{}
 	mounted := f.store.PoolIDs()
-	enabled, err := f.enabled(ctx, poolID, mounted)
+	setting, ok, err := f.setting(ctx, poolID)
 	if err != nil {
 		return nil, err
 	}
-	if !enabled {
+	if !ok || setting.MinFreeBytes <= 0 || !slices.Contains(mounted, poolID) {
 		return candidates, nil
 	}
 	// remaining は、limit までに足りない件数。
 	remaining := min(limit, MaxCandidates)
-	// 続きを読むまでに録画の保護を外すなどして並びがずれると、同じ録画をもう一度読むことがあるので、読んだ録画の ID を残し、2 度目は飛ばす。
+	// 続きを読むまでに録画の保護を外す、見終えるなどして並びがずれると、同じ録画をもう一度読むことがあるので、読んだ録画の ID を残し、2 度目は飛ばす。
 	seen := map[uuid.UUID]struct{}{}
 	// 消す処理 (Manager.check) と同じく、飛ばした録画が上限に達したら、プールの実体がマウントされていないとみなしてやめる。
 	offset, skipped := int32(0), 0
 	for remaining > 0 && skipped < maxDeletionsPerPool {
 		count := remaining
-		page, err := f.page(ctx, poolID, mounted, offset, count)
+		page, err := f.page(ctx, setting, mounted, offset, count)
 		if err != nil {
 			return nil, err
 		}
@@ -96,40 +99,40 @@ func (f *Finder) List(ctx context.Context, poolID string, limit int32) ([]*Candi
 	return candidates, nil
 }
 
-// enabled は、プール poolID で録画を自動で消すかどうかを返す。
-func (f *Finder) enabled(ctx context.Context, poolID string, mounted []string) (bool, error) {
+// setting は、プール poolID の設定を返す。設定があるかどうかも返す。
+func (f *Finder) setting(ctx context.Context, poolID string) (*sqlc.StoragePool, bool, error) {
 	rows, err := sqlc.New(f.db).ListStoragePools(ctx)
 	if err != nil {
-		return false, fmt.Errorf("failed to list storage pools: %w", err)
+		return nil, false, fmt.Errorf("failed to list storage pools: %w", err)
 	}
 	for i := range rows {
 		if rows[i].ID == poolID {
-			return rows[i].MinFreeBytes > 0 && slices.Contains(mounted, poolID), nil
+			return &rows[i], true, nil
 		}
 	}
 
-	return false, nil
+	return nil, false, nil
 }
 
-// page は、プール poolID で消せる録画を、古い順に offset 件飛ばして count 件まで返す。count 件より少なければ、その先に録画はない。
+// page は、プール setting で消せる録画を、設定した順 (DeletionOrder) に offset 件飛ばして count 件まで返す。count 件より少なければ、その先に録画はない。
 //
 // このプールに録画ファイルが 1 つも見つからない録画は、消してもこのプールの空きが増えないので、飛ばす理由を付けて返す。プールの実体が
 // マウントされず、空のディレクトリを計測しているときに、録画の記録を消し続けないようにするためである (#513)。
 // 録画ファイルを消せない録画も、記録だけを消すことになるので、同じく飛ばす。
-func (f *Finder) page(ctx context.Context, poolID string, mounted []string, offset, count int32) ([]*Candidate, error) {
+func (f *Finder) page(ctx context.Context, setting *sqlc.StoragePool, mounted []string, offset, count int32) ([]*Candidate, error) {
 	rows, err := sqlc.New(f.db).ListDeletableRecordings(ctx, sqlc.ListDeletableRecordingsParams{
-		PoolID: poolID, Mounted: mounted, MaxCount: count, Skip: offset,
+		PoolID: setting.ID, Mounted: mounted, WatchedFirst: setting.DeletionOrder == domain.DeletionOrderWatchedFirst, MaxCount: count, Skip: offset,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list deletable recordings: %w", err)
 	}
 	page := make([]*Candidate, 0, len(rows))
 	for i := range rows {
-		size, err := f.size(ctx, rows[i].ID, poolID)
+		size, err := f.size(ctx, rows[i].ID, setting.ID)
 		if err != nil && !errors.Is(err, errNotRemovable) && !errors.Is(err, errNotFound) {
 			return nil, err
 		}
-		page = append(page, &Candidate{RecordingID: rows[i].ID, Size: size, skip: err})
+		page = append(page, &Candidate{RecordingID: rows[i].ID, Size: size, Watched: rows[i].Watched, skip: err})
 	}
 
 	return page, nil

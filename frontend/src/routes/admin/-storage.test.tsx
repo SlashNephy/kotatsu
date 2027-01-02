@@ -23,7 +23,14 @@ function serve() {
       sent.push(variables.input);
 
       return {
-        data: { updateStoragePool: { id: 'main', priority: 0, minFreeBytes: 10 * gb } },
+        data: {
+          updateStoragePool: {
+            id: 'main',
+            priority: 0,
+            minFreeBytes: 10 * gb,
+            deletionOrder: 'OLDEST_FIRST',
+          },
+        },
       };
     }
     if (request.name === 'storageCaptureMutation') {
@@ -45,6 +52,7 @@ function serve() {
               path: '/rec',
               priority: 0,
               minFreeBytes: saved.minFree,
+              deletionOrder: 'OLDEST_FIRST',
               freeBytes: 100 * gb,
               totalBytes: 1000 * gb,
             },
@@ -144,6 +152,7 @@ describe('「再読み込み」の途中と失敗 (#2555)', () => {
               path: '/rec',
               priority: 0,
               minFreeBytes: 10 * gb,
+              deletionOrder: 'OLDEST_FIRST',
               freeBytes,
               totalBytes: 1000 * gb,
             },
@@ -211,6 +220,7 @@ describe('「再読み込み」の途中と失敗 (#2555)', () => {
             path: '/rec',
             priority: 0,
             minFreeBytes: 10 * gb,
+            deletionOrder: 'OLDEST_FIRST',
             freeBytes,
             totalBytes: 1000 * gb,
           },
@@ -234,6 +244,30 @@ describe('「再読み込み」の途中と失敗 (#2555)', () => {
 
     expect(await screen.findByText(new RegExp(formatBytes(300 * gb)))).toBeTruthy();
     expect(screen.queryByText(failedText)).toBeNull();
+  });
+});
+
+describe('録画を削除する順 (#3274)', () => {
+  test('選んだ順だけを保存する', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    fireEvent.click(await screen.findByRole('combobox', { name: /録画を削除する順/ }));
+
+    await act(async () =>
+      fireEvent.click(await screen.findByRole('option', { name: '視聴済みから' })),
+    );
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([{ deletionOrder: 'WATCHED_FIRST' }]);
+  });
+
+  test('録画を自動で削除しないプールでは出さない', async () => {
+    const { environment, saved } = serve();
+    saved.minFree = 0;
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    await screen.findByRole('textbox', { name: /容量の閾値/ });
+
+    expect(screen.queryByRole('combobox', { name: /録画を削除する順/ })).toBeNull();
   });
 });
 

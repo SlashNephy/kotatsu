@@ -176,9 +176,10 @@ def go_targets(root: Path, selection: dict[str, list[str]], binaries: Path) -> l
         if not binary.exists():
             print(f"{package}: no tests on this OS")
             continue
+        # 多くの入力を流す重いテストは、-test.short で入力を減らす。繰り返しでは、時々失敗するかどうかだけを見る
         parts = split(names)
         for number, part in enumerate(parts, 1):
-            command = [str(binary), f"-test.run=^({'|'.join(part)})$", f"-test.timeout={RUN_TIMEOUT}s"]
+            command = [str(binary), f"-test.run=^({'|'.join(part)})$", "-test.short", f"-test.timeout={RUN_TIMEOUT}s"]
             name = package if len(parts) == 1 else f"{package} ({number}/{len(parts)})"
             targets.append(Target(name, command, root / "backend" / package))
     return targets

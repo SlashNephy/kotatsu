@@ -264,7 +264,7 @@ func TestRecordingsByCaptionKeywords(t *testing.T) {
 	t.Run("pages through the matched recordings from the oldest", func(t *testing.T) {
 		t.Parallel()
 
-		vars := map[string]any{varFirst: 1, varFilter: map[string]any{varCaptionKeywords: []captionKeywordVar{literal("灯台")}}, "order": "OLDEST_FIRST"}
+		vars := map[string]any{varFirst: 1, varFilter: map[string]any{varCaptionKeywords: []captionKeywordVar{literal("灯台")}}, "order": orderOldestFirst}
 		var page captionMatchPage
 		require.Empty(t, f.query(t, listRecordingCaptionMatchesInOrder, vars, &page))
 		assert.Equal(t, []string{captionLighthouse}, page.names())
@@ -429,7 +429,7 @@ func TestRecordingsByARIBCaptionKeywords(t *testing.T) {
 	t.Run("pages through the recordings matched by the ARIB captions from the oldest", func(t *testing.T) {
 		t.Parallel()
 
-		vars := map[string]any{varFirst: 1, varFilter: map[string]any{varCaptionKeywords: []captionKeywordVar{literal("渡ります")}}, "order": "OLDEST_FIRST"}
+		vars := map[string]any{varFirst: 1, varFilter: map[string]any{varCaptionKeywords: []captionKeywordVar{literal("渡ります")}}, "order": orderOldestFirst}
 		var page captionMatchPage
 		require.Empty(t, f.query(t, listRecordingCaptionMatchesInOrder, vars, &page))
 		assert.Equal(t, map[string][]string{aribOnly: {"ARIB:" + cueBridge}}, page.captionSources())

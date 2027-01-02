@@ -2726,8 +2726,10 @@ type StoragePool struct {
 	Path string `json:"path"`
 	// 選ばれる優先順位。大きいほど先に選ぶ。
 	Priority int `json:"priority"`
-	// 容量の閾値 (バイト)。空き容量がこれを下回ったら、保護されていない古い録画から消す。0 なら消さない。
+	// 容量の閾値 (バイト)。空き容量がこれを下回ったら、保護されていない録画を deletionOrder の順に消す。0 なら消さない。
 	MinFreeBytes int64 `json:"minFreeBytes"`
+	// 空き容量が閾値を下回ったときに、録画を消す順 (#3274)。
+	DeletionOrder domain.DeletionOrder `json:"deletionOrder"`
 	// このインスタンスから見た空き容量 (バイト)。取得できなければ null。
 	FreeBytes *int64 `json:"freeBytes,omitempty"`
 	// このインスタンスから見た、ファイルシステムの容量 (バイト)。root のために取っておく分も含む。取得できなければ null。
@@ -2740,6 +2742,8 @@ type StoragePoolInput struct {
 	Priority *int `json:"priority,omitempty"`
 	// 0 以上。0 なら、容量の管理で録画を消さない。
 	MinFreeBytes *int64 `json:"minFreeBytes,omitempty"`
+	// 空き容量が閾値を下回ったときに、録画を消す順 (#3274)。
+	DeletionOrder *domain.DeletionOrder `json:"deletionOrder,omitempty"`
 }
 
 // サーバー側でのトランスコードの画質 (設計書 7.3)。

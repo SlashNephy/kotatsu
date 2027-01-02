@@ -31,6 +31,16 @@ ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason =
   extension_limit_at = CASE WHEN recordings.state = 'recording' THEN coalesce(recordings.extension_limit_at, EXCLUDED.extension_limit_at) ELSE EXCLUDED.extension_limit_at END
 RETURNING sqlc.embed(recordings), (xmax = 0)::boolean AS inserted;
 
+-- name: InsertRecordingRequesters :exec
+-- 予約 reservation_id を録る録画に、予約したユーザーを残す (#3274)。誰を予約した人とするかは、予約の通知を受け取る人 (GetReservationAudience) と同じ。
+-- 予約が消えているか、予約した人やルールを作った人のアカウントが消えていれば、何も残さない。
+INSERT INTO recording_requesters (recording_id, user_id)
+SELECT DISTINCT @recording_id::uuid, u.id FROM reservations r
+LEFT JOIN reservation_rules rr ON rr.reservation_id = r.id AND r.kind = 'rule'
+LEFT JOIN rules ru ON ru.id = rr.rule_id
+JOIN users u ON u.id = CASE WHEN r.kind = 'rule' THEN ru.created_by ELSE r.created_by END
+WHERE r.id = @reservation_id;
+
 -- name: InsertRecordingFile :exec
 -- DB に届かずに後から記録し直すとき、同じファイルを二重に記録しない (#1073)。
 -- チューナーは、セグメントを書くストリームを受信していたもの (#1467)。見つけられなければ NULL。

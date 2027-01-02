@@ -564,6 +564,9 @@ func TestUpdateChannelTypeRejectsInvalidInput(t *testing.T) {
 }
 
 const (
+	// orderOldestFirst は、録画を古い順に並べる値。録画の並び順と、保存先プールで録画を消す順の、どちらにもある。
+	orderOldestFirst = "OLDEST_FIRST"
+
 	poolMain     = "main"
 	poolSub      = "sub"
 	mountMain    = "/mnt/main"
@@ -572,15 +575,16 @@ const (
 )
 
 const updateStoragePool = `mutation($id: String!, $input: StoragePoolInput!) {
-	updateStoragePool(id: $id, input: $input) { id path priority minFreeBytes freeBytes totalBytes } }`
+	updateStoragePool(id: $id, input: $input) { id path priority minFreeBytes deletionOrder freeBytes totalBytes } }`
 
 type storagePool struct {
-	ID           string `json:"id"`
-	Path         string `json:"path"`
-	Priority     int    `json:"priority"`
-	MinFreeBytes int    `json:"minFreeBytes"`
-	FreeBytes    *int   `json:"freeBytes"`
-	TotalBytes   *int   `json:"totalBytes"`
+	ID            string `json:"id"`
+	Path          string `json:"path"`
+	Priority      int    `json:"priority"`
+	MinFreeBytes  int    `json:"minFreeBytes"`
+	DeletionOrder string `json:"deletionOrder"`
+	FreeBytes     *int   `json:"freeBytes"`
+	TotalBytes    *int   `json:"totalBytes"`
 }
 
 // TestUpdateStoragePool は、管理者だけが保存先プールの優先順位と容量の閾値を変えられ、システムの状態で読めることを確認する (設計書 5.6、6.1)。
@@ -605,15 +609,15 @@ func TestUpdateStoragePool(t *testing.T) {
 				Pools []storagePool `json:"pools"`
 			} `json:"systemStatus"`
 		}
-		require.Empty(t, user.query(t, `{ systemStatus { pools { id path priority minFreeBytes freeBytes totalBytes } } }`, nil, &got))
+		require.Empty(t, user.query(t, `{ systemStatus { pools { id path priority minFreeBytes deletionOrder freeBytes totalBytes } } }`, nil, &got))
 
 		return got.SystemStatus.Pools
 	}
 	admin := f.as(t, adminName, domain.RoleAdmin)
 	// 設定していないプールは、優先順位 0、容量の閾値 0 で、録画を消さない。
 	assert.Equal(t, []storagePool{
-		{ID: poolMain, Path: mountMain, Priority: 0, MinFreeBytes: 0, FreeBytes: new(100 << 30), TotalBytes: new(400 << 30)},
-		{ID: poolSub, Path: mountSub, Priority: 0, MinFreeBytes: 0, FreeBytes: new(0), TotalBytes: nil},
+		{ID: poolMain, Path: mountMain, Priority: 0, MinFreeBytes: 0, DeletionOrder: orderOldestFirst, FreeBytes: new(100 << 30), TotalBytes: new(400 << 30)},
+		{ID: poolSub, Path: mountSub, Priority: 0, MinFreeBytes: 0, DeletionOrder: orderOldestFirst, FreeBytes: new(0), TotalBytes: nil},
 	}, pools(admin))
 
 	change := map[string]any{"id": poolMain, varInput: map[string]any{varPriority: 10, fieldMinFree: 50 << 30}}
@@ -622,7 +626,7 @@ func TestUpdateStoragePool(t *testing.T) {
 		UpdateStoragePool storagePool `json:"updateStoragePool"`
 	}
 	require.Empty(t, admin.query(t, updateStoragePool, change, &updated))
-	want := storagePool{ID: poolMain, Path: mountMain, Priority: 10, MinFreeBytes: 50 << 30, FreeBytes: new(100 << 30), TotalBytes: new(400 << 30)}
+	want := storagePool{ID: poolMain, Path: mountMain, Priority: 10, MinFreeBytes: 50 << 30, DeletionOrder: orderOldestFirst, FreeBytes: new(100 << 30), TotalBytes: new(400 << 30)}
 	assert.Equal(t, want, updated.UpdateStoragePool)
 	assert.Equal(t, want, pools(admin)[0])
 
@@ -630,6 +634,12 @@ func TestUpdateStoragePool(t *testing.T) {
 	require.Empty(t, admin.query(t, updateStoragePool, map[string]any{"id": poolMain, varInput: map[string]any{fieldMinFree: 0}}, &updated))
 	want.MinFreeBytes = 0
 	assert.Equal(t, want, updated.UpdateStoragePool)
+
+	// 消す順だけを変える (#3274)。
+	require.Empty(t, admin.query(t, updateStoragePool, map[string]any{"id": poolMain, varInput: map[string]any{"deletionOrder": "WATCHED_FIRST"}}, &updated))
+	want.DeletionOrder = "WATCHED_FIRST"
+	assert.Equal(t, want, updated.UpdateStoragePool)
+	assert.Equal(t, want, pools(admin)[0])
 
 	var action string
 	require.NoError(t, f.pool.QueryRow(t.Context(),

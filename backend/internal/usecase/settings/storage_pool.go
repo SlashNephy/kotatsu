@@ -19,9 +19,11 @@ const maxPoolPriority = 1000
 type StoragePoolChanges struct {
 	Priority     *int
 	MinFreeBytes *int64
+	// DeletionOrder は、空き容量が閾値を下回ったときに、録画を消す順 (#3274)。
+	DeletionOrder *domain.DeletionOrder
 }
 
-// UpdateStoragePool は、保存先プール poolID の優先順位と容量の閾値を変え、変えた後の設定を返す (設計書 5.6、11.2)。
+// UpdateStoragePool は、保存先プール poolID の優先順位、容量の閾値、録画を消す順を変え、変えた後の設定を返す (設計書 5.6、11.2)。
 // プールのマウント先は各ロールの設定で与えるので、ここでは設定だけを持つ。
 func (s *Store) UpdateStoragePool(
 	ctx context.Context, db Database, actor *audit.Actor, poolID string, changes *StoragePoolChanges,
@@ -40,6 +42,9 @@ func (s *Store) UpdateStoragePool(
 	if b := changes.MinFreeBytes; b != nil && *b < 0 {
 		return nil, fmt.Errorf("%w: minFreeBytes must not be negative", ErrInvalidSettings)
 	}
+	if o := changes.DeletionOrder; o != nil && !o.IsValid() {
+		return nil, fmt.Errorf("%w: unknown deletionOrder %q", ErrInvalidSettings, *o)
+	}
 
 	var updated sqlc.StoragePool
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -49,12 +54,15 @@ func (s *Store) UpdateStoragePool(
 		if err != nil {
 			return fmt.Errorf("failed to lock the storage pool: %w", err)
 		}
-		params := sqlc.UpsertStoragePoolParams{ID: poolID, Priority: current.Priority, MinFreeBytes: current.MinFreeBytes, Now: now}
+		params := sqlc.UpsertStoragePoolParams{ID: poolID, Priority: current.Priority, MinFreeBytes: current.MinFreeBytes, DeletionOrder: current.DeletionOrder, Now: now}
 		if priority != nil {
 			params.Priority = *priority
 		}
 		if changes.MinFreeBytes != nil {
 			params.MinFreeBytes = *changes.MinFreeBytes
+		}
+		if changes.DeletionOrder != nil {
+			params.DeletionOrder = *changes.DeletionOrder
 		}
 		if updated, err = q.UpsertStoragePool(ctx, params); err != nil {
 			return fmt.Errorf("failed to update the storage pool: %w", err)
@@ -66,8 +74,9 @@ func (s *Store) UpdateStoragePool(
 			TargetType: "storage_pool",
 			TargetID:   poolID,
 			Summary: map[string]any{
-				"priority":     change(current.Priority, updated.Priority),
-				"minFreeBytes": change(current.MinFreeBytes, updated.MinFreeBytes),
+				"priority":      change(current.Priority, updated.Priority),
+				"minFreeBytes":  change(current.MinFreeBytes, updated.MinFreeBytes),
+				"deletionOrder": change(current.DeletionOrder, updated.DeletionOrder),
 			},
 			// 送信元は、操作者 (actor) に持たせる。
 			SourceIP:  netip.Addr{},

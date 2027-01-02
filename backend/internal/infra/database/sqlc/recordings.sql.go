@@ -1137,6 +1137,27 @@ func (q *Queries) InsertRecordingJoinShift(ctx context.Context, arg InsertRecord
 	return err
 }
 
+const insertRecordingRequesters = `-- name: InsertRecordingRequesters :exec
+INSERT INTO recording_requesters (recording_id, user_id)
+SELECT DISTINCT $1::uuid, u.id FROM reservations r
+LEFT JOIN reservation_rules rr ON rr.reservation_id = r.id AND r.kind = 'rule'
+LEFT JOIN rules ru ON ru.id = rr.rule_id
+JOIN users u ON u.id = CASE WHEN r.kind = 'rule' THEN ru.created_by ELSE r.created_by END
+WHERE r.id = $2
+`
+
+type InsertRecordingRequestersParams struct {
+	RecordingID   uuid.UUID
+	ReservationID uuid.UUID
+}
+
+// 予約 reservation_id を録る録画に、予約したユーザーを残す (#3274)。誰を予約した人とするかは、予約の通知を受け取る人 (GetReservationAudience) と同じ。
+// 予約が消えているか、予約した人やルールを作った人のアカウントが消えていれば、何も残さない。
+func (q *Queries) InsertRecordingRequesters(ctx context.Context, arg InsertRecordingRequestersParams) error {
+	_, err := q.db.Exec(ctx, insertRecordingRequesters, arg.RecordingID, arg.ReservationID)
+	return err
+}
+
 const isRecordingStopRequested = `-- name: IsRecordingStopRequested :one
 SELECT (NOT EXISTS (SELECT 1 FROM reservations WHERE id = $1 AND enabled))::boolean AS stopped
 `

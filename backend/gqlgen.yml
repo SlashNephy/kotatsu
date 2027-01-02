@@ -39,6 +39,13 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain/tunerserver.KindMahiron
       EDCB:
         value: github.com/SlashNephy/kotatsu/internal/domain/tunerserver.KindEdcb
+  DeletionOrder:
+    model: github.com/SlashNephy/kotatsu/internal/domain.DeletionOrder
+    enum_values:
+      OLDEST_FIRST:
+        value: github.com/SlashNephy/kotatsu/internal/domain.DeletionOrderOldestFirst
+      WATCHED_FIRST:
+        value: github.com/SlashNephy/kotatsu/internal/domain.DeletionOrderWatchedFirst
   KeywordMatch:
     model: github.com/SlashNephy/kotatsu/internal/domain/match.KeywordMatch
     enum_values:

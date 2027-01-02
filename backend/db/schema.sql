@@ -1013,7 +1013,9 @@ CREATE TABLE storage_pools (
   unfreed_at timestamptz,
   unfreed_free_bytes bigint,
   -- 消しても空きが増えないので、古い録画の自動削除を止めた日時。止めていなければ NULL。
-  deletion_paused_at timestamptz
+  deletion_paused_at timestamptz,
+  -- 空き容量が閾値を下回ったときに、録画を消す順 (設計書 6.1、#3274)。古い順 (oldest_first) か、予約した人が見終えた録画から (watched_first)。
+  deletion_order text NOT NULL DEFAULT 'oldest_first' CHECK (deletion_order IN ('oldest_first', 'watched_first'))
 );
 
 -- ユーザーがピン留めしたサービス (#485)。端末をまたいで同期し、ライブの一覧と番組表の「ピン留め」のタブに出す。
@@ -1388,6 +1390,18 @@ CREATE TABLE recording_watched (
 
 -- 録画を消すときに、その録画の視聴済みの記録を消すのに使う。
 CREATE INDEX recording_watched_recording_id_idx ON recording_watched (recording_id);
+
+-- 録画を予約したユーザー (設計書 6.1、#3274)。容量の管理が、予約した人が見終えた録画を見分けるのに使う。
+-- 手動予約なら予約したユーザー、ルール予約なら一致したルールを作ったユーザー。予約は録画の後に消えるので、録画を始めたときに残す。
+-- 誰が予約したか分からない録画 (インポートした録画など) には、行を作らない。
+CREATE TABLE recording_requesters (
+  recording_id uuid NOT NULL REFERENCES recordings (id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  PRIMARY KEY (recording_id, user_id)
+);
+
+-- ユーザーを消すときに、そのユーザーの行を消すのに使う。
+CREATE INDEX recording_requesters_user_id_idx ON recording_requesters (user_id);
 
 -- ユーザーごと、ライブラリのファイルごとの再生位置 (設計書 5.8、8.2、#1734)。録画として登録していない TS を、続きから再生するのに使う。
 -- ファイルは DB に行を持たないので、ライブラリの名前、パス、大きさ、更新日時から作った ID (file_id) で見分ける。

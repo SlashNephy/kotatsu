@@ -149,7 +149,9 @@ func (r *mutationResolver) UpdateStoragePool(ctx context.Context, id string, inp
 	if _, ok := r.pools[id]; !ok {
 		return nil, NewError(CodeNotFound, "storage pool not found")
 	}
-	updated, err := r.settings.UpdateStoragePool(ctx, r.db, actor, id, &settings.StoragePoolChanges{Priority: input.Priority, MinFreeBytes: input.MinFreeBytes})
+	updated, err := r.settings.UpdateStoragePool(ctx, r.db, actor, id, &settings.StoragePoolChanges{
+		Priority: input.Priority, MinFreeBytes: input.MinFreeBytes, DeletionOrder: input.DeletionOrder,
+	})
 	if err != nil {
 		return nil, settingsError(err)
 	}

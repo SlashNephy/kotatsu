@@ -56,6 +56,10 @@ sql:
             go_type:
               import: github.com/SlashNephy/kotatsu/internal/domain
               type: WebhookFormat
+          - column: storage_pools.deletion_order
+            go_type:
+              import: github.com/SlashNephy/kotatsu/internal/domain
+              type: DeletionOrder
           - column: recordings.state
             go_type:
               import: github.com/SlashNephy/kotatsu/internal/domain

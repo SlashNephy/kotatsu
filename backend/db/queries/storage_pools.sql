@@ -3,9 +3,10 @@ SELECT * FROM storage_pools ORDER BY id;
 
 -- name: UpsertStoragePool :one
 -- 設定を保存する。消しても空きが増えなかった記録も消し、止めていた自動削除を再開する (設計書 6.1)。
-INSERT INTO storage_pools (id, priority, min_free_bytes, low_since, updated_at)
-VALUES (@id, @priority, @min_free_bytes, NULL, @now)
-ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes, updated_at = EXCLUDED.updated_at,
+INSERT INTO storage_pools (id, priority, min_free_bytes, deletion_order, low_since, updated_at)
+VALUES (@id, @priority, @min_free_bytes, @deletion_order, NULL, @now)
+ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes,
+  deletion_order = EXCLUDED.deletion_order, updated_at = EXCLUDED.updated_at,
   unfreed_bytes = 0, unfreed_counted_bytes = 0, unfreed_at = NULL, unfreed_free_bytes = NULL, deletion_paused_at = NULL
 RETURNING *;
 
@@ -34,19 +35,38 @@ WHERE NOT (id = ANY(@mounted::text[])) AND measured_at IS NOT NULL;
 UPDATE storage_pools SET low_since = NULL WHERE id = @id AND low_since IS NOT NULL;
 
 -- name: ListDeletableRecordings :many
--- 容量の管理で消せる録画を、古い順に返す。プール pool_id にファイルを持ち、保護されておらず、録画中でなく、
--- すべてのファイルがこのインスタンスにマウントされたプール mounted にあるもの。古いほうから skip 件を飛ばす。
+-- 容量の管理で消せる録画を、消す順に返す。watched_first なら、予約した人が見終えた録画 (watched) を先に並べ、それぞれを古い順に並べる。
+-- watched_first でなければ、watched はどれも false にし、すべてを古い順に並べる。プール pool_id にファイルを持ち、保護されておらず、録画中でなく、
+-- すべてのファイルがこのインスタンスにマウントされたプール mounted にあるもの。先頭から skip 件を飛ばす。
 -- プールにあった TS をインポートしたファイル (external) は、録画を消しても残すので、それしか持たない録画は、消しても空かない (#1734)。
-SELECT r.id, r.name FROM recordings r
+-- 予約した人が 2 人以上いる録画は、全員が見終えたときだけ watched にする。予約した人が分からない録画は watched にしない (#3274)。
+SELECT r.id, r.name, (
+  @watched_first::boolean
+  AND EXISTS (SELECT 1 FROM recording_requesters q WHERE q.recording_id = r.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM recording_requesters q WHERE q.recording_id = r.id
+      AND NOT EXISTS (SELECT 1 FROM recording_watched w WHERE w.recording_id = q.recording_id AND w.user_id = q.user_id)
+  )
+)::boolean AS watched
+FROM recordings r
 WHERE NOT r.protected AND r.state <> 'recording'
   AND EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.pool_id = @pool_id AND NOT f.external)
   AND NOT EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND NOT (f.pool_id = ANY(@mounted::text[])))
-ORDER BY r.recorded_from, r.id
+ORDER BY watched DESC, r.recorded_from, r.id
 LIMIT @max_count OFFSET @skip;
 
 -- name: LockDeletableRecording :one
 -- 消す直前に、録画をロックして、まだ消せることを確認する。
 SELECT id, name FROM recordings WHERE id = @id AND NOT protected AND state <> 'recording' FOR UPDATE;
+
+-- name: ListRequestersWatchedForShare :many
+-- 録画を予約した人ごとに、見終えたかを返す。見終えた記録は、トランザクションが終わるまで取り消せないようロックする。
+-- 消す順で先に選んだ録画を消す直前に、まだ見終えたままかを確認するのに使う (#3274)。
+WITH watched AS (
+  SELECT w.user_id FROM recording_watched w WHERE w.recording_id = @recording_id FOR SHARE
+)
+SELECT q.user_id, EXISTS (SELECT 1 FROM watched w WHERE w.user_id = q.user_id)::boolean AS watched
+FROM recording_requesters q WHERE q.recording_id = @recording_id;
 
 -- name: DeleteRecording :execrows
 DELETE FROM recordings WHERE id = @id;

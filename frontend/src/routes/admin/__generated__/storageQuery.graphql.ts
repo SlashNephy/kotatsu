@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<84837af7980bc85a4e701ef45eaeb57e>>
- * @relayHash 4607613e83016361938b2ef252650724
+ * @generated SignedSource<<8827f1892f41a9c7411c2131eb9bf9a1>>
+ * @relayHash 0722267b4d25d7460f85193f0543ba34
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 35a98485cb15e7ea7c04b889a25b38b48fb5e1f5228e78ddd8686710b1e213ee
+// @relayRequestID c0ce8aae27adda944c565cf73c1e3e7c78670f62e543c2cdd15743dfff46f748
 
 import { ConcreteRequest } from 'relay-runtime';
+export type DeletionOrder = "OLDEST_FIRST" | "WATCHED_FIRST" | "%future added value";
 export type storageQuery$variables = Record<PropertyKey, never>;
 export type storageQuery$data = {
   readonly systemSettings: {
@@ -18,6 +19,7 @@ export type storageQuery$data = {
   };
   readonly systemStatus: {
     readonly pools: ReadonlyArray<{
+      readonly deletionOrder: DeletionOrder;
       readonly freeBytes: number | null | undefined;
       readonly id: string;
       readonly minFreeBytes: number;
@@ -82,6 +84,13 @@ var v0 = [
             "alias": null,
             "args": null,
             "kind": "ScalarField",
+            "name": "deletionOrder",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
             "name": "freeBytes",
             "storageKey": null
           },
@@ -135,7 +144,7 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "id": "35a98485cb15e7ea7c04b889a25b38b48fb5e1f5228e78ddd8686710b1e213ee",
+    "id": "c0ce8aae27adda944c565cf73c1e3e7c78670f62e543c2cdd15743dfff46f748",
     "metadata": {},
     "name": "storageQuery",
     "operationKind": "query",
@@ -144,6 +153,6 @@ return {
 };
 })();
 
-(node as any).hash = "15d29a0ea94e2ebbb298a92d7d2fa4c3";
+(node as any).hash = "d484125456c175ebade1c8a43726735f";
 
 export default node;

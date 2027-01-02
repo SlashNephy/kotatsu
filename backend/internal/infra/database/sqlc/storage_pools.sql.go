@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"uuid"
 )
 
@@ -45,31 +46,44 @@ func (q *Queries) DeleteRecording(ctx context.Context, id uuid.UUID) (int64, err
 }
 
 const listDeletableRecordings = `-- name: ListDeletableRecordings :many
-SELECT r.id, r.name FROM recordings r
+SELECT r.id, r.name, (
+  $1::boolean
+  AND EXISTS (SELECT 1 FROM recording_requesters q WHERE q.recording_id = r.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM recording_requesters q WHERE q.recording_id = r.id
+      AND NOT EXISTS (SELECT 1 FROM recording_watched w WHERE w.recording_id = q.recording_id AND w.user_id = q.user_id)
+  )
+)::boolean AS watched
+FROM recordings r
 WHERE NOT r.protected AND r.state <> 'recording'
-  AND EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.pool_id = $1 AND NOT f.external)
-  AND NOT EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND NOT (f.pool_id = ANY($2::text[])))
-ORDER BY r.recorded_from, r.id
-LIMIT $3 OFFSET $4
+  AND EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.pool_id = $2 AND NOT f.external)
+  AND NOT EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND NOT (f.pool_id = ANY($3::text[])))
+ORDER BY watched DESC, r.recorded_from, r.id
+LIMIT $4 OFFSET $5
 `
 
 type ListDeletableRecordingsParams struct {
-	PoolID   string
-	Mounted  []string
-	MaxCount int32
-	Skip     int32
+	WatchedFirst bool
+	PoolID       string
+	Mounted      []string
+	MaxCount     int32
+	Skip         int32
 }
 
 type ListDeletableRecordingsRow struct {
-	ID   uuid.UUID
-	Name string
+	ID      uuid.UUID
+	Name    string
+	Watched bool
 }
 
-// 容量の管理で消せる録画を、古い順に返す。プール pool_id にファイルを持ち、保護されておらず、録画中でなく、
-// すべてのファイルがこのインスタンスにマウントされたプール mounted にあるもの。古いほうから skip 件を飛ばす。
+// 容量の管理で消せる録画を、消す順に返す。watched_first なら、予約した人が見終えた録画 (watched) を先に並べ、それぞれを古い順に並べる。
+// watched_first でなければ、watched はどれも false にし、すべてを古い順に並べる。プール pool_id にファイルを持ち、保護されておらず、録画中でなく、
+// すべてのファイルがこのインスタンスにマウントされたプール mounted にあるもの。先頭から skip 件を飛ばす。
 // プールにあった TS をインポートしたファイル (external) は、録画を消しても残すので、それしか持たない録画は、消しても空かない (#1734)。
+// 予約した人が 2 人以上いる録画は、全員が見終えたときだけ watched にする。予約した人が分からない録画は watched にしない (#3274)。
 func (q *Queries) ListDeletableRecordings(ctx context.Context, arg ListDeletableRecordingsParams) ([]ListDeletableRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listDeletableRecordings,
+		arg.WatchedFirst,
 		arg.PoolID,
 		arg.Mounted,
 		arg.MaxCount,
@@ -82,7 +96,42 @@ func (q *Queries) ListDeletableRecordings(ctx context.Context, arg ListDeletable
 	items := []ListDeletableRecordingsRow{}
 	for rows.Next() {
 		var i ListDeletableRecordingsRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.Watched); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRequestersWatchedForShare = `-- name: ListRequestersWatchedForShare :many
+WITH watched AS (
+  SELECT w.user_id FROM recording_watched w WHERE w.recording_id = $1 FOR SHARE
+)
+SELECT q.user_id, EXISTS (SELECT 1 FROM watched w WHERE w.user_id = q.user_id)::boolean AS watched
+FROM recording_requesters q WHERE q.recording_id = $1
+`
+
+type ListRequestersWatchedForShareRow struct {
+	UserID  uuid.UUID
+	Watched bool
+}
+
+// 録画を予約した人ごとに、見終えたかを返す。見終えた記録は、トランザクションが終わるまで取り消せないようロックする。
+// 消す順で先に選んだ録画を消す直前に、まだ見終えたままかを確認するのに使う (#3274)。
+func (q *Queries) ListRequestersWatchedForShare(ctx context.Context, recordingID uuid.UUID) ([]ListRequestersWatchedForShareRow, error) {
+	rows, err := q.db.Query(ctx, listRequestersWatchedForShare, recordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRequestersWatchedForShareRow{}
+	for rows.Next() {
+		var i ListRequestersWatchedForShareRow
+		if err := rows.Scan(&i.UserID, &i.Watched); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -94,7 +143,7 @@ func (q *Queries) ListDeletableRecordings(ctx context.Context, arg ListDeletable
 }
 
 const listStoragePools = `-- name: ListStoragePools :many
-SELECT id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at FROM storage_pools ORDER BY id
+SELECT id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at, deletion_order FROM storage_pools ORDER BY id
 `
 
 func (q *Queries) ListStoragePools(ctx context.Context) ([]StoragePool, error) {
@@ -120,6 +169,7 @@ func (q *Queries) ListStoragePools(ctx context.Context) ([]StoragePool, error) {
 			&i.UnfreedAt,
 			&i.UnfreedFreeBytes,
 			&i.DeletionPausedAt,
+			&i.DeletionOrder,
 		); err != nil {
 			return nil, err
 		}
@@ -152,7 +202,7 @@ const lockStoragePool = `-- name: LockStoragePool :one
 INSERT INTO storage_pools (id, priority, min_free_bytes, low_since, updated_at)
 VALUES ($1, 0, 0, NULL, $2)
 ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
-RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at
+RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at, deletion_order
 `
 
 type LockStoragePoolParams struct {
@@ -178,6 +228,7 @@ func (q *Queries) LockStoragePool(ctx context.Context, arg LockStoragePoolParams
 		&i.UnfreedAt,
 		&i.UnfreedFreeBytes,
 		&i.DeletionPausedAt,
+		&i.DeletionOrder,
 	)
 	return i, err
 }
@@ -255,18 +306,20 @@ func (q *Queries) SaveStoragePoolUnfreed(ctx context.Context, arg SaveStoragePoo
 }
 
 const upsertStoragePool = `-- name: UpsertStoragePool :one
-INSERT INTO storage_pools (id, priority, min_free_bytes, low_since, updated_at)
-VALUES ($1, $2, $3, NULL, $4)
-ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes, updated_at = EXCLUDED.updated_at,
+INSERT INTO storage_pools (id, priority, min_free_bytes, deletion_order, low_since, updated_at)
+VALUES ($1, $2, $3, $4, NULL, $5)
+ON CONFLICT (id) DO UPDATE SET priority = EXCLUDED.priority, min_free_bytes = EXCLUDED.min_free_bytes,
+  deletion_order = EXCLUDED.deletion_order, updated_at = EXCLUDED.updated_at,
   unfreed_bytes = 0, unfreed_counted_bytes = 0, unfreed_at = NULL, unfreed_free_bytes = NULL, deletion_paused_at = NULL
-RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at
+RETURNING id, priority, min_free_bytes, low_since, updated_at, total_bytes, free_bytes, measured_at, unfreed_bytes, unfreed_counted_bytes, unfreed_at, unfreed_free_bytes, deletion_paused_at, deletion_order
 `
 
 type UpsertStoragePoolParams struct {
-	ID           string
-	Priority     int32
-	MinFreeBytes int64
-	Now          time.Time
+	ID            string
+	Priority      int32
+	MinFreeBytes  int64
+	DeletionOrder domain.DeletionOrder
+	Now           time.Time
 }
 
 // 設定を保存する。消しても空きが増えなかった記録も消し、止めていた自動削除を再開する (設計書 6.1)。
@@ -275,6 +328,7 @@ func (q *Queries) UpsertStoragePool(ctx context.Context, arg UpsertStoragePoolPa
 		arg.ID,
 		arg.Priority,
 		arg.MinFreeBytes,
+		arg.DeletionOrder,
 		arg.Now,
 	)
 	var i StoragePool
@@ -292,6 +346,7 @@ func (q *Queries) UpsertStoragePool(ctx context.Context, arg UpsertStoragePoolPa
 		&i.UnfreedAt,
 		&i.UnfreedFreeBytes,
 		&i.DeletionPausedAt,
+		&i.DeletionOrder,
 	)
 	return i, err
 }

@@ -361,8 +361,15 @@ func assertMasked(t *testing.T, masked []int) {
 func TestRunOnceKeepsDeletingWhileRecording(t *testing.T) {
 	t.Parallel()
 
+	// seeds は、乱数の組の数。空きの戻り方 3 通りを同じ数ずつ流す。
+	// 誤って止めるのは、録画の書き込み、遅れて戻る空き、視聴者が開いたままのファイルが重なり、空きの増えない削除が続いたときだけなので、
+	// 多くの組を流して、めったにない重なりを探す。少なくすると、空きが戻るのを待つ時間 (growthGrace) を縮めるような誤りを見逃す。
+	seeds := 24
+	if testing.Short() {
+		// 時々失敗するテストを探すために、負荷をかけて繰り返し流すとき (scripts/repeat_changed_tests.py)。1 組が重く、24 組では 1 回の上限を超える。
+		seeds = 6
+	}
 	const (
-		seeds     = 24
 		slot      = 30 * time.Minute
 		days      = 2
 		threshold = 60 * gib

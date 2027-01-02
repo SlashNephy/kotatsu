@@ -302,6 +302,92 @@ func TestMigrateRematchesOffsetAnime(t *testing.T) {
 	assert.Equal(t, 1, lookups)
 }
 
+// TestMigrateFillsRecordingRequesters は、更新の前に始めた録画に、分かる範囲で予約した人を残すことを確認する (#3274)。
+// 予約が残っていれば予約から、消えていれば録画に残したルールから求め、どちらもなければ残さない。
+func TestMigrateFillsRecordingRequesters(t *testing.T) {
+	t.Parallel()
+
+	const version = 20270101150000
+	const alice, bob = "alice", "bob"
+	versions := database.MigrationVersions()
+	pool := open(t, databasetest.New(t))
+	logger := slog.New(slog.DiscardHandler)
+	require.NoError(t, database.MigrateTo(t.Context(), logger, pool, versions[slices.Index(versions, version)-1]))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	const serviceID = 3273601024
+	base := time.Date(2026, 12, 24, 16, 0, 0, 0, time.UTC)
+	exec("INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
+	exec(`INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+		VALUES ($1, 32736, 1024, 'テレビ', 'テレビ', 1, 'GR', '27', $2, $2)`, serviceID, base)
+	users, rules := map[string]uuid.UUID{}, map[string]uuid.UUID{}
+	for _, name := range []string{alice, bob} {
+		users[name], rules[name] = id.New(), id.New()
+		exec("INSERT INTO users (id, username, display_name, role, created_at, updated_at) VALUES ($1, $2, $2, 'member', $3, $3)", users[name], name, base)
+		exec(`INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay, created_at, created_by, updated_at)
+			VALUES ($1, 'ルール', '', true, '{"version":1,"conditions":{}}', '{}', false, true, $2, $3, $2)`, rules[name], base, users[name])
+	}
+
+	tests := []struct {
+		name string
+		// kind は、残っている予約の種類。空なら、予約は消えている。
+		kind string
+		// createdBy は、残っている予約を作ったユーザー。matched は、残っている予約に一致したルールを作ったユーザー。
+		createdBy string
+		matched   []string
+		// rule は、録画に残したルールを作ったユーザー。空なら、ルールを残していない。
+		rule string
+		want []string
+	}{
+		{name: "手動予約が残っている", kind: "program", createdBy: alice, matched: []string{}, rule: "", want: []string{alice}},
+		{name: "ルール予約が残っている", kind: "rule", createdBy: "", matched: []string{alice, bob}, rule: alice, want: []string{alice, bob}},
+		{name: "予約が消えたルールの録画", kind: "", createdBy: "", matched: []string{}, rule: bob, want: []string{bob}},
+		{name: "予約が消えた手動予約の録画", kind: "", createdBy: "", matched: []string{}, rule: "", want: []string{}},
+	}
+	find := func(ids map[string]uuid.UUID, name string) *uuid.UUID {
+		if v, ok := ids[name]; ok {
+			return &v
+		}
+
+		return nil
+	}
+	recordings := make([]uuid.UUID, len(tests))
+	for i, tt := range tests {
+		start := base.Add(time.Duration(i) * time.Hour)
+		var reservationID *uuid.UUID
+		if tt.kind != "" {
+			reservationID = new(id.New())
+			exec(`INSERT INTO reservations (id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, settings, created_at, created_by, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $5::timestamptz + interval '30 minutes', '番組', '', '{}', '[]', '{}', $5, $6, $5)`,
+				reservationID, tt.kind, serviceID, i+1, start, find(users, tt.createdBy))
+			for _, creator := range tt.matched {
+				exec("INSERT INTO reservation_rules (reservation_id, rule_id) VALUES ($1, $2)", reservationID, rules[creator])
+			}
+		}
+		recordings[i] = id.New()
+		exec(`INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at, state, rule_id, recorded_from, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, '番組', '', $5, $5, 'completed', $6, $5, $5, $5)`, recordings[i], reservationID, serviceID, i+1, start, find(rules, tt.rule))
+	}
+
+	require.NoError(t, database.MigrateTo(t.Context(), logger, pool, version))
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rows, err := pool.Query(t.Context(), `SELECT u.username FROM recording_requesters q JOIN users u ON u.id = q.user_id
+				WHERE q.recording_id = $1 ORDER BY u.username`, recordings[i])
+			require.NoError(t, err)
+			got, err := pgx.AppendRows([]string{}, rows, pgx.RowTo[string])
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 // TestMigrateConcurrently は、kotatsu migrate を同時に実行しても、どれも失敗せず、マイグレーションを一度ずつ適用することを確認する。
 // Helm のフックの Job と手で実行した migrate、2 つの helm upgrade などで重なりうる。
 func TestMigrateConcurrently(t *testing.T) {

@@ -11,7 +11,7 @@ import { DeletionCandidates } from '../../admin/DeletionCandidates';
 import { useDataChanges } from '../../changes/DataChanges';
 import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
-import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
+import { AutoSaveNumberInput, AutoSaveSelect } from '../../settings/AutoSaveFields';
 import { useAutoSave } from '../../settings/useAutoSave';
 import { EmptyState, formatBytes, useConfirm } from '../../futon';
 import classes from './storage.module.css';
@@ -25,7 +25,7 @@ import type {
   StoragePoolInput,
   storagePoolMutation,
 } from './__generated__/storagePoolMutation.graphql';
-import type { storageQuery } from './__generated__/storageQuery.graphql';
+import type { DeletionOrder, storageQuery } from './__generated__/storageQuery.graphql';
 
 export const Route = createFileRoute('/admin/storage')({
   staticData: { narrow: true, settingsNav: true },
@@ -51,6 +51,7 @@ const query = graphql`
         path
         priority
         minFreeBytes
+        deletionOrder
         freeBytes
         totalBytes
       }
@@ -106,6 +107,7 @@ function StorageSettings() {
                           id
                           priority
                           minFreeBytes
+                          deletionOrder
                         }
                       }
                     `,
@@ -162,10 +164,10 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   const { t } = useTranslation();
   const used = Math.max(0, total - free);
   const percent = (used / total) * 100;
-  // 空き容量がこれを下回ると、古い録画から消す。バーの上では、使用量がこの位置を超えたところ。
+  // 空き容量がこれを下回ると、録画を消す。バーの上では、使用量がこの位置を超えたところ。
   const threshold =
     minFree > 0 ? Math.max(0, Math.min(100, ((total - minFree) / total) * 100)) : null;
-  // ふだんは、警告の琥珀色と見分けやすい灰色にする。閾値を下回ると古い録画を消し始めるので、問題が起きたときの赤にする (設計書 10.2)。
+  // ふだんは、警告の琥珀色と見分けやすい灰色にする。閾値を下回ると録画を消し始めるので、問題が起きたときの赤にする (設計書 10.2)。
   const color = free < minFree ? 'red' : percent >= 90 ? 'amber' : 'gray';
 
   return (
@@ -198,9 +200,9 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   );
 }
 
-// PoolEditor は、保存先プールの優先順位と容量の閾値を変える。閾値は GB で入力する。
-// どちらも、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
-// 次の確認 (数分ごと) で古い録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
+// PoolEditor は、保存先プールの優先順位、容量の閾値、録画を消す順を変える。閾値は GB で入力する。
+// 優先順位と閾値は、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
+// 次の確認 (数分ごと) で録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
 // 確認は、欄の値と食い違わないよう、欄を書き換えるか、保存してある閾値がほかで変わったら取り下げる。
 function PoolEditor({
   pool,
@@ -212,6 +214,7 @@ function PoolEditor({
     path: string;
     priority: number;
     minFreeBytes: number;
+    deletionOrder: DeletionOrder;
     freeBytes: number | null | undefined;
     totalBytes: number | null | undefined;
   };
@@ -286,6 +289,23 @@ function PoolEditor({
           value={pool.minFreeBytes / bytesPerGB}
           onSave={saveMinFree}
         />
+        {pool.minFreeBytes > 0 && (
+          <AutoSaveSelect
+            size="xs"
+            label={t('admin.system.poolDeletionOrder')}
+            info={t('admin.system.poolDeletionOrderDescription')}
+            data={[
+              { value: 'OLDEST_FIRST', label: t('admin.system.poolDeletionOrderOldest') },
+              { value: 'WATCHED_FIRST', label: t('admin.system.poolDeletionOrderWatched') },
+            ]}
+            value={pool.deletionOrder}
+            onSave={(deletionOrder) =>
+              onSave({
+                deletionOrder: deletionOrder === 'WATCHED_FIRST' ? 'WATCHED_FIRST' : 'OLDEST_FIRST',
+              })
+            }
+          />
+        )}
       </SimpleGrid>
       {/* 閾値が 0 のプールでは、録画を自動で消さない。 */}
       {pool.minFreeBytes > 0 && (

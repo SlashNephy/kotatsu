@@ -1010,6 +1010,11 @@ type RecordingNicologFile struct {
 	CheckedAt   time.Time
 }
 
+type RecordingRequester struct {
+	RecordingID uuid.UUID
+	UserID      uuid.UUID
+}
+
 type RecordingTag struct {
 	RecordingID uuid.UUID
 	TagID       uuid.UUID
@@ -1160,6 +1165,7 @@ type StoragePool struct {
 	UnfreedAt           *time.Time
 	UnfreedFreeBytes    *int64
 	DeletionPausedAt    *time.Time
+	DeletionOrder       domain.DeletionOrder
 }
 
 type StreamUrl struct {

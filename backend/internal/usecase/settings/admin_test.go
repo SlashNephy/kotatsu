@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -86,6 +87,7 @@ func TestUpdateStoragePoolBounds(t *testing.T) {
 		{name: "優先順位が下限より小さい", changes: &settings.StoragePoolChanges{Priority: new(-1001), MinFreeBytes: nil}, wantErr: true},
 		{name: "優先順位が上限より大きい", changes: &settings.StoragePoolChanges{Priority: new(1001), MinFreeBytes: nil}, wantErr: true},
 		{name: "容量の閾値が負", changes: &settings.StoragePoolChanges{Priority: nil, MinFreeBytes: new(int64(-1))}, wantErr: true},
+		{name: "知らない削除の順", changes: &settings.StoragePoolChanges{DeletionOrder: new(domain.DeletionOrder("newest_first"))}, wantErr: true},
 		{name: "変える項目がない", changes: nil, wantErr: true},
 	}
 	for _, tt := range tests {
