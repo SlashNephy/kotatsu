@@ -121,7 +121,11 @@ export function SceneList({
   } | null>('more', null);
   const more = loaded?.key === key ? loaded : null;
   const [loading, setLoading] = useState(false);
+  // failedKey は、続きの読み込みに失敗したときの key。絞り込みを変えるなどして key が変わったら、前の失敗を出し続けないよう破棄する。
   const [failedKey, setFailedKey] = useState<string | null>(null);
+  if (failedKey !== null && failedKey !== key) {
+    setFailedKey(null);
+  }
   const scenes = [...data.captionScenes.edges.map((edge) => edge.node), ...(more?.scenes ?? [])];
   const next =
     more !== null

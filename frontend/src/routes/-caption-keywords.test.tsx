@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { paginate } from '../demo/data';
@@ -148,5 +149,70 @@ describe('CaptionKeywordsPage', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: '削除' }),
     );
     expect(await screen.findByText('字幕キーワードはまだありません')).toBeTruthy();
+  });
+
+  test.each([
+    { code: 'BAD_USER_INPUT', message: /この語は登録できません/ },
+    { code: 'CONFLICT', message: '字幕キーワードは50個まで登録できます' },
+  ])('登録を $code で拒まれたら、理由を示し、入力した語を残す', async ({ code, message }) => {
+    await renderRoute(
+      Route,
+      '/caption-keywords',
+      '/caption-keywords',
+      createDemoEnvironment({
+        createCaptionKeyword: () => {
+          throw new GraphQLError('rejected', { extensions: { code } });
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'キーワードを登録' }));
+    const text = within(screen.getByRole('dialog')).getByRole('textbox', { name: /知りたい語/ });
+    fireEvent.change(text, { target: { value: '(' } });
+    fireEvent.submit(text.closest('form')!);
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect((text as HTMLInputElement).value).toBe('(');
+  });
+
+  test('続きを読めなければ失敗を示し、絞り込みを変えて戻ったら、前の失敗は出さない', async () => {
+    const scenes = Array.from({ length: 51 }, (_, index) => ({
+      ...recordedScene,
+      id: `scene-${index}`,
+      keyword: orange,
+    }));
+    let failing = true;
+    const { router } = await renderRoute(
+      Route,
+      '/caption-keywords',
+      '/caption-keywords?keyword=CaptionKeyword:1',
+      createDemoEnvironment({
+        captionKeywords: () => [orange, cat],
+        captionScenes: (args: { first: number; after?: string; keywordId?: string | null }) => {
+          if (args.after != null && failing) {
+            throw new GraphQLError('failed');
+          }
+
+          return paginate(
+            scenes.filter((scene) => scene.keyword.id === args.keywordId),
+            args.first,
+            args.after,
+          );
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
+    expect(await screen.findByText(/場面を読めませんでした/)).toBeTruthy();
+
+    await act(() => router.navigate({ to: '/caption-keywords', search: { keyword: cat.id } }));
+    await screen.findByText('キーワードが字幕に出た場面はまだありません');
+    await act(() => router.navigate({ to: '/caption-keywords', search: { keyword: orange.id } }));
+    const more = await screen.findByRole('button', { name: 'さらに読み込む' });
+    expect(screen.queryByText(/場面を読めませんでした/)).toBeNull();
+
+    failing = false;
+    fireEvent.click(more);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'さらに読み込む' })).toBeNull(),
+    );
   });
 });
