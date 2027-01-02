@@ -381,6 +381,16 @@ type ComplexityRoot struct {
 		LastUsedAt func(childComplexity int) int
 	}
 
+	CaptionKeyword struct {
+		CaseSensitive func(childComplexity int) int
+		CreatedAt     func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Regexp        func(childComplexity int) int
+		Services      func(childComplexity int) int
+		Text          func(childComplexity int) int
+		UpdatedAt     func(childComplexity int) int
+	}
+
 	CaptionModel struct {
 		ID          func(childComplexity int) int
 		Kind        func(childComplexity int) int
@@ -406,6 +416,30 @@ type ComplexityRoot struct {
 		Models     func(childComplexity int) int
 		Overridden func(childComplexity int) int
 		State      func(childComplexity int) int
+	}
+
+	CaptionScene struct {
+		ExpiresAt        func(childComplexity int) int
+		From             func(childComplexity int) int
+		ID               func(childComplexity int) int
+		Keyword          func(childComplexity int) int
+		Recording        func(childComplexity int) int
+		Source           func(childComplexity int) int
+		Text             func(childComplexity int) int
+		TextAfter        func(childComplexity int) int
+		TextBefore       func(childComplexity int) int
+		TimeshiftProgram func(childComplexity int) int
+		To               func(childComplexity int) int
+	}
+
+	CaptionSceneConnection struct {
+		Edges    func(childComplexity int) int
+		PageInfo func(childComplexity int) int
+	}
+
+	CaptionSceneEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	CaptionSettings struct {
@@ -1038,6 +1072,7 @@ type ComplexityRoot struct {
 		CreateAnimeFollowingWatchingRule func(childComplexity int, tid int) int
 		CreateAnimeWishlistRule          func(childComplexity int, tid int) int
 		CreateCalendarFeed               func(childComplexity int) int
+		CreateCaptionKeyword             func(childComplexity int, input model.CaptionKeywordSettingsInput) int
 		CreateGuideView                  func(childComplexity int, input model.GuideViewInput) int
 		CreateIptvFeed                   func(childComplexity int) int
 		CreateProgramReservation         func(childComplexity int, input model.ProgramReservationInput) int
@@ -1051,6 +1086,7 @@ type ComplexityRoot struct {
 		DeleteAPIToken                   func(childComplexity int, id string) int
 		DeleteAccount                    func(childComplexity int) int
 		DeleteCalendarFeed               func(childComplexity int) int
+		DeleteCaptionKeyword             func(childComplexity int, id string) int
 		DeleteCaptionModel               func(childComplexity int, kind captionmodel.Kind) int
 		DeleteCapture                    func(childComplexity int, id string) int
 		DeleteGuideView                  func(childComplexity int, id string) int
@@ -1137,6 +1173,7 @@ type ComplexityRoot struct {
 		UpdateAnimeRecordApp             func(childComplexity int, destination model.AnimeRecordDestination, input model.AnimeRecordAppInput) int
 		UpdateAnimeRecordSettings        func(childComplexity int, input model.AnimeRecordSettingsInput) int
 		UpdateBackupSettings             func(childComplexity int, input model.BackupSettingsInput) int
+		UpdateCaptionKeyword             func(childComplexity int, id string, input model.CaptionKeywordSettingsInput) int
 		UpdateChannelType                func(childComplexity int, typeArg string, input model.ChannelTypeInput) int
 		UpdateDramaLinkingToken          func(childComplexity int, token string) int
 		UpdateDramaRecordApp             func(childComplexity int, destination model.DramaRecordDestination, input model.DramaRecordAppInput) int
@@ -1413,7 +1450,9 @@ type ComplexityRoot struct {
 		AuditEvents                       func(childComplexity int, first int, after *string, filter *model.AuditEventFilter) int
 		Backup                            func(childComplexity int) int
 		CalendarFeed                      func(childComplexity int) int
+		CaptionKeywords                   func(childComplexity int) int
 		CaptionModels                     func(childComplexity int) int
+		CaptionScenes                     func(childComplexity int, first int, after *string, keywordID *string) int
 		Captures                          func(childComplexity int, first int, after *string, keyword *string) int
 		CapturesAvailable                 func(childComplexity int) int
 		ChannelTypes                      func(childComplexity int, includeDisabled bool) int
@@ -2365,6 +2404,9 @@ type MutationResolver interface {
 	DeleteCalendarFeed(ctx context.Context) (bool, error)
 	CreateIptvFeed(ctx context.Context) (*model.CreatedIptvFeed, error)
 	DeleteIptvFeed(ctx context.Context) (bool, error)
+	CreateCaptionKeyword(ctx context.Context, input model.CaptionKeywordSettingsInput) (*model.CaptionKeyword, error)
+	UpdateCaptionKeyword(ctx context.Context, id string, input model.CaptionKeywordSettingsInput) (*model.CaptionKeyword, error)
+	DeleteCaptionKeyword(ctx context.Context, id string) (string, error)
 	DownloadCaptionModel(ctx context.Context, id string) (*model.CaptionModelSlot, error)
 	CancelCaptionModelDownload(ctx context.Context, kind captionmodel.Kind) (*model.CaptionModelSlot, error)
 	DeleteCaptionModel(ctx context.Context, kind captionmodel.Kind) (*model.CaptionModelSlot, error)
@@ -2518,6 +2560,8 @@ type QueryResolver interface {
 	Backup(ctx context.Context) (*model.BackupStatus, error)
 	CalendarFeed(ctx context.Context) (*model.CalendarFeed, error)
 	IptvFeed(ctx context.Context) (*model.IptvFeed, error)
+	CaptionKeywords(ctx context.Context) ([]*model.CaptionKeyword, error)
+	CaptionScenes(ctx context.Context, first int, after *string, keywordID *string) (*model.CaptionSceneConnection, error)
 	CaptionModels(ctx context.Context) ([]*model.CaptionModelSlot, error)
 	Captures(ctx context.Context, first int, after *string, keyword *string) (*model.CaptureConnection, error)
 	CapturesAvailable(ctx context.Context) (bool, error)
@@ -3892,6 +3936,49 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.CalendarFeed.LastUsedAt(childComplexity), true
 
+	case "CaptionKeyword.caseSensitive":
+		if e.ComplexityRoot.CaptionKeyword.CaseSensitive == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.CaseSensitive(childComplexity), true
+	case "CaptionKeyword.createdAt":
+		if e.ComplexityRoot.CaptionKeyword.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.CreatedAt(childComplexity), true
+	case "CaptionKeyword.id":
+		if e.ComplexityRoot.CaptionKeyword.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.ID(childComplexity), true
+	case "CaptionKeyword.regexp":
+		if e.ComplexityRoot.CaptionKeyword.Regexp == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.Regexp(childComplexity), true
+	case "CaptionKeyword.services":
+		if e.ComplexityRoot.CaptionKeyword.Services == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.Services(childComplexity), true
+	case "CaptionKeyword.text":
+		if e.ComplexityRoot.CaptionKeyword.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.Text(childComplexity), true
+	case "CaptionKeyword.updatedAt":
+		if e.ComplexityRoot.CaptionKeyword.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionKeyword.UpdatedAt(childComplexity), true
+
 	case "CaptionModel.id":
 		if e.ComplexityRoot.CaptionModel.ID == nil {
 			break
@@ -4002,6 +4089,99 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CaptionModelSlot.State(childComplexity), true
+
+	case "CaptionScene.expiresAt":
+		if e.ComplexityRoot.CaptionScene.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.ExpiresAt(childComplexity), true
+	case "CaptionScene.from":
+		if e.ComplexityRoot.CaptionScene.From == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.From(childComplexity), true
+	case "CaptionScene.id":
+		if e.ComplexityRoot.CaptionScene.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.ID(childComplexity), true
+	case "CaptionScene.keyword":
+		if e.ComplexityRoot.CaptionScene.Keyword == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.Keyword(childComplexity), true
+	case "CaptionScene.recording":
+		if e.ComplexityRoot.CaptionScene.Recording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.Recording(childComplexity), true
+	case "CaptionScene.source":
+		if e.ComplexityRoot.CaptionScene.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.Source(childComplexity), true
+	case "CaptionScene.text":
+		if e.ComplexityRoot.CaptionScene.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.Text(childComplexity), true
+	case "CaptionScene.textAfter":
+		if e.ComplexityRoot.CaptionScene.TextAfter == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.TextAfter(childComplexity), true
+	case "CaptionScene.textBefore":
+		if e.ComplexityRoot.CaptionScene.TextBefore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.TextBefore(childComplexity), true
+	case "CaptionScene.timeshiftProgram":
+		if e.ComplexityRoot.CaptionScene.TimeshiftProgram == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.TimeshiftProgram(childComplexity), true
+	case "CaptionScene.to":
+		if e.ComplexityRoot.CaptionScene.To == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionScene.To(childComplexity), true
+
+	case "CaptionSceneConnection.edges":
+		if e.ComplexityRoot.CaptionSceneConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionSceneConnection.Edges(childComplexity), true
+	case "CaptionSceneConnection.pageInfo":
+		if e.ComplexityRoot.CaptionSceneConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionSceneConnection.PageInfo(childComplexity), true
+
+	case "CaptionSceneEdge.cursor":
+		if e.ComplexityRoot.CaptionSceneEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionSceneEdge.Cursor(childComplexity), true
+	case "CaptionSceneEdge.node":
+		if e.ComplexityRoot.CaptionSceneEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptionSceneEdge.Node(childComplexity), true
 
 	case "CaptionSettings.backgroundOpacity":
 		if e.ComplexityRoot.CaptionSettings.BackgroundOpacity == nil {
@@ -6446,6 +6626,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateCalendarFeed(childComplexity), true
+	case "Mutation.createCaptionKeyword":
+		if e.ComplexityRoot.Mutation.CreateCaptionKeyword == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createCaptionKeyword_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateCaptionKeyword(childComplexity, args["input"].(model.CaptionKeywordSettingsInput)), true
 	case "Mutation.createGuideView":
 		if e.ComplexityRoot.Mutation.CreateGuideView == nil {
 			break
@@ -6574,6 +6765,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteCalendarFeed(childComplexity), true
+	case "Mutation.deleteCaptionKeyword":
+		if e.ComplexityRoot.Mutation.DeleteCaptionKeyword == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteCaptionKeyword_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteCaptionKeyword(childComplexity, args["id"].(string)), true
 	case "Mutation.deleteCaptionModel":
 		if e.ComplexityRoot.Mutation.DeleteCaptionModel == nil {
 			break
@@ -7480,6 +7682,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateBackupSettings(childComplexity, args["input"].(model.BackupSettingsInput)), true
+	case "Mutation.updateCaptionKeyword":
+		if e.ComplexityRoot.Mutation.UpdateCaptionKeyword == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateCaptionKeyword_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateCaptionKeyword(childComplexity, args["id"].(string), args["input"].(model.CaptionKeywordSettingsInput)), true
 	case "Mutation.updateChannelType":
 		if e.ComplexityRoot.Mutation.UpdateChannelType == nil {
 			break
@@ -8765,12 +8978,29 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.CalendarFeed(childComplexity), true
+	case "Query.captionKeywords":
+		if e.ComplexityRoot.Query.CaptionKeywords == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.CaptionKeywords(childComplexity), true
 	case "Query.captionModels":
 		if e.ComplexityRoot.Query.CaptionModels == nil {
 			break
 		}
 
 		return e.ComplexityRoot.Query.CaptionModels(childComplexity), true
+	case "Query.captionScenes":
+		if e.ComplexityRoot.Query.CaptionScenes == nil {
+			break
+		}
+
+		args, err := ec.field_Query_captionScenes_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.CaptionScenes(childComplexity, args["first"].(int), args["after"].(*string), args["keywordId"].(*string)), true
 	case "Query.captures":
 		if e.ComplexityRoot.Query.Captures == nil {
 			break
@@ -12737,6 +12967,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("AuditEventFilter", ec.unmarshalInputAuditEventFilter),
 			graphql.NewInputUnmarshaler("BackupSettingsInput", ec.unmarshalInputBackupSettingsInput),
 			graphql.NewInputUnmarshaler("CaptionKeywordInput", ec.unmarshalInputCaptionKeywordInput),
+			graphql.NewInputUnmarshaler("CaptionKeywordSettingsInput", ec.unmarshalInputCaptionKeywordSettingsInput),
 			graphql.NewInputUnmarshaler("CaptionSettingsInput", ec.unmarshalInputCaptionSettingsInput),
 			graphql.NewInputUnmarshaler("ChannelTypeInput", ec.unmarshalInputChannelTypeInput),
 			graphql.NewInputUnmarshaler("CommentSettingsInput", ec.unmarshalInputCommentSettingsInput),
@@ -14048,6 +14279,92 @@ extend type Mutation {
   createIptvFeed: CreatedIptvFeed!
   "IPTV の配信の URL を取り消す。発行していなければ NOT_FOUND を返す。"
   deleteIptvFeed: Boolean!
+}
+`, BuiltIn: false},
+	{Name: "../schema/caption_keywords.graphqls", Input: `"""
+字幕キーワード (設計書 6.6)。ユーザーが登録した、字幕に出たら知りたい語。
+ユーザーごとの個人のもので、視聴者ロールのユーザーも作れる。ほかのユーザーの字幕キーワードは、管理者にも見えない。
+"""
+type CaptionKeyword implements Node {
+  id: ID!
+  text: String!
+  "text を正規表現 (RE2) として扱うかどうか。"
+  regexp: Boolean!
+  caseSensitive: Boolean!
+  "対象のサービス。空なら、すべてのサービス。なくなったサービスは含まない。"
+  services: [Service!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"""
+字幕キーワードの内容。
+"""
+input CaptionKeywordSettingsInput {
+  "1〜1000 文字"
+  text: String!
+  "text を正規表現 (RE2) として扱うかどうか。"
+  regexp: Boolean! = false
+  caseSensitive: Boolean! = false
+  "対象のサービス。空なら、すべてのサービス。"
+  serviceIds: [ID!]! = []
+}
+
+"""
+字幕の場面 (設計書 6.6)。字幕キーワードに一致した字幕 1 つ。元の録画かタイムシフトのバッファが消えると、一緒に消える。
+recording と timeshiftProgram のどちらか一方を持つ。
+"""
+type CaptionScene {
+  id: ID!
+  keyword: CaptionKeyword!
+  source: CaptionSource!
+  "字幕を出す区間の始まりと終わりの、放送の時刻。再生の位置にするには、録画か番組の途切れた分 (gaps) を詰める。"
+  from: Time!
+  to: Time!
+  "字幕の本文。複数の行は改行でつなぐ。"
+  text: String!
+  "前の字幕の本文。なければ空。"
+  textBefore: String!
+  "次の字幕の本文。なければ空。"
+  textAfter: String!
+  "場面のある録画。タイムシフトの場面なら null。"
+  recording: Recording
+  "場面のあるバッファの番組。録画の場面なら null。"
+  timeshiftProgram: TimeshiftProgram
+  "保持時間を過ぎて、タイムシフトの場面が消える日時。録画の場面なら null。"
+  expiresAt: Time
+}
+
+type CaptionSceneEdge {
+  cursor: String!
+  node: CaptionScene!
+}
+
+type CaptionSceneConnection {
+  edges: [CaptionSceneEdge!]!
+  pageInfo: PageInfo!
+}
+
+extend type Query {
+  "ログイン中のユーザーの字幕キーワードを、作った順に返す。1 ユーザーあたり 50 個まで持てる。"
+  captionKeywords: [CaptionKeyword!]!
+  """
+  ログイン中のユーザーの字幕キーワードに一致した場面を、放送の新しい順に first 件まで返す。keywordId を渡すと、その字幕キーワードの場面だけを返す。
+  同じ放送の場面が録画にもあれば、タイムシフトの場面は返さない。再生できなくなったタイムシフトの場面も返さない。
+  """
+  captionScenes(first: Int! = 50, after: String, keywordId: ID): CaptionSceneConnection!
+}
+
+extend type Mutation {
+  """
+  ログイン中のユーザーの字幕キーワードを作る。視聴者ロールのユーザーも使える。照合するのは、作った後に取り出した字幕だけ。
+  すでに 50 個あれば CONFLICT を返す。同じユーザーのほかの端末に viewerSettingsChanged で通知する。
+  """
+  createCaptionKeyword(input: CaptionKeywordSettingsInput!): CaptionKeyword!
+  "ログイン中のユーザーの字幕キーワードの内容を input で置き換える。語か照合のしかたを変えると、前の語の場面を消す。"
+  updateCaptionKeyword(id: ID!, input: CaptionKeywordSettingsInput!): CaptionKeyword!
+  "ログイン中のユーザーの字幕キーワードを場面ごと消し、消した字幕キーワードの ID を返す。"
+  deleteCaptionKeyword(id: ID!): ID!
 }
 `, BuiltIn: false},
 	{Name: "../schema/caption_models.graphqls", Input: `"""
@@ -19885,6 +20202,26 @@ func (ec *executionContext) childFields_CalendarFeed(ctx context.Context, field 
 	return nil, fmt.Errorf("no field named %q was found under type CalendarFeed", field.Name)
 }
 
+func (ec *executionContext) childFields_CaptionKeyword(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_CaptionKeyword_id(ctx, field)
+	case "text":
+		return ec.fieldContext_CaptionKeyword_text(ctx, field)
+	case "regexp":
+		return ec.fieldContext_CaptionKeyword_regexp(ctx, field)
+	case "caseSensitive":
+		return ec.fieldContext_CaptionKeyword_caseSensitive(ctx, field)
+	case "services":
+		return ec.fieldContext_CaptionKeyword_services(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_CaptionKeyword_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_CaptionKeyword_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptionKeyword", field.Name)
+}
+
 func (ec *executionContext) childFields_CaptionModel(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -19937,6 +20274,54 @@ func (ec *executionContext) childFields_CaptionModelSlot(ctx context.Context, fi
 		return ec.fieldContext_CaptionModelSlot_models(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CaptionModelSlot", field.Name)
+}
+
+func (ec *executionContext) childFields_CaptionScene(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_CaptionScene_id(ctx, field)
+	case "keyword":
+		return ec.fieldContext_CaptionScene_keyword(ctx, field)
+	case "source":
+		return ec.fieldContext_CaptionScene_source(ctx, field)
+	case "from":
+		return ec.fieldContext_CaptionScene_from(ctx, field)
+	case "to":
+		return ec.fieldContext_CaptionScene_to(ctx, field)
+	case "text":
+		return ec.fieldContext_CaptionScene_text(ctx, field)
+	case "textBefore":
+		return ec.fieldContext_CaptionScene_textBefore(ctx, field)
+	case "textAfter":
+		return ec.fieldContext_CaptionScene_textAfter(ctx, field)
+	case "recording":
+		return ec.fieldContext_CaptionScene_recording(ctx, field)
+	case "timeshiftProgram":
+		return ec.fieldContext_CaptionScene_timeshiftProgram(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_CaptionScene_expiresAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptionScene", field.Name)
+}
+
+func (ec *executionContext) childFields_CaptionSceneConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "edges":
+		return ec.fieldContext_CaptionSceneConnection_edges(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_CaptionSceneConnection_pageInfo(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptionSceneConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_CaptionSceneEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "cursor":
+		return ec.fieldContext_CaptionSceneEdge_cursor(ctx, field)
+	case "node":
+		return ec.fieldContext_CaptionSceneEdge_node(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptionSceneEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_CaptionSettings(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -23581,6 +23966,20 @@ func (ec *executionContext) field_Mutation_createApiToken_args(ctx context.Conte
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createCaptionKeyword_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.CaptionKeywordSettingsInput, error) {
+			return ec.unmarshalNCaptionKeywordSettingsInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordSettingsInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createGuideView_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -23708,6 +24107,20 @@ func (ec *executionContext) field_Mutation_createWebhook_args(ctx context.Contex
 }
 
 func (ec *executionContext) field_Mutation_deleteApiToken_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteCaptionKeyword_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
@@ -25069,6 +25482,28 @@ func (ec *executionContext) field_Mutation_updateBackupSettings_args(ctx context
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_updateCaptionKeyword_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.CaptionKeywordSettingsInput, error) {
+			return ec.unmarshalNCaptionKeywordSettingsInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordSettingsInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updateChannelType_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -25486,6 +25921,36 @@ func (ec *executionContext) field_Query_auditEvents_args(ctx context.Context, ra
 		return nil, err
 	}
 	args["filter"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_captionScenes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "keywordId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["keywordId"] = arg2
 	return args, nil
 }
 
@@ -31046,6 +31511,176 @@ func (ec *executionContext) fieldContext_CalendarFeed_lastUsedAt(_ context.Conte
 	return graphql.NewScalarFieldContext("CalendarFeed", field, false, false, "Time")
 }
 
+func (ec *executionContext) _CaptionKeyword_id(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionKeyword", field, false, false, "ID")
+}
+
+func (ec *executionContext) _CaptionKeyword_text(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionKeyword", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptionKeyword_regexp(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_regexp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Regexp, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_regexp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionKeyword", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _CaptionKeyword_caseSensitive(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_caseSensitive(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CaseSensitive, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_caseSensitive(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionKeyword", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _CaptionKeyword_services(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_services(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Services, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Service) graphql.Marshaler {
+			return ec.marshalNService2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐServiceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_services(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionKeyword",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Service(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionKeyword_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionKeyword", field, false, false, "Time")
+}
+
+func (ec *executionContext) _CaptionKeyword_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.CaptionKeyword) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionKeyword_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionKeyword_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionKeyword", field, false, false, "Time")
+}
+
 func (ec *executionContext) _CaptionModel_id(ctx context.Context, field graphql.CollectedField, obj *model.CaptionModel) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -31500,6 +32135,405 @@ func (ec *executionContext) fieldContext_CaptionModelSlot_models(_ context.Conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_CaptionModel(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionScene_id(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "ID")
+}
+
+func (ec *executionContext) _CaptionScene_keyword(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_keyword(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Keyword, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptionKeyword) graphql.Marshaler {
+			return ec.marshalNCaptionKeyword2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeyword(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_keyword(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionScene",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionKeyword(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionScene_source(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_source(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.CaptionSource) graphql.Marshaler {
+			return ec.marshalNCaptionSource2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "CaptionSource")
+}
+
+func (ec *executionContext) _CaptionScene_from(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_from(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.From, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_from(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "Time")
+}
+
+func (ec *executionContext) _CaptionScene_to(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_to(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.To, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_to(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "Time")
+}
+
+func (ec *executionContext) _CaptionScene_text(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptionScene_textBefore(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_textBefore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TextBefore, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_textBefore(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptionScene_textAfter(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_textAfter(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TextAfter, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_textAfter(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptionScene_recording(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_recording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Recording) graphql.Marshaler {
+			return ec.marshalORecording2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecording(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_recording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionScene",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionScene_timeshiftProgram(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_timeshiftProgram(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TimeshiftProgram, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TimeshiftProgram) graphql.Marshaler {
+			return ec.marshalOTimeshiftProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftProgram(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_timeshiftProgram(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionScene",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftProgram(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionScene_expiresAt(ctx context.Context, field graphql.CollectedField, obj *model.CaptionScene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionScene_expiresAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionScene_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionScene", field, false, false, "Time")
+}
+
+func (ec *executionContext) _CaptionSceneConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.CaptionSceneConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionSceneConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CaptionSceneEdge) graphql.Marshaler {
+			return ec.marshalNCaptionSceneEdge2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSceneEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionSceneConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionSceneConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionSceneEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionSceneConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.CaptionSceneConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionSceneConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionSceneConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionSceneConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CaptionSceneEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.CaptionSceneEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionSceneEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionSceneEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptionSceneEdge", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptionSceneEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.CaptionSceneEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptionSceneEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptionScene) graphql.Marshaler {
+			return ec.marshalNCaptionScene2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionScene(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptionSceneEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CaptionSceneEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionScene(ctx, field)
 		},
 	}
 	return fc, nil
@@ -41532,6 +42566,138 @@ func (ec *executionContext) fieldContext_Mutation_deleteIptvFeed(_ context.Conte
 	return graphql.NewScalarFieldContext("Mutation", field, true, true, "Boolean")
 }
 
+func (ec *executionContext) _Mutation_createCaptionKeyword(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createCaptionKeyword(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateCaptionKeyword(ctx, fc.Args["input"].(model.CaptionKeywordSettingsInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptionKeyword) graphql.Marshaler {
+			return ec.marshalNCaptionKeyword2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeyword(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createCaptionKeyword(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionKeyword(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createCaptionKeyword_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateCaptionKeyword(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateCaptionKeyword(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateCaptionKeyword(ctx, fc.Args["id"].(string), fc.Args["input"].(model.CaptionKeywordSettingsInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptionKeyword) graphql.Marshaler {
+			return ec.marshalNCaptionKeyword2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeyword(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateCaptionKeyword(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionKeyword(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateCaptionKeyword_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteCaptionKeyword(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteCaptionKeyword(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteCaptionKeyword(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteCaptionKeyword(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteCaptionKeyword_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_downloadCaptionModel(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -50814,6 +51980,82 @@ func (ec *executionContext) fieldContext_Query_iptvFeed(_ context.Context, field
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_IptvFeed(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_captionKeywords(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_captionKeywords(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().CaptionKeywords(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CaptionKeyword) graphql.Marshaler {
+			return ec.marshalNCaptionKeyword2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_captionKeywords(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionKeyword(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_captionScenes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_captionScenes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().CaptionScenes(ctx, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["keywordId"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptionSceneConnection) graphql.Marshaler {
+			return ec.marshalNCaptionSceneConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSceneConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_captionScenes(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptionSceneConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_captionScenes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -68541,6 +69783,79 @@ func UnmarshalCaptionKeywordInput(ctx context.Context, raw any) (model.CaptionKe
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputCaptionKeywordSettingsInput(ctx context.Context, obj any) (model.CaptionKeywordSettingsInput, error) {
+	var it model.CaptionKeywordSettingsInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["regexp"]; !present {
+		asMap["regexp"] = false
+	}
+	if _, present := asMap["caseSensitive"]; !present {
+		asMap["caseSensitive"] = false
+	}
+	if _, present := asMap["serviceIds"]; !present {
+		asMap["serviceIds"] = []any{}
+	}
+
+	fieldsInOrder := [...]string{"text", "regexp", "caseSensitive", "serviceIds"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "text":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("text"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Text = data
+		case "regexp":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("regexp"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Regexp = data
+		case "caseSensitive":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("caseSensitive"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CaseSensitive = data
+		case "serviceIds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("serviceIds"))
+			data, err := ec.unmarshalNID2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ServiceIds = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalCaptionKeywordSettingsInput unmarshals raw into the CaptionKeywordSettingsInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalCaptionKeywordSettingsInput(ctx context.Context, raw any) (model.CaptionKeywordSettingsInput, error) {
+	var out model.CaptionKeywordSettingsInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "CaptionKeywordSettingsInput", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputCaptionSettingsInput(ctx context.Context, obj any) (model.CaptionSettingsInput, error) {
 	var it model.CaptionSettingsInput
 	if obj == nil {
@@ -71878,6 +73193,13 @@ func (ec *executionContext) _Node(ctx context.Context, sel ast.SelectionSet, obj
 			return graphql.Null
 		}
 		return ec._GuideView(ctx, sel, obj)
+	case model.CaptionKeyword:
+		return ec._CaptionKeyword(ctx, sel, &obj)
+	case *model.CaptionKeyword:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._CaptionKeyword(ctx, sel, obj)
 	default:
 		if typedObj, ok := obj.(graphql.Marshaler); ok {
 			return typedObj
@@ -73994,6 +75316,69 @@ func (ec *executionContext) _CalendarFeed(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var captionKeywordImplementors = []string{"CaptionKeyword", "Node"}
+
+func (ec *executionContext) _CaptionKeyword(ctx context.Context, sel ast.SelectionSet, obj *model.CaptionKeyword) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captionKeywordImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptionKeyword")
+		case "id":
+			out.Values[i] = ec._CaptionKeyword_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._CaptionKeyword_text(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "regexp":
+			out.Values[i] = ec._CaptionKeyword_regexp(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "caseSensitive":
+			out.Values[i] = ec._CaptionKeyword_caseSensitive(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "services":
+			out.Values[i] = ec._CaptionKeyword_services(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._CaptionKeyword_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updatedAt":
+			out.Values[i] = ec._CaptionKeyword_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var captionModelImplementors = []string{"CaptionModel"}
 
 func (ec *executionContext) _CaptionModel(ctx context.Context, sel ast.SelectionSet, obj *model.CaptionModel) graphql.Marshaler {
@@ -74148,6 +75533,165 @@ func (ec *executionContext) _CaptionModelSlot(ctx context.Context, sel ast.Selec
 			}
 		case "models":
 			out.Values[i] = ec._CaptionModelSlot_models(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captionSceneImplementors = []string{"CaptionScene"}
+
+func (ec *executionContext) _CaptionScene(ctx context.Context, sel ast.SelectionSet, obj *model.CaptionScene) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captionSceneImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptionScene")
+		case "id":
+			out.Values[i] = ec._CaptionScene_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "keyword":
+			out.Values[i] = ec._CaptionScene_keyword(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "source":
+			out.Values[i] = ec._CaptionScene_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "from":
+			out.Values[i] = ec._CaptionScene_from(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "to":
+			out.Values[i] = ec._CaptionScene_to(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._CaptionScene_text(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "textBefore":
+			out.Values[i] = ec._CaptionScene_textBefore(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "textAfter":
+			out.Values[i] = ec._CaptionScene_textAfter(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recording":
+			out.Values[i] = ec._CaptionScene_recording(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "timeshiftProgram":
+			out.Values[i] = ec._CaptionScene_timeshiftProgram(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._CaptionScene_expiresAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captionSceneConnectionImplementors = []string{"CaptionSceneConnection"}
+
+func (ec *executionContext) _CaptionSceneConnection(ctx context.Context, sel ast.SelectionSet, obj *model.CaptionSceneConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captionSceneConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptionSceneConnection")
+		case "edges":
+			out.Values[i] = ec._CaptionSceneConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._CaptionSceneConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captionSceneEdgeImplementors = []string{"CaptionSceneEdge"}
+
+func (ec *executionContext) _CaptionSceneEdge(ctx context.Context, sel ast.SelectionSet, obj *model.CaptionSceneEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captionSceneEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptionSceneEdge")
+		case "cursor":
+			out.Values[i] = ec._CaptionSceneEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "node":
+			out.Values[i] = ec._CaptionSceneEdge_node(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -78521,6 +80065,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createCaptionKeyword":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createCaptionKeyword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateCaptionKeyword":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateCaptionKeyword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteCaptionKeyword":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteCaptionKeyword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "downloadCaptionModel":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_downloadCaptionModel(ctx, field)
@@ -81014,6 +82579,18 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_iptvFeed(ctx, field)
+				})
+		case "captionKeywords":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_captionKeywords(ctx, field)
+				})
+		case "captionScenes":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_captionScenes(ctx, field)
 				})
 		case "captionModels":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -87945,6 +89522,30 @@ func (ec *executionContext) marshalNCalendarFeed2ᚖgithubᚗcomᚋSlashNephyᚋ
 	return ec._CalendarFeed(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNCaptionKeyword2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.CaptionKeyword) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCaptionKeyword2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeyword(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNCaptionKeyword2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeyword(ctx context.Context, sel ast.SelectionSet, v *model.CaptionKeyword) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "CaptionKeyword!")
+		return graphql.Null
+	}
+	return ec._CaptionKeyword(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNCaptionKeywordInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordInputᚄ(ctx context.Context, v any) ([]*model.CaptionKeywordInput, error) {
 	vSlice := graphql.CoerceList(v)
 	var err error
@@ -87962,6 +89563,11 @@ func (ec *executionContext) unmarshalNCaptionKeywordInput2ᚕᚖgithubᚗcomᚋS
 func (ec *executionContext) unmarshalNCaptionKeywordInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordInput(ctx context.Context, v any) (*model.CaptionKeywordInput, error) {
 	res, err := ec.unmarshalInputCaptionKeywordInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNCaptionKeywordSettingsInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionKeywordSettingsInput(ctx context.Context, v any) (model.CaptionKeywordSettingsInput, error) {
+	res, err := ec.unmarshalInputCaptionKeywordSettingsInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalNCaptionModel2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionModelᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.CaptionModel) graphql.Marshaler {
@@ -88067,6 +89673,46 @@ var (
 		captionmodel.StateFailed:      "FAILED",
 	}
 )
+
+func (ec *executionContext) marshalNCaptionScene2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionScene(ctx context.Context, sel ast.SelectionSet, v *model.CaptionScene) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "CaptionScene!")
+		return graphql.Null
+	}
+	return ec._CaptionScene(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCaptionSceneConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSceneConnection(ctx context.Context, sel ast.SelectionSet, v *model.CaptionSceneConnection) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "CaptionSceneConnection!")
+		return graphql.Null
+	}
+	return ec._CaptionSceneConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCaptionSceneEdge2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSceneEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.CaptionSceneEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCaptionSceneEdge2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSceneEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNCaptionSceneEdge2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSceneEdge(ctx context.Context, sel ast.SelectionSet, v *model.CaptionSceneEdge) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "CaptionSceneEdge!")
+		return graphql.Null
+	}
+	return ec._CaptionSceneEdge(ctx, sel, v)
+}
 
 func (ec *executionContext) marshalNCaptionSettings2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptionSettings(ctx context.Context, sel ast.SelectionSet, v *model.CaptionSettings) graphql.Marshaler {
 	if v == nil {
@@ -93829,6 +95475,13 @@ func (ec *executionContext) marshalOTimeshiftBuffer2ᚖgithubᚗcomᚋSlashNephy
 		return graphql.Null
 	}
 	return ec._TimeshiftBuffer(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOTimeshiftProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftProgram(ctx context.Context, sel ast.SelectionSet, v *model.TimeshiftProgram) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TimeshiftProgram(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOTimeshiftStreamRates2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftStreamRates(ctx context.Context, sel ast.SelectionSet, v *model.TimeshiftStreamRates) graphql.Marshaler {

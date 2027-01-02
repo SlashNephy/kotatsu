@@ -201,7 +201,7 @@ func TimeshiftCues(ctx context.Context, db sqlc.DBTX, serviceID *int64) ([]*Time
 	}
 	chunks := make([]*TimeshiftChunkCues, 0, len(rows))
 	for i := range rows {
-		cues, err := decodeCues(rows[i].Cues)
+		cues, err := DecodeCues(rows[i].Cues)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decode the ARIB captions of chunk %s: %w", rows[i].ID, err)
 		}
@@ -225,8 +225,8 @@ func encodeCues(cues []Cue) ([]byte, error) {
 	return data, nil
 }
 
-// decodeCues は、DB の cues (JSONB) を字幕にする。
-func decodeCues(data []byte) ([]Cue, error) {
+// DecodeCues は、DB の cues (JSONB) を字幕にする。
+func DecodeCues(data []byte) ([]Cue, error) {
 	var stored []storedCue
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return nil, err

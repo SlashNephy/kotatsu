@@ -58,6 +58,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/backup"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capacity"
+	"github.com/SlashNephy/kotatsu/internal/usecase/captionkeyword"
 	"github.com/SlashNephy/kotatsu/internal/usecase/drama"
 	"github.com/SlashNephy/kotatsu/internal/usecase/dramarecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
@@ -217,6 +218,8 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, media.captions)
 	river.AddWorker(workers, media.aribCaptions)
 	river.AddWorker(workers, aribcaption.NewTimeshiftWorker(media.aribCaptions))
+	// 取り出した字幕と生成した字幕を、ユーザーが登録した字幕キーワードと照合する (#3277、設計書 6.6)。
+	river.AddWorker(workers, captionkeyword.NewWorker(deps.DB, deps.Clock, logger.With(slog.String("component", "captionkeyword"))))
 	river.AddWorker(workers, media.captionModels)
 	river.AddWorker(workers, media.transcode)
 	river.AddWorker(workers, media.tvtplay)
@@ -276,7 +279,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 
 	return workers, append([]*river.PeriodicJob{
 		audit.PrunePeriodicJob(), library.PruneProgressPeriodicJob(), networkactivity.PrunePeriodicJob(), auth.PruneSessionsPeriodicJob(), notification.DispatchPeriodicJob(), notification.PrunePeriodicJob(), capacity.CheckPeriodicJob(),
-		watch.NotifyPeriodicJob(), oauth.PrunePeriodicJob(), timeshift.PrunePeriodicJob(), aribcaption.TimeshiftPeriodicJob(),
+		watch.NotifyPeriodicJob(), oauth.PrunePeriodicJob(), timeshift.PrunePeriodicJob(), aribcaption.TimeshiftPeriodicJob(), captionkeyword.PeriodicJob(),
 		recording.ReapPromotionsPeriodicJob(), segjoin.SweepPeriodicJob(), anime.ImportPeriodicJob(), anime.NicologPeriodicJob(), animerecord.PrunePeriodicJob(),
 		animerecord.WishlistPeriodicJob(), dramarecord.PrunePeriodicJob(), thumbnail.LivePeriodicJob(), backup.PeriodicJob(),
 	}, slices.Concat(anime.MatchPeriodicJobs(), drama.MatchPeriodicJobs())...), nil

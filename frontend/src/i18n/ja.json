@@ -2506,6 +2506,7 @@
         "watch_progress_prune": "録画の再生位置の片付け",
         "web_push_deliver": "Web Pushの配信",
         "webhook_deliver": "Webhookの配信",
+        "caption_scenes": "字幕キーワードの照合",
         "caption_model_download": "字幕のモデルのダウンロード",
         "library_images_generate": "ライブラリのファイルのサムネイル",
         "library_cm_detect": "ライブラリのファイルのCMの区間",

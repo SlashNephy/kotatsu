@@ -87,6 +87,8 @@ func includedTables() []string {
 		"timeshift_assignments",
 		"timeshift_chunks",
 		"timeshift_arib_captions",
+		"caption_keywords",
+		"caption_scenes",
 		"timeshift_pruned_chunks",
 		"timeshift_programs",
 		"timeshift_promotions",

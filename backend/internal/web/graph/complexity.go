@@ -117,6 +117,9 @@ func setListComplexity(c *generated.ComplexityRoot) {
 	c.Query.Captures = func(childComplexity int, first int, _, _ *string) int {
 		return listComplexity(1, childComplexity, first)
 	}
+	c.Query.CaptionScenes = func(childComplexity int, first int, _, _ *string) int {
+		return listComplexity(1, childComplexity, first)
+	}
 	c.Query.AuditEvents = func(childComplexity int, first int, _ *string, _ *model.AuditEventFilter) int {
 		return listComplexity(1, childComplexity, first)
 	}
@@ -132,6 +135,8 @@ func setListComplexity(c *generated.ComplexityRoot) {
 	}
 	c.Query.PinnedServices = unpaged
 	c.Query.TimeshiftServices = unpaged
+	c.Query.CaptionKeywords = unpaged
+	c.CaptionKeyword.Services = unpaged
 	c.Query.WatchReservations = unpaged
 	c.Query.Users = unpaged
 	c.GuideView.Services = unpaged

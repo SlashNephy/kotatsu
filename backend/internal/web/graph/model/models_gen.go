@@ -608,6 +608,22 @@ type CalendarFeed struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 }
 
+// 字幕キーワード (設計書 6.6)。ユーザーが登録した、字幕に出たら知りたい語。
+// ユーザーごとの個人のもので、視聴者ロールのユーザーも作れる。ほかのユーザーの字幕キーワードは、管理者にも見えない。
+type CaptionKeyword struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+	// text を正規表現 (RE2) として扱うかどうか。
+	Regexp        bool `json:"regexp"`
+	CaseSensitive bool `json:"caseSensitive"`
+	// 対象のサービス。空なら、すべてのサービス。なくなったサービスは含まない。
+	Services  []*Service `json:"services"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+}
+
+func (CaptionKeyword) IsNode() {}
+
 // 字幕の文で探すキーワード (#2214)。番組の検索のキーワード (KeywordInput) と同じく照合し、照合する項目はない。
 // キーワードは字幕の 1 つずつに照らすので、2 つの字幕にまたがる語には一致しない。
 type CaptionKeywordInput struct {
@@ -615,6 +631,17 @@ type CaptionKeywordInput struct {
 	// text を正規表現 (RE2) として扱うかどうか。
 	Regexp        bool `json:"regexp"`
 	CaseSensitive bool `json:"caseSensitive"`
+}
+
+// 字幕キーワードの内容。
+type CaptionKeywordSettingsInput struct {
+	// 1〜1000 文字
+	Text string `json:"text"`
+	// text を正規表現 (RE2) として扱うかどうか。
+	Regexp        bool `json:"regexp"`
+	CaseSensitive bool `json:"caseSensitive"`
+	// 対象のサービス。空なら、すべてのサービス。
+	ServiceIds []string `json:"serviceIds"`
 }
 
 // 管理者が画面からダウンロードできる、字幕の自動生成のモデル (設計書 6.1、#1682)。入手先、大きさ、SHA-256 はコードに固定する。
@@ -661,6 +688,39 @@ type CaptionModelSlot struct {
 	Overridden bool `json:"overridden"`
 	// この種類で選べるモデル。勧めるものを先に並べる。
 	Models []*CaptionModel `json:"models"`
+}
+
+// 字幕の場面 (設計書 6.6)。字幕キーワードに一致した字幕 1 つ。元の録画かタイムシフトのバッファが消えると、一緒に消える。
+// recording と timeshiftProgram のどちらか一方を持つ。
+type CaptionScene struct {
+	ID      string          `json:"id"`
+	Keyword *CaptionKeyword `json:"keyword"`
+	Source  CaptionSource   `json:"source"`
+	// 字幕を出す区間の始まりと終わりの、放送の時刻。再生の位置にするには、録画か番組の途切れた分 (gaps) を詰める。
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// 字幕の本文。複数の行は改行でつなぐ。
+	Text string `json:"text"`
+	// 前の字幕の本文。なければ空。
+	TextBefore string `json:"textBefore"`
+	// 次の字幕の本文。なければ空。
+	TextAfter string `json:"textAfter"`
+	// 場面のある録画。タイムシフトの場面なら null。
+	Recording *Recording `json:"recording,omitempty"`
+	// 場面のあるバッファの番組。録画の場面なら null。
+	TimeshiftProgram *TimeshiftProgram `json:"timeshiftProgram,omitempty"`
+	// 保持時間を過ぎて、タイムシフトの場面が消える日時。録画の場面なら null。
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+type CaptionSceneConnection struct {
+	Edges    []*CaptionSceneEdge `json:"edges"`
+	PageInfo *PageInfo           `json:"pageInfo"`
+}
+
+type CaptionSceneEdge struct {
+	Cursor string        `json:"cursor"`
+	Node   *CaptionScene `json:"node"`
 }
 
 // 字幕の見た目と、文字スーパーを出すかどうかの設定 (#491)。字幕と文字スーパーを両方とも出さないのは、captionsEnabled で切り替える。

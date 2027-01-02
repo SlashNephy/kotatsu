@@ -182,7 +182,7 @@ func RecordingCues(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) ([]
 		return nil, fmt.Errorf("failed to get the captions of the recording: %w", err)
 	}
 
-	return decodeCues(row.Cues)
+	return DecodeCues(row.Cues)
 }
 
 // RecordingsCues は、録画 recordingIDs の自動生成した字幕を、録画ごとに始まりの順に返す。字幕を生成していない録画は含めない。
@@ -194,7 +194,7 @@ func RecordingsCues(ctx context.Context, db sqlc.DBTX, recordingIDs []uuid.UUID)
 	}
 	out := make(map[uuid.UUID][]Cue, len(rows))
 	for _, row := range rows {
-		cues, err := decodeCues(row.Cues)
+		cues, err := DecodeCues(row.Cues)
 		if err != nil {
 			return nil, fmt.Errorf("recording %s: %w", row.RecordingID, err)
 		}
@@ -204,8 +204,8 @@ func RecordingsCues(ctx context.Context, db sqlc.DBTX, recordingIDs []uuid.UUID)
 	return out, nil
 }
 
-// decodeCues は、DB の cues (JSONB) を字幕にする。
-func decodeCues(raw []byte) ([]Cue, error) {
+// DecodeCues は、DB の cues (JSONB) を字幕にする。
+func DecodeCues(raw []byte) ([]Cue, error) {
 	var stored []storedCue
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return nil, fmt.Errorf("failed to decode the captions of the recording: %w", err)

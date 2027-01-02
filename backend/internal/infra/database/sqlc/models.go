@@ -300,12 +300,38 @@ type CalendarFeed struct {
 	LastUsedAt *time.Time
 }
 
+type CaptionKeyword struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	Text          string
+	Regexp        bool
+	CaseSensitive bool
+	ServiceIds    []int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type CaptionModel struct {
 	Kind        string
 	ModelID     string
 	Size        int64
 	SHA256      string
 	InstalledAt time.Time
+}
+
+type CaptionScene struct {
+	ID          uuid.UUID
+	KeywordID   uuid.UUID
+	RecordingID *uuid.UUID
+	ChunkID     *uuid.UUID
+	Source      string
+	ServiceID   int64
+	FromAt      time.Time
+	ToAt        time.Time
+	Text        string
+	TextBefore  string
+	TextAfter   string
+	CreatedAt   time.Time
 }
 
 type Capture struct {
@@ -883,6 +909,7 @@ type RecordingAribCaption struct {
 	ExtractedAt      time.Time
 	Cues             []byte
 	SearchGrams      []string
+	ScenesMatchedAt  *time.Time
 }
 
 type RecordingAssignment struct {
@@ -906,6 +933,7 @@ type RecordingAutoCaption struct {
 	Cues                   []byte
 	SearchGrams            []string
 	SearchGramsGeneratedAt *time.Time
+	ScenesMatchedAt        *time.Time
 }
 
 type RecordingCmDetection struct {
@@ -1253,9 +1281,10 @@ type TerrestrialLineup struct {
 }
 
 type TimeshiftAribCaption struct {
-	ChunkID     uuid.UUID
-	ExtractedAt time.Time
-	Cues        []byte
+	ChunkID         uuid.UUID
+	ExtractedAt     time.Time
+	Cues            []byte
+	ScenesMatchedAt *time.Time
 }
 
 type TimeshiftAssignment struct {

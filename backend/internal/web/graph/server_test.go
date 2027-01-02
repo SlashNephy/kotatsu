@@ -586,6 +586,14 @@ func TestListComplexity(t *testing.T) {
 			want: complexityLimitExceeded,
 		},
 		{
+			name:  "the services of the caption keywords are counted as many items",
+			query: `{ captionKeywords { services { id name videoFormat timeshiftBuffer { from } } } }`, want: complexityLimitExceeded,
+		},
+		{
+			name:  "reading each recording of the caption scenes is counted by the number of scenes",
+			query: `{ captionScenes(first: 100) { edges { node { recording { nextEpisodes { id } } } } } }`, want: complexityLimitExceeded,
+		},
+		{
 			name:  "searching the database for each program of the guide is rejected",
 			query: `{ guide(` + guideRange + `) { programs { ruleKeyword } } }`, want: complexityLimitExceeded,
 		},

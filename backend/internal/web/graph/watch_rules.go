@@ -160,11 +160,14 @@ func (r *Resolver) deleteWatchRule(ctx context.Context, globalID string) (string
 	return globalID, nil
 }
 
-// ownNode は、ログイン中のユーザーだけのもの (番組表ビューと視聴ルール) を、グローバル ID で取得する。
+// ownNode は、ログイン中のユーザーだけのもの (番組表ビュー、視聴ルール、字幕キーワード) を、グローバル ID で取得する。
 // ほかのユーザーのものは見つからないことにする。
 func (r *Resolver) ownNode(ctx context.Context, typeName, globalID string) (model.Node, error) {
-	if typeName == watchRuleType {
+	switch typeName {
+	case watchRuleType:
 		return r.watchRule(ctx, globalID)
+	case captionKeywordType:
+		return r.captionKeyword(ctx, globalID)
 	}
 	view, err := r.guideView(ctx, globalID)
 	if err != nil {

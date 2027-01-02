@@ -26,6 +26,7 @@ const kindKeys = {
   audit_prune: 'admin.jobs.kinds.audit_prune',
   backup: 'admin.jobs.kinds.backup',
   caption_model_download: 'admin.jobs.kinds.caption_model_download',
+  caption_scenes: 'admin.jobs.kinds.caption_scenes',
   drama_match: 'admin.jobs.kinds.drama_match',
   drama_record: 'admin.jobs.kinds.drama_record',
   drama_record_prune: 'admin.jobs.kinds.drama_record_prune',

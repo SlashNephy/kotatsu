@@ -2600,6 +2600,7 @@
         "watch_progress_prune": "Prune recording watch positions",
         "web_push_deliver": "Deliver Web Push",
         "webhook_deliver": "Deliver webhook",
+        "caption_scenes": "Match caption keywords",
         "caption_model_download": "Download caption model",
         "library_images_generate": "Library file thumbnails",
         "library_cm_detect": "Library file commercial sections",
