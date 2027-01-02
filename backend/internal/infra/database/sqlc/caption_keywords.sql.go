@@ -40,6 +40,16 @@ func (q *Queries) DeleteCaptionKeyword(ctx context.Context, arg DeleteCaptionKey
 	return result.RowsAffected(), nil
 }
 
+const deleteCaptionKeywordNotifications = `-- name: DeleteCaptionKeywordNotifications :exec
+DELETE FROM notification_events WHERE kind = 'caption_keyword_found' AND payload->>'keywordId' = $1::text
+`
+
+// 字幕キーワードの通知を、ユーザーごとの通知も一緒に消す。語と字幕の文が残らないようにするためである。
+func (q *Queries) DeleteCaptionKeywordNotifications(ctx context.Context, keywordID string) error {
+	_, err := q.db.Exec(ctx, deleteCaptionKeywordNotifications, keywordID)
+	return err
+}
+
 const deleteCaptionKeywordScenes = `-- name: DeleteCaptionKeywordScenes :exec
 DELETE FROM caption_scenes WHERE keyword_id = $1
 `
@@ -61,6 +71,16 @@ type DeleteRecordingCaptionScenesParams struct {
 // 録画の字幕を照合し直す前に、同じ種類の字幕の前の場面を消す。
 func (q *Queries) DeleteRecordingCaptionScenes(ctx context.Context, arg DeleteRecordingCaptionScenesParams) error {
 	_, err := q.db.Exec(ctx, deleteRecordingCaptionScenes, arg.RecordingID, arg.Source)
+	return err
+}
+
+const deleteUserCaptionKeywordNotifications = `-- name: DeleteUserCaptionKeywordNotifications :exec
+DELETE FROM notification_events WHERE kind = 'caption_keyword_found' AND $1::uuid = ANY(audience)
+`
+
+// ユーザーに届けた字幕キーワードの通知を、すべて消す。
+func (q *Queries) DeleteUserCaptionKeywordNotifications(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserCaptionKeywordNotifications, userID)
 	return err
 }
 
@@ -114,6 +134,115 @@ func (q *Queries) GetCaptionKeywordForUpdate(ctx context.Context, arg GetCaption
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getCaptionSceneBroadcast = `-- name: GetCaptionSceneBroadcast :one
+SELECT (b.from_at IS NOT NULL)::boolean AS found, COALESCE(b.from_at, $1)::timestamptz AS from_at,
+  (b.until_at IS NULL)::boolean AS open_ended, COALESCE(b.until_at, $1)::timestamptz AS until_at, COALESCE(b.name, '')::text AS name, s.name AS service_name
+FROM services s
+LEFT JOIN LATERAL (
+  (SELECT 1 AS priority, p.start_at AS from_at, CASE WHEN p.end_undecided THEN NULL ELSE p.end_at END AS until_at, p.name
+    FROM programs p
+    WHERE p.service_id = s.id AND p.start_at <= $1 AND (p.end_undecided OR p.end_at > $1)
+    ORDER BY p.start_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT 2, min(t.started_at), CASE WHEN bool_or(t.ended_at IS NULL) THEN NULL ELSE max(t.ended_at) END, max(t.name)
+    FROM timeshift_programs t
+    WHERE t.service_id = s.id AND t.started_at BETWEEN $1::timestamptz - interval '12 hours' AND $1::timestamptz + interval '12 hours'
+      AND t.event_id = (
+        SELECT c.event_id FROM timeshift_programs c
+        WHERE c.service_id = s.id AND c.started_at <= $1 AND (c.ended_at IS NULL OR c.ended_at > $1)
+        ORDER BY c.started_at DESC LIMIT 1
+      )
+    HAVING count(*) > 0)
+  UNION ALL
+  (SELECT 3, least(r.start_at, r.recorded_from), greatest(r.end_at, r.recorded_until), r.name
+    FROM recordings r WHERE r.id = $2::uuid)
+  ORDER BY priority LIMIT 1
+) b ON true
+WHERE s.id = $3
+`
+
+type GetCaptionSceneBroadcastParams struct {
+	At          time.Time
+	RecordingID *uuid.UUID
+	ServiceID   int64
+}
+
+type GetCaptionSceneBroadcastRow struct {
+	Found       bool
+	FromAt      time.Time
+	OpenEnded   bool
+	UntilAt     time.Time
+	Name        string
+	ServiceName string
+}
+
+// 時刻 at にサービスで放送していた番組の、始まりと終わりと名前を返す (設計書 6.6)。見つからなければ found を false にする。番組表、タイムシフトの番組の履歴、録画の番組の順に探す。
+// 終わりが決まっていない番組は open_ended を true にする。タイムシフトの番組の履歴は、録り直すと行が分かれるので、同じ番組の行をまとめる。
+func (q *Queries) GetCaptionSceneBroadcast(ctx context.Context, arg GetCaptionSceneBroadcastParams) (GetCaptionSceneBroadcastRow, error) {
+	row := q.db.QueryRow(ctx, getCaptionSceneBroadcast, arg.At, arg.RecordingID, arg.ServiceID)
+	var i GetCaptionSceneBroadcastRow
+	err := row.Scan(
+		&i.Found,
+		&i.FromAt,
+		&i.OpenEnded,
+		&i.UntilAt,
+		&i.Name,
+		&i.ServiceName,
+	)
+	return i, err
+}
+
+const getRecordingAt = `-- name: GetRecordingAt :one
+SELECT r.id FROM recordings r
+WHERE r.service_id = $1 AND r.recorded_from <= $2 AND (r.recorded_until IS NULL OR r.recorded_until > $2)
+  AND EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.started_at <= $2 AND (f.ended_at IS NULL OR f.ended_at > $2))
+ORDER BY r.recorded_from DESC, r.id DESC
+LIMIT 1
+`
+
+type GetRecordingAtParams struct {
+	ServiceID int64
+	At        time.Time
+}
+
+// サービスの時刻 at の放送を、再生できるファイルに残している録画の ID を返す。複数あれば、最後に始めたもの。
+func (q *Queries) GetRecordingAt(ctx context.Context, arg GetRecordingAtParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getRecordingAt, arg.ServiceID, arg.At)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const hasCaptionKeywordNotification = `-- name: HasCaptionKeywordNotification :one
+SELECT EXISTS (
+  SELECT 1 FROM notification_events
+  WHERE kind = 'caption_keyword_found' AND occurred_at >= $1
+    AND payload->>'keywordId' = $2::text AND (payload->>'serviceId')::bigint = $3::bigint
+    AND (payload->>'broadcastAt')::timestamptz >= $1
+    AND ($4::timestamptz IS NULL OR (payload->>'broadcastAt')::timestamptz < $4::timestamptz)
+)
+`
+
+type HasCaptionKeywordNotificationParams struct {
+	FromAt    time.Time
+	KeywordID string
+	ServiceID int64
+	UntilAt   *time.Time
+}
+
+// 字幕キーワードの通知のうち、from_at から until_at までに放送した場面のものが、既にあるかどうか。until_at が NULL なら、終わりを問わない。
+func (q *Queries) HasCaptionKeywordNotification(ctx context.Context, arg HasCaptionKeywordNotificationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasCaptionKeywordNotification,
+		arg.FromAt,
+		arg.KeywordID,
+		arg.ServiceID,
+		arg.UntilAt,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertCaptionKeyword = `-- name: InsertCaptionKeyword :one

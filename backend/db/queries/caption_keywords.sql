@@ -113,3 +113,57 @@ WHERE k.user_id = @user_id
   ))
 ORDER BY s.from_at DESC, s.id DESC
 LIMIT @max_count;
+
+-- name: GetCaptionSceneBroadcast :one
+-- 時刻 at にサービスで放送していた番組の、始まりと終わりと名前を返す (設計書 6.6)。見つからなければ found を false にする。番組表、タイムシフトの番組の履歴、録画の番組の順に探す。
+-- 終わりが決まっていない番組は open_ended を true にする。タイムシフトの番組の履歴は、録り直すと行が分かれるので、同じ番組の行をまとめる。
+SELECT (b.from_at IS NOT NULL)::boolean AS found, COALESCE(b.from_at, @at)::timestamptz AS from_at,
+  (b.until_at IS NULL)::boolean AS open_ended, COALESCE(b.until_at, @at)::timestamptz AS until_at, COALESCE(b.name, '')::text AS name, s.name AS service_name
+FROM services s
+LEFT JOIN LATERAL (
+  (SELECT 1 AS priority, p.start_at AS from_at, CASE WHEN p.end_undecided THEN NULL ELSE p.end_at END AS until_at, p.name
+    FROM programs p
+    WHERE p.service_id = s.id AND p.start_at <= @at AND (p.end_undecided OR p.end_at > @at)
+    ORDER BY p.start_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT 2, min(t.started_at), CASE WHEN bool_or(t.ended_at IS NULL) THEN NULL ELSE max(t.ended_at) END, max(t.name)
+    FROM timeshift_programs t
+    WHERE t.service_id = s.id AND t.started_at BETWEEN @at::timestamptz - interval '12 hours' AND @at::timestamptz + interval '12 hours'
+      AND t.event_id = (
+        SELECT c.event_id FROM timeshift_programs c
+        WHERE c.service_id = s.id AND c.started_at <= @at AND (c.ended_at IS NULL OR c.ended_at > @at)
+        ORDER BY c.started_at DESC LIMIT 1
+      )
+    HAVING count(*) > 0)
+  UNION ALL
+  (SELECT 3, least(r.start_at, r.recorded_from), greatest(r.end_at, r.recorded_until), r.name
+    FROM recordings r WHERE r.id = sqlc.narg(recording_id)::uuid)
+  ORDER BY priority LIMIT 1
+) b ON true
+WHERE s.id = @service_id;
+
+-- name: HasCaptionKeywordNotification :one
+-- 字幕キーワードの通知のうち、from_at から until_at までに放送した場面のものが、既にあるかどうか。until_at が NULL なら、終わりを問わない。
+SELECT EXISTS (
+  SELECT 1 FROM notification_events
+  WHERE kind = 'caption_keyword_found' AND occurred_at >= @from_at
+    AND payload->>'keywordId' = @keyword_id::text AND (payload->>'serviceId')::bigint = @service_id::bigint
+    AND (payload->>'broadcastAt')::timestamptz >= @from_at
+    AND (sqlc.narg(until_at)::timestamptz IS NULL OR (payload->>'broadcastAt')::timestamptz < sqlc.narg(until_at)::timestamptz)
+);
+
+-- name: DeleteCaptionKeywordNotifications :exec
+-- 字幕キーワードの通知を、ユーザーごとの通知も一緒に消す。語と字幕の文が残らないようにするためである。
+DELETE FROM notification_events WHERE kind = 'caption_keyword_found' AND payload->>'keywordId' = @keyword_id::text;
+
+-- name: DeleteUserCaptionKeywordNotifications :exec
+-- ユーザーに届けた字幕キーワードの通知を、すべて消す。
+DELETE FROM notification_events WHERE kind = 'caption_keyword_found' AND @user_id::uuid = ANY(audience);
+
+-- name: GetRecordingAt :one
+-- サービスの時刻 at の放送を、再生できるファイルに残している録画の ID を返す。複数あれば、最後に始めたもの。
+SELECT r.id FROM recordings r
+WHERE r.service_id = @service_id AND r.recorded_from <= @at AND (r.recorded_until IS NULL OR r.recorded_until > @at)
+  AND EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.started_at <= @at AND (f.ended_at IS NULL OR f.ended_at > @at))
+ORDER BY r.recorded_from DESC, r.id DESC
+LIMIT 1;

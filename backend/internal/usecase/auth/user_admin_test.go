@@ -379,6 +379,11 @@ func TestUserAdminDeleteRemovesPersonalData(t *testing.T) {
 			_, err := f.db.Exec(t.Context(), `INSERT INTO notification_events (id, kind, occurred_at, payload, audience) VALUES ($1, 'recording_failed', $2, '{}', $3)`,
 				uuid.New(), now, []uuid.UUID{target.ID, other.ID})
 			require.NoError(t, err)
+			for _, userID := range []uuid.UUID{target.ID, other.ID} {
+				_, err := f.db.Exec(t.Context(), `INSERT INTO notification_events (id, kind, occurred_at, payload, audience) VALUES ($1, 'caption_keyword_found', $2, '{}', $3)`,
+					uuid.New(), now, []uuid.UUID{userID})
+				require.NoError(t, err)
+			}
 			eraser := &recordingEraser{db: f.db, prepareErr: nil, finished: false, usersAtFinish: -1}
 
 			require.NoError(t, tt.delete(t, f, target, eraser))
@@ -387,7 +392,8 @@ func TestUserAdminDeleteRemovesPersonalData(t *testing.T) {
 			assert.Equal(t, 0, f.count(t, "SELECT count(*) FROM user_settings WHERE user_id = $1", target.ID))
 			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM user_settings WHERE user_id = $1", other.ID))
 			assert.Equal(t, 0, f.count(t, "SELECT count(*) FROM notification_events WHERE $1 = ANY(audience)", target.ID))
-			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM notification_events WHERE $1 = ANY(audience)", other.ID))
+			assert.Equal(t, 2, f.count(t, "SELECT count(*) FROM notification_events WHERE $1 = ANY(audience)", other.ID))
+			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM notification_events WHERE kind = 'caption_keyword_found'"), "the words of the deleted user are not kept")
 			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'user.deleted' AND target_id = $1 AND actor_user_id = $2",
 				target.ID.String(), tt.actor(f, target)))
 			assert.True(t, eraser.finished)

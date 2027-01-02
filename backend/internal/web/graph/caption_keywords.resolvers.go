@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
@@ -19,6 +20,11 @@ func (r *mutationResolver) UpdateCaptionKeyword(ctx context.Context, id string, 
 // DeleteCaptionKeyword is the resolver for the deleteCaptionKeyword field.
 func (r *mutationResolver) DeleteCaptionKeyword(ctx context.Context, id string) (string, error) {
 	return r.deleteCaptionKeyword(ctx, id)
+}
+
+// BroadcastPlayback is the resolver for the broadcastPlayback field.
+func (r *queryResolver) BroadcastPlayback(ctx context.Context, serviceID string, at time.Time) (*model.BroadcastPlayback, error) {
+	return r.broadcastPlayback(ctx, serviceID, at)
 }
 
 // CaptionKeywords is the resolver for the captionKeywords field.

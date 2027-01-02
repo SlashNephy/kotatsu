@@ -62,7 +62,18 @@ type CaptionSceneConnection {
   pageInfo: PageInfo!
 }
 
+"""
+放送の時刻から再生する先 (設計書 6.6)。その時刻を残している録画があれば recording を、なければバッファの番組を timeshiftProgram に返す。
+どちらも残っていなければ、両方とも null。
+"""
+type BroadcastPlayback {
+  recording: Recording
+  timeshiftProgram: TimeshiftProgram
+}
+
 extend type Query {
+  "サービスの時刻 at の放送を再生する先を探す。字幕キーワードの通知を押したときに使う。"
+  broadcastPlayback(serviceId: ID!, at: Time!): BroadcastPlayback!
   "ログイン中のユーザーの字幕キーワードを、作った順に返す。1 ユーザーあたり 50 個まで持てる。"
   captionKeywords: [CaptionKeyword!]!
   """

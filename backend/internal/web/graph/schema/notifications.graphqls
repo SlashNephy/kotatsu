@@ -18,6 +18,8 @@ enum NotificationKind {
   TUNER_SERVER_UNREACHABLE
   "視聴予約した番組の放送が近い (設計書 4.8)。予約したユーザーだけに届き、Webhook では送らない。"
   WATCH_REMINDER
+  "字幕キーワードに一致した字幕が放送に出た (設計書 6.6)。登録したユーザーだけに届く。"
+  CAPTION_KEYWORD_FOUND
   "見たアニメを Annict や AniList に記録した (#927)。見たユーザーだけに届き、Webhook では送らない。"
   ANIME_RECORDED
   "見たアニメを Annict や AniList に記録できなかった (#927)。見たユーザーだけに届き、Webhook では送らない。"

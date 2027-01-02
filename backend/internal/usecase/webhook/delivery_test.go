@@ -141,6 +141,26 @@ func TestEnqueuerQueuesDeliveries(t *testing.T) {
 	assert.Equal(t, []queued{{WebhookID: target, EventID: eventID, MaxAttempts: 8}}, got)
 }
 
+// TestEnqueuerSkipsPersonalKinds は、個人に届ける通知の種類が Webhook の設定に残っていても、送らないことを確認する (設計書 6.2、6.6)。
+func TestEnqueuerSkipsPersonalKinds(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	target, _ := f.createWebhook(t, "https://a.example/hook", domain.WebhookFormatJSON, []domain.NotificationKind{domain.NotificationKindStorageLow}, true)
+	_, err := f.pool.Exec(t.Context(), "UPDATE webhooks SET kinds = '{caption_keyword_found}' WHERE id = $1", target)
+	require.NoError(t, err)
+	f.emit(t, domain.NotificationKindCaptionKeywordFound, nil)
+	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	n, err := notification.NewDispatcher(f.pool, f.clock, webhook.NewEnqueuer(inserter)).DispatchOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+
+	var queued int
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM river_job WHERE kind = 'webhook_deliver'").Scan(&queued))
+	assert.Zero(t, queued)
+}
+
 // TestDeliverWorkerSendsSignedBody は、3 つの形式の本文を送り、受信側が署名を確認できることを確認する (設計書 6.2)。
 func TestDeliverWorkerSendsSignedBody(t *testing.T) {
 	t.Parallel()

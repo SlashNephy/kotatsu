@@ -290,6 +290,8 @@ models:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindTunerServerUnreachable
       WATCH_REMINDER:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindWatchReminder
+      CAPTION_KEYWORD_FOUND:
+        value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindCaptionKeywordFound
       ANIME_RECORDED:
         value: github.com/SlashNephy/kotatsu/internal/domain.NotificationKindAnimeRecorded
       ANIME_RECORD_FAILED:

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,12 @@ func serviceGlobalID(id int64) string {
 // URL には、GraphQL の ID ではなく、Mirakurun のサービス ID をそのまま出す (#1346)。画面が GraphQL の ID に読み替える。
 func ServiceLiveURL(serviceID int64) string {
 	return "/play/live/" + strconv.FormatInt(serviceID, 10)
+}
+
+// BroadcastPlaybackURL は、サービスの放送を時刻 at から再生する画面のパスを返す。字幕キーワードの通知を押したときに開く (設計書 6.6)。
+// 再生する録画か番組は、画面が開いたときに探す。通知した後に、バッファが消えて録画だけが残ったりするからである。
+func BroadcastPlaybackURL(serviceID int64, at time.Time) string {
+	return "/play/at/" + strconv.FormatInt(serviceID, 10) + "?" + url.Values{"at": {at.UTC().Format(time.RFC3339Nano)}}.Encode()
 }
 
 func programGlobalID(serviceID, eventID int64) string {

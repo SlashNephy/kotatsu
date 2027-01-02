@@ -71,6 +71,8 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 		return "チューナーサーバーに接続できません"
 	case domain.NotificationKindWatchReminder:
 		return watchReminderMessage(name, field("serviceName"), payload, location)
+	case domain.NotificationKindCaptionKeywordFound:
+		return captionKeywordMessage(field, payload, location)
 	case domain.NotificationKindAnimeRecorded, domain.NotificationKindAnimeRecordFailed,
 		domain.NotificationKindDramaRecorded, domain.NotificationKindDramaRecordFailed:
 		return recordMessage(kind, payload, escape)
@@ -132,6 +134,37 @@ func watchReminderMessage(name, service string, payload map[string]any, location
 		if startAt, err := time.Parse(time.RFC3339Nano, raw); err == nil {
 			text = fmt.Sprintf("%s から %s", startAt.In(location).Format("15:04"), text)
 		}
+	}
+
+	return text
+}
+
+// captionKeywordMessage は、字幕キーワードに一致した場面を「「みかん」が字幕に出ました。1/2（土）21:34:05 NHK総合「番組名」: 字幕の文」の形にする (設計書 6.6)。
+// 日時は、場面を放送した時刻。どの場面かが分かるよう、秒まで書く。
+func captionKeywordMessage(field func(string) string, payload map[string]any, location *time.Location) string {
+	text := "登録した字幕キーワードが字幕に出ました"
+	if keyword := field("keyword"); keyword != "" {
+		text = fmt.Sprintf("「%s」が字幕に出ました", keyword)
+	}
+	parts := make([]string, 0, 2)
+	if raw, _ := payload["broadcastAt"].(string); raw != "" {
+		if at, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+			local := at.In(location)
+			parts = append(parts, fmt.Sprintf("%d/%d（%s）%s", local.Month(), local.Day(), weekdayName(local.Weekday()), local.Format("15:04:05")))
+		}
+	}
+	program := field("serviceName")
+	if name := field("name"); name != "" {
+		program += "「" + name + "」"
+	}
+	if program != "" {
+		parts = append(parts, program)
+	}
+	if len(parts) > 0 {
+		text += "。" + strings.Join(parts, " ")
+	}
+	if caption := field("caption"); caption != "" {
+		text += ": " + caption
 	}
 
 	return text

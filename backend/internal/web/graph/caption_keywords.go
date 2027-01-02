@@ -259,3 +259,29 @@ func (r *Resolver) captionSceneEdges(ctx context.Context, found []*captionkeywor
 
 	return edges, nil
 }
+
+// broadcastPlayback は、サービスの時刻 at の放送を再生する先を返す (設計書 6.6)。どのロールも視聴できるので、ログインだけを確認する。
+func (r *Resolver) broadcastPlayback(ctx context.Context, serviceGlobalID string, at time.Time) (*model.BroadcastPlayback, error) {
+	if _, err := viewer(ctx); err != nil {
+		return nil, err
+	}
+	serviceID, err := parseServiceGlobalID(serviceGlobalID)
+	if err != nil {
+		return nil, err
+	}
+	recordingID, program, err := captionkeyword.PlaybackAt(ctx, r.db, serviceID, at, r.clock.Now(), r.store.HasTimeshiftDir())
+	if err != nil {
+		return nil, err
+	}
+	playback := &model.BroadcastPlayback{Recording: nil, TimeshiftProgram: nil}
+	if recordingID != nil {
+		if playback.Recording, err = r.recording(ctx, *recordingID); err != nil {
+			return nil, err
+		}
+	}
+	if program != nil {
+		playback.TimeshiftProgram = toTimeshiftProgram(serviceID, program)
+	}
+
+	return playback, nil
+}

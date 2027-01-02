@@ -225,7 +225,7 @@ func seedCaptionScenes(t *testing.T, f *fixture) *sceneSeed {
 	exec(`INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at, state, protected, drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
 		VALUES ($1, NULL, $2, NULL, '録画', '', $3, $4, 'completed', false, 0, 0, 0, $3, $4, $3, $3)`, recordingID, timeshiftServiceKey, recordedFrom, recordedFrom.Add(time.Hour))
 	exec(`INSERT INTO recording_auto_captions (recording_id, model, generator_version, generated_at, cues) VALUES ($1, 'm', 1, $2, '[{"startMs":5000,"endMs":6000,"text":"みかん畑"}]')`, recordingID, now)
-	require.NoError(t, captionkeyword.NewWorker(f.pool, f.clock, slog.New(slog.DiscardHandler)).RunOnce(t.Context()))
+	require.NoError(t, captionkeyword.NewWorker(f.pool, f.clock, slog.New(slog.DiscardHandler), graph.BroadcastPlaybackURL).RunOnce(t.Context()))
 
 	return &sceneSeed{startedAt: startedAt, recordingID: recordingID}
 }
@@ -307,4 +307,57 @@ func TestCaptionScenesRejects(t *testing.T) {
 			assert.Equal(t, []string{codeBadUserInput}, f.query(t, captionScenes, variables, &got))
 		})
 	}
+}
+
+// TestBroadcastPlayback は、放送の時刻から再生する先として、録画があれば録画を、なければバッファの番組を返し、どちらもなければ何も返さないことを確認する (設計書 6.6)。
+func TestBroadcastPlayback(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, &graph.Options{TimeshiftDir: t.TempDir()})
+	f.syncEPG(t)
+	seed := seedCaptionScenes(t, f)
+	recordedFrom := f.clock.Now().Add(-3 * time.Hour)
+	addFile := func(recordingID uuid.UUID, from time.Time) {
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+			VALUES ($1, $2, 'segment', 'main', $3, 1, $4, $5, $4)`, id.New(), recordingID, recordingID.String(), from, from.Add(time.Hour))
+		require.NoError(t, err)
+	}
+	type result struct {
+		Recording *struct {
+			ID string `json:"id"`
+		} `json:"recording"`
+		TimeshiftProgram *timeshiftProgram `json:"timeshiftProgram"`
+	}
+	child := f.as(t, "child", domain.RoleViewer)
+	find := func(at time.Time) result {
+		var got struct {
+			BroadcastPlayback result `json:"broadcastPlayback"`
+		}
+		require.Empty(t, child.query(t, `query($serviceId: ID!, $at: Time!) { broadcastPlayback(serviceId: $serviceId, at: $at) { recording { id } timeshiftProgram { name startAt service { id } } } }`,
+			map[string]any{"serviceId": timeshiftServiceID(), "at": at}, &got))
+
+		return got.BroadcastPlayback
+	}
+
+	assert.Equal(t, result{Recording: nil, TimeshiftProgram: nil}, find(recordedFrom), "a recording without files cannot be played")
+	addFile(seed.recordingID, recordedFrom)
+	recorded := find(recordedFrom)
+	require.NotNil(t, recorded.Recording)
+	assert.Equal(t, graph.GlobalID("Recording", seed.recordingID.String()), recorded.Recording.ID)
+	assert.Nil(t, recorded.TimeshiftProgram)
+	assert.Equal(t, result{Recording: nil, TimeshiftProgram: nil}, find(recordedFrom.Add(time.Hour)), "the end of the recording is exclusive")
+
+	at := seed.startedAt.Add(time.Second)
+	shifted := find(at)
+	assert.Nil(t, shifted.Recording)
+	require.NotNil(t, shifted.TimeshiftProgram)
+	assert.Equal(t, "こたつ", shifted.TimeshiftProgram.Name)
+
+	_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET recorded_from = $2, recorded_until = $3 WHERE id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), "UPDATE recording_files SET started_at = $2, ended_at = $3 WHERE recording_id = $1", seed.recordingID, seed.startedAt, seed.startedAt.Add(time.Hour))
+	require.NoError(t, err)
+	both := find(at)
+	assert.NotNil(t, both.Recording, "the recording lasts longer than the buffer")
+	assert.Nil(t, both.TimeshiftProgram)
 }

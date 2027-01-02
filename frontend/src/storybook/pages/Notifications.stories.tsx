@@ -40,6 +40,18 @@ const notifications = [
     externalUrl: null,
     readAt: null,
   },
+  // 未読。字幕キーワードの通知は、字幕の文と放送の時刻を出し、その場面からの再生へのリンクにする (設計書 6.6)。
+  {
+    id: 'Notification:5',
+    kind: 'CAPTION_KEYWORD_FOUND',
+    occurredAt: '2026-11-21T18:12:00+09:00',
+    message:
+      '「みかん」が字幕に出ました。11/21（土）18:09:42 こたつテレビ「夕方のニュース」: 今年のみかんは甘く育ちました',
+    payload: JSON.stringify({ name: '夕方のニュース' }),
+    url: '/play/at/1024?at=2026-11-21T09%3A09%3A42Z',
+    externalUrl: null,
+    readAt: null,
+  },
   // 既読。見たアニメを記録した通知は、記録したページへのリンクも出す。
   {
     id: 'Notification:3',

@@ -21,6 +21,7 @@ import (
 // storage_low
 // tuner_server_unreachable
 // watch_reminder // 視聴予約した番組の放送が近いことを通知する (設計書 4.8)。予約したユーザーだけに届け、Webhook では送らない。
+// caption_keyword_found // 字幕キーワードに一致した字幕が放送に出たことを通知する (設計書 6.6、#3277)。登録したユーザーだけに届け、Webhook では送らない。
 // anime_recorded // 見たアニメを Annict や AniList に記録したことを通知する (#927)。見たユーザーだけに届け、Webhook では送らない。
 // anime_record_failed // 見たアニメを記録できなかったことを通知する (#927)。見たユーザーだけに届け、Webhook では送らない。
 // drama_recorded // 見たドラマを Simkl に記録したことを通知する (#1649)。見たユーザーだけに届け、Webhook では送らない。
@@ -31,10 +32,10 @@ import (
 type NotificationKind string
 
 // WebhookNotificationKinds は、Webhook で送れるイベントの種類を、画面に並べる順に返す。
-// 視聴予約と、アニメとドラマの記録の通知は個人に届けるものなので、管理者が設定する全体向けの Webhook では送らない。
+// 視聴予約、字幕キーワード、アニメとドラマの記録の通知は個人に届けるものなので、管理者が設定する全体向けの Webhook では送らない。
 func WebhookNotificationKinds() []NotificationKind {
 	return slices.DeleteFunc(NotificationKindValues(), func(kind NotificationKind) bool {
-		return kind == NotificationKindWatchReminder || kind == NotificationKindAnimeRecorded || kind == NotificationKindAnimeRecordFailed ||
+		return kind == NotificationKindWatchReminder || kind == NotificationKindCaptionKeywordFound || kind == NotificationKindAnimeRecorded || kind == NotificationKindAnimeRecordFailed ||
 			kind == NotificationKindDramaRecorded || kind == NotificationKindDramaRecordFailed
 	})
 }

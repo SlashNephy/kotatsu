@@ -593,6 +593,13 @@ type BroadcastClock struct {
 	ReceivedAt time.Time `json:"receivedAt"`
 }
 
+// 放送の時刻から再生する先 (設計書 6.6)。その時刻を残している録画があれば recording を、なければバッファの番組を timeshiftProgram に返す。
+// どちらも残っていなければ、両方とも null。
+type BroadcastPlayback struct {
+	Recording        *Recording        `json:"recording,omitempty"`
+	TimeshiftProgram *TimeshiftProgram `json:"timeshiftProgram,omitempty"`
+}
+
 // まとめて行った操作の結果 (#471)。
 type BulkOperationPayload struct {
 	// 操作した数。

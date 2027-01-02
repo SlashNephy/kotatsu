@@ -159,7 +159,7 @@ func (f *fixture) program(t *testing.T, serviceID int64) {
 func (f *fixture) match(t *testing.T) {
 	t.Helper()
 
-	require.NoError(t, captionkeyword.NewWorker(f.pool, f.clock, slog.New(slog.DiscardHandler)).RunOnce(t.Context()))
+	require.NoError(t, captionkeyword.NewWorker(f.pool, f.clock, slog.New(slog.DiscardHandler), playURL).RunOnce(t.Context()))
 }
 
 // scenes は、ユーザー userID の場面を、放送の新しい順にすべて返す。
@@ -344,7 +344,7 @@ func TestWorkerStops(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	stopped := captionkeyword.NewWorker(f.pool, f.clock, slog.New(&cancelOnLog{Handler: slog.DiscardHandler, cancel: cancel}))
+	stopped := captionkeyword.NewWorker(f.pool, f.clock, slog.New(&cancelOnLog{Handler: slog.DiscardHandler, cancel: cancel}), playURL)
 	require.ErrorIs(t, stopped.RunOnce(ctx), context.Canceled)
 	assert.Empty(t, f.scenes(t, f.userID))
 

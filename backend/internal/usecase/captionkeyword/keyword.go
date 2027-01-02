@@ -178,7 +178,7 @@ func Create(ctx context.Context, db usersettings.Beginner, clk clock.Clock, user
 }
 
 // Update は、ユーザー userID の字幕キーワードの内容を in で置き換える。
-// 語か照合のしかたを変えたら、前の語の場面を消す。対象のサービスだけを変えたときは残す。
+// 語か照合のしかたを変えたら、前の語の場面と通知を消す。対象のサービスだけを変えたときは残す。
 func Update(ctx context.Context, db usersettings.Beginner, clk clock.Clock, userID, keywordID uuid.UUID, in *Input) (*Keyword, error) {
 	serviceIDs, err := in.normalize()
 	if err != nil {
@@ -203,6 +203,9 @@ func Update(ctx context.Context, db usersettings.Beginner, clk clock.Clock, user
 			if err := q.DeleteCaptionKeywordScenes(ctx, keywordID); err != nil {
 				return fmt.Errorf("failed to delete the scenes of the caption keyword: %w", err)
 			}
+			if err := q.DeleteCaptionKeywordNotifications(ctx, keywordID.String()); err != nil {
+				return fmt.Errorf("failed to delete the notifications of the caption keyword: %w", err)
+			}
 		}
 		keyword = toKeyword(&row)
 
@@ -215,7 +218,7 @@ func Update(ctx context.Context, db usersettings.Beginner, clk clock.Clock, user
 	return keyword, nil
 }
 
-// Delete は、ユーザー userID の字幕キーワードを、場面ごと消す。
+// Delete は、ユーザー userID の字幕キーワードを、場面と通知ごと消す。
 func Delete(ctx context.Context, db usersettings.Beginner, clk clock.Clock, userID, keywordID uuid.UUID) error {
 	return change(ctx, db, clk, userID, func(q *sqlc.Queries) error {
 		n, err := q.DeleteCaptionKeyword(ctx, sqlc.DeleteCaptionKeywordParams{ID: keywordID, UserID: userID})
@@ -224,6 +227,10 @@ func Delete(ctx context.Context, db usersettings.Beginner, clk clock.Clock, user
 		}
 		if n == 0 {
 			return fmt.Errorf("%w: %s", ErrNotFound, keywordID)
+		}
+		// 照合のジョブは、字幕キーワードをロックして通知を書く。先に字幕キーワードを消して、その書き込みを待ってから通知を消す。
+		if err := q.DeleteCaptionKeywordNotifications(ctx, keywordID.String()); err != nil {
+			return fmt.Errorf("failed to delete the notifications of the caption keyword: %w", err)
 		}
 
 		return nil

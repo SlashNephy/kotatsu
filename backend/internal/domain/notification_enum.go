@@ -22,6 +22,8 @@ const (
 	NotificationKindTunerServerUnreachable NotificationKind = "tuner_server_unreachable"
 	// 視聴予約した番組の放送が近いことを通知する (設計書 4.8)。予約したユーザーだけに届け、Webhook では送らない。
 	NotificationKindWatchReminder NotificationKind = "watch_reminder"
+	// 字幕キーワードに一致した字幕が放送に出たことを通知する (設計書 6.6、#3277)。登録したユーザーだけに届け、Webhook では送らない。
+	NotificationKindCaptionKeywordFound NotificationKind = "caption_keyword_found"
 	// 見たアニメを Annict や AniList に記録したことを通知する (#927)。見たユーザーだけに届け、Webhook では送らない。
 	NotificationKindAnimeRecorded NotificationKind = "anime_recorded"
 	// 見たアニメを記録できなかったことを通知する (#927)。見たユーザーだけに届け、Webhook では送らない。
@@ -49,6 +51,7 @@ func NotificationKindValues() []NotificationKind {
 		NotificationKindStorageLow,
 		NotificationKindTunerServerUnreachable,
 		NotificationKindWatchReminder,
+		NotificationKindCaptionKeywordFound,
 		NotificationKindAnimeRecorded,
 		NotificationKindAnimeRecordFailed,
 		NotificationKindDramaRecorded,
@@ -79,6 +82,7 @@ var _NotificationKindValue = map[string]NotificationKind{
 	"storage_low":              NotificationKindStorageLow,
 	"tuner_server_unreachable": NotificationKindTunerServerUnreachable,
 	"watch_reminder":           NotificationKindWatchReminder,
+	"caption_keyword_found":    NotificationKindCaptionKeywordFound,
 	"anime_recorded":           NotificationKindAnimeRecorded,
 	"anime_record_failed":      NotificationKindAnimeRecordFailed,
 	"drama_recorded":           NotificationKindDramaRecorded,

@@ -8,6 +8,7 @@ export const notificationKinds = {
   STORAGE_LOW: 'notifications.kind.STORAGE_LOW',
   TUNER_SERVER_UNREACHABLE: 'notifications.kind.TUNER_SERVER_UNREACHABLE',
   WATCH_REMINDER: 'notifications.kind.WATCH_REMINDER',
+  CAPTION_KEYWORD_FOUND: 'notifications.kind.CAPTION_KEYWORD_FOUND',
   ANIME_RECORDED: 'notifications.kind.ANIME_RECORDED',
   ANIME_RECORD_FAILED: 'notifications.kind.ANIME_RECORD_FAILED',
   DRAMA_RECORDED: 'notifications.kind.DRAMA_RECORDED',
@@ -16,9 +17,10 @@ export const notificationKinds = {
   LINEUP_CHANGED: 'notifications.kind.LINEUP_CHANGED',
 } as const;
 
-// personalKinds は、受け取るユーザーだけに届く、個人の通知の種類 (視聴予約と、見たアニメとドラマの記録)。全体向けの Webhook では送らない。
+// personalKinds は、受け取るユーザーだけに届く、個人の通知の種類 (視聴予約、字幕キーワード、見たアニメとドラマの記録)。全体向けの Webhook では送らない。
 export const personalKinds: readonly NotificationKindName[] = [
   'WATCH_REMINDER',
+  'CAPTION_KEYWORD_FOUND',
   'ANIME_RECORDED',
   'ANIME_RECORD_FAILED',
   'DRAMA_RECORDED',

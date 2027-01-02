@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<560756ddc15219751cdd736267806060>>
+ * @generated SignedSource<<97d7c27bd7263e1f1631c08ddf4a94db>>
  * @relayHash 6e33481344e063290744e2da2b2442d4
  * @lightSyntaxTransform
  */
@@ -11,7 +11,7 @@
 // @relayRequestID dac30e0158eb5a1d7a57978b7ff93fef1903cbb46974abdb390dd62ecefc24fa
 
 import { ConcreteRequest } from 'relay-runtime';
-export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RECORDING_STOPPED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
+export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "CAPTION_KEYWORD_FOUND" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RECORDING_STOPPED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
 export type WebhookFormat = "DISCORD" | "JSON" | "SLACK" | "%future added value";
 export type UpdateWebhookInput = {
   enabled?: boolean | null | undefined;
