@@ -159,9 +159,20 @@ func domainError(err error, target **Error) bool {
 }
 
 // invalidKeywords は、err に含まれる、キーワードの行の誤りを、extensions に入れる形で返す (#2545)。
-// 条件の検証は、誤りをすべてまとめて (errors.Join で) 返すので、まとめたエラーの 1 つずつから集める。
 func invalidKeywords(err error) []map[string]any {
-	keywords := []map[string]any{}
+	rows := keywordErrors(err)
+	keywords := make([]map[string]any, 0, len(rows))
+	for _, keyword := range rows {
+		keywords = append(keywords, map[string]any{"list": keyword.List, "index": keyword.Index, "reason": keyword.Reason})
+	}
+
+	return keywords
+}
+
+// keywordErrors は、err に含まれる、キーワードの行の誤りを返す。
+// 条件の検証は、誤りをすべてまとめて (errors.Join で) 返すので、まとめたエラーの 1 つずつから集める。
+func keywordErrors(err error) []*match.KeywordError {
+	keywords := []*match.KeywordError{}
 	errs := []error{err}
 	if joined, ok := errors.AsType[interface {
 		error
@@ -171,7 +182,7 @@ func invalidKeywords(err error) []map[string]any {
 	}
 	for _, e := range errs {
 		if keyword, ok := errors.AsType[*match.KeywordError](e); ok {
-			keywords = append(keywords, map[string]any{"list": keyword.List, "index": keyword.Index, "reason": keyword.Reason})
+			keywords = append(keywords, keyword)
 		}
 	}
 
