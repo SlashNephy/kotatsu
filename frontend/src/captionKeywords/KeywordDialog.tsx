@@ -61,6 +61,8 @@ export function KeywordDialog({
         caseSensitive
         services {
           id
+          # 画面の放送局の一覧 (services) では読まないので、ここで読まないと、足した放送局の値が欠けたままになる。
+          gone
         }
       }
     }

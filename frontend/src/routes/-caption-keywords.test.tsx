@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { GraphQLError } from 'graphql';
+import { createOperationDescriptor, getRequest } from 'relay-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { paginate } from '../demo/data';
 import { createDemoEnvironment, renderRoute } from '../test/route';
+import captionKeywordsPageQuery from './__generated__/captionKeywordsPageQuery.graphql';
 import { Route } from './caption-keywords';
 
 afterEach(cleanup);
@@ -149,6 +151,51 @@ describe('CaptionKeywordsPage', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: '削除' }),
     );
     expect(await screen.findByText('字幕キーワードはまだありません')).toBeTruthy();
+  });
+
+  test('どの語にも選んでいなかった放送局を足して保存しても、読み直すまでの間、画面の値を欠けさせない', async () => {
+    let saved = false;
+    const environment = createDemoEnvironment(
+      {
+        captionKeywords: () => [orange],
+        updateCaptionKeyword: () => {
+          saved = true;
+
+          return {
+            ...orange,
+            services: [
+              {
+                ...service,
+                serviceId: 3273601024,
+                gone: false,
+                channelType: { displayName: '地上波' },
+              },
+            ],
+          };
+        },
+      },
+      { hold: (request) => saved && request.name === 'captionKeywordsPageQuery' },
+    );
+    environment.commitPayload(createOperationDescriptor(getRequest(captionKeywordsPageQuery), {}), {
+      viewer: { __typename: 'User', id: 'User:1', role: 'ADMIN' },
+      services: [
+        {
+          ...service,
+          __typename: 'Service',
+          serviceId: 3273601024,
+          channelType: { displayName: '地上波' },
+        },
+      ],
+      captionKeywords: [],
+    });
+    await renderRoute(Route, '/caption-keywords', '/caption-keywords?manage=true', environment);
+    fireEvent.click(await screen.findByRole('button', { name: 'みかんの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '編集' }));
+    fireEvent.submit((await screen.findByRole('dialog')).querySelector('form')!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const page = createOperationDescriptor(getRequest(captionKeywordsPageQuery), {});
+    expect(environment.lookup(page.fragment).isMissingData).toBe(false);
   });
 
   test.each([

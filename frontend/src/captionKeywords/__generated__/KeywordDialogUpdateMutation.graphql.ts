@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<3dfe92dd31a50c2ef1f6499a06847512>>
- * @relayHash 81754f52f6fe5f8af2ef5cb5fd67044c
+ * @generated SignedSource<<691c29fb01d2c3a70b1aefa1c8435e53>>
+ * @relayHash a351510a386b1697a33fcf46be65e2b7
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 541a824d1053326664870d5be59d44b18b8d0365047209d5380877037608f8d9
+// @relayRequestID a68c0bb1815f3b0cc6f1b549b98d0295857d7986c7d35e74076dd427b01e5775
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CaptionKeywordSettingsInput = {
@@ -27,6 +27,7 @@ export type KeywordDialogUpdateMutation$data = {
     readonly id: string;
     readonly regexp: boolean;
     readonly services: ReadonlyArray<{
+      readonly gone: boolean;
       readonly id: string;
     }>;
     readonly text: string;
@@ -107,7 +108,14 @@ v2 = [
         "name": "services",
         "plural": true,
         "selections": [
-          (v1/*:: as any*/)
+          (v1/*:: as any*/),
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "gone",
+            "storageKey": null
+          }
         ],
         "storageKey": null
       }
@@ -133,7 +141,7 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "id": "541a824d1053326664870d5be59d44b18b8d0365047209d5380877037608f8d9",
+    "id": "a68c0bb1815f3b0cc6f1b549b98d0295857d7986c7d35e74076dd427b01e5775",
     "metadata": {},
     "name": "KeywordDialogUpdateMutation",
     "operationKind": "mutation",
@@ -142,6 +150,6 @@ return {
 };
 })();
 
-(node as any).hash = "bdbde4e68cf36dec0d94dd2e409a01cc";
+(node as any).hash = "babc1a1421e5af404a95059aa75b8f3c";
 
 export default node;
