@@ -3776,6 +3776,7 @@ Kotatsuは、DBとキャプチャの画像を1つのファイルにバックア�
 |---|---|
 | `programs`、`epg_changes`、`change_versions` | 番組表は、チューナーサーバーから再取得できます。番組表の変更の記録と、変更の通知のバージョンは、番組表と組で外し、戻した後は1から数え直します。視聴予約と、手で外した記録のある番組だけは、放送の時刻を`awaited_programs`に入れます（後述）。 |
 | `anime_match_cursor`、`drama_match_cursor` | 照合が読み終えた`epg_changes`のバージョンを持つので、`epg_changes`と組で外します。残すと、バージョンが1から数え直すので、照合が変更を読み飛ばします。行がなければ、照合は今のバージョンから読み始め、それまでの番組は定期的な照合し直しが受け持ちます（[3.8](#38-アニメの番組と作品の結びつき)、[3.9](#39-ドラマの番組と作品の結びつき)）。 |
+| `rule_matches` | ルールが最後に一致した放送は、番組表を再取得した後の照合が書き直します（[4.3](#43-ルールの照合)、#3276）。行のないルールは、止まったかどうかを判定しません。 |
 | `sessions` | 戻すと、古いログインが生き返るからです。戻したら、全員がログインし直します。 |
 | `players`、`player_commands`、`oidc_logins`、`anime_record_authorizations`、`drama_record_authorizations`、`google_authorizations` | `sessions`を外部キーで指す途中の状態（再生中の端末、ログインの手続き、連携の認可）なので、`sessions`と組で外します。`web_push_subscriptions`は残し、`session_id`だけを空にしてバックアップします。 |
 | Riverのテーブル（`river_`で始まるテーブル）、`job_progress` | ジョブは戻しません。`job_progress`はRiverのジョブのIDを持つので、Riverのテーブルと組で外します。 |

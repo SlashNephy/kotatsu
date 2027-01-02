@@ -158,7 +158,9 @@ func excludedTables() map[string]string {
 		// 行がなければ、照合は今のバージョンから読み始め、それまでの番組は定期的な照合し直しが受け持つ (設計書 3.8、3.9)。
 		"anime_match_cursor": "holds a version of epg_changes, which starts over after a restore",
 		"drama_match_cursor": "holds a version of epg_changes, which starts over after a restore",
-		"sessions":           "restoring sessions would revive old sign-ins; everyone signs in again",
+		// 行のないルールは、止まったかどうかを判定しない。残すと、番組表がそろう前に、止まったルールと判定しうる (設計書 4.3)。
+		"rule_matches": "the next rule matching rebuilds it from the EPG",
+		"sessions":     "restoring sessions would revive old sign-ins; everyone signs in again",
 		// 次の 5 つは、sessions を外部キーで指す途中の状態 (ログインの手続き、連携の認可、再生中の端末) なので、sessions と組で外す。
 		"players":                     refersToSessions,
 		"player_commands":             "refers to players",
