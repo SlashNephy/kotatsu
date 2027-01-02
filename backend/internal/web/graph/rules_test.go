@@ -238,6 +238,7 @@ func TestRuleActivity(t *testing.T) {
 				Name string `json:"name"`
 			} `json:"service"`
 			Name        string    `json:"name"`
+			WorkTitle   *string   `json:"workTitle"`
 			StartAt     time.Time `json:"startAt"`
 			RecordingID *string   `json:"recordingId"`
 		} `json:"lastRecorded"`
@@ -247,7 +248,7 @@ func TestRuleActivity(t *testing.T) {
 			Activity *activity `json:"activity"`
 		} `json:"rules"`
 	}
-	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name startAt recordingId } } } }`
+	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name workTitle startAt recordingId } } } }`
 	require.Empty(t, f.query(t, query, nil, &got))
 	require.Len(t, got.Rules, 1)
 	assert.Nil(t, got.Rules[0].Activity)

@@ -2592,6 +2592,8 @@ type RuleLastRecorded struct {
 	Service *Service `json:"service,omitempty"`
 	// 録った番組名。
 	Name string `json:"name"`
+	// 番組名から読んだ作品名。話数やサブタイトルは含まず、ルールのキーワードに使える。読めなければ null。
+	WorkTitle *string `json:"workTitle,omitempty"`
 	// 放送の始まり。
 	StartAt time.Time `json:"startAt"`
 	// 録画の ID (Recording の ID)。録画を消していれば null。

@@ -34,6 +34,7 @@ import { ConditionsFields, type ServiceOption } from '../conditions/ConditionsFi
 import { cmDetectorOf, toInput, toSaveInput, type RuleForm } from './form';
 import { RuleGroupSelect } from './RuleGroupSelect';
 import { RulePreview } from './RulePreview';
+import { RuleRelaxations } from './RuleRelaxations';
 import { useSyncedForm } from './useSyncedForm';
 import { InheritedFileNameTemplateField } from '../reservations/FileNameTemplateField';
 import { MarginFields } from '../reservations/MarginFields';
@@ -70,6 +71,8 @@ type Props = {
   groups: readonly { readonly id: string; readonly name: string }[];
   // readOnly は、視聴者ロールのユーザーのように、ルールを変えられないかどうか。
   readOnly: boolean;
+  // stalled は、止まったルール (設計書 4.3) のときだけ渡す。条件をゆるめる候補を出すのに使う。
+  stalled?: { missedCount: number; workTitle: string | null | undefined };
   // authorship は、ルールを誰がいつ作り、変えたか。新しいルールなら undefined。
   authorship?: ComponentProps<typeof Authorship>;
 };
@@ -167,6 +170,13 @@ export const ruleEditorRuleFragment = graphql`
     group {
       id
     }
+    activity {
+      state
+      missedCount
+      lastRecorded {
+        workTitle
+      }
+    }
   }
 `;
 
@@ -194,6 +204,7 @@ export function RuleEditor({
   groups,
   readOnly,
   authorship,
+  stalled,
 }: Props) {
   const { t } = useTranslation();
   const transcodePresets = useTranscodePresets();
@@ -322,6 +333,14 @@ export function RuleEditor({
                 <Alert color="amber" role="status">
                   {t('rules.deletedWhileEditing')}
                 </Alert>
+              )}
+              {stalled !== undefined && !readOnly && !deleted && (
+                <RuleRelaxations
+                  rule={initial}
+                  missedCount={stalled.missedCount}
+                  workTitle={stalled.workTitle}
+                  onApply={set}
+                />
               )}
               <Card withBorder>
                 <Stack gap="sm">

@@ -307,3 +307,68 @@ describe('RulePage', () => {
     expect(screen.queryByText(saved)).toBeNull();
   });
 });
+
+describe('止まったルールの候補 (#3276)', () => {
+  // open は、放送のない時間帯だけを録る「こたつ探偵」の編集画面を、state のルールとして開く。
+  async function open(state: 'STALLED' | 'ENDED') {
+    const environment = createDemoEnvironment((root) => {
+      const node = root['node'] as (args: { id: string }) => Record<string, unknown>;
+
+      return {
+        node: (args: { id: string }) => {
+          const rule = node(args);
+
+          return {
+            ...rule,
+            conditions: {
+              ...(rule['conditions'] as object),
+              timeRanges: [
+                { weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 300, durationMinutes: 1 },
+              ],
+            },
+            activity: {
+              state,
+              intervalWeeks: 1,
+              missedCount: 2,
+              expectedAt: null,
+              lastRecorded: {
+                service: null,
+                name: 'こたつ探偵 #12',
+                workTitle: 'こたつ探偵',
+                startAt: '2026-12-19T13:00:00Z',
+                recordingId: null,
+              },
+            },
+          };
+        },
+      };
+    });
+    await renderRoute(Route, '/rules/$ruleId', '/rules/Rule:1', environment);
+  }
+
+  test('候補を選ぶと、その条件だけを入力に反映し、プレビューに一致する番組を出す', async () => {
+    await open('STALLED');
+
+    const apply = await screen.findByRole('button', {
+      name: '曜日と時間帯を外す: 条件に反映',
+    });
+    expect(screen.queryByTestId('rule-preview')).toBeNull();
+    // キーワードは最後の録画の作品名と同じなので、作品名で探す候補は出さない。
+    expect(screen.getAllByRole('button', { name: /: 条件に反映$/ })).toHaveLength(1);
+
+    fireEvent.click(apply);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('rule-preview').textContent).toContain('こたつ探偵'),
+    );
+    // ルールの名前とキーワードは、どちらも「こたつ探偵」のまま変わらない。
+    expect(screen.getAllByDisplayValue('こたつ探偵')).toHaveLength(2);
+  });
+
+  test('終わったルールには、候補を出さない', async () => {
+    await open('ENDED');
+
+    await screen.findByRole('button', { name: '保存' });
+    expect(screen.queryByRole('button', { name: /: 条件に反映$/ })).toBeNull();
+  });
+});

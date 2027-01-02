@@ -160,6 +160,8 @@ type RuleLastRecorded {
   service: Service
   "録った番組名。"
   name: String!
+  "番組名から読んだ作品名。話数やサブタイトルは含まず、ルールのキーワードに使える。読めなければ null。"
+  workTitle: String
   "放送の始まり。"
   startAt: Time!
   "録画の ID (Recording の ID)。録画を消していれば null。"

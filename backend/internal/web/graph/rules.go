@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -255,9 +256,12 @@ func (r *Resolver) ruleActivity(ctx context.Context, obj *model.Rule) (*model.Ru
 	if err != nil {
 		return nil, err
 	}
-	last := &model.RuleLastRecorded{Service: nil, Name: activity.Last.Name, StartAt: activity.Last.StartAt, RecordingID: nil}
+	last := &model.RuleLastRecorded{Service: nil, Name: activity.Last.Name, WorkTitle: nil, StartAt: activity.Last.StartAt, RecordingID: nil}
 	if len(services) > 0 {
 		last.Service = services[0]
+	}
+	if title := episode.TitleOf(activity.Last.Name); title != "" {
+		last.WorkTitle = new(title)
 	}
 	if activity.Last.RecordingID != nil {
 		last.RecordingID = new(GlobalID(recordingType, activity.Last.RecordingID.String()))

@@ -187,6 +187,14 @@ function Rule({ ruleId }: { ruleId: string }) {
       defaultPoolId={data.systemSettings.recordingDefaults.poolId ?? null}
       groups={data.ruleGroups}
       readOnly={readOnly}
+      stalled={
+        rule?.enabled === true && rule.activity?.state === 'STALLED'
+          ? {
+              missedCount: rule.activity.missedCount,
+              workTitle: rule.activity.lastRecorded.workTitle,
+            }
+          : undefined
+      }
       authorship={
         rule != null
           ? {
