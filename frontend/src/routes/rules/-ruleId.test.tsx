@@ -115,9 +115,7 @@ describe('RulePage', () => {
 
     // 空の 2 行目は送らないので、tenban の 2 番目の行は、画面の 3 行目にあたる。
     fireEvent.change(row(3), { target: { value: '(' } });
-    expect(
-      await screen.findByText('この行のキーワードが正しくありません: missing closing )'),
-    ).toBeTruthy();
+    expect(await screen.findByText('missing closing )')).toBeTruthy();
     expect([1, 2, 3].filter((i) => row(i).getAttribute('aria-invalid') === 'true')).toEqual([3]);
     // 待っても通らないので、時間をおくよう促さない。
     expect(screen.getByText('プレビューを取れませんでした。条件を確認してください。')).toBeTruthy();

@@ -19,6 +19,7 @@ import {
   UnstyledButton,
   Badge,
   CloseButton,
+  Code,
 } from '@mantine/core';
 import {
   CalendarDays,
@@ -596,7 +597,8 @@ function RecordingGridError({
         {invalidKeywords.map(({ list, index, reason }) => (
           // 語は空白のない長い正規表現のことがあるので、どこでも折り返す。
           <Text key={`${list}:${index}`} size="sm" style={{ overflowWrap: 'anywhere' }}>
-            {t('recordings.badKeyword', { text: filter[list]?.[index]?.text ?? '', reason })}
+            <Code>{filter[list]?.[index]?.text ?? ''}</Code> {t('recordings.badKeyword')}{' '}
+            <Code>{reason}</Code>
           </Text>
         ))}
       </Alert>

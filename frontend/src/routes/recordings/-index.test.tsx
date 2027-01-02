@@ -143,8 +143,9 @@ describe('RecordingsPage', () => {
       }),
     );
 
-    expect(await screen.findByText('「.{0,1000}」が正しくありません: too large')).toBeTruthy();
-    expect(screen.getByText('「(」が正しくありません: missing closing )')).toBeTruthy();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('.{0,1000} が正しくありません: too large');
+    expect(alert.textContent).toContain('( が正しくありません: missing closing )');
   });
 
   test('カードのボタンで視聴済みを切り替え、視聴済みの録画にマークを出す (#2183)', async () => {
