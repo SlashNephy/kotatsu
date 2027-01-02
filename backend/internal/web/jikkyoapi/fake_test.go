@@ -18,6 +18,8 @@ type fakeJikkyo struct {
 	query           atomic.Pointer[string]
 	// hold は、閉じるまで /api/v1/channels の応答を止める。nil なら止めない。
 	hold atomic.Pointer[chan struct{}]
+	// onKakolog は、過去ログを要求されたときに、応答を返さずに呼ぶ。nil なら呼ばずに kakolog を返す。
+	onKakolog atomic.Pointer[func()]
 }
 
 func newFakeJikkyo(t *testing.T, channels, kakolog string) (*fakeJikkyo, *httptest.Server) {
@@ -42,6 +44,12 @@ func newFakeJikkyo(t *testing.T, channels, kakolog string) (*fakeJikkyo, *httpte
 	mux.HandleFunc("GET /api/kakolog/{id}", func(w http.ResponseWriter, r *http.Request) {
 		query := r.PathValue("id") + "?" + r.URL.RawQuery
 		f.query.Store(&query)
+		if on := f.onKakolog.Load(); on != nil {
+			(*on)()
+			<-r.Context().Done()
+
+			return
+		}
 		_, _ = w.Write([]byte(f.kakolog))
 	})
 	server := httptest.NewServer(mux)

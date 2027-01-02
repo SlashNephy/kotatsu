@@ -3,6 +3,7 @@
 // ルールの照合 (neko) と番組の検索 (tenban) は、この照合を共有するので、両者の結果は一致する。
 // キーワードの照合は、NFKC で正規化した文字列どうしで行い、正規表現は Go の regexp (RE2) で評価する。
 // RE2 は入力の長さに対して線形の時間で動くので、ユーザーが書いた正規表現で処理が止まることはない。
+// ただし、時間とメモリは正規表現の大きさにも比例するので、利用者が送った条件には、大きさの上限を付ける (ValidateInput)。
 package match
 
 import (
@@ -115,14 +116,36 @@ type Conditions struct {
 }
 
 // Validate は、条件が正しいかを確認する。正しくなければ、理由をすべてまとめた ErrInvalidConditions を返す。
+// 保存した条件を読むときにも使うので、正規表現の大きさの上限は確認しない。上限を付ける前に保存したルールが、更新しただけで予約を作らなくなるため。
 func (c *Conditions) Validate() error {
+	return c.validate(nil)
+}
+
+// ValidateInput は、利用者が送った条件が正しいかを確認する。Validate の確認に、正規表現の大きさの上限 (設計書 3.5) を足す。
+func (c *Conditions) ValidateInput() error {
+	return c.validate(new(sizeBudget))
+}
+
+// HasTarget は、番組を選ぶ条件 (含めるキーワード、チャンネル種別、サービス、ジャンル、含める囲み文字) があるかどうかを返す (#1501)。
+// 時間帯と曜日、番組の長さ、無料放送、除外の条件は、絞り込みとしてだけ効く。それだけの条件は、その時間の全局に一致する。
+// 番組の検索や視聴ルールでは、そうした条件も使えるので、Validate では拒否しない。録画ルールが、保存と照合のときに確認する。
+func (c *Conditions) HasTarget() bool {
+	if c == nil {
+		return false
+	}
+
+	return len(c.Keywords) > 0 || len(c.ChannelTypes) > 0 || len(c.ServiceIDs) > 0 || len(c.Genres) > 0 || len(c.Marks) > 0
+}
+
+// validate は、条件が正しいかを確認する。正規表現の大きさは budget で数える。
+func (c *Conditions) validate(budget *sizeBudget) error {
 	if c == nil {
 		return invalid("conditions must not be null")
 	}
 
 	errs := []error{}
-	errs = append(errs, validateKeywords("keywords", c.Keywords)...)
-	errs = append(errs, validateKeywords("excludeKeywords", c.ExcludeKeywords)...)
+	errs = append(errs, validateKeywords("keywords", c.Keywords, budget)...)
+	errs = append(errs, validateKeywords("excludeKeywords", c.ExcludeKeywords, budget)...)
 	if c.KeywordMatch != "" && !c.KeywordMatch.IsValid() {
 		errs = append(errs, invalid("keywordMatch must be %q or %q", KeywordMatchAll, KeywordMatchAny))
 	}
@@ -162,17 +185,6 @@ func (c *Conditions) Validate() error {
 	return errors.Join(errs...)
 }
 
-// HasTarget は、番組を選ぶ条件 (含めるキーワード、チャンネル種別、サービス、ジャンル、含める囲み文字) があるかどうかを返す (#1501)。
-// 時間帯と曜日、番組の長さ、無料放送、除外の条件は、絞り込みとしてだけ効く。それだけの条件は、その時間の全局に一致する。
-// 番組の検索や視聴ルールでは、そうした条件も使えるので、Validate では拒否しない。録画ルールが、保存と照合のときに確認する。
-func (c *Conditions) HasTarget() bool {
-	if c == nil {
-		return false
-	}
-
-	return len(c.Keywords) > 0 || len(c.ChannelTypes) > 0 || len(c.ServiceIDs) > 0 || len(c.Genres) > 0 || len(c.Marks) > 0
-}
-
 // invalid は、理由を添えた ErrInvalidConditions を作る。
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalidConditions}, args...)...)
@@ -181,7 +193,7 @@ func invalid(format string, args ...any) error {
 // KeywordError は、キーワードの行の誤り (#2545)。画面が、誤っている行の下に理由を出せるよう、どの一覧の何番目の行かを持つ。
 // ErrInvalidConditions として扱う。
 type KeywordError struct {
-	// List は、キーワードの一覧の名前 (keywords か excludeKeywords)。
+	// List は、キーワードの一覧の名前 (keywords か excludeKeywords。録画の検索の字幕の文のキーワードでは captionKeywords)。
 	List string
 	// Index は、一覧の中の位置 (0 から)。
 	Index int
@@ -199,13 +211,13 @@ func (e *KeywordError) Unwrap() error {
 	return ErrInvalidConditions
 }
 
-func validateKeywords(name string, keywords []*Keyword) []error {
+func validateKeywords(name string, keywords []*Keyword, budget *sizeBudget) []error {
 	errs := []error{}
 	if len(keywords) > maxKeywords {
 		errs = append(errs, invalid("%s must have at most %d items", name, maxKeywords))
 	}
 	for i, keyword := range keywords {
-		if err := keyword.validate(); err != nil {
+		if err := keyword.validate(budget); err != nil {
 			errs = append(errs, &KeywordError{List: name, Index: i, Reason: err.Error()})
 		}
 	}
@@ -247,7 +259,7 @@ func validateDurations(minimum, maximum *int) error {
 	return nil
 }
 
-func (k *Keyword) validate() error {
+func (k *Keyword) validate(budget *sizeBudget) error {
 	if k == nil {
 		return errors.New("must not be null")
 	}
@@ -263,6 +275,10 @@ func (k *Keyword) validate() error {
 		}
 	}
 	if k.Regexp {
+		// 大きな正規表現は、コンパイルするだけで時間とメモリを使うので、先に大きさを確認する。
+		if err := budget.spend(k.Text); err != nil {
+			return err
+		}
 		if _, err := regexp.Compile(k.Text); err != nil {
 			return fmt.Errorf("invalid regular expression: %w", err)
 		}
@@ -299,9 +315,9 @@ type envelope struct {
 	Conditions json.RawMessage `json:"conditions"`
 }
 
-// Encode は、条件を検証してから、スキーマのバージョンを付けた JSON にする。
+// Encode は、保存する条件を、利用者の入力として検証してから (ValidateInput)、スキーマのバージョンを付けた JSON にする。
 func Encode(c *Conditions) ([]byte, error) {
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateInput(); err != nil {
 		return nil, err
 	}
 

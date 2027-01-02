@@ -2,6 +2,7 @@ package domain
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -36,6 +37,15 @@ func foldDash(r rune) rune {
 	default:
 		return r
 	}
+}
+
+// episodeSharpPattern は、# の代わりに音楽のシャープ (♯、U+266F) で書いた話数。
+var episodeSharpPattern = regexp.MustCompile(`♯(\s*[0-9])`)
+
+// FoldEpisodeSharp は、正規化した番組名の、話数の前の音楽のシャープ (♯01) を # にする。NFKC は ♯ を # にしない。
+// 作品名の一部の ♯ を変えないよう、後ろに数字が続くものだけを変える。検索と照合の文字列 (Normalize) は変えず、話数を読むときにだけ使う。
+func FoldEpisodeSharp(normalized string) string {
+	return episodeSharpPattern.ReplaceAllString(normalized, "#$1")
 }
 
 // NormalizeExtended は、詳細 (見出しから本文への対応) を、照合のための 1 つの文字列にして正規化する (設計書 3.5)。

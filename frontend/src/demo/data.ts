@@ -546,6 +546,16 @@ export function createRootValue(
     webhooks: () => [],
     timeshiftChannels: () => [],
     tunerServerDowntimes: () => [],
+    // デモは空き容量に余裕があり、録画を自動で消さない。候補は、保護していない録画を古い順に出す。
+    deletionCandidates: ({ first }: { first: number }) =>
+      recordings
+        .list(null, 'OLDEST_FIRST')
+        .filter((recording) => !recording.protected && recording.state !== 'RECORDING')
+        .slice(0, first)
+        .map((recording) => ({
+          recording,
+          size: recording.files.reduce((sum, { size }) => sum + size, 0),
+        })),
     missingRecordings: () => [],
     missingRecordingsUnavailablePools: () => [],
     orphanFiles: () => [],
