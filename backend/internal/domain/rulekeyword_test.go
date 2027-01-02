@@ -16,6 +16,7 @@ const (
 	engawa     = "縁側の午後"
 	lighthouse = "灯台の地図"
 	doyouDrama = "土曜ドラマ"
+	fromFirst  = "灯台の地図 1話からおさらい"
 )
 
 func TestRuleKeyword(t *testing.T) {
@@ -79,6 +80,29 @@ func TestRuleKeyword(t *testing.T) {
 		{name: "a one-character title keeps its wave dashes", in: "声〜あなたと読売テレビ〜🈖🈑", want: "声~あなたと読売テレビ~"},
 		{name: "wave dashes inside quotes are kept", in: "🈑ブラブラ「男ブラめし〜謎のグルメ〜」　＃７", want: "ブラブラ「男ブラめし~謎のグルメ~」"},
 		{name: "a quoted title after a slot before a numbered installment", in: "連続ドラマ「縁側の午後」　第１回「朝の光」", want: engawa},
+		{name: "a decimal episode", in: "灯台の地図　第１２．５話「霧笛」", want: lighthouse},
+		{name: "a range of episodes", in: "灯台の地図 第1〜8話", want: lighthouse},
+		{name: "an episode without the ordinal prefix", in: "灯台の地図　１３８話　霧笛の夜（前編）🈑", want: lighthouse},
+		{name: "a range of episodes before a decoration", in: "灯台の地図 第1〜8話【一挙放送】", want: lighthouse},
+		{name: "an episode without the ordinal prefix before a colon", in: "灯台の地図 138話：霧笛の夜", want: lighthouse},
+		{name: "a guide from an episode is kept", in: fromFirst, want: fromFirst},
+		{name: "a slot alone before a decimal episode is kept", in: "土曜ドラマ　第１２．５話", want: doyouDrama},
+		{name: "a slot alone before an episode and a range is kept", in: "土曜ドラマ　＃３　第１〜８話", want: doyouDrama},
+		{name: "a slot alone before an episode without the ordinal prefix is kept", in: "土曜ドラマ　１３８話", want: doyouDrama},
+		{name: "a quoted part before a range of episodes is kept", in: "灯台の地図「霧笛」 第1〜8話", want: "灯台の地図「霧笛」"},
+		{name: "a quoted part after adjacent quotes before the episode is kept", in: "『灯台の地図』「霧笛」編「嵐の夜」 #3", want: "『灯台の地図』「霧笛」編「嵐の夜」"},
+		{name: "falls back to the part before the mark of a decimal episode", in: "<アニメイズム>🈟第12.5話", want: "<アニメイズム>"},
+		{name: "a stray closing parenthesis in an unclosed bracket", in: "灯台の地図【1) 霧で船が欠航▼港の朝市】🈑", want: lighthouse},
+		{name: "a stray opening parenthesis in a closed bracket", in: "灯台の地図【(霧笛】▽港の朝市", want: "灯台の地図【(霧笛】"},
+		{name: "the total number of episodes is kept", in: "灯台の地図 全12話一挙放送 #1-6", want: "灯台の地図 全12話一挙放送"},
+		{name: "an episode in parentheses with a hash", in: "灯台の地図 ゲスト出演回 (#5)", want: "灯台の地図 ゲスト出演回"},
+		{name: "a headline in lenticular brackets", in: "灯台の地図【霧で船が欠航▼港の朝市】🈑", want: lighthouse},
+		{name: "a headline starting with a quote", in: "灯台の地図【「霧笛」が鳴る夜】🈑", want: lighthouse},
+		{name: "a closed bracket before the end is kept", in: "灯台の地図【総集編】▽霧笛の夜", want: "灯台の地図【総集編】"},
+		{name: "a one-character title keeps its unclosed bracket", in: "声【霧の夜▼港の朝市】", want: "声【霧の夜"},
+		{name: "a two-character title drops its unclosed bracket", in: "灯台【霧の夜▼港の朝市】", want: "灯台"},
+		{name: "a closed parenthesis nested in an unclosed one", in: "灯台の地図（語り（代役）霧の港▼港の朝市）", want: lighthouse},
+		{name: "a quoted title is kept in an unclosed quote", in: "ドキュメント『灯台の地図 2026「霧笛」』", want: "ドキュメント『灯台の地図 2026"},
 		{name: "an episode with a colon", in: "Sample Show Episode: 5", want: "Sample Show"},
 		{name: "only enclosed marks", in: "🈑🈞", want: ""},
 		{name: "falls back to the whole name", in: "「名探偵コナン」", want: "「名探偵コナン」"},
@@ -177,6 +201,14 @@ func TestHasEpisodeNumber(t *testing.T) {
 		{name: "hash", in: "灯台の地図　＃０５", want: true},
 		{name: "kanji episode", in: "灯台の地図　第八話", want: true},
 		{name: "parenthesized number", in: "ブラッサム（２６）", want: true},
+		{name: "decimal", in: "灯台の地図　第１２．５話", want: true},
+		{name: "range", in: "灯台の地図 第1〜8話", want: true},
+		{name: "number without the ordinal prefix", in: "灯台の地図　１３８話", want: true},
+		{name: "number without the ordinal prefix before a mark", in: "灯台の地図　１３８話🈑", want: true},
+		{name: "number without the ordinal prefix before a quote", in: "灯台の地図 138話「霧笛」", want: true},
+		{name: "range before a mark", in: "灯台の地図 第1〜8話🈑", want: true},
+		{name: "a guide from an episode is not an episode", in: fromFirst, want: false},
+		{name: "the total number of episodes is not an episode", in: "灯台の地図 全12話", want: false},
 		{name: "a parenthesized year is not an episode", in: "ゲゲゲの鬼太郎(1971)", want: false},
 		{name: "no episode", in: "ＭＵＳＩＣ　ＳＴＡＴＩＯＮ", want: false},
 	}
