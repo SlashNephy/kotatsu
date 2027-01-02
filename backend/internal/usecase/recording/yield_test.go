@@ -252,8 +252,7 @@ func TestRecorderYieldsTunerAfterHandover(t *testing.T) {
 	slow := &slowOpener{StreamOpener: client, onOpen: func() { f.clock.Advance(cut.end.Sub(f.clock.Now())) }}
 	second, _ := f.newRecorderIn(t, dir, f.pool, slow, nil, nil, slog.New(slog.DiscardHandler), nil)
 	_, secondDone := f.sessionWith(t, second, assignment(2))
-	require.Eventually(t, func() bool { return f.segments(t, low) == 2 }, waitTimeout, 10*time.Millisecond)
-	f.clock.Advance(time.Second)
+	// 何も届かないうちに終わると、空のセグメントは消えるので、セグメントの数では待たない。
 	require.NoError(t, wait(t, secondDone))
 	var notBroadcast bool
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT not_broadcast FROM recordings WHERE reservation_id = $1", low).Scan(&notBroadcast))
