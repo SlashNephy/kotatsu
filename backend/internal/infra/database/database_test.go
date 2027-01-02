@@ -307,7 +307,7 @@ func TestMigrateRematchesOffsetAnime(t *testing.T) {
 func TestMigrateFillsRecordingRequesters(t *testing.T) {
 	t.Parallel()
 
-	const version = 20270101113024
+	const version = 20270101150000
 	const alice, bob = "alice", "bob"
 	versions := database.MigrationVersions()
 	pool := open(t, databasetest.New(t))

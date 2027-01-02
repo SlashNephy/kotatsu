@@ -9,7 +9,19 @@ from unittest import mock
 import repeat_changed_tests
 from checklib.gitdiff import read_diff
 from checklib.testing import RepositoryTestCase
-from repeat_changed_tests import Target, excerpt, go_selection, go_tests, repeat, web_selection
+from repeat_changed_tests import (
+    GO_TESTS_PER_RUN,
+    Target,
+    all_go_tests,
+    all_web_tests,
+    excerpt,
+    go_selection,
+    go_tests,
+    repeat,
+    report,
+    split,
+    web_selection,
+)
 
 GO = """package a
 
@@ -83,6 +95,22 @@ class SelectionTest(RepositoryTestCase):
         self.assertEqual({"a": ["TestFirst"], "b": ["TestB"]}, go_selection(self.root, diff))
         self.assertEqual(["src/routes/-a.test.tsx"], web_selection(self.root, diff))
 
+    def test_all_tests(self) -> None:
+        self.commit({
+            "backend/a/a_test.go": GO, "backend/a/helper_test.go": "package a\n", "backend/b/helper_test.go": "package b\n",
+            "frontend/src/a/b.test.ts": "1\n", "frontend/src/c.test.tsx": "1\n", "frontend/src/c.tsx": "1\n",
+        })
+        self.assertEqual({"a": ["TestFirst", "TestEmpty", "TestLast"]}, all_go_tests(self.root))
+        self.assertEqual(["src/a/b.test.ts", "src/c.test.tsx"], all_web_tests(self.root))
+
+    def test_split(self) -> None:
+        for count, parts in ((1, 1), (GO_TESTS_PER_RUN, 1), (GO_TESTS_PER_RUN + 1, 2), (3 * GO_TESTS_PER_RUN, 3)):
+            with self.subTest(count=count):
+                names = [f"Test{i}" for i in range(count)]
+                result = split(names)
+                self.assertEqual(parts, len(result))
+                self.assertLessEqual(max(map(len, result)), GO_TESTS_PER_RUN)
+                self.assertEqual(sorted(names), sorted(name for part in result for name in part))
 
     def test_helper_without_tests(self) -> None:
         base = self.commit({"backend/a/a_test.go": GO, "backend/a/helper_test.go": "package a\n"})
@@ -140,6 +168,20 @@ class RepeatTest(unittest.TestCase):
         self.assertEqual((0, []), (target.runs, target.outputs))
 
 
+class ReportTest(unittest.TestCase):
+    def test_failed_tests(self) -> None:
+        go = "--- FAIL: TestA (0.10s)\n    --- FAIL: TestA/case (0.10s)\nFAIL\n"
+        web = " FAIL  src/a.test.ts > 画面 > a | b\nError: x\n"
+        for name, outputs, want in [
+            ("Go", [go, "--- FAIL: TestA (0.20s)\n"], "| target | 3 | 2 | 0 | ` TestA ` (2)<br>` TestA/case ` (1) |"),
+            ("Vitest", [web], "| target | 3 | 1 | 0 | ` 画面 > a \\| b ` (1) |"),
+            ("流していない", [], "| target | not run | 0 | 0 |  |"),
+        ]:
+            with self.subTest(name):
+                target = Target("target", [], Path.cwd(), runs=3 if outputs else 0, outputs=outputs)
+                self.assertEqual(want, report([target]).splitlines()[-1])
+
+
 class MainTest(RepositoryTestCase):
     def run_main(self, code: str) -> tuple[int, str]:
         target = Target("target", [sys.executable, "-c", code], Path.cwd())
@@ -156,11 +198,20 @@ class MainTest(RepositoryTestCase):
         code, output = self.run_main("print('reason'); exit(1)")
         self.assertEqual(1, code)
         self.assertIn("reason", output)
-        self.assertIn("| target | 2 | 2 | 0 |", output)
+        self.assertIn("| target | 2 | 2 | 0 |  |", output)
 
     def test_every_run_crashes(self) -> None:
         self.assertEqual(1, self.run_main("print('Worker exited unexpectedly with signal SIGSEGV'); exit(1)")[0])
 
-    def test_no_changed_tests(self) -> None:
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(0, repeat_changed_tests.main(["web", "--base", "HEAD"], self.root))
+    def test_selection(self) -> None:
+        # 変えたテストがない PR で、すべてのテストを流さない
+        self.commit({"frontend/src/a.test.ts": "1\n"})
+        self.commit({"frontend/src/a.ts": "1\n"})
+        for name, arguments, want in [("変えたテスト", ["--base", "HEAD^1"], []), ("すべてのテスト", ["--all"], ["src/a.test.ts"])]:
+            with (
+                self.subTest(name),
+                mock.patch.object(repeat_changed_tests, "web_targets", return_value=[]) as targets,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(0, repeat_changed_tests.main(["web", *arguments], self.root))
+                targets.assert_called_once_with(self.root, want)

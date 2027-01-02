@@ -125,7 +125,9 @@ func (h *LiveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	access, err := h.queries.GetJikkyoAccess(r.Context(), principal.UserID)
 	if err != nil {
-		h.opts.Logger.ErrorContext(r.Context(), "failed to read whether jikkyo is enabled", slog.Any("error", err))
+		if !abandoned(r.Context(), err) {
+			h.opts.Logger.ErrorContext(r.Context(), "failed to read whether jikkyo is enabled", slog.Any("error", err))
+		}
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 
 		return
@@ -277,7 +279,9 @@ func (v *liveViewer) stillAllowed(ctx context.Context) bool {
 	h := v.handler
 	usable, err := h.opts.Sessions(ctx, v.principal.SessionID)
 	if err != nil {
-		h.opts.Logger.WarnContext(ctx, "failed to revalidate the session of a jikkyo connection", slog.Any("error", err))
+		if !abandoned(ctx, err) {
+			h.opts.Logger.WarnContext(ctx, "failed to revalidate the session of a jikkyo connection", slog.Any("error", err))
+		}
 
 		return true
 	}
@@ -286,7 +290,9 @@ func (v *liveViewer) stillAllowed(ctx context.Context) bool {
 	}
 	access, err := h.queries.GetJikkyoAccess(ctx, v.principal.UserID)
 	if err != nil {
-		h.opts.Logger.WarnContext(ctx, "failed to read whether jikkyo is enabled", slog.Any("error", err))
+		if !abandoned(ctx, err) {
+			h.opts.Logger.WarnContext(ctx, "failed to read whether jikkyo is enabled", slog.Any("error", err))
+		}
 
 		return true
 	}

@@ -17,6 +17,9 @@ import (
 // hangTimeout は、詰まった問い合わせを打ち切るまでの時間。
 const hangTimeout = 200 * time.Millisecond
 
+// hangLeaseTTL は、DB への接続を詰まらせるテストの、担当のリースの長さ。
+const hangLeaseTTL = 10 * time.Second
+
 // hangingWorker は、DB への接続を詰まらせられる mikan を動かす。返す関数は、mikan を止め、Run が返ったら閉じるチャンネルを返す。
 func (f *fixture) hangingWorker(t *testing.T, session recording.Session) (*databasetest.Switch, func() <-chan struct{}) {
 	t.Helper()
@@ -24,7 +27,7 @@ func (f *fixture) hangingWorker(t *testing.T, session recording.Session) (*datab
 	db := databasetest.NewSwitch(t, f.pool)
 	worker := recording.NewWorker(db.Pool, f.clock, id.New(), slog.New(slog.DiscardHandler), session, recording.NewRecordingLeases(db.Pool),
 		&recording.WorkerOptions{
-			LeaseTTL: 10 * time.Second, RenewInterval: 20 * time.Millisecond, AcquireInterval: 50 * time.Millisecond,
+			LeaseTTL: hangLeaseTTL, RenewInterval: 20 * time.Millisecond, AcquireInterval: 50 * time.Millisecond,
 			HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: 0, DatabaseTimeout: hangTimeout, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
 			DeferAcquire: nil, OnCooldown: nil,
 		})
@@ -44,6 +47,25 @@ func (f *fixture) hangingWorker(t *testing.T, session recording.Session) (*datab
 		cancel()
 
 		return done
+	}
+}
+
+// waitForAcquire は、mikan が担当を取って録画を始め、started に通知するのを待つ。
+// テストの DB が混んでいると、担当を取る問い合わせが、DB では成功したのに、hangTimeout で打ち切られることがある。その担当はリースが切れるまで
+// 再取得できないので、録画が始まらなければ、リースの長さずつ時計を進める。
+func (f *fixture) waitForAcquire(t *testing.T, started <-chan struct{}) {
+	t.Helper()
+
+	timeout := time.After(waitTimeout)
+	for {
+		select {
+		case <-started:
+			return
+		case <-timeout:
+			t.Fatal("the mikan did not acquire the assignment")
+		case <-time.After(5 * hangTimeout):
+			f.clock.Advance(hangLeaseTTL)
+		}
 	}
 }
 
@@ -67,11 +89,7 @@ func TestWorkerAcquiresAfterDatabaseHangs(t *testing.T) {
 	require.Eventually(t, func() bool { return db.Hung() >= 2 }, waitTimeout, 10*time.Millisecond)
 	db.Up()
 	f.assignOne(t)
-	select {
-	case <-started:
-	case <-time.After(waitTimeout):
-		t.Fatal("the mikan did not acquire the assignment after the database came back")
-	}
+	f.waitForAcquire(t, started)
 }
 
 // TestWorkerStopsWhileDatabaseHangs は、録画中に DB への接続が応答のないまま詰まっていても、止まる mikan が録画をやめて止まることを確認する。
@@ -92,11 +110,7 @@ func TestWorkerStopsWhileDatabaseHangs(t *testing.T) {
 
 		return nil
 	})
-	select {
-	case <-started:
-	case <-time.After(waitTimeout):
-		t.Fatal("the mikan did not acquire the assignment")
-	}
+	f.waitForAcquire(t, started)
 
 	db.Hang()
 	require.Eventually(t, func() bool { return db.Hung() > 0 }, waitTimeout, 10*time.Millisecond)

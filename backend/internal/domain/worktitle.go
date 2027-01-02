@@ -24,7 +24,7 @@ var (
 	// (名探偵キャサリン 12 坂本龍馬殺人事件) ので、頭に「アニメ」の前置きがある番組名だけで除く。
 	// 英字の後の数 (ULTRAMAN 2) と、後ろに何も続かない数は、作品名の一部とみなす。
 	workAnimeEpisodePattern = regexp.MustCompile(`[^\x00-\x7F](\s+[0-9]{1,3}\s+\S)`)
-	// 以下の workEpisode*Pattern は、RuleKeyword が話数とみなさない書き方の話数 (#1929)。それぞれの 1 つ目のグループから後ろを除く。
+	// 以下の workEpisode*Pattern は、keywordEpisodePattern が読まない書き方の話数 (#1929)。それぞれの 1 つ目のグループから後ろを除く。
 	// 作品名に数字が入るもの (機動戦士ガンダム00、Season2、相棒 season12、風間昭平15) を削らないよう、書き方ごとに前後を絞る。
 	// workEpisodeRequestPattern は、小文字の英語の後に、数とピリオドが続くもの (request 20.、request 20. サブタイトル)。
 	// 2 つ目のグループは、英語の言葉。workSeasonWordPattern の言葉 (season 2.) は、作品名の一部とみなす。
@@ -48,7 +48,7 @@ var (
 // 続くかぎ括弧の中を作品名とする (土曜ドラマ「作品名」 第3話)。かぎ括弧がなければ、枠の名前の後から RuleKeyword で読む。
 // 枠の名前がなければ、RuleKeyword と同じ作品名を返す。ルールのキーワードと違い、番組名のひと続きの部分になるとは限らない。
 // 作品名の途中や後ろに残ったすみ付き括弧 (【最終章へ…】) は、外部のサービスで探すときの邪魔になるので除く。
-// 続けて、RuleKeyword が話数とみなさない書き方の話数 (49話、request 20.、score08、作戦44 など) から後ろを除く (#1929)。
+// 続けて、keywordEpisodePattern が読まない書き方の話数 (49話、request 20.、score08、作戦44 など) から後ろを除く (#1929)。
 // 除いて何も残らなければ、除く前の作品名を返す。
 func WorkTitle(name string) string {
 	title := workTitle(name)
