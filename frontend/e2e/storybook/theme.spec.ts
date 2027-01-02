@@ -5,6 +5,10 @@ import { waitForStory } from './storyResult';
 // Mantine を更新すると、部品が使う変数や既定の動作が変わり、futon の色や操作を上書きすることがある (#3114)。
 // jsdom は CSS の変数を計算しないので、部品に実際に付く色と、マウスやキーボードの操作を、ブラウザで確認する。
 
+// 同じタブで続けて画面を開くので、Service Worker を使わない。前の画面が登録した Service Worker の有効化が終わらないと、
+// 次の画面の HTML が届かず、時間切れになる (#3482)。Service Worker が流す映像は、ここの検査では使わない。
+test.use({ serviceWorkers: 'block' });
+
 async function open(page: Page, id: string, colorScheme: 'light' | 'dark' = 'light') {
   await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
   // デモのデータは開いた時刻から作られるので、時刻を固定する。
