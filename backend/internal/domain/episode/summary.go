@@ -87,13 +87,14 @@ func summaryMatchNumber(text string, m []int) (int, bool) {
 			return 0, false
 		}
 
-		return parseSummaryNumber(digits)
+		return parseEpisodeNumber(digits)
 	}
 
-	return parseSummaryNumber(submatch(text, m, 1) + submatch(text, m, 2))
+	return parseEpisodeNumber(submatch(text, m, 1) + submatch(text, m, 2))
 }
 
-func parseSummaryNumber(s string) (int, bool) {
+// parseEpisodeNumber は、話数の数字か漢数字を読む。
+func parseEpisodeNumber(s string) (int, bool) {
 	if s == "" {
 		return 0, false
 	}
