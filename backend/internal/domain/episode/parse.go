@@ -174,6 +174,7 @@ func norm(s string) string {
 }
 
 // normalizeName は、囲み漢字 (U+1F210〜U+1F23B) を空白にしてから、番組名を半角に寄せ、波ダッシュとダッシュの書き方を揃える (#2039)。
+// 漢数字の話数 (第七話) は、数字 (第7話) にする。
 func normalizeName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if r >= 0x1F210 && r <= 0x1F23B {
@@ -183,7 +184,7 @@ func normalizeName(name string) string {
 		return r
 	}, name)
 
-	return normalizeText(name)
+	return FoldKanjiNumber(normalizeText(name))
 }
 
 // normalizeText は、番組名や概要を半角に寄せ、波ダッシュとダッシュの書き方を揃える (#2039)。
@@ -191,6 +192,7 @@ func normalizeName(name string) string {
 //
 // NFKC は全角チルダ (U+FF5E) を ~ に、全角ハイフンマイナス (U+FF0D) を - にするが、波ダッシュ (U+301C) とダッシュの類は残す。
 // 波ダッシュは、EPGStation (StrUtil.toHalf) と同じく ~ にする。ダッシュの類は - にする。
+// 話数の前の音楽のシャープ (♯01) は # にする。
 // 長音符 (U+30FC) は、ダッシュの代わりにも書かれるが、ここでは揃えない。「シーズン」のような語を読む正規表現が当たらなくなるからである。
 // 読み終えた後に、比較するための値を作る canon で揃える。
 func normalizeText(s string) string {
@@ -203,7 +205,7 @@ func normalizeText(s string) string {
 		default:
 			return r
 		}
-	}, domain.Normalize(s))
+	}, domain.FoldEpisodeSharp(domain.Normalize(s)))
 }
 
 // canon は、小文字にし、空白をすべて除き、長音符 (U+30FC) を - にする (#2039)。

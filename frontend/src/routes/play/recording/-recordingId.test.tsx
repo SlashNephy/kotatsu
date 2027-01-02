@@ -101,7 +101,7 @@ describe('recordings PlayPage', () => {
   test.each([
     { name: '録ってある次のエピソードがあれば、その再生へ移る', hasNext: true },
     { name: '次のエピソードを録っていなければ、移らない', hasNext: false },
-  ])('Shift+n で、$name (#3273)', async ({ hasNext }) => {
+  ])('Shift+N で、$name (#3273)', async ({ hasNext }) => {
     const ids: string[] = [];
     const environment = createDemoEnvironment((root) => {
       const { recordings, node } = root as {

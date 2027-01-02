@@ -21,7 +21,7 @@ import {
   wheelActions,
 } from '../yunomi/mouseActions';
 import { assignKey, eventKey, keysFor, removeKey, useKeymap } from '../yunomi/shortcuts';
-import { keyLabels, splitKey } from '../yunomi/ShortcutsHelp';
+import { keyLabels, keyText, splitKey } from '../yunomi/ShortcutsHelp';
 
 // ShortcutKeysCard は、プレイヤーのキーの割り当てを変える設定 (#810、設計書 7.5)。端末をまたいで同期する (#1862)。
 // 「キーを追加」を押してから押したキーを、その操作に足す。ほかの操作に割り当てていたキーは、そちらから外す。
@@ -147,7 +147,7 @@ export function ShortcutKeysCard() {
                           <CloseButton
                             size="xs"
                             aria-label={t('settings.shortcutKeys.remove', {
-                              key: keyLabels[key] ?? key,
+                              key: keyText(key),
                             })}
                             onClick={() => {
                               setKeymap(removeKey(keymap, id, key));
