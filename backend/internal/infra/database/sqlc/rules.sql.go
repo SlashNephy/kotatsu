@@ -174,6 +174,88 @@ func (q *Queries) InsertRuleGroup(ctx context.Context, arg InsertRuleGroupParams
 	return err
 }
 
+const listGuideEnds = `-- name: ListGuideEnds :many
+SELECT s.id AS service_id, p.end_at
+FROM services s
+CROSS JOIN LATERAL (SELECT end_at FROM programs WHERE service_id = s.id ORDER BY start_at DESC LIMIT 1) p
+WHERE s.id = ANY($1::bigint[])
+`
+
+type ListGuideEndsRow struct {
+	ServiceID int64
+	EndAt     time.Time
+}
+
+// サービスごとに、番組表が届いている時刻 (最後に始まる番組の終わり) を返す (#3276)。番組のないサービスは返さない。
+func (q *Queries) ListGuideEnds(ctx context.Context, serviceIds []int64) ([]ListGuideEndsRow, error) {
+	rows, err := q.db.Query(ctx, listGuideEnds, serviceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuideEndsRow{}
+	for rows.Next() {
+		var i ListGuideEndsRow
+		if err := rows.Scan(&i.ServiceID, &i.EndAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQuietRules = `-- name: ListQuietRules :many
+SELECT ru.id, ru.conditions, ru.valid_until, m.start_at AS last_matched_at, m.aired_at
+FROM rules ru
+JOIN rule_matches m ON m.rule_id = ru.id
+WHERE ru.id = ANY($1::uuid[]) AND ru.enabled
+  AND (ru.valid_from IS NULL OR ru.valid_from <= $2::timestamptz) AND (ru.valid_until IS NULL OR ru.valid_until > $2::timestamptz)
+  AND (m.start_at IS NULL OR m.start_at <= $2::timestamptz)
+`
+
+type ListQuietRulesParams struct {
+	RuleIds []uuid.UUID
+	Now     time.Time
+}
+
+type ListQuietRulesRow struct {
+	ID            uuid.UUID
+	Conditions    []byte
+	ValidUntil    *time.Time
+	LastMatchedAt *time.Time
+	AiredAt       *time.Time
+}
+
+// rule_ids のうち、有効で、有効期間の内で、照合を済ませ、これから始まる番組のどれにも一致していないルール (#3276)。
+func (q *Queries) ListQuietRules(ctx context.Context, arg ListQuietRulesParams) ([]ListQuietRulesRow, error) {
+	rows, err := q.db.Query(ctx, listQuietRules, arg.RuleIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQuietRulesRow{}
+	for rows.Next() {
+		var i ListQuietRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Conditions,
+			&i.ValidUntil,
+			&i.LastMatchedAt,
+			&i.AiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRuleGroups = `-- name: ListRuleGroups :many
 SELECT id, name, position, created_at, created_by, updated_at, updated_by FROM rule_groups ORDER BY position, created_at, id
 `
@@ -227,6 +309,62 @@ func (q *Queries) ListRuleGroupsByIDs(ctx context.Context, ids []uuid.UUID) ([]R
 			&i.CreatedBy,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRuleHistory = `-- name: ListRuleHistory :many
+SELECT ru.id AS rule_id, h.service_id, h.start_at, h.name, h.recording_id
+FROM rules ru
+CROSS JOIN LATERAL (
+  SELECT rh.service_id, rh.start_at, rh.name, rh.recording_id FROM recording_history rh
+  WHERE rh.rule_id = ru.id AND rh.start_at >= ru.updated_at AND rh.recording_id IS NULL
+  UNION ALL
+  SELECT rec.service_id, rec.start_at, rec.name, rec.id FROM recordings rec
+  WHERE rec.rule_id = ru.id AND rec.start_at >= ru.updated_at AND rec.state NOT IN ('recording', 'failed')
+  ORDER BY start_at DESC
+  LIMIT $1
+) h
+WHERE ru.id = ANY($2::uuid[])
+`
+
+type ListRuleHistoryParams struct {
+	MaxRows int32
+	RuleIds []uuid.UUID
+}
+
+type ListRuleHistoryRow struct {
+	RuleID      uuid.UUID
+	ServiceID   int64
+	StartAt     time.Time
+	Name        string
+	RecordingID *uuid.UUID
+}
+
+// ルールごとに、ルールを最後に変えた後に始まった放送の録画を、新しい順に max_rows 件まで返す (#3276)。
+// 録画履歴にはドロップのある録画が残らないので、録画が残っていれば録画から、消した後は録画履歴から読む。録画中の録画と、録れなかった録画は含めない。
+func (q *Queries) ListRuleHistory(ctx context.Context, arg ListRuleHistoryParams) ([]ListRuleHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listRuleHistory, arg.MaxRows, arg.RuleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRuleHistoryRow{}
+	for rows.Next() {
+		var i ListRuleHistoryRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.ServiceID,
+			&i.StartAt,
+			&i.Name,
+			&i.RecordingID,
 		); err != nil {
 			return nil, err
 		}
@@ -421,6 +559,55 @@ WHERE g.id = o.id
 // グループを ids の順に並べ、position を 0 から振り直す。
 func (q *Queries) ReorderRuleGroups(ctx context.Context, ids []uuid.UUID) error {
 	_, err := q.db.Exec(ctx, reorderRuleGroups, ids)
+	return err
+}
+
+const saveRuleMatches = `-- name: SaveRuleMatches :exec
+INSERT INTO rule_matches AS m (rule_id, next_at, start_at)
+SELECT ru.id, i.next_at, i.start_at
+FROM (SELECT unnest($1::uuid[]) AS rule_id, unnest($2::timestamptz[]) AS next_at, unnest($3::timestamptz[]) AS start_at) AS i
+JOIN rules ru ON ru.id = i.rule_id
+ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at,
+  aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= $4::timestamptz THEN m.start_at WHEN m.next_at <= $4::timestamptz THEN m.next_at END)
+WHERE m.start_at IS DISTINCT FROM excluded.start_at OR m.next_at IS DISTINCT FROM excluded.next_at
+`
+
+type SaveRuleMatchesParams struct {
+	RuleIds  []uuid.UUID
+	NextAts  []time.Time
+	StartAts []time.Time
+	Now      time.Time
+}
+
+// これから始まる番組が一致したルールごとに、最も早い放送と最も遅い放送の始まりを書く (#3276)。next_ats と start_ats は rule_ids と同じ順。
+// 前の照合で一致した放送が始まっていれば、aired_at に移す。次の回が始まる前に番組表から消えても、始まった放送に一致した記録を残すためである。
+func (q *Queries) SaveRuleMatches(ctx context.Context, arg SaveRuleMatchesParams) error {
+	_, err := q.db.Exec(ctx, saveRuleMatches,
+		arg.RuleIds,
+		arg.NextAts,
+		arg.StartAts,
+		arg.Now,
+	)
+	return err
+}
+
+const saveRulesWithoutMatches = `-- name: SaveRulesWithoutMatches :exec
+INSERT INTO rule_matches AS m (rule_id)
+SELECT ru.id FROM rules ru WHERE ru.id = ANY($1::uuid[])
+ON CONFLICT (rule_id) DO UPDATE SET next_at = NULL, start_at = NULL,
+  aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= $2::timestamptz THEN m.start_at WHEN m.next_at <= $2::timestamptz THEN m.next_at END)
+WHERE m.start_at IS NOT NULL
+`
+
+type SaveRulesWithoutMatchesParams struct {
+	RuleIds []uuid.UUID
+	Now     time.Time
+}
+
+// これから始まる番組のどれも一致しなかったルールを、照合済みにする (#3276)。
+// 前の照合で一致した放送は、始まっていれば aired_at に移し、始まる前に番組表から消えるか一致しなくなったなら消す。
+func (q *Queries) SaveRulesWithoutMatches(ctx context.Context, arg SaveRulesWithoutMatchesParams) error {
+	_, err := q.db.Exec(ctx, saveRulesWithoutMatches, arg.RuleIds, arg.Now)
 	return err
 }
 

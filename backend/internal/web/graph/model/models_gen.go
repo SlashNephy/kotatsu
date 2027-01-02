@@ -2511,6 +2511,19 @@ type ReservationUpdateInput struct {
 	Name    *string    `json:"name,omitempty"`
 }
 
+// 予約が入らなくなったルールの状態と、そう判断した理由 (設計書 4.3、#3276)。
+type RuleActivity struct {
+	State rule.ActivityState `json:"state"`
+	// 続いていた放送の間隔 (週)。
+	IntervalWeeks int `json:"intervalWeeks"`
+	// 続けて抜けた放送の回数。ENDED では 0。
+	MissedCount int `json:"missedCount"`
+	// 抜けた放送のうち、最初の放送が始まるはずだった時刻。ENDED では null。
+	ExpectedAt *time.Time `json:"expectedAt,omitempty"`
+	// 最後に録った録画。
+	LastRecorded *RuleLastRecorded `json:"lastRecorded"`
+}
+
 type RuleConnection struct {
 	Edges    []*RuleEdge `json:"edges"`
 	PageInfo *PageInfo   `json:"pageInfo"`
@@ -2578,6 +2591,18 @@ type RuleInput struct {
 	// ルールを入れるグループ (#1493)。null ならどのグループにも入れない。
 	// updateRule で省くと、今のグループを変えない。createRule で省くと、どのグループにも入れない。
 	GroupID graphql.Omittable[*string] `json:"groupId,omitempty"`
+}
+
+// ルールで最後に録った録画。録画を消しても残る。
+type RuleLastRecorded struct {
+	// 録った局。サービスが消えていれば null。
+	Service *Service `json:"service,omitempty"`
+	// 録った番組名。
+	Name string `json:"name"`
+	// 放送の始まり。
+	StartAt time.Time `json:"startAt"`
+	// 録画の ID (Recording の ID)。録画を消していれば null。
+	RecordingID *string `json:"recordingId,omitempty"`
 }
 
 // ルールの照合を重くする書き方 (#904、設計書 3.5)。警告にとどめ、保存は止めない。

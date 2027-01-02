@@ -59,6 +59,7 @@ import {
   type RuleSortKey,
   type RuleStateFilter,
 } from '../../rules/listFilter';
+import { RuleActivity } from '../../rules/RuleActivity';
 import { RuleListMenu, RuleGroupHeader } from '../../rules/RuleGroupHeader';
 import { RuleGroupSelect } from '../../rules/RuleGroupSelect';
 import { outOfValidity } from '../../rules/validity';
@@ -159,6 +160,7 @@ function Rules() {
           createdAt
           updatedAt
           upcomingReservationCount
+          ...RuleActivity_rule
           group {
             id
           }
@@ -415,6 +417,7 @@ function Rules() {
               </Badge>
             )}
           </Group>
+          <RuleActivity rule={rule} linked={!selecting} />
           {rule.memo !== '' && (
             <Text size="xs" c="dimmed" truncate>
               {rule.memo}

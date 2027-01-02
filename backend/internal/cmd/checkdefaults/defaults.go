@@ -8,6 +8,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/usecase/backup"
+	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
@@ -54,6 +55,11 @@ func implemented() []expected {
 		{item: "録画が終わったら字幕を自動生成するか", value: choice(s.Recording.GenerateCaptions, "使う", "使わない")},
 		{item: "録画が終わったら変換するか", value: choice(s.Recording.TranscodePreset != "", "変換する", "変換しない")},
 		{item: "録画の変換で出すフレームレート", value: frameRate(s.Recording.TranscodeFrameRate)},
+		{
+			item:  "止まったルールを見分けるときに、続いている枠とみなす条件",
+			value: fmt.Sprintf("1〜%d週の間隔で、%d回のうち%d回以上録れている", rule.ActivityMaxWeeks, rule.ActivitySlots, rule.ActivityRecordedSlots),
+		},
+		{item: "止まったルールを見分けるときに、同じ枠とみなす、開始の時刻のずれの最大", value: fmt.Sprintf("%g時間", rule.ActivityStartTolerance.Hours())},
 		{item: "ルールを作るときの既定値", value: ruleDefaults(s.Rule)},
 		{item: "シークバー用のプレビュー画像を作るか", value: choice(s.ThumbnailPreviewsEnabled, "作る", "作らない")},
 		{item: "CMの区間からTvtPlayのチャプターのファイルを書くか", value: choice(s.TvtplayChaptersEnabled, "書く", "書かない")},

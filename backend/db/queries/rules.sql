@@ -90,3 +90,55 @@ DELETE FROM rule_groups WHERE id = @id;
 -- name: LockRuleGroups :exec
 -- グループの並びを変えるときと足すときに、ほかの並べ替えと足す操作を待たせ、並び順の重なりと抜けを防ぐ。
 LOCK TABLE rule_groups IN SHARE ROW EXCLUSIVE MODE;
+
+-- name: SaveRuleMatches :exec
+-- これから始まる番組が一致したルールごとに、最も早い放送と最も遅い放送の始まりを書く (#3276)。next_ats と start_ats は rule_ids と同じ順。
+-- 前の照合で一致した放送が始まっていれば、aired_at に移す。次の回が始まる前に番組表から消えても、始まった放送に一致した記録を残すためである。
+INSERT INTO rule_matches AS m (rule_id, next_at, start_at)
+SELECT ru.id, i.next_at, i.start_at
+FROM (SELECT unnest(@rule_ids::uuid[]) AS rule_id, unnest(@next_ats::timestamptz[]) AS next_at, unnest(@start_ats::timestamptz[]) AS start_at) AS i
+JOIN rules ru ON ru.id = i.rule_id
+ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at,
+  aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= @now::timestamptz THEN m.start_at WHEN m.next_at <= @now::timestamptz THEN m.next_at END)
+WHERE m.start_at IS DISTINCT FROM excluded.start_at OR m.next_at IS DISTINCT FROM excluded.next_at;
+
+-- name: SaveRulesWithoutMatches :exec
+-- これから始まる番組のどれも一致しなかったルールを、照合済みにする (#3276)。
+-- 前の照合で一致した放送は、始まっていれば aired_at に移し、始まる前に番組表から消えるか一致しなくなったなら消す。
+INSERT INTO rule_matches AS m (rule_id)
+SELECT ru.id FROM rules ru WHERE ru.id = ANY(@rule_ids::uuid[])
+ON CONFLICT (rule_id) DO UPDATE SET next_at = NULL, start_at = NULL,
+  aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= @now::timestamptz THEN m.start_at WHEN m.next_at <= @now::timestamptz THEN m.next_at END)
+WHERE m.start_at IS NOT NULL;
+
+-- name: ListQuietRules :many
+-- rule_ids のうち、有効で、有効期間の内で、照合を済ませ、これから始まる番組のどれにも一致していないルール (#3276)。
+SELECT ru.id, ru.conditions, ru.valid_until, m.start_at AS last_matched_at, m.aired_at
+FROM rules ru
+JOIN rule_matches m ON m.rule_id = ru.id
+WHERE ru.id = ANY(@rule_ids::uuid[]) AND ru.enabled
+  AND (ru.valid_from IS NULL OR ru.valid_from <= @now::timestamptz) AND (ru.valid_until IS NULL OR ru.valid_until > @now::timestamptz)
+  AND (m.start_at IS NULL OR m.start_at <= @now::timestamptz);
+
+-- name: ListRuleHistory :many
+-- ルールごとに、ルールを最後に変えた後に始まった放送の録画を、新しい順に max_rows 件まで返す (#3276)。
+-- 録画履歴にはドロップのある録画が残らないので、録画が残っていれば録画から、消した後は録画履歴から読む。録画中の録画と、録れなかった録画は含めない。
+SELECT ru.id AS rule_id, h.service_id, h.start_at, h.name, h.recording_id
+FROM rules ru
+CROSS JOIN LATERAL (
+  SELECT rh.service_id, rh.start_at, rh.name, rh.recording_id FROM recording_history rh
+  WHERE rh.rule_id = ru.id AND rh.start_at >= ru.updated_at AND rh.recording_id IS NULL
+  UNION ALL
+  SELECT rec.service_id, rec.start_at, rec.name, rec.id FROM recordings rec
+  WHERE rec.rule_id = ru.id AND rec.start_at >= ru.updated_at AND rec.state NOT IN ('recording', 'failed')
+  ORDER BY start_at DESC
+  LIMIT @max_rows
+) h
+WHERE ru.id = ANY(@rule_ids::uuid[]);
+
+-- name: ListGuideEnds :many
+-- サービスごとに、番組表が届いている時刻 (最後に始まる番組の終わり) を返す (#3276)。番組のないサービスは返さない。
+SELECT s.id AS service_id, p.end_at
+FROM services s
+CROSS JOIN LATERAL (SELECT end_at FROM programs WHERE service_id = s.id ORDER BY start_at DESC LIMIT 1) p
+WHERE s.id = ANY(@service_ids::bigint[]);

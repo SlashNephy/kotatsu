@@ -1074,7 +1074,7 @@ func (q *Queries) InsertRecordingHistory(ctx context.Context, arg InsertRecordin
 const insertRecordingHistoryFromRecording = `-- name: InsertRecordingHistoryFromRecording :exec
 INSERT INTO recording_history (
   id, service_id, title_key, name, series, description, series_episode, syobocal_tid, anime_count,
-  tmdb_series_id, tmdb_season_number, tmdb_episode_number, imported, start_at, end_at, created_at, recording_id
+  tmdb_series_id, tmdb_season_number, tmdb_episode_number, imported, start_at, end_at, created_at, recording_id, rule_id
 )
 SELECT $1, rec.service_id, $2, rec.name, $3::text, rec.description,
   coalesce(
@@ -1083,7 +1083,7 @@ SELECT $1, rec.service_id, $2, rec.name, $3::text, rec.description,
       WHERE pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at)
   ),
   a.syobocal_tid, a.count_start, d.tmdb_series_id, d.season_number, d.episode_number,
-  false, rec.start_at, rec.end_at, $4, rec.id
+  false, rec.start_at, rec.end_at, $4, rec.id, rec.rule_id
 FROM recordings rec
 LEFT JOIN recording_drama_matches d ON d.recording_id = rec.id
 LEFT JOIN LATERAL (
@@ -1108,6 +1108,7 @@ type InsertRecordingHistoryFromRecordingParams struct {
 // 解析し直してスクランブルの警告が変わったときに直せるよう、録画も持つ (#1517)。
 // series は、録画の番組名から読んだシリーズ名。前のエピソードを録らない (#1499) ときに、シリーズ名で検索するのに使う。
 // ドラマの続きの放送 (#1564) で録画済みのエピソードを外せるよう、録画が結びついた TMDB の作品とシーズンとエピソードの番号もコピーする。
+// 録画を消した後もルールの放送の間隔を見積もれるよう、録ったルールもコピーする (#3276)。
 func (q *Queries) InsertRecordingHistoryFromRecording(ctx context.Context, arg InsertRecordingHistoryFromRecordingParams) error {
 	_, err := q.db.Exec(ctx, insertRecordingHistoryFromRecording,
 		arg.ID,

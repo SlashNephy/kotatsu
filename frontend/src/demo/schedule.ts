@@ -360,6 +360,8 @@ export function createScheduler(options: {
     createdBy: user,
     updatedAt: new Date(rule.updatedAt).toISOString(),
     updatedBy: user,
+    // デモには録画履歴のもとになるルールの録画がないので、止まったかどうかは判断できない。
+    activity: null,
     upcomingReservationCount: [...reservations.values()].filter(
       (item) =>
         item.kind === 'RULE' &&

@@ -985,6 +985,7 @@ type RecordingHistory struct {
 	EndAt             time.Time
 	CreatedAt         time.Time
 	RecordingID       *uuid.UUID
+	RuleID            *uuid.UUID
 }
 
 type RecordingJoinShift struct {
@@ -1086,6 +1087,13 @@ type RuleGroup struct {
 	CreatedBy *uuid.UUID
 	UpdatedAt time.Time
 	UpdatedBy *uuid.UUID
+}
+
+type RuleMatch struct {
+	RuleID  uuid.UUID
+	NextAt  *time.Time
+	StartAt *time.Time
+	AiredAt *time.Time
 }
 
 type SchemaCompatibility struct {

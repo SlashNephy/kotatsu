@@ -1250,6 +1250,14 @@
     "validityDescription": "Only programs whose start time falls between the start date and the end date (inclusive) are reserved. Enter dates in {{zone}}. If empty, there is no limit.",
     "validityOrder": "The end date is before the start date. Use the same date or a later one",
     "outOfValidity": "Out of period",
+    "activity": {
+      "stalled": "No matches",
+      "missedOnce": "No program matches at the next expected time.",
+      "missed": "No program matched at {{missed}} expected times in a row.",
+      "ended": "Ended",
+      "endedReason": "The final episode was recorded.",
+      "last": "Last recording: {{date}}"
+    },
     "select": "Select",
     "selectDone": "Stop selecting",
     "selectShown": "Select {{count}} shown",

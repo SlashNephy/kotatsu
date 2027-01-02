@@ -1789,6 +1789,7 @@ type ComplexityRoot struct {
 	}
 
 	Rule struct {
+		Activity                 func(childComplexity int) int
 		AvoidDuplicates          func(childComplexity int) int
 		BundleSameEpisodes       func(childComplexity int) int
 		Conditions               func(childComplexity int) int
@@ -1808,6 +1809,14 @@ type ComplexityRoot struct {
 		UpdatedBy                func(childComplexity int) int
 		ValidFrom                func(childComplexity int) int
 		ValidUntil               func(childComplexity int) int
+	}
+
+	RuleActivity struct {
+		ExpectedAt    func(childComplexity int) int
+		IntervalWeeks func(childComplexity int) int
+		LastRecorded  func(childComplexity int) int
+		MissedCount   func(childComplexity int) int
+		State         func(childComplexity int) int
 	}
 
 	RuleConnection struct {
@@ -1833,6 +1842,13 @@ type ComplexityRoot struct {
 		Name      func(childComplexity int) int
 		Position  func(childComplexity int) int
 		UpdatedAt func(childComplexity int) int
+	}
+
+	RuleLastRecorded struct {
+		Name        func(childComplexity int) int
+		RecordingID func(childComplexity int) int
+		Service     func(childComplexity int) int
+		StartAt     func(childComplexity int) int
 	}
 
 	RuleWarning struct {
@@ -2626,6 +2642,7 @@ type ReservationAssignmentResolver interface {
 }
 type RuleResolver interface {
 	UpcomingReservationCount(ctx context.Context, obj *model.Rule) (int, error)
+	Activity(ctx context.Context, obj *model.Rule) (*model.RuleActivity, error)
 	Group(ctx context.Context, obj *model.Rule) (*model.RuleGroup, error)
 }
 type ServiceResolver interface {
@@ -10595,6 +10612,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ReservationEdge.Node(childComplexity), true
 
+	case "Rule.activity":
+		if e.ComplexityRoot.Rule.Activity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Rule.Activity(childComplexity), true
 	case "Rule.avoidDuplicates":
 		if e.ComplexityRoot.Rule.AvoidDuplicates == nil {
 			break
@@ -10710,6 +10733,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Rule.ValidUntil(childComplexity), true
 
+	case "RuleActivity.expectedAt":
+		if e.ComplexityRoot.RuleActivity.ExpectedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleActivity.ExpectedAt(childComplexity), true
+	case "RuleActivity.intervalWeeks":
+		if e.ComplexityRoot.RuleActivity.IntervalWeeks == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleActivity.IntervalWeeks(childComplexity), true
+	case "RuleActivity.lastRecorded":
+		if e.ComplexityRoot.RuleActivity.LastRecorded == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleActivity.LastRecorded(childComplexity), true
+	case "RuleActivity.missedCount":
+		if e.ComplexityRoot.RuleActivity.MissedCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleActivity.MissedCount(childComplexity), true
+	case "RuleActivity.state":
+		if e.ComplexityRoot.RuleActivity.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleActivity.State(childComplexity), true
+
 	case "RuleConnection.edges":
 		if e.ComplexityRoot.RuleConnection.Edges == nil {
 			break
@@ -10791,6 +10845,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RuleGroup.UpdatedAt(childComplexity), true
+
+	case "RuleLastRecorded.name":
+		if e.ComplexityRoot.RuleLastRecorded.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleLastRecorded.Name(childComplexity), true
+	case "RuleLastRecorded.recordingId":
+		if e.ComplexityRoot.RuleLastRecorded.RecordingID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleLastRecorded.RecordingID(childComplexity), true
+	case "RuleLastRecorded.service":
+		if e.ComplexityRoot.RuleLastRecorded.Service == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleLastRecorded.Service(childComplexity), true
+	case "RuleLastRecorded.startAt":
+		if e.ComplexityRoot.RuleLastRecorded.StartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleLastRecorded.StartAt(childComplexity), true
 
 	case "RuleWarning.exclude":
 		if e.ComplexityRoot.RuleWarning.Exclude == nil {
@@ -17635,8 +17714,49 @@ type Rule implements Node {
   updatedBy: User
   "このルールに一致した予約のうち、終わっていないものの件数。無効にした予約も数える。"
   upcomingReservationCount: Int!
+  "予約が入らなくなったルールの状態 (設計書 4.3、#3276)。止まっても終わってもいないか、録画が少ないなどで判断できなければ null。"
+  activity: RuleActivity
   "ルールが入るグループ (#1493)。どのグループにも入らなければ null (一覧の「その他」)。"
   group: RuleGroup
+}
+
+"""
+予約が入らなくなったルールの状態と、そう判断した理由 (設計書 4.3、#3276)。
+"""
+type RuleActivity {
+  state: RuleActivityState!
+  "続いていた放送の間隔 (週)。"
+  intervalWeeks: Int!
+  "続けて抜けた放送の回数。ENDED では 0。"
+  missedCount: Int!
+  "抜けた放送のうち、最初の放送が始まるはずだった時刻。ENDED では null。"
+  expectedAt: Time
+  "最後に録った録画。"
+  lastRecorded: RuleLastRecorded!
+}
+
+"""
+予約が入らなくなったルールの状態。
+"""
+enum RuleActivityState {
+  "止まったルール。続いていた放送の時刻まで番組表が届いているのに、一致する番組がない。"
+  STALLED
+  "終わったルール。最後に録った録画が最終回だった。"
+  ENDED
+}
+
+"""
+ルールで最後に録った録画。録画を消しても残る。
+"""
+type RuleLastRecorded {
+  "録った局。サービスが消えていれば null。"
+  service: Service
+  "録った番組名。"
+  name: String!
+  "放送の始まり。"
+  startAt: Time!
+  "録画の ID (Recording の ID)。録画を消していれば null。"
+  recordingId: ID
 }
 
 type RuleEdge {
@@ -22148,10 +22268,28 @@ func (ec *executionContext) childFields_Rule(ctx context.Context, field graphql.
 		return ec.fieldContext_Rule_updatedBy(ctx, field)
 	case "upcomingReservationCount":
 		return ec.fieldContext_Rule_upcomingReservationCount(ctx, field)
+	case "activity":
+		return ec.fieldContext_Rule_activity(ctx, field)
 	case "group":
 		return ec.fieldContext_Rule_group(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Rule", field.Name)
+}
+
+func (ec *executionContext) childFields_RuleActivity(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "state":
+		return ec.fieldContext_RuleActivity_state(ctx, field)
+	case "intervalWeeks":
+		return ec.fieldContext_RuleActivity_intervalWeeks(ctx, field)
+	case "missedCount":
+		return ec.fieldContext_RuleActivity_missedCount(ctx, field)
+	case "expectedAt":
+		return ec.fieldContext_RuleActivity_expectedAt(ctx, field)
+	case "lastRecorded":
+		return ec.fieldContext_RuleActivity_lastRecorded(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RuleActivity", field.Name)
 }
 
 func (ec *executionContext) childFields_RuleConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -22202,6 +22340,20 @@ func (ec *executionContext) childFields_RuleGroup(ctx context.Context, field gra
 		return ec.fieldContext_RuleGroup_updatedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RuleGroup", field.Name)
+}
+
+func (ec *executionContext) childFields_RuleLastRecorded(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "service":
+		return ec.fieldContext_RuleLastRecorded_service(ctx, field)
+	case "name":
+		return ec.fieldContext_RuleLastRecorded_name(ctx, field)
+	case "startAt":
+		return ec.fieldContext_RuleLastRecorded_startAt(ctx, field)
+	case "recordingId":
+		return ec.fieldContext_RuleLastRecorded_recordingId(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RuleLastRecorded", field.Name)
 }
 
 func (ec *executionContext) childFields_RuleWarning(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -58894,6 +59046,38 @@ func (ec *executionContext) fieldContext_Rule_upcomingReservationCount(_ context
 	return graphql.NewScalarFieldContext("Rule", field, true, true, "Int")
 }
 
+func (ec *executionContext) _Rule_activity(ctx context.Context, field graphql.CollectedField, obj *model.Rule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Rule_activity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Rule().Activity(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.RuleActivity) graphql.Marshaler {
+			return ec.marshalORuleActivity2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleActivity(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Rule_activity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Rule",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RuleActivity(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Rule_group(ctx context.Context, field graphql.CollectedField, obj *model.Rule) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -58921,6 +59105,130 @@ func (ec *executionContext) fieldContext_Rule_group(_ context.Context, field gra
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_RuleGroup(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RuleActivity_state(ctx context.Context, field graphql.CollectedField, obj *model.RuleActivity) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleActivity_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v rule.ActivityState) graphql.Marshaler {
+			return ec.marshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleActivity_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleActivity", field, false, false, "RuleActivityState")
+}
+
+func (ec *executionContext) _RuleActivity_intervalWeeks(ctx context.Context, field graphql.CollectedField, obj *model.RuleActivity) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleActivity_intervalWeeks(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IntervalWeeks, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleActivity_intervalWeeks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleActivity", field, false, false, "Int")
+}
+
+func (ec *executionContext) _RuleActivity_missedCount(ctx context.Context, field graphql.CollectedField, obj *model.RuleActivity) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleActivity_missedCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MissedCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleActivity_missedCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleActivity", field, false, false, "Int")
+}
+
+func (ec *executionContext) _RuleActivity_expectedAt(ctx context.Context, field graphql.CollectedField, obj *model.RuleActivity) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleActivity_expectedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpectedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_RuleActivity_expectedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleActivity", field, false, false, "Time")
+}
+
+func (ec *executionContext) _RuleActivity_lastRecorded(ctx context.Context, field graphql.CollectedField, obj *model.RuleActivity) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleActivity_lastRecorded(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastRecorded, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.RuleLastRecorded) graphql.Marshaler {
+			return ec.marshalNRuleLastRecorded2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleLastRecorded(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleActivity_lastRecorded(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleActivity",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RuleLastRecorded(ctx, field)
 		},
 	}
 	return fc, nil
@@ -59250,6 +59558,107 @@ func (ec *executionContext) _RuleGroup_updatedAt(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_RuleGroup_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RuleGroup", field, false, false, "Time")
+}
+
+func (ec *executionContext) _RuleLastRecorded_service(ctx context.Context, field graphql.CollectedField, obj *model.RuleLastRecorded) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleLastRecorded_service(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Service, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Service) graphql.Marshaler {
+			return ec.marshalOService2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐService(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_RuleLastRecorded_service(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RuleLastRecorded",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Service(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RuleLastRecorded_name(ctx context.Context, field graphql.CollectedField, obj *model.RuleLastRecorded) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleLastRecorded_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleLastRecorded_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleLastRecorded", field, false, false, "String")
+}
+
+func (ec *executionContext) _RuleLastRecorded_startAt(ctx context.Context, field graphql.CollectedField, obj *model.RuleLastRecorded) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleLastRecorded_startAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RuleLastRecorded_startAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleLastRecorded", field, false, false, "Time")
+}
+
+func (ec *executionContext) _RuleLastRecorded_recordingId(ctx context.Context, field graphql.CollectedField, obj *model.RuleLastRecorded) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RuleLastRecorded_recordingId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RecordingID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_RuleLastRecorded_recordingId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RuleLastRecorded", field, false, false, "ID")
 }
 
 func (ec *executionContext) _RuleWarning_kind(ctx context.Context, field graphql.CollectedField, obj *model.RuleWarning) (ret graphql.Marshaler) {
@@ -83203,12 +83612,71 @@ func (ec *executionContext) _Rule(ctx context.Context, sel ast.SelectionSet, obj
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Rule_upcomingReservationCount(ctx, field, obj)
 				})
+		case "activity":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Rule_activity(ctx, field, obj)
+				})
 		case "group":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Rule_group(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var ruleActivityImplementors = []string{"RuleActivity"}
+
+func (ec *executionContext) _RuleActivity(ctx context.Context, sel ast.SelectionSet, obj *model.RuleActivity) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ruleActivityImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RuleActivity")
+		case "state":
+			out.Values[i] = ec._RuleActivity_state(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "intervalWeeks":
+			out.Values[i] = ec._RuleActivity_intervalWeeks(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "missedCount":
+			out.Values[i] = ec._RuleActivity_missedCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expectedAt":
+			out.Values[i] = ec._RuleActivity_expectedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "lastRecorded":
+			out.Values[i] = ec._RuleActivity_lastRecorded(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -83384,6 +83852,54 @@ func (ec *executionContext) _RuleGroup(ctx context.Context, sel ast.SelectionSet
 		case "updatedAt":
 			out.Values[i] = ec._RuleGroup_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var ruleLastRecordedImplementors = []string{"RuleLastRecorded"}
+
+func (ec *executionContext) _RuleLastRecorded(ctx context.Context, sel ast.SelectionSet, obj *model.RuleLastRecorded) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, ruleLastRecordedImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RuleLastRecorded")
+		case "service":
+			out.Values[i] = ec._RuleLastRecorded_service(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._RuleLastRecorded_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "startAt":
+			out.Values[i] = ec._RuleLastRecorded_startAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recordingId":
+			out.Values[i] = ec._RuleLastRecorded_recordingId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -90877,6 +91393,32 @@ func (ec *executionContext) marshalNRule2ᚖgithubᚗcomᚋSlashNephyᚋkotatsu�
 	return ec._Rule(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState(ctx context.Context, v any) (rule.ActivityState, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState(ctx context.Context, sel ast.SelectionSet, v rule.ActivityState) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "RuleActivityState!")
+	}
+	return res
+}
+
+var (
+	unmarshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState = map[string]rule.ActivityState{
+		"STALLED": rule.ActivityStateStalled,
+		"ENDED":   rule.ActivityStateEnded,
+	}
+	marshalNRuleActivityState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐActivityState = map[rule.ActivityState]string{
+		rule.ActivityStateStalled: "STALLED",
+		rule.ActivityStateEnded:   "ENDED",
+	}
+)
+
 func (ec *executionContext) marshalNRuleConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleConnection(ctx context.Context, sel ast.SelectionSet, v *model.RuleConnection) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "RuleConnection!")
@@ -90944,6 +91486,14 @@ func (ec *executionContext) marshalNRuleGroup2ᚖgithubᚗcomᚋSlashNephyᚋkot
 func (ec *executionContext) unmarshalNRuleInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleInput(ctx context.Context, v any) (model.RuleInput, error) {
 	res, err := ec.unmarshalInputRuleInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNRuleLastRecorded2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleLastRecorded(ctx context.Context, sel ast.SelectionSet, v *model.RuleLastRecorded) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "RuleLastRecorded!")
+		return graphql.Null
+	}
+	return ec._RuleLastRecorded(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNRuleWarning2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleWarningᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.RuleWarning) graphql.Marshaler {
@@ -93249,6 +93799,13 @@ func (ec *executionContext) marshalORule2ᚖgithubᚗcomᚋSlashNephyᚋkotatsu�
 		return graphql.Null
 	}
 	return ec._Rule(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalORuleActivity2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleActivity(ctx context.Context, sel ast.SelectionSet, v *model.RuleActivity) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._RuleActivity(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalORuleDefaultsInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleDefaultsInput(ctx context.Context, v any) (*model.RuleDefaultsInput, error) {

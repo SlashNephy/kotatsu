@@ -990,6 +990,18 @@ CREATE INDEX reservation_rules_rule_id_idx ON reservation_rules (rule_id);
 
 CREATE INDEX rules_group_id_idx ON rules (group_id);
 
+-- ルールに最後に一致した放送 (設計書 4.3、#3276)。照合のたびに書く。録画履歴には正常に録れた録画だけが残るので、
+-- 録り損ねた放送やスキップした放送を、止まったルールの抜けた回に数えないために持つ。まだ照合していないルールには行がない。
+CREATE TABLE rule_matches (
+  rule_id uuid PRIMARY KEY REFERENCES rules (id) ON DELETE CASCADE,
+  -- 前の照合で一致した、これから始まる放送のうち、最も早いものと最も遅いものの始まり。なければ NULL。
+  -- 照合で読むのはこれから始まる番組だけなので、始まった放送は、次の照合で aired_at に移す。
+  next_at timestamptz,
+  start_at timestamptz,
+  -- 始まった放送のうち、最後に一致していたものの始まり。なければ NULL。
+  aired_at timestamptz
+);
+
 -- 保存先プールの設定 (設計書 5.6、11.2)。マウント先は各ロールの設定で与え、優先順位と容量の閾値を DB に置く。
 -- 行がなければ、優先順位 0、容量の閾値 0 (容量の管理をしない) として扱う。
 CREATE TABLE storage_pools (
@@ -1445,11 +1457,16 @@ CREATE TABLE recording_history (
   created_at timestamptz NOT NULL,
   -- 記録した Kotatsu の録画 (#1517)。解析し直して、スクランブルの警告が変わったときに、履歴を合わせて直すのに使う。
   -- 録画を消しても履歴は残すので、NULL にする。EPGStation からインポートした履歴と、これを足す前に記録した履歴も NULL。
-  recording_id uuid REFERENCES recordings (id) ON DELETE SET NULL
+  recording_id uuid REFERENCES recordings (id) ON DELETE SET NULL,
+  -- 録画を録ったルール (recordings.rule_id と同じ、一致したうちで最初に作ったもの)。録画を消した後も、ルールの放送の間隔を見積もるのに使う (#3276)。
+  -- 手動で録った履歴、インポートした履歴、カラムを足す前に録画を消した履歴は NULL。
+  rule_id uuid REFERENCES rules (id) ON DELETE SET NULL
 );
 
 -- 録画の履歴を、録画で検索するのに使う (#1517)。録画を消すときの ON DELETE SET NULL でも検索する。
 CREATE INDEX recording_history_recording_id_idx ON recording_history (recording_id);
+-- ルールごとに新しい履歴から読む (#3276) のと、ルールを消したときに rule_id を NULL にするのに使う。
+CREATE INDEX recording_history_rule_id_start_at_idx ON recording_history (rule_id, start_at) WHERE rule_id IS NOT NULL;
 
 -- 重複の回避の照合で、(正規化した番組名, サービス) と期間で検索する (設計書 4.4)。
 -- EPGStation では、このインデックスがないために照合が全件を走査し、利用者が手でインデックスを足していた。

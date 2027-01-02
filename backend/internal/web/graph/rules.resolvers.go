@@ -201,6 +201,11 @@ func (r *ruleResolver) UpcomingReservationCount(ctx context.Context, obj *model.
 	return loadersFrom(ctx).UpcomingReservationCounts.Load(ctx, obj.Key)()
 }
 
+// Activity is the resolver for the activity field.
+func (r *ruleResolver) Activity(ctx context.Context, obj *model.Rule) (*model.RuleActivity, error) {
+	return r.ruleActivity(ctx, obj)
+}
+
 // Group is the resolver for the group field.
 func (r *ruleResolver) Group(ctx context.Context, obj *model.Rule) (*model.RuleGroup, error) {
 	return ruleGroupOf(ctx, obj)

@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<989a4335f4c820809f59f8fcbca7b3d7>>
- * @relayHash 51b7bdc4dd0b109288613b8eb60fb4a8
+ * @generated SignedSource<<623e2785291d074aec85770a5d26c68b>>
+ * @relayHash 2e50b751e4d57b1e42cfbf5b2d2e69d7
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID f53d823711297ed4fd790d97b5a104213417590a48c9137d010e08e108afadc4
+// @relayRequestID 75916081b100377d703dfb79c2eefa70cf1890f679a223e4093124cab274dc5d
 
 import { ConcreteRequest } from 'relay-runtime';
+import { FragmentRefs } from "relay-runtime";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type rulesListQuery$variables = Record<PropertyKey, never>;
 export type rulesListQuery$data = {
@@ -41,6 +42,7 @@ export type rulesListQuery$data = {
     readonly updatedAt: string;
     readonly validFrom: string | null | undefined;
     readonly validUntil: string | null | undefined;
+    readonly " $fragmentSpreads": FragmentRefs<"RuleActivity_rule">;
   }>;
   readonly viewer: {
     readonly role: Role;
@@ -114,58 +116,38 @@ v4 = {
 v5 = {
   "alias": null,
   "args": null,
-  "concreteType": "Rule",
+  "kind": "ScalarField",
+  "name": "enabled",
+  "storageKey": null
+},
+v6 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "memo",
+  "storageKey": null
+},
+v7 = {
+  "alias": null,
+  "args": null,
+  "concreteType": "ProgramConditions",
   "kind": "LinkedField",
-  "name": "rules",
-  "plural": true,
+  "name": "conditions",
+  "plural": false,
   "selections": [
-    (v2/*:: as any*/),
-    (v3/*:: as any*/),
     {
       "alias": null,
       "args": null,
-      "kind": "ScalarField",
-      "name": "enabled",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "memo",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "concreteType": "ProgramConditions",
+      "concreteType": "Keyword",
       "kind": "LinkedField",
-      "name": "conditions",
-      "plural": false,
+      "name": "keywords",
+      "plural": true,
       "selections": [
         {
           "alias": null,
           "args": null,
-          "concreteType": "Keyword",
-          "kind": "LinkedField",
-          "name": "keywords",
-          "plural": true,
-          "selections": [
-            {
-              "alias": null,
-              "args": null,
-              "kind": "ScalarField",
-              "name": "text",
-              "storageKey": null
-            }
-          ],
-          "storageKey": null
-        },
-        {
-          "alias": null,
-          "args": null,
           "kind": "ScalarField",
-          "name": "channelTypes",
+          "name": "text",
           "storageKey": null
         }
       ],
@@ -175,49 +157,56 @@ v5 = {
       "alias": null,
       "args": null,
       "kind": "ScalarField",
-      "name": "validFrom",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "validUntil",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "createdAt",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "updatedAt",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "upcomingReservationCount",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "concreteType": "RuleGroup",
-      "kind": "LinkedField",
-      "name": "group",
-      "plural": false,
-      "selections": [
-        (v2/*:: as any*/)
-      ],
+      "name": "channelTypes",
       "storageKey": null
     }
+  ],
+  "storageKey": null
+},
+v8 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "validFrom",
+  "storageKey": null
+},
+v9 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "validUntil",
+  "storageKey": null
+},
+v10 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "createdAt",
+  "storageKey": null
+},
+v11 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "updatedAt",
+  "storageKey": null
+},
+v12 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "upcomingReservationCount",
+  "storageKey": null
+},
+v13 = {
+  "alias": null,
+  "args": null,
+  "concreteType": "RuleGroup",
+  "kind": "LinkedField",
+  "name": "group",
+  "plural": false,
+  "selections": [
+    (v2/*:: as any*/)
   ],
   "storageKey": null
 };
@@ -242,7 +231,33 @@ return {
       },
       (v1/*:: as any*/),
       (v4/*:: as any*/),
-      (v5/*:: as any*/)
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "Rule",
+        "kind": "LinkedField",
+        "name": "rules",
+        "plural": true,
+        "selections": [
+          (v2/*:: as any*/),
+          (v3/*:: as any*/),
+          (v5/*:: as any*/),
+          (v6/*:: as any*/),
+          (v7/*:: as any*/),
+          (v8/*:: as any*/),
+          (v9/*:: as any*/),
+          (v10/*:: as any*/),
+          (v11/*:: as any*/),
+          (v12/*:: as any*/),
+          {
+            "args": null,
+            "kind": "FragmentSpread",
+            "name": "RuleActivity_rule"
+          },
+          (v13/*:: as any*/)
+        ],
+        "storageKey": null
+      }
     ],
     "type": "Query",
     "abstractKey": null
@@ -268,11 +283,83 @@ return {
       },
       (v1/*:: as any*/),
       (v4/*:: as any*/),
-      (v5/*:: as any*/)
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "Rule",
+        "kind": "LinkedField",
+        "name": "rules",
+        "plural": true,
+        "selections": [
+          (v2/*:: as any*/),
+          (v3/*:: as any*/),
+          (v5/*:: as any*/),
+          (v6/*:: as any*/),
+          (v7/*:: as any*/),
+          (v8/*:: as any*/),
+          (v9/*:: as any*/),
+          (v10/*:: as any*/),
+          (v11/*:: as any*/),
+          (v12/*:: as any*/),
+          {
+            "alias": null,
+            "args": null,
+            "concreteType": "RuleActivity",
+            "kind": "LinkedField",
+            "name": "activity",
+            "plural": false,
+            "selections": [
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "state",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "kind": "ScalarField",
+                "name": "missedCount",
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "RuleLastRecorded",
+                "kind": "LinkedField",
+                "name": "lastRecorded",
+                "plural": false,
+                "selections": [
+                  (v3/*:: as any*/),
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "startAt",
+                    "storageKey": null
+                  },
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "recordingId",
+                    "storageKey": null
+                  }
+                ],
+                "storageKey": null
+              }
+            ],
+            "storageKey": null
+          },
+          (v13/*:: as any*/)
+        ],
+        "storageKey": null
+      }
     ]
   },
   "params": {
-    "id": "f53d823711297ed4fd790d97b5a104213417590a48c9137d010e08e108afadc4",
+    "id": "75916081b100377d703dfb79c2eefa70cf1890f679a223e4093124cab274dc5d",
     "metadata": {},
     "name": "rulesListQuery",
     "operationKind": "query",
@@ -281,6 +368,6 @@ return {
 };
 })();
 
-(node as any).hash = "8def8f0da3900e21c9f341a044b8b9a9";
+(node as any).hash = "a4399aa9047dac5fd5d87cb19d0d3afa";
 
 export default node;
