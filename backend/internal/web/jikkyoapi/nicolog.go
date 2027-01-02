@@ -82,7 +82,9 @@ func (h *NicologCommentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	comments, err := h.fetcher.Comments(r.Context(), path)
 	if err != nil {
 		// NICOLOG から取得できなくても、ほかのコメントは流せる。この機能だけを止める。
-		h.logger.WarnContext(r.Context(), "failed to fetch the nicolog comments", slog.String("recording_id", recordingID.String()), slog.Any("error", err))
+		if !abandoned(r.Context(), err) {
+			h.logger.WarnContext(r.Context(), "failed to fetch the nicolog comments", slog.String("recording_id", recordingID.String()), slog.Any("error", err))
+		}
 		http.Error(w, "failed to fetch the nicolog comments", http.StatusBadGateway)
 
 		return

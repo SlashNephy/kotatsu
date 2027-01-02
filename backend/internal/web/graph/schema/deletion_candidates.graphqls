@@ -1,0 +1,16 @@
+"""
+空き容量が足りなくなったときに、容量の管理が消す録画 (設計書 6.1、#3274)。
+"""
+type DeletionCandidate {
+  recording: Recording!
+  "そのプールにある録画ファイルのうち、録画と一緒に消すものの大きさの合計 (バイト)。"
+  size: Int64!
+}
+
+extend type Query {
+  """
+  プール poolId の空き容量が閾値を下回ったときに消す録画を、消す順に返す。管理者だけが使える。
+  first は 1 から 50 まで。このインスタンスから見たファイルで判断する。閾値が 0 のプールと、マウントしていないプールでは、録画を消さないので空の一覧を返す。
+  """
+  deletionCandidates(poolId: String!, first: Int! = 10): [DeletionCandidate!]!
+}

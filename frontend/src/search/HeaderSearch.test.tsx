@@ -48,7 +48,7 @@ describe('HeaderSearch (#1627)', () => {
       await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 }),
     ).toBeTruthy();
     expect(
-      within(screen.getByRole('region', { name: 'ライブラリ' })).getByText('探しています…'),
+      within(screen.getByRole('region', { name: 'ライブラリ' })).getByText('探しています'),
     ).toBeTruthy();
   });
 
@@ -66,7 +66,7 @@ describe('HeaderSearch (#1627)', () => {
     await screen.findByRole('link', { name: /第1話/ }, { timeout: 3000 });
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzzzzz' } });
-    expect(await screen.findByText('探しています…', {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('探しています', {}, { timeout: 3000 })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '録画のルール' })).toBeNull();
   });
 
@@ -141,7 +141,7 @@ describe('HeaderSearch (#1627)', () => {
     const rules = await search();
     expect(sent).toBe(3);
     expect(within(rules).getByRole('link', { name: /^こたつ探偵の再放送/ })).toBeTruthy();
-    expect(screen.queryByText('探しています…')).toBeNull();
+    expect(screen.queryByText('探しています')).toBeNull();
   });
 
   test('日本語入力で変換している間は探さず、確定してから探す', async () => {

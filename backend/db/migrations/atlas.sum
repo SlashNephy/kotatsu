@@ -1,4 +1,4 @@
-h1:PajJcDNwKl8n0qzV5tbggCg902OdoVGeQcNzUD3Qjjw=
+h1:AHLm7vnZ+6rbbZ3/Wytps15+LCJkq+Zlnpt+oMGYxIw=
 20261009102215_init.sql h1:djnv0wCljjLLAM5B5hIIhKRznUe+i3cP9cxgvQGM8xc=
 20261009105537_coordination.sql h1:4kuzfKBnc3dZixraSK3FOFkkX25e2X59okkh0iXnETo=
 20261009114515_audit_events.sql h1:5zL6ffLkLETRIkZis+kRS1SdjTlgdvLW4NNecIsxWQE=
@@ -191,4 +191,6 @@ h1:PajJcDNwKl8n0qzV5tbggCg902OdoVGeQcNzUD3Qjjw=
 20261230012912_import_source_instance.sql h1:edP7pkQ18a6YhEanCK9mDUofYoW1y2um2Zk4ZuGNuio=
 20261230022806_add_tuner_server_downtimes.sql h1:rzNVwXgCQRaPwkARd3CthfHmWoLmtrbPMFkdVzMbTZo=
 20261230082213_add_timeshift_pruned_chunks_gaps_kept.sql h1:2MYqbC1jNxhPjHOv3NBRESGYEjPOLVOhun7XiuplpME=
-20261231184210_add_recordings_series.sql h1:ir/dL0b1fTFC2xjutXwDGnRrZc+WcsuoJ9QehMKb1Rc=
+20270101120000_reread_series_music_sharps.sql h1:7ZGdXtKWsdv5/6DfnjkBETBqyll6bux/Xn1u5Uoeyu4=
+20270101130000_reread_series_kanji_numbers.sql h1:WuRTiiFNjgZUeflxEyvmyjIanyDHksoN8XAfBk2SNbg=
+20270101140000_add_recordings_series.sql h1:TVKnCYH3rlhp5WFZXcUm298+5S+ER/Yb+I8gXUKbulo=

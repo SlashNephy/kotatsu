@@ -110,7 +110,7 @@ ON CONFLICT (id) DO UPDATE SET epg_version = excluded.epg_version, updated_at = 
 
 -- name: ListAnimePrograms :many
 -- サービス service_ids の、from から to までと放送時間が重なる、アニメと特撮 (ジャンルの大分類 0x7) の番組を返す。
-SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, m.finalized_at
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, p.related_items, m.finalized_at
 FROM programs p
 LEFT JOIN program_anime_matches m ON m.service_id = p.service_id AND m.start_at = p.start_at
 WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.start_at < @range_end AND p.end_at > @range_start
@@ -120,15 +120,15 @@ ORDER BY p.service_id, p.start_at;
 -- name: ListAnimeProgramsToFinalize :many
 -- 放送が終わり、結びつきを確定させていないアニメと特撮の番組を返す。
 -- 過去の番組は、照合した記録があって確定させていないものだけを、新しいものから max_archived 件まで返す。
-SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, false AS archived
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.series_episode, p.series_repeat, p.related_items, false AS archived
 FROM programs p
 LEFT JOIN program_anime_matches m ON m.service_id = p.service_id AND m.start_at = p.start_at
 WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.end_at <= @now AND NOT p.end_undecided
   AND p.genres @> '[{"lv1": 7}]'::jsonb AND m.finalized_at IS NULL
 UNION ALL
-SELECT u.service_id, u.event_id, u.start_at, u.end_at, u.name, u.series_episode, u.series_repeat, true AS archived
+SELECT u.service_id, u.event_id, u.start_at, u.end_at, u.name, u.series_episode, u.series_repeat, u.related_items, true AS archived
 FROM (
-  SELECT a.service_id, a.event_id, a.start_at, a.end_at, a.name, a.series_episode, a.series_repeat
+  SELECT a.service_id, a.event_id, a.start_at, a.end_at, a.name, a.series_episode, a.series_repeat, a.related_items
   FROM program_anime_matches m
   JOIN program_archives a ON a.service_id = m.service_id AND a.start_at = m.start_at AND a.event_id = m.event_id
   WHERE m.finalized_at IS NULL AND a.service_id = ANY(@service_ids::bigint[]) AND a.end_at <= @now

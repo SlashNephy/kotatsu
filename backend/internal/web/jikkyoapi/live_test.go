@@ -1,6 +1,7 @@
 package jikkyoapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -50,7 +52,8 @@ type liveFixture struct {
 	bob    uuid.UUID
 }
 
-func newLiveFixture(t *testing.T) *liveFixture {
+// newLiveFixture は、放送中の実況の WebSocket を受けるサーバーを始める。configure で、ハンドラーの設定を変えられる。
+func newLiveFixture(t *testing.T, configure ...func(*jikkyoapi.LiveOptions)) *liveFixture {
 	t.Helper()
 
 	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
@@ -62,10 +65,14 @@ func newLiveFixture(t *testing.T) *liveFixture {
 	client := jikkyoclient.NewClient(&jikkyoclient.ClientOptions{
 		NXJikkyoURL: nx.URL, KakologURL: nx.URL, HTTPClient: httpclienttest.New(t), Clock: nil, LiveRetryDelays: []time.Duration{10 * time.Millisecond},
 	})
-	handler := jikkyoapi.NewLiveHandler(&jikkyoapi.LiveOptions{
+	opts := &jikkyoapi.LiveOptions{
 		Pool: pool, Table: table, Client: client, Relay: jikkyo.NewRelayWithGrace(client, 10*time.Millisecond), Sessions: alwaysUsable,
 		Secret: liveSecret, Clock: new(clock.Real), Logger: slog.New(slog.DiscardHandler), RevalidateInterval: 10 * time.Millisecond,
-	})
+	}
+	for _, apply := range configure {
+		apply(opts)
+	}
+	handler := jikkyoapi.NewLiveHandler(opts)
 	f := &liveFixture{pool: pool, nx: nx, server: nil, alice: id.New(), bob: id.New()}
 	for _, user := range []struct {
 		id   uuid.UUID
@@ -328,4 +335,31 @@ func TestLiveHandlerClosesWhenDisabled(t *testing.T) {
 		}
 	}
 	require.Eventually(t, func() bool { return f.nx.CommentSessions() == 0 }, liveTimeout, liveTick, "最後の視聴者が抜けたら、NX-Jikkyo との接続も閉じる")
+}
+
+// TestLiveHandlerCloseWhileRevalidating は、セッションを確認している間に画面を閉じても、警告を記録しないことを確認する。
+func TestLiveHandlerCloseWhileRevalidating(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	checking := make(chan struct{})
+	var once sync.Once
+	f := newLiveFixture(t, func(opts *jikkyoapi.LiveOptions) {
+		opts.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+		opts.Sessions = func(ctx context.Context, _ uuid.UUID) (bool, error) {
+			once.Do(func() { close(checking) })
+			<-ctx.Done()
+
+			return false, ctx.Err()
+		}
+	})
+	conn := f.dial(t, f.alice)
+	waitLiveConnected(t, conn)
+	<-checking
+
+	require.NoError(t, conn.CloseNow())
+
+	// NX-Jikkyo との接続は、セッションの確認が終わってから閉じる。
+	require.Eventually(t, func() bool { return f.nx.CommentSessions() == 0 }, liveTimeout, liveTick)
+	assert.Empty(t, logs.String())
 }
