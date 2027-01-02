@@ -117,7 +117,7 @@ describe('LibraryArtifacts (#1896)', () => {
     {
       name: 'ほかの失敗なら、消せなかったことを伝える',
       code: 'INTERNAL',
-      want: '消せませんでした。時間をおいてやり直してください。',
+      want: '削除できませんでした。時間をおいてやり直してください。',
     },
   ])('$name', async ({ code, want }) => {
     await renderArtifacts(measured, {

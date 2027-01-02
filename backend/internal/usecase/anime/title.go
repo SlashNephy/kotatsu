@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/syobocal"
 )
@@ -61,7 +62,7 @@ type ParsedTitle struct {
 // ParseTitle は、しょぼいカレンダーで引けない番組 (アニメ専門チャンネルのリピート放送など) の番組名から、作品名と話数を読み取る (設計書 3.8)。
 // 話数が書かれていなければ、ok は false。
 func ParseTitle(name string) (*ParsedTitle, bool) {
-	normalized := stripMarks(name)
+	normalized := episode.FoldKanjiNumber(domain.FoldEpisodeSharp(stripMarks(name)))
 	// 先に、複数のエピソードをまとめた書き方を試す。
 	for _, pattern := range []*regexp.Regexp{multipleHashEpisodes, multipleKanjiEpisodes, singleHashEpisode, singleKanjiEpisode} {
 		match := pattern.FindStringSubmatch(normalized)

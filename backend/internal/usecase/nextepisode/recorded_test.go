@@ -191,6 +191,10 @@ func TestFindRecorded(t *testing.T) {
 			others: []*fixtureRecording{titled("霧笛の港 #5", harbor), titled("霧笛の港　＃４🈑", harbor), titled("霧笛の港 #2", harbor)}, want: 1,
 		},
 		{
+			name: "話数は数値として比較し、9 話の次に 10 話を選ぶ", current: titled("霧笛の港 #9", harbor),
+			others: []*fixtureRecording{titled("霧笛の港 #11", harbor), titled("霧笛の港 #10", harbor), titled("霧笛の港 #1", harbor)}, want: 1,
+		},
+		{
 			name: "別の期のエピソードは選ばない", current: titled("霧笛の港 #3", harbor),
 			others: []*fixtureRecording{titled("霧笛の港 第2期 #4", "霧笛の港第2期")}, want: -1,
 		},

@@ -107,7 +107,7 @@ func errorPresenter(logger *slog.Logger) graphql.ErrorPresenterFunc {
 		}
 
 		// 画面を閉じるなどで問い合わせを取り消したための失敗は、記録しない。
-		if !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(err, context.Canceled) {
+		if !abandoned(ctx, err) {
 			logger.ErrorContext(ctx, "GraphQL resolver failed", slog.Any("error", err), slog.Any("path", gqlErr.Path))
 		}
 		if query.IsDatabaseDown(err) {
@@ -176,4 +176,9 @@ func invalidKeywords(err error) []map[string]any {
 	}
 
 	return keywords
+}
+
+// abandoned は、err が、画面を閉じるなどで問い合わせを取り消したためのものかを返す。取り消しと重なった、ほかの失敗では false にする。
+func abandoned(ctx context.Context, err error) bool {
+	return errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled)
 }
