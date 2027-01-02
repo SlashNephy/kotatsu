@@ -47,19 +47,19 @@ type Props = {
   // rule は、保存してあるルール。入力の途中の条件ではなく、止まったと判断した条件をゆるめる。
   rule: RuleForm;
   missedCount: number;
-  workTitle: string | null | undefined;
+  ruleKeyword: string;
   onApply: (patch: Partial<ConditionsForm>) => void;
 };
 
 // RuleRelaxations は、止まったルールの条件をゆるめると一致する番組を、候補として出す (設計書 4.3、#3276)。
-export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props) {
+export function RuleRelaxations({ rule, missedCount, ruleKeyword, onApply }: Props) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   // state は、探し終えた結果と、そのときの候補 (key)。
   const [state, setState] = useState<{ key: string; result: Found[] | 'error' } | null>(null);
   // ルールを読み直すたびに作り直される入力で探し直さないよう、内容で比較する。
   const key = JSON.stringify(
-    relaxationsOf(rule, workTitle).map((relaxation) => ({
+    relaxationsOf(rule, ruleKeyword).map((relaxation) => ({
       relaxation,
       input: toInput({ ...rule, ...relaxation.patch }),
     })),
@@ -134,7 +134,7 @@ export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props
               <Group key={relaxation.kind} justify="space-between" gap="xs">
                 <Stack gap={0} flex="1 1 16em">
                   <Text size="sm" fw={700}>
-                    {t(`rules.relaxations.kinds.${relaxation.kind}`, { title: workTitle })}
+                    {t(`rules.relaxations.kinds.${relaxation.kind}`, { title: ruleKeyword })}
                   </Text>
                   <Text size="xs">
                     {programTime.format(Date.parse(first.startAt))} {first.service.name}{' '}
@@ -153,7 +153,7 @@ export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props
                   size="xs"
                   variant="default"
                   aria-label={t('rules.relaxations.applyLabel', {
-                    kind: t(`rules.relaxations.kinds.${relaxation.kind}`, { title: workTitle }),
+                    kind: t(`rules.relaxations.kinds.${relaxation.kind}`, { title: ruleKeyword }),
                   })}
                   onClick={() => onApply(relaxation.patch)}
                 >

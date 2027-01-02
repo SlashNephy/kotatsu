@@ -63,7 +63,7 @@ const stalled = (keyword?: string) =>
         lastRecorded: {
           service: null,
           name: keyword ?? 'こたつ探偵 #12',
-          workTitle: keyword ?? 'こたつ探偵',
+          ruleKeyword: keyword ?? 'こたつ探偵',
           startAt: '2026-12-19T13:00:00Z',
           recordingId: null,
         },

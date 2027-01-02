@@ -1,31 +1,11 @@
 package episode
 
-import (
-	"strings"
-	"time"
-
-	"github.com/SlashNephy/kotatsu/internal/domain"
-)
+import "time"
 
 // SeriesOf は、番組名から読んだシリーズ名 (作品名と編と期を揃えたもの) を返す。読めなければ空。
 // シリーズ名は番組名だけから読むので、概要や記述子の話数は要らない。
 func SeriesOf(name string) string {
 	return Parse(&Source{Name: name, Description: "", Extended: "", SeriesEpisode: nil, Anime: nil}).Series
-}
-
-// TitleOf は、番組名から読んだ作品名を、ルールのキーワードに使える書き方で返す (#3276)。読めなければ空。
-// Work や Series は比較するために空白を除いて長音符も変えるので、キーワードにすると元の番組名に一致しない。
-func TitleOf(name string) string {
-	stripped := decorationPattern.ReplaceAllString(normalizeName(name), " ")
-	title := strings.TrimSpace(parseTitle(strings.TrimSpace(stripped)).work)
-
-	// 番組名の途中のマークを空白にした作品名は、元の番組名にそのままは現れない。現れる所まで、後ろの語を落とす。
-	normalized := domain.Normalize(name)
-	for title != "" && !strings.Contains(normalized, title) {
-		title = strings.TrimSpace(title[:max(strings.LastIndex(title, " "), 0)])
-	}
-
-	return title
 }
 
 // Aired は、前のエピソードを録らない (#1499) ときに比較する、始まりの時刻の付いたエピソード (放送、予約、録画)。

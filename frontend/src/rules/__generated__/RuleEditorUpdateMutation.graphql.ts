@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<67648e0ebe19582c1822512c9b0bafa6>>
- * @relayHash ff2373f3bfd511730cff2a23443f7547
+ * @generated SignedSource<<f34ef959958e84e35625b469a3ad6638>>
+ * @relayHash 1f6364802861e002427fb990b7a35579
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID fe589c3b4d77e09404a8144abd2f910ee358d22c3321f39c9fc83a3a0eef76c5
+// @relayRequestID 2c56fc3508deea7f06b6373cbac0cd5c4e04194e7846fdf12703b8fd037906c8
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -647,7 +647,7 @@ return {
                     "alias": null,
                     "args": null,
                     "kind": "ScalarField",
-                    "name": "workTitle",
+                    "name": "ruleKeyword",
                     "storageKey": null
                   }
                 ],
@@ -662,7 +662,7 @@ return {
     ]
   },
   "params": {
-    "id": "fe589c3b4d77e09404a8144abd2f910ee358d22c3321f39c9fc83a3a0eef76c5",
+    "id": "2c56fc3508deea7f06b6373cbac0cd5c4e04194e7846fdf12703b8fd037906c8",
     "metadata": {},
     "name": "RuleEditorUpdateMutation",
     "operationKind": "mutation",

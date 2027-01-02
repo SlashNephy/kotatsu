@@ -11,13 +11,10 @@ export type Relaxation = {
   patch: Partial<ConditionsForm>;
 };
 
-// relaxationsOf は、条件 form を 1 か所だけゆるめる候補を返す。workTitle は、最後に録った録画の作品名。
+// relaxationsOf は、条件 form を 1 か所だけゆるめる候補を返す。ruleKeyword は、最後に録った録画の番組名から読んだ作品名。
 // 今の条件と変わらない候補は返さない。含めるキーワードがなければ、曜日や局を外すと広がりすぎ、
 // 作品名を足すと逆に狭まるので、候補を返さない。
-export function relaxationsOf(
-  form: ConditionsForm,
-  workTitle: string | null | undefined,
-): Relaxation[] {
+export function relaxationsOf(form: ConditionsForm, ruleKeyword: string): Relaxation[] {
   const current = toConditionsInput(form);
   if (current.keywords.length === 0) {
     return [];
@@ -31,13 +28,13 @@ export function relaxationsOf(
     current.keywords.length === 1 &&
     current.keywords.some(
       ({ text, regexp, caseSensitive, fields }) =>
-        text === workTitle && !regexp && !caseSensitive && fields.includes('NAME'),
+        text === ruleKeyword && !regexp && !caseSensitive && fields.includes('NAME'),
     );
-  if (workTitle != null && workTitle !== '' && !searchesTitle) {
+  if (ruleKeyword !== '' && !searchesTitle) {
     candidates.push({
       kind: 'title',
       patch: {
-        keywords: [{ text: workTitle, regexp: false, caseSensitive: false, fields: ['NAME'] }],
+        keywords: [{ text: ruleKeyword, regexp: false, caseSensitive: false, fields: ['NAME'] }],
         keywordMatch: 'ALL',
       },
     });

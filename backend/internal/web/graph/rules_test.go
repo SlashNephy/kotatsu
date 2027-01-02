@@ -238,7 +238,7 @@ func TestRuleActivity(t *testing.T) {
 				Name string `json:"name"`
 			} `json:"service"`
 			Name        string    `json:"name"`
-			WorkTitle   *string   `json:"workTitle"`
+			RuleKeyword string    `json:"ruleKeyword"`
 			StartAt     time.Time `json:"startAt"`
 			RecordingID *string   `json:"recordingId"`
 		} `json:"lastRecorded"`
@@ -248,7 +248,7 @@ func TestRuleActivity(t *testing.T) {
 			Activity *activity `json:"activity"`
 		} `json:"rules"`
 	}
-	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name workTitle startAt recordingId } } } }`
+	const query = `{ rules { activity { state intervalWeeks missedCount expectedAt lastRecorded { service { name } name ruleKeyword startAt recordingId } } } }`
 	require.Empty(t, f.query(t, query, nil, &got))
 	require.Len(t, got.Rules, 1)
 	assert.Nil(t, got.Rules[0].Activity)
@@ -275,8 +275,7 @@ func TestRuleActivity(t *testing.T) {
 	assert.Equal(t, slot, stalled.ExpectedAt.UTC())
 	assert.Equal(t, "こたつテスト1", stalled.LastRecorded.Service.Name)
 	assert.Equal(t, "毎週の番組 #1", stalled.LastRecorded.Name)
-	require.NotNil(t, stalled.LastRecorded.WorkTitle)
-	assert.Equal(t, "毎週の番組", *stalled.LastRecorded.WorkTitle)
+	assert.Equal(t, "毎週の番組", stalled.LastRecorded.RuleKeyword)
 	assert.Equal(t, slot.AddDate(0, 0, -7), stalled.LastRecorded.StartAt.UTC())
 	assert.Nil(t, stalled.LastRecorded.RecordingID)
 }

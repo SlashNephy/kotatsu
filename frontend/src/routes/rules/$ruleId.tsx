@@ -191,7 +191,7 @@ function Rule({ ruleId }: { ruleId: string }) {
         rule?.enabled === true && rule.activity?.state === 'STALLED'
           ? {
               missedCount: rule.activity.missedCount,
-              workTitle: rule.activity.lastRecorded.workTitle,
+              ruleKeyword: rule.activity.lastRecorded.ruleKeyword,
             }
           : undefined
       }

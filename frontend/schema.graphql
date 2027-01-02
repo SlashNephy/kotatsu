@@ -6471,9 +6471,9 @@ type RuleLastRecorded {
   """
   name: String!
   """
-  番組名から読んだ作品名。話数やサブタイトルは含まず、ルールのキーワードに使える。読めなければ null。
+  番組名から読んだ、ルールのキーワードにする作品名。読み方は Program.ruleKeyword と同じ。
   """
-  workTitle: String
+  ruleKeyword: String!
   """
   放送の始まり。
   """

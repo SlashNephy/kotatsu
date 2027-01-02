@@ -72,7 +72,7 @@ type Props = {
   // readOnly は、視聴者ロールのユーザーのように、ルールを変えられないかどうか。
   readOnly: boolean;
   // stalled は、止まったルール (設計書 4.3) のときだけ渡す。条件をゆるめる候補を出すのに使う。
-  stalled?: { missedCount: number; workTitle: string | null | undefined };
+  stalled?: { missedCount: number; ruleKeyword: string };
   // authorship は、ルールを誰がいつ作り、変えたか。新しいルールなら undefined。
   authorship?: ComponentProps<typeof Authorship>;
 };
@@ -174,7 +174,7 @@ export const ruleEditorRuleFragment = graphql`
       state
       missedCount
       lastRecorded {
-        workTitle
+        ruleKeyword
       }
     }
   }
@@ -338,7 +338,7 @@ export function RuleEditor({
                 <RuleRelaxations
                   rule={initial}
                   missedCount={stalled.missedCount}
-                  workTitle={stalled.workTitle}
+                  ruleKeyword={stalled.ruleKeyword}
                   onApply={set}
                 />
               )}

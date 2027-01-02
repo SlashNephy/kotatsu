@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4b13ff7004278b077d839b4935672018>>
+ * @generated SignedSource<<1268cf1f402a06e774e1b50ad40639c7>>
  * @lightSyntaxTransform
  */
 
@@ -16,7 +16,7 @@ import { FragmentRefs } from "relay-runtime";
 export type RuleEditor_rule$data = {
   readonly activity: {
     readonly lastRecorded: {
-      readonly workTitle: string | null | undefined;
+      readonly ruleKeyword: string;
     };
     readonly missedCount: number;
     readonly state: RuleActivityState;
@@ -613,7 +613,7 @@ return {
               "alias": null,
               "args": null,
               "kind": "ScalarField",
-              "name": "workTitle",
+              "name": "ruleKeyword",
               "storageKey": null
             }
           ],
@@ -628,6 +628,6 @@ return {
 };
 })();
 
-(node as any).hash = "762d16844b9858f75d8ed7e4df4ffcdf";
+(node as any).hash = "ea227b99e78799e3616d52ba2c4ccf32";
 
 export default node;

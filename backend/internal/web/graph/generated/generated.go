@@ -1841,9 +1841,9 @@ type ComplexityRoot struct {
 	RuleLastRecorded struct {
 		Name        func(childComplexity int) int
 		RecordingID func(childComplexity int) int
+		RuleKeyword func(childComplexity int) int
 		Service     func(childComplexity int) int
 		StartAt     func(childComplexity int) int
-		WorkTitle   func(childComplexity int) int
 	}
 
 	RuleWarning struct {
@@ -10828,6 +10828,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RuleLastRecorded.RecordingID(childComplexity), true
+	case "RuleLastRecorded.ruleKeyword":
+		if e.ComplexityRoot.RuleLastRecorded.RuleKeyword == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RuleLastRecorded.RuleKeyword(childComplexity), true
 	case "RuleLastRecorded.service":
 		if e.ComplexityRoot.RuleLastRecorded.Service == nil {
 			break
@@ -10840,12 +10846,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RuleLastRecorded.StartAt(childComplexity), true
-	case "RuleLastRecorded.workTitle":
-		if e.ComplexityRoot.RuleLastRecorded.WorkTitle == nil {
-			break
-		}
-
-		return e.ComplexityRoot.RuleLastRecorded.WorkTitle(childComplexity), true
 
 	case "RuleWarning.exclude":
 		if e.ComplexityRoot.RuleWarning.Exclude == nil {
@@ -17712,8 +17712,8 @@ type RuleLastRecorded {
   service: Service
   "録った番組名。"
   name: String!
-  "番組名から読んだ作品名。話数やサブタイトルは含まず、ルールのキーワードに使える。読めなければ null。"
-  workTitle: String
+  "番組名から読んだ、ルールのキーワードにする作品名。読み方は Program.ruleKeyword と同じ。"
+  ruleKeyword: String!
   "放送の始まり。"
   startAt: Time!
   "録画の ID (Recording の ID)。録画を消していれば null。"
@@ -22299,8 +22299,8 @@ func (ec *executionContext) childFields_RuleLastRecorded(ctx context.Context, fi
 		return ec.fieldContext_RuleLastRecorded_service(ctx, field)
 	case "name":
 		return ec.fieldContext_RuleLastRecorded_name(ctx, field)
-	case "workTitle":
-		return ec.fieldContext_RuleLastRecorded_workTitle(ctx, field)
+	case "ruleKeyword":
+		return ec.fieldContext_RuleLastRecorded_ruleKeyword(ctx, field)
 	case "startAt":
 		return ec.fieldContext_RuleLastRecorded_startAt(ctx, field)
 	case "recordingId":
@@ -59447,26 +59447,26 @@ func (ec *executionContext) fieldContext_RuleLastRecorded_name(_ context.Context
 	return graphql.NewScalarFieldContext("RuleLastRecorded", field, false, false, "String")
 }
 
-func (ec *executionContext) _RuleLastRecorded_workTitle(ctx context.Context, field graphql.CollectedField, obj *model.RuleLastRecorded) (ret graphql.Marshaler) {
+func (ec *executionContext) _RuleLastRecorded_ruleKeyword(ctx context.Context, field graphql.CollectedField, obj *model.RuleLastRecorded) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_RuleLastRecorded_workTitle(ctx, field)
+			return ec.fieldContext_RuleLastRecorded_ruleKeyword(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.WorkTitle, nil
+			return obj.RuleKeyword, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
 		},
 		true,
-		false,
+		true,
 	)
 }
-func (ec *executionContext) fieldContext_RuleLastRecorded_workTitle(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_RuleLastRecorded_ruleKeyword(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RuleLastRecorded", field, false, false, "String")
 }
 
@@ -83703,9 +83703,9 @@ func (ec *executionContext) _RuleLastRecorded(ctx context.Context, sel ast.Selec
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "workTitle":
-			out.Values[i] = ec._RuleLastRecorded_workTitle(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
+		case "ruleKeyword":
+			out.Values[i] = ec._RuleLastRecorded_ruleKeyword(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		case "startAt":

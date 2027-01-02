@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<9c17fb8922e138803b14970f89b28692>>
- * @relayHash 6f1ecddb12852cacf655db2db83105f9
+ * @generated SignedSource<<4f05b0fbf9ae67923e86ceb487e4a405>>
+ * @relayHash 9379f47c0434a3aea699b786d1a64f70
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID c7ed45189aa9868f377b2fdce945058c8877fafa4cb0766757ba4fcda8e8eeda
+// @relayRequestID b9aa68e0d266563b5724fba29f2692867399c734dd86d427a35c9f17a36bcb09
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -824,7 +824,7 @@ return {
                             "alias": null,
                             "args": null,
                             "kind": "ScalarField",
-                            "name": "workTitle",
+                            "name": "ruleKeyword",
                             "storageKey": null
                           }
                         ],
@@ -845,7 +845,7 @@ return {
     ]
   },
   "params": {
-    "id": "c7ed45189aa9868f377b2fdce945058c8877fafa4cb0766757ba4fcda8e8eeda",
+    "id": "b9aa68e0d266563b5724fba29f2692867399c734dd86d427a35c9f17a36bcb09",
     "metadata": {},
     "name": "RuleIdQuery",
     "operationKind": "query",

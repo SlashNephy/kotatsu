@@ -15,7 +15,7 @@ const form = (patch: Partial<ConditionsForm>): ConditionsForm => ({
   ...patch,
 });
 
-const kinds = (patch: Partial<ConditionsForm>, title: string | null = null) =>
+const kinds = (patch: Partial<ConditionsForm>, title = '') =>
   relaxationsOf(form(patch), title).map(({ kind }) => kind);
 
 const saturdays = [{ weekdays: [6], startMinute: 1080, durationMinutes: 90 }];
@@ -53,7 +53,7 @@ describe('relaxationsOf', () => {
   test('局を外しても、除外するサービスは残す', () => {
     const [relaxed] = relaxationsOf(
       form({ keywords: [keyword('こたつ')], channelTypes: ['GR'], excludeServices: ['Service:2'] }),
-      null,
+      '',
     );
     expect(relaxed?.patch).not.toHaveProperty('excludeServices');
   });

@@ -340,7 +340,7 @@ describe('止まったルールの候補 (#3276)', () => {
               lastRecorded: {
                 service: null,
                 name: 'こたつ探偵 #12',
-                workTitle: 'こたつ探偵',
+                ruleKeyword: 'こたつ探偵',
                 startAt: '2026-12-19T13:00:00Z',
                 recordingId: null,
               },
