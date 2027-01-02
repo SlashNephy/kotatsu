@@ -63,6 +63,7 @@
 ## フロントエンド
 
 - 画面の色、文字、余白、部品の決まり（デザインシステム futon）は [docs/design-system/](docs/design-system/README.md) にまとめています。画面を変える前に読みます。
+- 画面を変えたら、人に見せる前に [docs/design-system/README.md](docs/design-system/README.md) の「変えた画面の点検」の手順で点検し、確認した項目と確認していない項目を PR の本文に書きます。
 - 画面や文言への指摘で、「避ける例」にない失敗が見つかったら、同じ PR で [docs/design-system/README.md](docs/design-system/README.md) の「避ける例」に 1 行足します。機械で判定できるものは、`scripts/checks/` に検査も足します。
 - 画面の見せ方や文言を新しく決めるときは、違いを 1 行で説明した案を 2 つか 3 つ出し、保守する人に選んでもらいます。手本になる案が選ばれたら、修正前後の画像と理由を、[docs/design-system/README.md](docs/design-system/README.md) の「修正前後の例」に足します。
 - 画面や文言への指摘は要約せず、言われた言葉のまま、どの画面のどこへの指摘かを添えて PR の本文に残します。
