@@ -54,6 +54,36 @@ export function reservationsWith(state: string, count: number, more = false) {
   });
 }
 
+// withAlternatives は、録れない予約の番組と同じエピソードの別の放送 (#3275) を、名前 name で 3 件返す。
+// 録れるもの、予約するとほかの予約の全体を録れなくなるもの、録れないものを 1 件ずつにする。
+export function withAlternatives(name: string) {
+  return (root: DemoRoot) => {
+    const services = call<Record<string, unknown>[]>(root, 'services');
+    const broadcast = (index: number, days: number, forecast: object) => ({
+      program: {
+        __typename: 'Program',
+        id: `Program:alternative-${index}`,
+        name,
+        startAt: new Date(Date.now() + days * 86_400_000).toISOString(),
+        service: services[index % services.length],
+        reservation: null,
+      },
+      forecast,
+    });
+
+    return {
+      alternativeBroadcasts: () => [
+        broadcast(1, 3, { state: 'OK', worsened: [] }),
+        broadcast(3, 4, {
+          state: 'OK',
+          worsened: [{ __typename: 'Reservation', id: 'Reservation:worsened', name: '縁側の午後' }],
+        }),
+        broadcast(4, 6, { state: 'CONFLICT', worsened: [] }),
+      ],
+    };
+  };
+}
+
 // asViewer は、ログイン中のユーザーを、ロール role (VIEWER、MEMBER) にする。管理者でないときの出し分けを見るのに使う。
 export function asViewer(role: string) {
   return (root: DemoRoot) => ({

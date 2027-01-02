@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
-import { asViewer, call, merge } from '../conditions';
+import { asViewer, call, merge, withAlternatives } from '../conditions';
 import { PageStory } from '../PageStory';
 
 // 競合の比較 (/reservations/conflicts/{id}) の画面 (#2568)。競合、一部のみ、EDCB の予約がチューナーを使うとき、延長中の録画がチューナーを使うとき、
@@ -20,7 +20,7 @@ type Story = StoryObj<typeof meta>;
 
 type Service = { id: string; channelType: { type: string } };
 type Entry = Record<string, unknown> & {
-  reservation: { name: string };
+  reservation: { name: string; program?: { id: string } };
   trial: Record<string, unknown> | null;
 };
 type Conflict = { entries: Entry[]; worsened: unknown[]; tuners: Record<string, unknown>[] };
@@ -67,6 +67,20 @@ const competing =
 export const Default: Story = {
   name: '録画できない番組がある',
   args: { overrides: competing() },
+};
+
+// withProgram は、予約を番組の予約にする。時刻予約では、別の放送を探せない。
+const withProgram = (conflict: Conflict): Conflict => ({
+  ...conflict,
+  entries: conflict.entries.map((entry) => ({
+    ...entry,
+    reservation: { ...entry.reservation, program: { id: 'Program:story' } },
+  })),
+});
+
+export const Alternatives: Story = {
+  name: '同じエピソードの別の放送がある',
+  args: { overrides: merge(competing(withProgram), withAlternatives('湯たんぽ体操')) },
 };
 
 export const Preferred: Story = {

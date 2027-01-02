@@ -730,6 +730,8 @@ export function createRootValue(
     continueWatching: ({ first }: { first: number }) => recordings.continueWatching(first),
     // デモの録画は番組表の番組と結び付けないので、続きの放送 (#1564) は出さない。
     nextEpisodes: () => [],
+    // デモの番組にはエピソードの情報がないので、同じエピソードの別の放送 (#3275) は出さない。
+    alternativeBroadcasts: () => [],
     // デモには通知がない。通知の一覧と、局の構成の変化の通知 (LineupBanner) は空にする。
     notifications: (args: { first: number; after?: string | null }) =>
       paginate([], args.first, args.after),

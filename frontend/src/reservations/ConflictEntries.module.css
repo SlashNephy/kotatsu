@@ -23,6 +23,15 @@
   gap: var(--mantine-spacing-xs);
 }
 
+/* 別の放送は、番組の行の下に、カードの幅いっぱいに並べる。なければ空きを作らない。 */
+.alternatives {
+  grid-column: 1 / -1;
+}
+
+.alternatives:empty {
+  display: none;
+}
+
 /* 狭い画面では、番組、図、ボタンを縦に並べる。 */
 @media (max-width: 48em) {
   .row {

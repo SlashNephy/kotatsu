@@ -22,6 +22,7 @@ import {
 } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
+import { AlternativeBroadcasts } from './AlternativeBroadcasts';
 import { axisOf, overlapPeak, position, type Span } from './conflict';
 import classes from './ConflictEntries.module.css';
 import { TimelineAxis, TimelineLane } from './ConflictTimeline';
@@ -39,6 +40,8 @@ const timeFormat = zonedFormat({ hour: '2-digit', minute: '2-digit', hourCycle: 
 // ConflictEntry は、競合している一群の予約 1 件。
 export type ConflictEntry = {
   readonly id: string;
+  // programId は、予約の番組。時刻予約と、番組表から消えた番組では null。
+  readonly programId: string | null;
   readonly name: string;
   readonly service: string;
   readonly channelType: string;
@@ -75,6 +78,7 @@ export type ConflictTuner = {
 // ConflictEntries は、競合している一群の予約を、試算の結果ごとのカードに分けて並べ、優先する予約と無効にする予約を選ばせる
 // (#2568、設計書 4.5)。カードが分かれても重なりを見比べられるよう、放送時間の図は同じ時間軸にそろえる。
 // readOnly なら操作のボタンを出さない。locked なら、ボタンを出したまま押せなくする。
+// 全体を録れない見込みの番組の下には、代わりに録れる別の放送を並べる (#3275)。
 export function ConflictEntries({
   entries,
   tuners,
@@ -329,6 +333,11 @@ function EntryRow({
             </Button>
           ))}
       </div>
+      {problem && entry.programId !== null && (
+        <div className={classes.alternatives}>
+          <AlternativeBroadcasts programId={entry.programId} canEdit={!readOnly} />
+        </div>
+      )}
     </li>
   );
 }

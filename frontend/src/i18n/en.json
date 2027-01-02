@@ -1195,6 +1195,11 @@
     "deleteSelectedConfirm_other": "The {{count}} selected reservations will be deleted. Rule reservations are disabled instead of deleted.",
     "attention_one": "{{count}} reservation is expected to be incomplete",
     "attention_other": "{{count}} reservations are expected to be incomplete",
+    "alternatives": {
+      "title": "Other broadcasts",
+      "worsened": "If you reserve this, {{names}} will not be fully recorded",
+      "name": "“{{name}}”"
+    },
     "conflict": {
       "title": "Compare conflicts",
       "open": "Compare conflicts",

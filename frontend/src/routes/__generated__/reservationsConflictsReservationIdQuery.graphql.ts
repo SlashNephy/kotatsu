@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<73a17c7b6334777ed9e9a70aca9fd627>>
- * @relayHash 4d97de5ced2d59e98ad7578ae4962bcf
+ * @generated SignedSource<<b69f06fca0d0032e045009cd3aa96d29>>
+ * @relayHash 84317469ddf54f7949a555d928534152
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 101ac7589b11c3867b0cbc0e863cd1049882677f021f76a1ed73156151685116
+// @relayRequestID 8b88644f9e254ca55e007edbb33f7b8f3a881e033661f604ead4548b27e0c866
 
 import { ConcreteRequest } from 'relay-runtime';
 import { Result } from "relay-runtime";
@@ -35,6 +35,9 @@ export type reservationsConflictsReservationIdQuery$data = {
         readonly endAt: string;
         readonly id: string;
         readonly name: string;
+        readonly program: {
+          readonly id: string;
+        } | null | undefined;
         readonly service: {
           readonly channelType: {
             readonly type: string;
@@ -169,6 +172,18 @@ v7 = {
 v8 = {
   "alias": null,
   "args": null,
+  "concreteType": "Program",
+  "kind": "LinkedField",
+  "name": "program",
+  "plural": false,
+  "selections": [
+    (v4/*:: as any*/)
+  ],
+  "storageKey": null
+},
+v9 = {
+  "alias": null,
+  "args": null,
   "concreteType": "ChannelType",
   "kind": "LinkedField",
   "name": "channelType",
@@ -184,14 +199,14 @@ v8 = {
   ],
   "storageKey": null
 },
-v9 = {
+v10 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "priority",
   "storageKey": null
 },
-v10 = {
+v11 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingSettingsOverrides",
@@ -227,7 +242,7 @@ v10 = {
       "name": "endMarginSeconds",
       "storageKey": null
     },
-    (v9/*:: as any*/),
+    (v10/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -273,35 +288,35 @@ v10 = {
   ],
   "storageKey": null
 },
-v11 = {
+v12 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "recording",
   "storageKey": null
 },
-v12 = {
+v13 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "fullStartAt",
   "storageKey": null
 },
-v13 = {
+v14 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "fullEndAt",
   "storageKey": null
 },
-v14 = {
+v15 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "state",
   "storageKey": null
 },
-v15 = {
+v16 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationConflictAssignment",
@@ -309,7 +324,7 @@ v15 = {
   "name": "trial",
   "plural": false,
   "selections": [
-    (v14/*:: as any*/),
+    (v15/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -334,7 +349,7 @@ v15 = {
   ],
   "storageKey": null
 },
-v16 = {
+v17 = {
   "alias": null,
   "args": null,
   "concreteType": "Service",
@@ -346,44 +361,44 @@ v16 = {
   ],
   "storageKey": null
 },
-v17 = [
-  (v14/*:: as any*/)
+v18 = [
+  (v15/*:: as any*/)
 ],
-v18 = {
+v19 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationConflictAssignment",
   "kind": "LinkedField",
   "name": "current",
   "plural": false,
-  "selections": (v17/*:: as any*/),
+  "selections": (v18/*:: as any*/),
   "storageKey": null
 },
-v19 = {
+v20 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationConflictAssignment",
   "kind": "LinkedField",
   "name": "trial",
   "plural": false,
-  "selections": (v17/*:: as any*/),
-  "storageKey": null
-},
-v20 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "index",
+  "selections": (v18/*:: as any*/),
   "storageKey": null
 },
 v21 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "types",
+  "name": "index",
   "storageKey": null
 },
 v22 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "types",
+  "storageKey": null
+},
+v23 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationConflictBlock",
@@ -396,7 +411,7 @@ v22 = {
   ],
   "storageKey": null
 },
-v23 = {
+v24 = {
   "alias": null,
   "args": null,
   "concreteType": "Service",
@@ -461,6 +476,7 @@ return {
                     (v5/*:: as any*/),
                     (v6/*:: as any*/),
                     (v7/*:: as any*/),
+                    (v8/*:: as any*/),
                     {
                       "alias": null,
                       "args": null,
@@ -470,19 +486,19 @@ return {
                       "plural": false,
                       "selections": [
                         (v5/*:: as any*/),
-                        (v8/*:: as any*/)
+                        (v9/*:: as any*/)
                       ],
                       "storageKey": null
                     },
-                    (v10/*:: as any*/)
+                    (v11/*:: as any*/)
                   ],
                   "storageKey": null
                 },
-                (v9/*:: as any*/),
-                (v11/*:: as any*/),
+                (v10/*:: as any*/),
                 (v12/*:: as any*/),
                 (v13/*:: as any*/),
-                (v15/*:: as any*/)
+                (v14/*:: as any*/),
+                (v16/*:: as any*/)
               ],
               "storageKey": null
             },
@@ -505,12 +521,12 @@ return {
                     (v4/*:: as any*/),
                     (v5/*:: as any*/),
                     (v6/*:: as any*/),
-                    (v16/*:: as any*/)
+                    (v17/*:: as any*/)
                   ],
                   "storageKey": null
                 },
-                (v18/*:: as any*/),
-                (v19/*:: as any*/)
+                (v19/*:: as any*/),
+                (v20/*:: as any*/)
               ],
               "storageKey": null
             },
@@ -522,9 +538,9 @@ return {
               "name": "tuners",
               "plural": true,
               "selections": [
-                (v20/*:: as any*/),
                 (v21/*:: as any*/),
                 (v22/*:: as any*/),
+                (v23/*:: as any*/),
                 {
                   "alias": null,
                   "args": null,
@@ -543,7 +559,7 @@ return {
                       "selections": [
                         (v4/*:: as any*/),
                         (v5/*:: as any*/),
-                        (v16/*:: as any*/)
+                        (v17/*:: as any*/)
                       ],
                       "storageKey": null
                     },
@@ -614,6 +630,7 @@ return {
                   (v5/*:: as any*/),
                   (v6/*:: as any*/),
                   (v7/*:: as any*/),
+                  (v8/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -623,20 +640,20 @@ return {
                     "plural": false,
                     "selections": [
                       (v5/*:: as any*/),
-                      (v8/*:: as any*/),
+                      (v9/*:: as any*/),
                       (v4/*:: as any*/)
                     ],
                     "storageKey": null
                   },
-                  (v10/*:: as any*/)
+                  (v11/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v9/*:: as any*/),
-              (v11/*:: as any*/),
+              (v10/*:: as any*/),
               (v12/*:: as any*/),
               (v13/*:: as any*/),
-              (v15/*:: as any*/)
+              (v14/*:: as any*/),
+              (v16/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -659,12 +676,12 @@ return {
                   (v4/*:: as any*/),
                   (v5/*:: as any*/),
                   (v6/*:: as any*/),
-                  (v23/*:: as any*/)
+                  (v24/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v18/*:: as any*/),
-              (v19/*:: as any*/)
+              (v19/*:: as any*/),
+              (v20/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -676,9 +693,9 @@ return {
             "name": "tuners",
             "plural": true,
             "selections": [
-              (v20/*:: as any*/),
               (v21/*:: as any*/),
               (v22/*:: as any*/),
+              (v23/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -697,7 +714,7 @@ return {
                     "selections": [
                       (v4/*:: as any*/),
                       (v5/*:: as any*/),
-                      (v23/*:: as any*/)
+                      (v24/*:: as any*/)
                     ],
                     "storageKey": null
                   },
@@ -715,7 +732,7 @@ return {
     ]
   },
   "params": {
-    "id": "101ac7589b11c3867b0cbc0e863cd1049882677f021f76a1ed73156151685116",
+    "id": "8b88644f9e254ca55e007edbb33f7b8f3a881e033661f604ead4548b27e0c866",
     "metadata": {},
     "name": "reservationsConflictsReservationIdQuery",
     "operationKind": "query",
@@ -724,6 +741,6 @@ return {
 };
 })();
 
-(node as any).hash = "d4e4d02f65ac509b52cf5a5d70cb4f6c";
+(node as any).hash = "8740ba590fdb17b30b05ac9c327cc513";
 
 export default node;
