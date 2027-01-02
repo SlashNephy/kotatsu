@@ -39,6 +39,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/usecase/streamshare"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 )
 
@@ -211,6 +212,7 @@ func runNeko(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 			PollOnly:     deps.Config.Database.Pooler,
 			PollInterval: 0,
 		},
+		RuleURL: graph.RuleURL,
 		Assign: &assign.RunnerOptions{
 			Debounce:     0,
 			Interval:     0,

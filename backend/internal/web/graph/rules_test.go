@@ -1,6 +1,7 @@
 package graph_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
@@ -649,4 +651,17 @@ func TestBulkRules(t *testing.T) {
 	var audited int
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE action = 'rule.delete'").Scan(&audited))
 	assert.Equal(t, 2, audited, "each deletion is audited")
+}
+
+// TestRuleURL は、止まったルールの通知から開く URL に、画面がルールを探せる ID を入れることを確認する (#3276)。
+func TestRuleURL(t *testing.T) {
+	t.Parallel()
+
+	ruleID := id.New()
+	globalID, found := strings.CutPrefix(graph.RuleURL(ruleID), "/rules/")
+	require.True(t, found)
+	typeName, raw, err := graph.ParseGlobalID(globalID)
+	require.NoError(t, err)
+	assert.Equal(t, "Rule", typeName)
+	assert.Equal(t, ruleID.String(), raw)
 }

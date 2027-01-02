@@ -12,6 +12,52 @@ import (
 	"uuid"
 )
 
+const claimStalledRules = `-- name: ClaimStalledRules :many
+UPDATE rule_matches m SET notified_at = $1::timestamptz
+FROM rules ru
+WHERE ru.id = m.rule_id AND m.rule_id = ANY($2::uuid[]) AND m.start_at IS NULL AND m.notified_at IS NULL
+RETURNING ru.id, ru.name, ru.created_by, m.stalled_at
+`
+
+type ClaimStalledRulesParams struct {
+	Now     time.Time
+	RuleIds []uuid.UUID
+}
+
+type ClaimStalledRulesRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedBy *uuid.UUID
+	StalledAt *time.Time
+}
+
+// 通知する回数だけ抜けたルールのうち、まだ通知していないものを、通知したことにして返す (#3276)。
+// stalled_at が NULL のルールは、初めて見たときにもう止まっていたので、呼び出し側は通知しない。
+func (q *Queries) ClaimStalledRules(ctx context.Context, arg ClaimStalledRulesParams) ([]ClaimStalledRulesRow, error) {
+	rows, err := q.db.Query(ctx, claimStalledRules, arg.Now, arg.RuleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimStalledRulesRow{}
+	for rows.Next() {
+		var i ClaimStalledRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedBy,
+			&i.StalledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countRulesInGroup = `-- name: CountRulesInGroup :one
 SELECT count(*) FROM rules WHERE group_id = $1
 `
@@ -516,6 +562,31 @@ func (q *Queries) ListRulesPage(ctx context.Context, arg ListRulesPageParams) ([
 	return items, nil
 }
 
+const listUnmatchedRuleIDs = `-- name: ListUnmatchedRuleIDs :many
+SELECT rule_id FROM rule_matches WHERE start_at IS NULL
+`
+
+// 前の照合で、これから始まる番組のどれにも一致しなかったルール (#3276)。
+func (q *Queries) ListUnmatchedRuleIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnmatchedRuleIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var rule_id uuid.UUID
+		if err := rows.Scan(&rule_id); err != nil {
+			return nil, err
+		}
+		items = append(items, rule_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockRuleGroups = `-- name: LockRuleGroups :exec
 LOCK TABLE rule_groups IN SHARE ROW EXCLUSIVE MODE
 `
@@ -523,6 +594,22 @@ LOCK TABLE rule_groups IN SHARE ROW EXCLUSIVE MODE
 // グループの並びを変えるときと足すときに、ほかの並べ替えと足す操作を待たせ、並び順の重なりと抜けを防ぐ。
 func (q *Queries) LockRuleGroups(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockRuleGroups)
+	return err
+}
+
+const markStalledRules = `-- name: MarkStalledRules :exec
+UPDATE rule_matches SET stalled_at = $1::timestamptz
+WHERE rule_id = ANY($2::uuid[]) AND start_at IS NULL AND stalled_at IS NULL
+`
+
+type MarkStalledRulesParams struct {
+	Now     time.Time
+	RuleIds []uuid.UUID
+}
+
+// まだ通知する回数だけ抜けていないルールに、止まったと最初にみなした日時を書く (#3276)。
+func (q *Queries) MarkStalledRules(ctx context.Context, arg MarkStalledRulesParams) error {
+	_, err := q.db.Exec(ctx, markStalledRules, arg.Now, arg.RuleIds)
 	return err
 }
 
@@ -567,7 +654,7 @@ INSERT INTO rule_matches AS m (rule_id, next_at, start_at)
 SELECT ru.id, i.next_at, i.start_at
 FROM (SELECT unnest($1::uuid[]) AS rule_id, unnest($2::timestamptz[]) AS next_at, unnest($3::timestamptz[]) AS start_at) AS i
 JOIN rules ru ON ru.id = i.rule_id
-ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at,
+ON CONFLICT (rule_id) DO UPDATE SET next_at = excluded.next_at, start_at = excluded.start_at, stalled_at = NULL, notified_at = NULL,
   aired_at = GREATEST(m.aired_at, CASE WHEN m.start_at <= $4::timestamptz THEN m.start_at WHEN m.next_at <= $4::timestamptz THEN m.next_at END)
 WHERE m.start_at IS DISTINCT FROM excluded.start_at OR m.next_at IS DISTINCT FROM excluded.next_at
 `

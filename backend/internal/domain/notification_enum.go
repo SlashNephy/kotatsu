@@ -15,9 +15,11 @@ const (
 	NotificationKindRecordingStarted   NotificationKind = "recording_started"
 	NotificationKindRecordingCompleted NotificationKind = "recording_completed"
 	// 録画中にユーザーが中止したこと。やめた本人が知っているので、ユーザーには届けず、Webhook でだけ送る。
-	NotificationKindRecordingStopped       NotificationKind = "recording_stopped"
-	NotificationKindRecordingFailed        NotificationKind = "recording_failed"
-	NotificationKindReservationConflict    NotificationKind = "reservation_conflict"
+	NotificationKindRecordingStopped    NotificationKind = "recording_stopped"
+	NotificationKindRecordingFailed     NotificationKind = "recording_failed"
+	NotificationKindReservationConflict NotificationKind = "reservation_conflict"
+	// 続けて録れていたルールに、一致する番組がなくなったことを通知する (#3276)。ルールを作ったユーザーに届ける。
+	NotificationKindRuleStalled            NotificationKind = "rule_stalled"
 	NotificationKindStorageLow             NotificationKind = "storage_low"
 	NotificationKindTunerServerUnreachable NotificationKind = "tuner_server_unreachable"
 	// 視聴予約した番組の放送が近いことを通知する (設計書 4.8)。予約したユーザーだけに届け、Webhook では送らない。
@@ -46,6 +48,7 @@ func NotificationKindValues() []NotificationKind {
 		NotificationKindRecordingStopped,
 		NotificationKindRecordingFailed,
 		NotificationKindReservationConflict,
+		NotificationKindRuleStalled,
 		NotificationKindStorageLow,
 		NotificationKindTunerServerUnreachable,
 		NotificationKindWatchReminder,
@@ -76,6 +79,7 @@ var _NotificationKindValue = map[string]NotificationKind{
 	"recording_stopped":        NotificationKindRecordingStopped,
 	"recording_failed":         NotificationKindRecordingFailed,
 	"reservation_conflict":     NotificationKindReservationConflict,
+	"rule_stalled":             NotificationKindRuleStalled,
 	"storage_low":              NotificationKindStorageLow,
 	"tuner_server_unreachable": NotificationKindTunerServerUnreachable,
 	"watch_reminder":           NotificationKindWatchReminder,

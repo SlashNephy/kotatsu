@@ -435,7 +435,7 @@ CREATE TABLE notification_events (
   id uuid PRIMARY KEY,
   kind text NOT NULL CHECK (kind IN (
     'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
-    'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
+    'reservation_conflict', 'rule_stalled', 'storage_low', 'tuner_server_unreachable',
     'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
   )),
@@ -476,7 +476,7 @@ CREATE TABLE notification_preferences (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN (
     'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
-    'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
+    'reservation_conflict', 'rule_stalled', 'storage_low', 'tuner_server_unreachable',
     'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
   )),
@@ -999,7 +999,11 @@ CREATE TABLE rule_matches (
   next_at timestamptz,
   start_at timestamptz,
   -- 始まった放送のうち、最後に一致していたものの始まり。なければ NULL。
-  aired_at timestamptz
+  aired_at timestamptz,
+  -- 止まったルールと最初にみなした日時と、そのことを通知した日時 (設計書 6.2)。番組が一致したら、どちらも NULL に戻す。
+  -- 初めて見たときに、もう通知する回数だけ抜けていたルールは、通知せずに notified_at だけを入れる。
+  stalled_at timestamptz,
+  notified_at timestamptz
 );
 
 -- 保存先プールの設定 (設計書 5.6、11.2)。マウント先は各ロールの設定で与え、優先順位と容量の閾値を DB に置く。

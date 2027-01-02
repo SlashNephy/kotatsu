@@ -15946,6 +15946,8 @@ enum NotificationKind {
   RECORDING_FAILED
   "新たな競合の発生"
   RESERVATION_CONFLICT
+  "続けて録れていたルールに、一致する番組がなくなった (#3276)。ルールを作ったユーザーに届く。"
+  RULE_STALLED
   "空き容量の不足"
   STORAGE_LOW
   "チューナーサーバーへの接続不可"
@@ -90133,6 +90135,7 @@ var (
 		"RECORDING_STOPPED":        domain.NotificationKindRecordingStopped,
 		"RECORDING_FAILED":         domain.NotificationKindRecordingFailed,
 		"RESERVATION_CONFLICT":     domain.NotificationKindReservationConflict,
+		"RULE_STALLED":             domain.NotificationKindRuleStalled,
 		"STORAGE_LOW":              domain.NotificationKindStorageLow,
 		"TUNER_SERVER_UNREACHABLE": domain.NotificationKindTunerServerUnreachable,
 		"WATCH_REMINDER":           domain.NotificationKindWatchReminder,
@@ -90149,6 +90152,7 @@ var (
 		domain.NotificationKindRecordingStopped:       "RECORDING_STOPPED",
 		domain.NotificationKindRecordingFailed:        "RECORDING_FAILED",
 		domain.NotificationKindReservationConflict:    "RESERVATION_CONFLICT",
+		domain.NotificationKindRuleStalled:            "RULE_STALLED",
 		domain.NotificationKindStorageLow:             "STORAGE_LOW",
 		domain.NotificationKindTunerServerUnreachable: "TUNER_SERVER_UNREACHABLE",
 		domain.NotificationKindWatchReminder:          "WATCH_REMINDER",

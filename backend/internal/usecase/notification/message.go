@@ -61,6 +61,8 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 		}
 
 		return text
+	case domain.NotificationKindRuleStalled:
+		return ruleStalledMessage(field("ruleName"), payload)
 	case domain.NotificationKindStorageLow:
 		if paused, _ := payload["deletionPaused"].(bool); paused {
 			return "保存先の空き容量が足りません。録画を消しても空きが増えないので、古い録画の自動削除を止めています"
@@ -82,6 +84,19 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 	default:
 		return string(kind)
 	}
+}
+
+// ruleStalledMessage は、止まったルールを「ルール「名前」の条件に合う放送が3回続けて見つかりません」の形にする (#3276)。
+func ruleStalledMessage(name string, payload map[string]any) string {
+	subject := "ルール"
+	if name != "" {
+		subject = fmt.Sprintf("ルール「%s」", name)
+	}
+	if missed := count(payload["missedCount"]); missed > 0 {
+		return fmt.Sprintf("%sの条件に合う放送が%d回続けて見つかりません", subject, missed)
+	}
+
+	return subject + "の条件に合う放送が続けて見つかりません"
 }
 
 // payloadText は、payload の key の文字列を、全角の英数字を半角にして返す。なければ空にする。

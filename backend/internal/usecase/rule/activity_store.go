@@ -80,9 +80,13 @@ func (e *Engine) saveMatches(ctx context.Context, matches *ruleMatches) error {
 
 // Activities は、ids のルールのうち、止まったか終わったもの (設計書 4.3、#3276) を返す。どちらでもないルールは結果に含めない。
 func (r *Rules) Activities(ctx context.Context, db sqlc.DBTX, ids []uuid.UUID) (map[uuid.UUID]*Activity, error) {
+	return judgeActivities(ctx, db, ids, r.clock.Now())
+}
+
+// judgeActivities は、now の時点で、ids のルールのうち止まったか終わったものを返す。
+func judgeActivities(ctx context.Context, db sqlc.DBTX, ids []uuid.UUID, now time.Time) (map[uuid.UUID]*Activity, error) {
 	activities := map[uuid.UUID]*Activity{}
 	q := sqlc.New(db)
-	now := r.clock.Now()
 	rows, err := q.ListQuietRules(ctx, sqlc.ListQuietRulesParams{RuleIds: ids, Now: now})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list rules without upcoming programs: %w", err)
