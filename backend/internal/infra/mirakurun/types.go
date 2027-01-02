@@ -11,6 +11,9 @@ package mirakurun
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
@@ -142,7 +145,7 @@ func (s *service) toTunerServer() *tunerserver.Service {
 		ID:                 s.ID,
 		ServiceID:          s.ServiceID,
 		NetworkID:          s.NetworkID,
-		Name:               s.Name,
+		Name:               dropNUL(s.Name),
 		Type:               s.Type,
 		LogoID:             s.LogoID,
 		RemoteControlKeyID: s.RemoteControlKeyID,
@@ -178,15 +181,55 @@ func (p *program) toTunerServer() *tunerserver.Program {
 		StartAt:      p.StartAt,
 		Duration:     p.Duration,
 		IsFree:       p.IsFree,
-		Name:         p.Name,
-		Description:  p.Description,
+		Name:         dropNUL(p.Name),
+		Description:  dropNUL(p.Description),
 		Genres:       p.Genres,
-		Extended:     p.Extended,
+		Extended:     dropNULs(p.Extended),
 		RelatedItems: p.RelatedItems,
-		Audios:       p.Audios,
+		Audios:       dropNULLangs(p.Audios),
 		Video:        v,
 		Series:       s,
 	}
+}
+
+// dropNUL は、s から NUL を除く。放送の番組情報に NUL が入ることがあり、PostgreSQL は NUL の入った文字列を保存できない。
+// 残すと、1 件の番組のために、番組表の同期の全体が失敗する。
+func dropNUL(s string) string {
+	return strings.ReplaceAll(s, "\x00", "")
+}
+
+// dropNULs は、items のキーと値から NUL を除く。NUL がなければ、items をそのまま返す。
+// 除いてキーが重なったら、いつも同じ値を残すよう、キーの順で後のものを使う。取得するたびに値が変わると、番組が変わったとみなしてしまう。
+func dropNULs(items map[string]string) map[string]string {
+	hasNUL := false
+	for key, value := range items {
+		hasNUL = hasNUL || strings.Contains(key, "\x00") || strings.Contains(value, "\x00")
+	}
+	if !hasNUL {
+		return items
+	}
+	cleaned := make(map[string]string, len(items))
+	for _, key := range slices.Sorted(maps.Keys(items)) {
+		cleaned[dropNUL(key)] = dropNUL(items[key])
+	}
+
+	return cleaned
+}
+
+// dropNULLangs は、音声の言語のコードから NUL を除く。言語のコードも放送から読んだ文字列なので、NUL が入りうる。
+// 並びは主音声と副音声の順なので、空になったコードも外さない。
+// audios は JSON から読んだばかりで、ほかから使われないので、その場で書き換える。
+func dropNULLangs(audios []*domain.Audio) []*domain.Audio {
+	for _, audio := range audios {
+		if audio == nil {
+			continue
+		}
+		for i, lang := range audio.Langs {
+			audio.Langs[i] = dropNUL(lang)
+		}
+	}
+
+	return audios
 }
 
 func (o *onAirProgram) toTunerServer() *tunerserver.OnAirProgram {

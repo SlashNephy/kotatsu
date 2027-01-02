@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/syobocal"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -103,7 +104,9 @@ type target struct {
 	name string
 	// series は、番組のシリーズの記述子の話数と、再放送かどうか (#1311)。番組名から話数を読めないときに使う。
 	series *Series
-	// channelID は、サービスに対応する、しょぼいカレンダーの ChID。対応がなければ 0。
+	// sharedFrom は、イベント共有の元のサービス (メインチャンネル)。番組が元であるか、共有していなければ 0。
+	sharedFrom int64
+	// channelID は、番組を照合する、しょぼいカレンダーの ChID (channelMap.channelOf)。対応がなければ 0。
 	channelID int32
 	// fetchedAfter は、この番組を照合する放送時間データを、いつより後に引いたものにするか。
 	fetchedAfter time.Time
@@ -183,8 +186,7 @@ func (m *Matcher) MatchChanges(ctx context.Context) (*MatchResult, error) {
 	}
 	targets := []*target{}
 	for _, serviceID := range slices.Sorted(maps.Keys(spans)) {
-		channelID, ok := channels[serviceID]
-		if !ok {
+		if _, ok := channels.ids[serviceID]; !ok {
 			continue
 		}
 		span := spans[serviceID]
@@ -192,7 +194,7 @@ func (m *Matcher) MatchChanges(ctx context.Context) (*MatchResult, error) {
 		if !from.Before(to) {
 			continue
 		}
-		found, err := m.programs(ctx, []int64{serviceID}, from, to, map[int64]int32{serviceID: channelID}, now.Add(-CacheMaxAge))
+		found, err := m.programs(ctx, []int64{serviceID}, from, to, channels, now.Add(-CacheMaxAge))
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +225,7 @@ func (m *Matcher) MatchHorizon(ctx context.Context) (*MatchResult, error) {
 		return nil, err
 	}
 	now := m.clock.Now()
-	targets, err := m.programs(ctx, slices.Sorted(maps.Keys(channels)), now, now.Add(MatchHorizon), channels, now.Add(-CacheMaxAge))
+	targets, err := m.programs(ctx, slices.Sorted(maps.Keys(channels.ids)), now, now.Add(MatchHorizon), channels, now.Add(-CacheMaxAge))
 	if err != nil {
 		return nil, err
 	}
@@ -258,16 +260,20 @@ func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 		return nil, err
 	}
 	rows, err := sqlc.New(m.db).ListAnimeProgramsToFinalize(ctx, sqlc.ListAnimeProgramsToFinalizeParams{
-		ServiceIds: slices.Sorted(maps.Keys(channels)), Now: m.clock.Now(), MaxArchived: maxArchivedPrograms,
+		ServiceIds: slices.Sorted(maps.Keys(channels.ids)), Now: m.clock.Now(), MaxArchived: maxArchivedPrograms,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the anime programs to finalize: %w", err)
 	}
 	targets := make([]*target, 0, len(rows))
 	for _, row := range rows {
+		sharedFrom, err := domain.SharedFrom(row.ServiceID, row.RelatedItems)
+		if err != nil {
+			return nil, err
+		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: row.EventID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: row.EndAt, recordingID: uuid.Nil(), library: false, archived: row.Archived,
+			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), sharedFrom: sharedFrom, channelID: channels.channelOf(row.ServiceID, sharedFrom), fetchedAfter: row.EndAt, recordingID: uuid.Nil(), library: false, archived: row.Archived,
 		})
 	}
 	if err := m.match(ctx, targets, true, result); err != nil {
@@ -320,7 +326,7 @@ func (m *Matcher) MatchImported(ctx context.Context) (*MatchResult, error) {
 
 			continue
 		}
-		channelID := channels[row.ServiceID]
+		channelID := channels.ids[row.ServiceID]
 		// それだけで問い合わせの上限を超える録画は、終わりの時刻が壊れているとみて、しょぼいカレンダーに問い合わせず、
 		// 番組名の解析で照合する。上限で打ち切ると、古い順の先頭にあるとき、毎回そこで止まり、後の録画を照合できない (#1417)。
 		if channelID != 0 && dayCount(row.StartAt, row.EndAt) > maxImportedDays {
@@ -344,7 +350,7 @@ func (m *Matcher) MatchImported(ctx context.Context) (*MatchResult, error) {
 		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: 0, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: nil, channelID: channelID, fetchedAfter: row.EndAt, recordingID: row.ID, library: false, archived: false,
+			series: nil, sharedFrom: 0, channelID: channelID, fetchedAfter: row.EndAt, recordingID: row.ID, library: false, archived: false,
 		})
 	}
 	// 放送の終わった録画なので、確定させるときと同じく、問い合わせられなかった録画は照合したことにせず、次の機会に回す。
@@ -365,9 +371,9 @@ func (m *Matcher) enabled(ctx context.Context) (bool, error) {
 	return system.AnimeLinkingEnabled, nil
 }
 
-// channels は、サービスごとの、しょぼいカレンダーの ChID を返す。ChID のないサービスは 0 にする。
+// channels は、サービスごとの、しょぼいカレンダーの ChID を返す。
 // ChID のないサービスの番組は、しょぼいカレンダーに問い合わせず、番組名を解析して結びつける。
-func (m *Matcher) channels(ctx context.Context) (map[int64]int32, error) {
+func (m *Matcher) channels(ctx context.Context) (*channelMap, error) {
 	return syobocalChannels(ctx, m.db)
 }
 
@@ -389,7 +395,7 @@ func (m *Matcher) copyImported(ctx context.Context, recordingID uuid.UUID, servi
 
 // programs は、サービス serviceIDs の、from から to までと放送時間が重なる、確定させていないアニメと特撮の番組を返す。
 func (m *Matcher) programs(
-	ctx context.Context, serviceIDs []int64, from, to time.Time, channels map[int64]int32, fetchedAfter time.Time,
+	ctx context.Context, serviceIDs []int64, from, to time.Time, channels *channelMap, fetchedAfter time.Time,
 ) ([]*target, error) {
 	if len(serviceIDs) == 0 {
 		return []*target{}, nil
@@ -403,9 +409,13 @@ func (m *Matcher) programs(
 		if row.FinalizedAt != nil {
 			continue
 		}
+		sharedFrom, err := domain.SharedFrom(row.ServiceID, row.RelatedItems)
+		if err != nil {
+			return nil, err
+		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: row.EventID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: fetchedAfter, recordingID: uuid.Nil(), library: false, archived: false,
+			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), sharedFrom: sharedFrom, channelID: channels.channelOf(row.ServiceID, sharedFrom), fetchedAfter: fetchedAfter, recordingID: uuid.Nil(), library: false, archived: false,
 		})
 	}
 
@@ -676,7 +686,7 @@ func (m *Matcher) write(ctx context.Context, t *target, episodes []*Episode, fin
 		if err != nil {
 			return err
 		}
-		if channels[t.serviceID] != t.channelID {
+		if channels.channelOf(t.serviceID, t.sharedFrom) != t.channelID {
 			return nil
 		}
 		// イベント ID は使い回されるので、過去の番組と同じイベント ID の、番組表の番組は別の放送である。その結びつきは消さない。
@@ -945,18 +955,39 @@ func maxTime(a, b time.Time) time.Time {
 	return b
 }
 
-// syobocalChannels は、サービスごとの、しょぼいカレンダーの ChID を返す。ChID のないサービスは 0 にする。
-func syobocalChannels(ctx context.Context, db sqlc.DBTX) (map[int64]int32, error) {
+// channelMap は、サービスごとの、しょぼいカレンダーの ChID。
+type channelMap struct {
+	// ids は、サービスごとの ChID。ChID のないサービスは 0 にする。
+	ids map[int64]int32
+	// overridden は、管理者が ChID を上書きしたサービス。
+	overridden map[int64]bool
+}
+
+// channelOf は、サービス serviceID の番組を照合する ChID を返す。対応がなければ 0 を返す。
+// サブチャンネルがメイン sharedFrom と同じ番組を流している (イベント共有) ときは、メインの ChID を使う。しょぼいカレンダーは、
+// その番組をメインのチャンネルにだけ持つので、別のチャンネルを持つサブチャンネル (Eテレ 2 など) の ChID で検索しても見つからない。
+// 管理者がサブチャンネルの ChID を上書きしていれば、上書きを使う。
+func (c *channelMap) channelOf(serviceID, sharedFrom int64) int32 {
+	if main := c.ids[sharedFrom]; main != 0 && !c.overridden[serviceID] {
+		return main
+	}
+
+	return c.ids[serviceID]
+}
+
+// syobocalChannels は、サービスごとの、しょぼいカレンダーの ChID を返す。
+func syobocalChannels(ctx context.Context, db sqlc.DBTX) (*channelMap, error) {
 	list, err := ListChannels(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	channels := map[int64]int32{}
+	channels := &channelMap{ids: map[int64]int32{}, overridden: map[int64]bool{}}
 	for _, channel := range list {
-		channels[channel.ServiceID] = 0
+		channels.ids[channel.ServiceID] = 0
 		if channel.SyobocalChannelID != nil {
-			channels[channel.ServiceID] = *channel.SyobocalChannelID
+			channels.ids[channel.ServiceID] = *channel.SyobocalChannelID
 		}
+		channels.overridden[channel.ServiceID] = channel.OverrideSyobocalChannelID != nil
 	}
 
 	return channels, nil

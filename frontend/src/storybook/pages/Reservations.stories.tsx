@@ -243,7 +243,7 @@ export const BulkError: Story = {
 export const BulkDeleteConfirm: Story = {
   play: async ({ canvas, canvasElement }) => {
     await selectFirst(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: '選択した1件を削除' }));
+    await userEvent.click(canvas.getByRole('button', { name: '選択した1件を取り消す' }));
   },
 };
 
@@ -271,7 +271,7 @@ export const ToggleError: Story = {
 export const DeleteDialog: Story = {
   play: async ({ canvasElement }) => {
     await openMenu(canvasElement, '番組予約');
-    await userEvent.click(await body.findByRole('menuitem', { name: '削除' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: '取り消す' }));
   },
 };
 
@@ -280,9 +280,9 @@ export const DeleteError: Story = {
   args: { overrides: { deleteReservation: failing() } },
   play: async ({ canvasElement }) => {
     await openMenu(canvasElement, '番組予約');
-    await userEvent.click(await body.findByRole('menuitem', { name: '削除' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: '取り消す' }));
     const dialog = within(await body.findByRole('dialog'));
-    await userEvent.click(dialog.getByRole('button', { name: '削除' }));
+    await userEvent.click(dialog.getByRole('button', { name: '取り消す' }));
   },
 };
 
