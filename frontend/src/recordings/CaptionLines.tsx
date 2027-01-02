@@ -7,7 +7,7 @@ import { HighlightedText, toHalfWidth, type HighlightKeyword } from '../futon';
 // CaptionLine は、字幕の文で探したときに当たった字幕の 1 行。
 export type CaptionLine = {
   key: string;
-  // position は、行の頭に出す、字幕の位置。録画では再生の位置、タイムシフトでは放送の時刻。
+  // position は、行の先頭に出す、字幕の位置。録画では再生の位置、タイムシフトでは放送の時刻。
   position: string;
   text: string;
   // auto は、自動生成した字幕かどうか。

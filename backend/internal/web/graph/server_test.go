@@ -580,6 +580,12 @@ func TestListComplexity(t *testing.T) {
 			want: complexityLimitExceeded,
 		},
 		{
+			name: "the services recorded for timeshift are counted as many items",
+			query: `{ a: timeshiftServices { ...reads } b: timeshiftServices { ...reads } c: timeshiftServices { ...reads } d: timeshiftServices { ...reads } }
+				fragment reads on Service { videoFormat timeshiftBuffer { from } timeshiftPrograms { startAt } }`,
+			want: complexityLimitExceeded,
+		},
+		{
 			name:  "searching the database for each program of the guide is rejected",
 			query: `{ guide(` + guideRange + `) { programs { ruleKeyword } } }`, want: complexityLimitExceeded,
 		},
