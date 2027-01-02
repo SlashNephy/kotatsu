@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -196,17 +197,16 @@ func TestCreateCaptionKeywordRejects(t *testing.T) {
 	assert.Equal(t, []string{codeConflict}, codes)
 }
 
-// TestCaptionScenes は、字幕キーワードに一致した場面を、放送の新しい順に、元の録画かバッファの番組と一緒に、続きまで読めることを確認する (設計書 6.6)。
-// タイムシフトのディレクトリがない tenban は、バッファを再生できないので、録画の場面だけを返す。
-func TestCaptionScenes(t *testing.T) {
-	t.Parallel()
+// sceneSeed は、seedCaptionScenes が用意したもの。
+type sceneSeed struct {
+	// startedAt は、場面のあるチャンクと、その番組の始まり。
+	startedAt   time.Time
+	recordingID uuid.UUID
+}
 
-	f := newFixture(t, &graph.Options{TimeshiftDir: t.TempDir()})
-	f.syncEPG(t)
-	created, codes := f.createCaptionKeyword(t, captionKeywordInput("みかん"))
-	require.Empty(t, codes)
-	other, codes := f.createCaptionKeyword(t, captionKeywordInput("お茶"))
-	require.Empty(t, codes)
+// seedCaptionScenes は、「みかん」と「お茶」が字幕に出るバッファの番組と、「みかん」が自動生成の字幕に出る録画を用意し、字幕キーワードと照合する。
+func seedCaptionScenes(t *testing.T, f *fixture) *sceneSeed {
+	t.Helper()
 
 	now := f.clock.Now()
 	exec := func(sql string, args ...any) {
@@ -226,6 +226,22 @@ func TestCaptionScenes(t *testing.T) {
 		VALUES ($1, NULL, $2, NULL, '録画', '', $3, $4, 'completed', false, 0, 0, 0, $3, $4, $3, $3)`, recordingID, timeshiftServiceKey, recordedFrom, recordedFrom.Add(time.Hour))
 	exec(`INSERT INTO recording_auto_captions (recording_id, model, generator_version, generated_at, cues) VALUES ($1, 'm', 1, $2, '[{"startMs":5000,"endMs":6000,"text":"みかん畑"}]')`, recordingID, now)
 	require.NoError(t, captionkeyword.NewWorker(f.pool, f.clock, slog.New(slog.DiscardHandler)).RunOnce(t.Context()))
+
+	return &sceneSeed{startedAt: startedAt, recordingID: recordingID}
+}
+
+// TestCaptionScenes は、字幕キーワードに一致した場面を、放送の新しい順に、元の録画かバッファの番組と一緒に、続きまで読めることを確認する (設計書 6.6)。
+func TestCaptionScenes(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, &graph.Options{TimeshiftDir: t.TempDir()})
+	f.syncEPG(t)
+	created, codes := f.createCaptionKeyword(t, captionKeywordInput("みかん"))
+	require.Empty(t, codes)
+	other, codes := f.createCaptionKeyword(t, captionKeywordInput("お茶"))
+	require.Empty(t, codes)
+	seed := seedCaptionScenes(t, f)
+	startedAt, recordingID := seed.startedAt, seed.recordingID
 
 	first := f.captionScenes(t, map[string]any{varFirst: 1, varKeywordID: created.ID}).CaptionScenes
 	require.Len(t, first.Edges, 1)
@@ -255,4 +271,40 @@ func TestCaptionScenes(t *testing.T) {
 	assert.Len(t, f.captionScenes(t, map[string]any{varFirst: 10}).CaptionScenes.Edges, 3)
 	assert.Len(t, f.captionScenes(t, map[string]any{varFirst: 10, varKeywordID: other.ID}).CaptionScenes.Edges, 1)
 	assert.Empty(t, f.as(t, "admin", domain.RoleAdmin).captionScenes(t, map[string]any{varFirst: 10}).CaptionScenes.Edges)
+}
+
+// TestCaptionScenesWithoutTimeshift は、タイムシフトのディレクトリがなくバッファを再生できない tenban が、録画の場面だけを返すことを確認する (設計書 6.6)。
+func TestCaptionScenesWithoutTimeshift(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	_, codes := f.createCaptionKeyword(t, captionKeywordInput("みかん"))
+	require.Empty(t, codes)
+	seed := seedCaptionScenes(t, f)
+
+	edges := f.captionScenes(t, map[string]any{varFirst: 10}).CaptionScenes.Edges
+	require.Len(t, edges, 1)
+	require.NotNil(t, edges[0].Node.Recording)
+	assert.Equal(t, graph.GlobalID("Recording", seed.recordingID.String()), edges[0].Node.Recording.ID)
+}
+
+// TestCaptionScenesRejects は、範囲の外の件数と、読めないカーソルと、字幕キーワードでない ID を BAD_USER_INPUT で拒むことを確認する。
+func TestCaptionScenesRejects(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	for name, variables := range map[string]map[string]any{
+		"0 件":           {varFirst: 0},
+		"上限を超える件数":      {varFirst: 101},
+		"読めないカーソル":      {varFirst: 1, varAfter: "x"},
+		"字幕キーワードでない ID": {varFirst: 1, varKeywordID: graph.GlobalID("Recording", id.New().String())},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got captionScenesResult
+			assert.Equal(t, []string{codeBadUserInput}, f.query(t, captionScenes, variables, &got))
+		})
+	}
 }

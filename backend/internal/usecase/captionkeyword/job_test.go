@@ -399,14 +399,15 @@ func TestCreateLimit(t *testing.T) {
 	require.ErrorIs(t, err, captionkeyword.ErrTooMany)
 }
 
-// TestCreateRejects は、空の語と、正しくない正規表現と、照合に時間のかかる大きな正規表現を受け付けないことを確認する。
-func TestCreateRejects(t *testing.T) {
+// TestRejects は、空の語と、正しくない正規表現と、照合に時間のかかる大きな正規表現と、多すぎるサービスを、作るときも変えるときも受け付けないことを確認する。
+func TestRejects(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]*captionkeyword.Input{
 		"空の語":      inputOf(""),
 		"閉じていない括弧": {Text: "(", Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
 		"大きな繰り返しを並べた正規表現": {Text: strings.Repeat(".{0,1000}", 3) + wordOrange, Regexp: true, CaseSensitive: false, ServiceIDs: []int64{}},
+		"多すぎるサービス":        inputOf(wordOrange, make([]int64, 1001)...),
 	}
 	for name, input := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -414,6 +415,11 @@ func TestCreateRejects(t *testing.T) {
 
 			f := newFixture(t)
 			_, err := captionkeyword.Create(t.Context(), f.pool, f.clock, f.userID, input)
+			require.ErrorIs(t, err, captionkeyword.ErrInvalid)
+
+			created, err := captionkeyword.Create(t.Context(), f.pool, f.clock, f.userID, inputOf(wordOrange))
+			require.NoError(t, err)
+			_, err = captionkeyword.Update(t.Context(), f.pool, f.clock, f.userID, created.ID, input)
 			require.ErrorIs(t, err, captionkeyword.ErrInvalid)
 		})
 	}
