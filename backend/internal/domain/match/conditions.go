@@ -23,8 +23,9 @@ const SchemaVersion = 1
 
 // 条件の大きさの上限。照合は番組ごとに全条件を評価するので、際限なく大きな条件を受け付けない。
 const (
-	maxKeywords      = 32
-	maxKeywordLength = 1000
+	maxKeywords = 32
+	// MaxKeywordLength は、キーワード 1 つの文字数の上限。
+	MaxKeywordLength = 1000
 	maxListLength    = 1000
 	minutesPerDay    = 24 * 60
 	minutesPerWeek   = 7 * minutesPerDay
@@ -251,8 +252,8 @@ func (k *Keyword) validate() error {
 	if k == nil {
 		return errors.New("must not be null")
 	}
-	if k.Text == "" || utf8.RuneCountInString(k.Text) > maxKeywordLength {
-		return fmt.Errorf("text must be 1 to %d characters", maxKeywordLength)
+	if k.Text == "" || utf8.RuneCountInString(k.Text) > MaxKeywordLength {
+		return fmt.Errorf("text must be 1 to %d characters", MaxKeywordLength)
 	}
 	if len(k.Fields) == 0 {
 		return errors.New("fields must not be empty")

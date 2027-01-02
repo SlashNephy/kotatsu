@@ -8,6 +8,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -75,6 +76,10 @@ func (in *Input) normalize() ([]int64, error) {
 
 // compile は、語を照合できる形にする。照合に時間のかかる大きな正規表現は拒む。
 func compile(text string, regexp, caseSensitive bool) (*match.TextMatcher, error) {
+	// 正規表現を読む時間は長さに比例するので、長さを先に検証する。
+	if utf8.RuneCountInString(text) > match.MaxKeywordLength {
+		return nil, fmt.Errorf("the text must be at most %d characters", match.MaxKeywordLength)
+	}
 	// 大きな正規表現は、コンパイルするだけで時間とメモリを使うので、コンパイルする前に拒む。
 	if regexp {
 		if err := checkPatternSize(text); err != nil {

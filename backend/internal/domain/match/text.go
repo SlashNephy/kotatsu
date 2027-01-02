@@ -66,8 +66,8 @@ func validateTextKeyword(k *TextKeyword) error {
 	if k == nil {
 		return errors.New("must not be null")
 	}
-	if k.Text == "" || utf8.RuneCountInString(k.Text) > maxKeywordLength {
-		return fmt.Errorf("text must be 1 to %d characters", maxKeywordLength)
+	if k.Text == "" || utf8.RuneCountInString(k.Text) > MaxKeywordLength {
+		return fmt.Errorf("text must be 1 to %d characters", MaxKeywordLength)
 	}
 	if k.Regexp {
 		if _, err := regexp.Compile(k.Text); err != nil {
