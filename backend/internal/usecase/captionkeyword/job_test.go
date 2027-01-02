@@ -348,6 +348,14 @@ func TestWorkerStops(t *testing.T) {
 	require.ErrorIs(t, stopped.RunOnce(ctx), context.Canceled)
 	assert.Empty(t, f.scenes(t, f.userID))
 
+	// 取り消した ctx ではロールバックを送れず、接続を切るだけになる。PostgreSQL が切断に気づくまでは字幕の行のロックが残り、次の回はその字幕を飛ばす。
+	require.Eventually(t, func() bool {
+		var open int
+		err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND backend_type = 'client backend' AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`).Scan(&open)
+
+		return err == nil && open == 0
+	}, 30*time.Second, 10*time.Millisecond)
 	f.match(t)
 	assert.Equal(t, []string{wordOrange}, textsOf(f.scenes(t, f.userID)))
 }
