@@ -92,6 +92,17 @@ func (f *fixture) waitForSegment(t *testing.T, reservationID uuid.UUID) {
 	require.Eventually(t, func() bool { return len(f.files(t, reservationID)) > 0 }, waitTimeout, 10*time.Millisecond)
 }
 
+// waitForBroadcastStart は、録画が EIT[p/f] を読み、予約した番組が放送中になったことを記録するまで待つ。
+func (f *fixture) waitForBroadcastStart(t *testing.T, reservationID uuid.UUID) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		started, _ := f.broadcastTimes(t, reservationID)
+
+		return started != nil
+	}, waitTimeout, 10*time.Millisecond)
+}
+
 // reloadCounter は、Recorder が予約を読み始めた回数を数える。
 type reloadCounter struct {
 	count atomic.Int64
@@ -164,10 +175,17 @@ func TestRecorderYieldsTunerToHigherPriority(t *testing.T) {
 			require.Equal(t, f.allocation(t, high).start, cut.end)
 
 			reloads := f.countReloads(t)
-			lowRecorder, _ := f.newRecorder(t, client, nil)
+			logs := newMessageRecorder()
+			lowRecorder, _ := f.newRecorderWithLogger(t, client, nil, nil, slog.New(logs))
 			_, lowDone := f.session(t, lowRecorder, low)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 			f.waitForSegment(t, low)
+			// EIT[p/f] を読む前に予定の終わりを過ぎると、放送されなかったかどうかを決められない。
+			if tt.wantNotBroadcast {
+				logs.waitForMessage(t, "the program is following on EIT[p/f]")
+			} else {
+				f.waitForBroadcastStart(t, low)
+			}
 			// 予定の終わりより前に、予約を読み直させる。
 			f.clock.Advance(cut.end.Add(-time.Minute).Sub(f.clock.Now()))
 			reloads.waitForCheck(t)
@@ -308,6 +326,7 @@ func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
 			stop, done := f.session(t, recorder, reservationID)
 			f.clock.Advance(planned.start.Sub(f.clock.Now()))
 			f.waitForSegment(t, reservationID)
+			f.waitForBroadcastStart(t, reservationID)
 			f.clock.Advance(planned.end.Add(-time.Minute).Sub(f.clock.Now()))
 			reloads.waitForCheck(t)
 			tt.beforeEnd(t, f, reservationID)
