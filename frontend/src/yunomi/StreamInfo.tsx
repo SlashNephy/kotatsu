@@ -163,7 +163,7 @@ type Props = {
   liveCatchUp?: LiveCatchUp;
   // videoLag は、映像だけの遅れの制御 (#1513)。渡せば、計測した遅れと飛び直した回数を出す。
   videoLag?: Pick<VideoLag, 'status'>;
-  // network は、回線の側の判定 (#1513)。渡せば、受け取りの速さと足りない兆候、プローブのデータの速さを出す。
+  // network は、回線の側の判定 (#1513)。渡せば、受信速度と足りない兆候、プローブのデータの速さを出す。
   network?: Pick<NetworkQuality, 'status'>;
   // height は、枠の高さ。CSS の長さで渡す。
   height?: string | number;

@@ -1,4 +1,4 @@
-// 回線の側の兆候で画質の「自動」の段階を下げ、プローブのデータや受け取りの速さで余裕を確認してから上げる (#1513、設計書 7.1、7.5)。
+// 回線の側の兆候で画質の「自動」の段階を下げ、プローブのデータや受信速度で余裕を確認してから上げる (#1513、設計書 7.1、7.5)。
 // video の要素にも React にも触れず、時刻と計測した値を渡されて決めるだけにする。要素を読んで渡すのは useNetworkQuality。
 
 // NetworkParams は、制御の値。秒の値は秒、時間の値はミリ秒、速さは bps で持つ。既定値は設計書 付録 A。
@@ -30,15 +30,15 @@ export type NetworkParams = {
   lagResetGrowth: number;
   // backlogDurationMs は、サーバのバックログが伸び続けたら足りないとみなす時間 (バックログの継続時間)。
   backlogDurationMs: number;
-  // margin は、受け取りの速さのうち、段階に使ってよい割合 (余白の係数)。
+  // margin は、受信速度のうち、段階に使ってよい割合 (余白の係数)。
   margin: number;
-  // rateWindowMs と rateShortWindows は、受け取りの速さのウィンドウと、その不足が続いたら下げるまでのウィンドウの数 (速さ不足の継続時間)。
+  // rateWindowMs と rateShortWindows は、受信速度のウィンドウと、その不足が続いたら下げるまでのウィンドウの数 (速さ不足の継続時間)。
   rateWindowMs: number;
   rateShortWindows: number;
   // encodeSlowSpeed と encodeSlowDurationMs は、サーバのエンコードが追いつかないとみなす、エンコードの速さの閾値と継続時間。
   encodeSlowSpeed: number;
   encodeSlowDurationMs: number;
-  // unknownRateSteps は、受け取りの速さが分からないときに一度に下げる段階の数 (速さが分からないときに下げる段階数)。
+  // unknownRateSteps は、受信速度が分からないときに一度に下げる段階の数 (速さが分からないときに下げる段階数)。
   unknownRateSteps: number;
   // audioConsiderMs、audioWindowMs、audioRatio は、最も低い段階に移ってから音声だけを考えるまでの時間、音声だけを判定するウィンドウ、
   // そのウィンドウのうち「足りない」だった時間の割合 (音声だけにする割合)。
@@ -48,7 +48,7 @@ export type NetworkParams = {
   // holdAfterSwitchMs と holdAfterNoSlotMs は、切り替え後の据え置きと、枠不足のあとの据え置き。
   holdAfterSwitchMs: number;
   holdAfterNoSlotMs: number;
-  // upHeadroom と upDurationMs は、受け取りの速さで上げる経路の、上げる余裕の倍率と、上げる余裕の継続時間。
+  // upHeadroom と upDurationMs は、受信速度で上げる経路の、上げる余裕の倍率と、上げる余裕の継続時間。
   upHeadroom: number;
   upDurationMs: number;
   // probeAfterOkMs は、プローブのデータで上げる経路で、足りない兆候が無い状態がこれだけ続いたら試す時間 (試すまでの無事の時間)。
@@ -71,7 +71,7 @@ export type NetworkParams = {
   // downToDisplayMs は、段階を下げてから、新しい段階が映り出すのを待つ時間 (下げてから映るまでの上限)。過ぎたら、もう一段下げる。
   // 下げた段階も回線に収まらなければ、最初のセグメントが届かず、映り出さないまま待ち続けるため。
   downToDisplayMs: number;
-  // defaultTopBitrate は、最高画質 (オリジナル) のビットレートが分からず、足りていた間の受け取りの速さも計測していないときに使う値。
+  // defaultTopBitrate は、最高画質 (オリジナル) のビットレートが分からず、足りていた間の受信速度も計測していないときに使う値。
   defaultTopBitrate: number;
 };
 
@@ -140,8 +140,8 @@ export const audioOnlyBitrate = 128_000;
 // Step は、段階のテーブルの 1 段階。高い順に並べて渡す。bitrate は映像と音声を足した速さ (bps)。分からなければ (オリジナル) null。
 export type Step = { name: string; bitrate: number | null };
 
-// NetworkMode は、上げ方。probe はプローブのデータで (ライブ。実時間でしか届かず、受け取りの速さでは余裕が分からない)、
-// rate は受け取りの速さで (録画と追っかけ。先に読むので、受け取りの速さで余裕が分かる) 確認する。
+// NetworkMode は、上げ方。probe はプローブのデータで (ライブ。実時間でしか届かず、受信速度では余裕が分からない)、
+// rate は受信速度で (録画と追っかけ。先に読むので、受信速度で余裕が分かる) 確認する。
 export type NetworkMode = 'probe' | 'rate';
 
 // ServerReport は、送り手が通知する様子。今の tenban と kyusu は通知しないので、使っていない (設計書 7.5)。
@@ -161,7 +161,7 @@ export type NetworkInput = {
   // started は、今の段階で再生が始まったか。始まるまで (読み込みの最中) は、詰まりを数えない。
   started: boolean;
   // loadedToEnd は、録画を終えた録画など終わりのある流れを、今の位置から終わりまで読み込んであるか。読み込んである間は判定しない。
-  // 読むものが残っておらず、先読みが減るのも受け取りの速さが落ちるのも、回線のせいではないため (#2110)。
+  // 読むものが残っておらず、先読みが減るのも受信速度が落ちるのも、回線のせいではないため (#2110)。
   loadedToEnd: boolean;
   // caughtUp は、ライブで、送り手がプレイリストに載せたセグメントを、プレイヤーがすべて読み終えているか (kyusu の経路、#2524)。
   // 読み終えた後の詰まりは、送り手が次のセグメントを書くのを待っているので、回線のせいにしない。分からなければ false。
@@ -178,7 +178,7 @@ export type NetworkInput = {
   ahead: number;
   // broadcastLag は、実時間 (秒) − 届いている映像の端のメディア時刻 (ライブ)。起点は任意で、伸びだけを見る。分からなければ null。
   broadcastLag: number | null;
-  // receiveRate は、受け取りの速さ (bps)。分からない (自分で読むのを絞っている) なら null。
+  // receiveRate は、受信速度 (bps)。分からない (自分で読むのを絞っている) なら null。
   receiveRate: number | null;
   server: ServerReport | null;
 };
@@ -209,7 +209,7 @@ export type NetworkDecision =
 
 // ProbeOutcome は、プローブのデータを取った結果。measured は速さを測れた。failed は 5xx か打ち切り (足りない兆候が出た) で、
 // 余裕が無かったと計測したことにする。rateLimited は 429 で、retryAfterMs (無ければ null) の間は計測しない。
-// alongsideBps は、プローブの間に、再生中の映像が受け取った速さ (無ければ 0)。試しと映像は同じ回線を分け合うので、回線の速さは 2 つの和になる。
+// alongsideBps は、プローブの間の、再生中の映像の受信速度 (無ければ 0)。試しと映像は同じ回線を分け合うので、回線の速さは 2 つの和になる。
 export type ProbeOutcome =
   | { kind: 'measured'; bps: number; alongsideBps?: number }
   | { kind: 'failed' }
@@ -219,7 +219,7 @@ export type ProbeOutcome =
 export type NetworkStatus = {
   // signals は、最後の判定で立っていた兆候。
   signals: Signal[];
-  // receiveRate は、最後の判定で受け取った速さ (bps)。
+  // receiveRate は、最後の判定での受信速度 (bps)。
   receiveRate: number | null;
   // probe は、最後にプローブで計測した速さ (bps) と、計測してからの時間 (ミリ秒)。
   probe: { bps: number; ageMs: number } | null;
@@ -273,7 +273,7 @@ function videoSteps(ladder: readonly Step[]): Step[] {
   return ladder.filter((step) => step.name !== audioStep);
 }
 
-// probeBytes は、次の段階 need (bps) を試すのに取る量。(need × プローブの余裕の倍率 − 今の受け取りの速さ) で、プローブの量の時間かかる量にし、
+// probeBytes は、次の段階 need (bps) を試すのに取る量。(need × プローブの余裕の倍率 − 今の受信速度) で、プローブの量の時間かかる量にし、
 // 下限と上限に丸める。
 export function probeBytes(
   need: number,
@@ -285,7 +285,7 @@ export function probeBytes(
   return Math.round(Math.min(Math.max(bits / 8, params.probeMinBytes), params.probeMaxBytes));
 }
 
-// chooseDown は、回線のために下げる先を返す。速さが分かれば、受け取りの速さ × 余白の係数に収まる最も高い段階 (今より下)。
+// chooseDown は、回線のために下げる先を返す。速さが分かれば、受信速度 × 余白の係数に収まる最も高い段階 (今より下)。
 // 収まる段階が無ければ、映像のある最も低い段階。速さが分からなければ、決めた段階数だけ下げる。下げる段階が無ければ null。
 // 音声だけの段階へは、ここでは下げない (最も低い段階で足りない状態が続いたときだけ、別に決める)。
 export function chooseDown(
@@ -353,7 +353,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
   let downAt: number | null = null;
   // probeAhead は、最後の判定で、プローブのデータで上げる段階が上にあったか。無ければ、次に試すまでの時間を出さない。
   let probeAhead = false;
-  // sufficient は、段階ごとの、足りていた間の受け取りの速さ。最高画質へ戻すときに比較する。
+  // sufficient は、段階ごとの、足りていた間の受信速度。最高画質へ戻すときに比較する。
   const sufficient = new Map<string, number>();
   let lastSignals: Signal[] = [];
   let lastRate: number | null = null;
@@ -374,7 +374,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     caughtUpUntil = -Infinity;
   };
 
-  // need は、段階を流すのに要る速さ。最高画質は、足りていた間に計測した受け取りの速さ、無ければその段階のビットレート、
+  // need は、段階を流すのに要る速さ。最高画質は、足りていた間に計測した受信速度、無ければその段階のビットレート、
   // それも分からなければ既定値。
   const need = (step: Step, index: number): number =>
     (index === 0 ? sufficient.get(step.name) : undefined) ??
@@ -522,10 +522,11 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     if (context.mode === 'rate') {
       const index = stepIndex(context.ladder, context.current);
       const step = context.ladder[index];
+      // 段階のビットレートが分かれば、それと比較する。足りていた間の速さはビットレートより高いので、足りている回線でも下げてしまう。
       const lacking =
         step !== undefined &&
         input.receiveRate !== null &&
-        input.receiveRate * params.margin < need(step, index);
+        input.receiveRate * params.margin < (step.bitrate ?? need(step, index));
       rateShortSince = lacking ? (rateShortSince ?? now) : null;
       if (
         rateShortSince !== null &&
@@ -621,7 +622,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
       ) {
         return failUp(now, pending);
       }
-      // 下げた段階が、下げてから映るまでの上限がたっても映り出さなければ、受け取りの速さに収まる段階か、最も低い段階なら音声だけへ下げる。
+      // 下げた段階が、下げてから映るまでの上限がたっても映り出さなければ、受信速度に収まる段階か、最も低い段階なら音声だけへ下げる。
       if (input.started) {
         downAt = null;
       } else if (
@@ -630,7 +631,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
         downAt !== null &&
         now - downAt >= params.downToDisplayMs
       ) {
-        // 受け取りの速さが分からなければ (新しい段階のセグメントが 1 つも届いていない)、1 段階ずつではなく最も低い段階へ下げる。
+        // 受信速度が分からなければ (新しい段階のセグメントが 1 つも届いていない)、1 段階ずつではなく最も低い段階へ下げる。
         // 1 段階ずつ待つと、オリジナルから最も低い段階まで 1 分ほど映らないため。
         const lowest = videoSteps(context.ladder).at(-1)?.name;
         const lower =
@@ -739,7 +740,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
         return { kind: 'none' };
       }
       if (lastProbe !== null && now - lastProbe.at < params.probeValidityMs) {
-        // プローブの前に計測した受け取りの速さは足さない。回線が詰まっていれば、プローブの間は映像が細り、同じ帯域を二重に数えるため。
+        // プローブの前に計測した受信速度は足さない。回線が詰まっていれば、プローブの間は映像が細り、同じ帯域を二重に数えるため。
         const measured = lastProbe.bps;
         lastProbe = null;
         if (measured >= needUpper * params.probeHeadroom) {

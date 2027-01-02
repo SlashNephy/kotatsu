@@ -472,10 +472,11 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     {
       stepDown: source.growing,
       pictureInPicture: shell.pip.container !== null,
-      // 先に読むので、受け取りの速さで余裕を確認して上げる。終わりが伸びている間は、端に追いつくと伸びるのを待つので、終わりがない。
+      // 先に読むので、受信速度で余裕を確認して上げる。終わりが伸びている間は、端に追いつくと伸びるのを待つので、終わりがない。
       network: {
         mode: 'rate',
         convert: route.kind === 'convert' || remuxing,
+        decode: decoding,
         topBitrate: source.topBitrate,
         ends: !source.growing,
       },
@@ -910,7 +911,10 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onError={timeline.onError}
           onState={timeline.onConvertState}
           onFallback={adaptive.decodeFallback}
-          onReading={streamMeter.onReading}
+          onReading={(reading) => {
+            streamMeter.onReading(reading);
+            adaptive.network.onReading(reading);
+          }}
           onResume={() => restartAt(positionRef.current)}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}

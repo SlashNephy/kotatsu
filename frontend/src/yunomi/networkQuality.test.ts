@@ -109,7 +109,7 @@ const need = (step: Step) => step.bitrate ?? params.defaultTopBitrate;
 describe('chooseDown', () => {
   test.each([
     {
-      name: '受け取りの速さ × 余白の係数に収まる最も高い段',
+      name: '受信速度 × 余白の係数に収まる最も高い段階',
       current: 'original',
       rate: 3_000_000,
       want: '540p',
@@ -147,7 +147,7 @@ describe('probeBytes', () => {
     { name: '下限に丸める', need: 1_128_000, rate: 1_000_000, want: params.probeMinBytes },
     { name: '上限に丸める', need: 20_000_000, rate: 0, want: params.probeMaxBytes },
     {
-      name: '受け取りの速さが分からなければ 0 とみなす',
+      name: '受信速度が分からなければ 0 とみなす',
       need: 2_000_000,
       rate: null,
       want: 650_000,
@@ -280,7 +280,7 @@ describe('足りない兆し', () => {
       want: true,
     },
     {
-      name: '受け取りの速さの不足は、ライブ (試しの経路) では数えない',
+      name: '受信速度の不足は、ライブ (プローブの経路) では数えない',
       mode: 'probe' as const,
       input: { receiveRate: 1_000_000 },
       within: 20_000,
@@ -367,7 +367,7 @@ describe('足りない兆し', () => {
       want: false,
     },
     {
-      name: '録画の再生 (受け取りの速さの経路) では見ない',
+      name: '録画の再生 (受信速度の経路) では見ない',
       perSecond: 0.1,
       mode: 'rate' as const,
       want: false,
@@ -415,7 +415,7 @@ describe('足りない兆し', () => {
 
   test.each([
     {
-      name: '受け取りの速さの不足が、速さ不足の継続時間続いたら数える',
+      name: '受信速度の不足が、速さ不足の継続時間続いたら数える',
       ms: params.rateWindowMs * params.rateShortWindows + params.tickMs,
       want: true,
     },
@@ -442,7 +442,7 @@ describe('足りない兆し', () => {
 describe('下げ方', () => {
   const start = params.ignoreAfterSwitchMs;
 
-  test('受け取りの速さに収まる段へ下げる', () => {
+  test('受信速度に収まる段階へ下げる', () => {
     const sim = new Sim('original').run(start).run(500, { waiting: true, receiveRate: 3_000_000 });
     expect(sim.moves()).toEqual([
       { at: start + 500, to: '540p', direction: 'down', reason: 'bandwidth' },
@@ -522,14 +522,14 @@ describe('試しのデータで上げる (ライブ)', () => {
     ]);
   });
 
-  // 回線が詰まっていると、プローブの間は映像が細る。プローブの前の受け取りの速さを足すと、同じ帯域を二重に数えて上げすぎる。
+  // 回線が詰まっていると、プローブの間は映像が細る。プローブの前の受信速度を足すと、同じ帯域を二重に数えて上げすぎる。
   test.each([
     {
-      name: '試しの間に映像が受け取れなければ、試しの前の受け取りの速さを足さずに比べる',
+      name: 'プローブの間に映像が届かなければ、プローブの前の受信速度を足さずに比較する',
       alongsideBps: 0,
       want: [],
     },
-    { name: '試しの間に映像が受け取った速さは足す', alongsideBps: 1_000_000, want: ['720p'] },
+    { name: 'プローブの間の映像の受信速度は足す', alongsideBps: 1_000_000, want: ['720p'] },
   ])('$name', ({ alongsideBps, want }) => {
     const sim = new Sim('540p').run(start).run(params.probeAfterOkMs, { receiveRate: 3_100_000 });
     // 4 Mbps の回線: 試しが 4 Mbps を取った。3.628 Mbps × 1.3 = 4.72 Mbps
@@ -681,7 +681,7 @@ describe('試しのデータで上げる (ライブ)', () => {
   });
 });
 
-describe('受け取りの速さで上げる (録画の再生)', () => {
+describe('受信速度で上げる (録画の再生)', () => {
   const start = params.ignoreAfterSwitchMs;
 
   test.each([
@@ -705,7 +705,7 @@ describe('受け取りの速さで上げる (録画の再生)', () => {
     expect(sim.moves().map((move) => move.to)).toEqual(want);
   });
 
-  test('最高画質へは、その段が足りていた間に測った受け取りの速さと比べる', () => {
+  test('最高画質へは、その段階が足りていた間に計測した受信速度と比較する', () => {
     const sim = new Sim('original', 'rate').run(start).run(5_000, { receiveRate: 12_000_000 });
     sim.run(params.rateWindowMs * params.rateShortWindows + 500, {
       receiveRate: 8_000_000,
@@ -715,6 +715,23 @@ describe('受け取りの速さで上げる (録画の再生)', () => {
     // 既定値 (20 Mbps × 1.5) より低くても、足りていた間の 12 Mbps × 1.5 = 18 Mbps を超えれば戻す。
     sim.run(start + params.holdAfterSwitchMs + params.upDurationMs, { receiveRate: 19_000_000 });
     expect(sim.moves().map((move) => move.to)).toEqual(['1080p', 'original']);
+  });
+});
+
+describe('最高画質での、受信速度の不足 (録画の再生)', () => {
+  // 放送は 16 Mbps なので、× 0.8 が足りるのは 20 Mbps から。
+  const known: Step[] = [{ name: 'original', bitrate: 16_000_000 }, ...ladder.slice(1)];
+
+  test.each([
+    { name: '放送のビットレートに足りていれば、下げない', rate: 20_200_000, want: [] },
+    { name: '放送のビットレートに足りなければ、下げる', rate: 19_800_000, want: ['1080p'] },
+  ])('前に計測した速さより遅くなっても、$name', ({ rate, want }) => {
+    const sim = new Sim('original', 'rate', known)
+      .run(params.ignoreAfterSwitchMs)
+      .run(5_000, { receiveRate: 25_000_000 })
+      .run(params.rateWindowMs * params.rateShortWindows + 500, { receiveRate: rate });
+
+    expect(sim.moves().map((move) => move.to)).toEqual(want);
   });
 });
 
@@ -749,13 +766,13 @@ describe('下げた段が映り出さないとき', () => {
       want: ['540p', '360p'],
     },
     {
-      name: '受け取りの速さが分からなければ、最も低い段へ下げる',
+      name: '受信速度が分からなければ、最も低い段階へ下げる',
       from: '1080p',
       input: { started: false },
       want: ['720p', '360p'],
     },
     {
-      name: '受け取りの速さが分かれば、それに収まる段へ下げる',
+      name: '受信速度が分かれば、それに収まる段階へ下げる',
       from: '1080p',
       input: { started: false, receiveRate: 3_000_000 },
       want: ['720p', '540p'],
@@ -835,7 +852,7 @@ describe('周期的に途切れる回線 (帯域は足りている)', () => {
 describe('終わりまで読み込んであるとき (録画の末尾、#2110)', () => {
   const start = params.ignoreAfterSwitchMs;
   // 残り 8 秒の所から、読み終えて終わりまで再生する。先読みは 1 秒に 1 秒ずつ減り、0 で終わる。
-  // 読み終えたあとの受け取りの速さは、変換の経路では 0 に、kyusu の経路では (読んでいるセグメントが無いので) 分からなくなる。
+  // 読み終えたあとの受信速度は、変換の経路では 0 に、kyusu の経路では (読んでいるセグメントが無いので) 分からなくなる。
   const toEnd = (begin: number, extra: Partial<NetworkInput>) => (now: number) => ({
     ahead: Math.max(8 - (now - begin) / 1_000, 0),
     receiveRate: 0,
@@ -844,7 +861,7 @@ describe('終わりまで読み込んであるとき (録画の末尾、#2110)',
 
   test.each([
     {
-      name: '読み込んでいなければ、末尾の先読みの減少と受け取りの速さで下げる (変換)',
+      name: '読み込んでいなければ、末尾の先読みの減少と受信速度で下げる (変換)',
       receiveRate: 0,
       loadedToEnd: false,
       want: true,
@@ -856,7 +873,7 @@ describe('終わりまで読み込んであるとき (録画の末尾、#2110)',
       want: true,
     },
     {
-      name: '終わりまで読み込んであれば、受け取りの速さが 0 でも下げない (変換)',
+      name: '終わりまで読み込んであれば、受信速度が 0 でも下げない (変換)',
       receiveRate: 0,
       loadedToEnd: true,
       want: false,

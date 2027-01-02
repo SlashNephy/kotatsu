@@ -1753,7 +1753,7 @@
         "drain": "バッファの減少",
         "lagGrowth": "放送に対する遅れの伸び",
         "backlog": "サーバのバックログ",
-        "receiveRate": "受け取りの速さ"
+        "receiveRate": "受信速度"
       },
       "tab": "情報",
       "bitrateTs": "届いた TS 全体のビットレート",

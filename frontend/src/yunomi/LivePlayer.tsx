@@ -372,7 +372,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     setChasing(timeshift.behind);
   }
   // 回線が足りなければ段階を下げ、余裕が戻れば上げる (#1513)。ライブは実時間でしか届かないのでプローブのデータで、
-  // バッファの再生は先に読むので受け取りの速さで、余裕を確認する。
+  // バッファの再生は先に読むので受信速度で、余裕を確認する。
   const adaptive = useAdaptiveQuality(
     media,
     {
@@ -390,6 +390,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       network: {
         mode: timeshift.behind ? 'rate' : 'probe',
         convert: route.kind === 'convert' || route.kind === 'remux',
+        decode: route.kind === 'decode',
         topBitrate: null,
         ends: false,
       },
@@ -1198,7 +1199,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           }}
           onFallback={adaptive.decodeFallback}
           onBroadcastRates={streamMeter.onBroadcastRates}
-          onReading={streamMeter.onReading}
+          onReading={(reading) => {
+            streamMeter.onReading(reading);
+            adaptive.network.onReading(reading);
+          }}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
           overlay={videoOverlay}

@@ -42,6 +42,7 @@ import {
 } from './pictureUpscaler';
 import { PtsTimeline, ptsTicksPerSecond } from './ptsTimeline';
 import { decodeStreamEndpoint } from './route';
+import { ReadWait } from './readWait';
 import {
   assembleFilm,
   type FieldFrame,
@@ -182,6 +183,8 @@ type Loading = {
   droppedSeen: number;
   // drained は、先読みが上限を超えて読むのを待っている間の、待ちを解く関数。待っていなければ null。
   drained: (() => void) | null;
+  // readWait は、読むのを待ったかを数えるもの。様子を送るたびに確認する。
+  readWait: ReadWait;
   // eof は、配信を読み終えたか。読み終えても、読んだ分を映し終えるまでは ended を送らない。
   eof: boolean;
   endedSent: boolean;
@@ -447,6 +450,7 @@ function load(load: number, url: string, serviceId: number | null): void {
     shownSamples: [],
     droppedSeen: 0,
     drained: null,
+    readWait: new ReadWait(),
     eof: false,
     endedSent: false,
     audioPid: null,
@@ -546,10 +550,12 @@ async function read(current: Loading, url: string): Promise<void> {
     for (;;) {
       // 先に読んだ分が上限を超えたら、映して減るまで待つ。ライブは等速で届くので、待つことはない。
       while (readAheadOf(current) > params.readAhead && !current.abort.signal.aborted) {
+        current.readWait.start();
         await new Promise<void>((resolve) => {
           current.drained = resolve;
         });
       }
+      current.readWait.stop();
       const { done, value } = await reader.read();
       if (done) {
         break;
@@ -566,7 +572,9 @@ async function read(current: Loading, url: string): Promise<void> {
     }
     current.demuxer.flush();
     // 読み終えたら、読んだ分を映し終えたとき (onVsync) か、見えていない間は音を鳴らし終えたときに ended を送る。
+    // 読むものが残っていないので、映し終えるまでは、読むのを待っているのと同じに扱う。
     current.eof = true;
+    current.readWait.start();
   } catch (error) {
     if (!current.abort.signal.aborted) {
       post({ type: 'error', load: current.load, message: errorMessage(error) });
@@ -1565,6 +1573,8 @@ function sendStats(current: Loading): void {
     presented,
     dropped: engine.queue.dropped,
     bytesRead: current.bytesRead,
+    waited: current.readWait.take(),
+    finished: current.eof,
     skippingB: judge.skippingB,
     decoder: { name: engine.video.name, threads: 1 + helping },
     picture: pictureStats(current, engine),

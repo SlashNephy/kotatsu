@@ -34,7 +34,7 @@ export type LiveBufferParams = {
   // lowWindowMs は、バッファの最小値と届く間隔の最大を見る直近の長さ (バッファの低い所を見る長さ)。
   lowWindowMs: number;
   // arrivalWindowMs と shortArrivalRatio は、届いた映像の長さを、経った時間と比較する直近の長さと、回線が足りないとみなす割合。
-  // 詰まった時点で、直近に届いた映像の長さが経った時間 × この割合より短ければ、受け取りの速さが放送のビットレートを
+  // 詰まった時点で、直近に届いた映像の長さが経った時間 × この割合より短ければ、受信速度が放送のビットレートを
   // 下回っていた (回線のせい) とみなし、下限は上げずに目標量だけを上げる。
   arrivalWindowMs: number;
   shortArrivalRatio: number;
@@ -254,7 +254,7 @@ export function createLiveBufferController(options: LiveBufferOptions): LiveBuff
       params.maxTarget,
     );
 
-  // arrivedShort は、直近の比較する長さに届いた映像の長さが、経った時間 × 割合より短かったか (受け取りの速さが放送のビットレートを
+  // arrivedShort は、直近の比較する長さに届いた映像の長さが、経った時間 × 割合より短かったか (受信速度が放送のビットレートを
   // 下回っていたか)。比較する長さの半分より短い間しか計測していなければ、分からないとして false。
   const arrivedShort = (now: number) => {
     const first = tails[0];
