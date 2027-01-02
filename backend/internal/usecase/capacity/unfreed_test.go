@@ -362,7 +362,8 @@ func TestRunOnceKeepsDeletingWhileRecording(t *testing.T) {
 	t.Parallel()
 
 	const (
-		seeds     = 24
+		// 組の数。空きの戻り方 3 通りを 2 組ずつ流す。1 組が重く、増やすと CI で繰り返し流すとき (repeat-go) に時間切れになる。
+		seeds     = 6
 		slot      = 30 * time.Minute
 		days      = 2
 		threshold = 60 * gib
