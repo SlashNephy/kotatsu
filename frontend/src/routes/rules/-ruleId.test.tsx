@@ -310,11 +310,17 @@ describe('RulePage', () => {
 
 describe('止まったルールの候補 (#3276)', () => {
   // open は、放送のない時間帯だけを録る「こたつ探偵」の編集画面を、state のルールとして開く。
-  async function open(state: 'STALLED' | 'ENDED') {
+  // rulePatch でルールを、previewRule でプレビューの応答を変える。
+  async function open(
+    state: 'STALLED' | 'ENDED',
+    rulePatch: Record<string, unknown> = {},
+    overrides: Record<string, unknown> = {},
+  ) {
     const environment = createDemoEnvironment((root) => {
       const node = root['node'] as (args: { id: string }) => Record<string, unknown>;
 
       return {
+        ...overrides,
         node: (args: { id: string }) => {
           const rule = node(args);
 
@@ -339,6 +345,7 @@ describe('止まったルールの候補 (#3276)', () => {
                 recordingId: null,
               },
             },
+            ...rulePatch,
           };
         },
       };
@@ -370,5 +377,44 @@ describe('止まったルールの候補 (#3276)', () => {
 
     await screen.findByRole('button', { name: '保存' });
     expect(screen.queryByRole('button', { name: /: 条件に反映$/ })).toBeNull();
+  });
+
+  test('無効にしたルールには、候補を出さない', async () => {
+    await open('STALLED', { enabled: false });
+
+    await screen.findByRole('button', { name: '保存' });
+    expect(screen.queryByRole('button', { name: /: 条件に反映$/ })).toBeNull();
+  });
+
+  test('どの候補にも一致する番組がなければ、そのことを示す', async () => {
+    await open(
+      'STALLED',
+      {},
+      {
+        previewRule: () => ({
+          edges: [],
+          pageInfo: { hasNextPage: false, endCursor: null },
+          warnings: [],
+        }),
+      },
+    );
+
+    expect(
+      await screen.findByText('条件をゆるめても、一致する番組は見つかりません。'),
+    ).toBeTruthy();
+  });
+
+  test('候補を探せなければ、エラーを示す', async () => {
+    await open(
+      'STALLED',
+      {},
+      {
+        previewRule: () => {
+          throw new Error('failed');
+        },
+      },
+    );
+
+    expect(await screen.findByText(/^条件を変えて一致する番組を探せませんでした。/)).toBeTruthy();
   });
 });

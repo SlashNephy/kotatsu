@@ -55,8 +55,8 @@ type Props = {
 export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props) {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
-  // found は、一致する番組のあった候補。探している間は null。
-  const [found, setFound] = useState<Found[] | 'error' | null>(null);
+  // state は、探し終えた結果と、そのときの候補 (key)。
+  const [state, setState] = useState<{ key: string; result: Found[] | 'error' } | null>(null);
   // ルールを読み直すたびに作り直される入力で探し直さないよう、内容で比較する。
   const key = JSON.stringify(
     relaxationsOf(rule, workTitle).map((relaxation) => ({
@@ -64,6 +64,11 @@ export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props
       input: toInput({ ...rule, ...relaxation.patch }),
     })),
   );
+
+  // found は、一致する番組のあった候補。探している間は null。候補が変わったら、前の候補の結果は出さない。
+  const found = state?.key === key ? state.result : null;
+  // searchable は、ゆるめられる条件があるかどうか。なければ何も探していないので、見つからないとは書かない。
+  const searchable = key !== '[]';
 
   useEffect(() => {
     let cancelled = false;
@@ -85,12 +90,15 @@ export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props
     ).then(
       (results) => {
         if (!cancelled) {
-          setFound(results.flat().filter(({ programs }) => programs.edges.length > 0));
+          setState({
+            key,
+            result: results.flat().filter(({ programs }) => programs.edges.length > 0),
+          });
         }
       },
       () => {
         if (!cancelled) {
-          setFound('error');
+          setState({ key, result: 'error' });
         }
       },
     );
@@ -110,7 +118,7 @@ export function RuleRelaxations({ rule, missedCount, workTitle, onApply }: Props
           : t('rules.activity.missedOnce')
       }
     >
-      {found === null ? (
+      {!searchable ? null : found === null ? (
         <Loader size="xs" />
       ) : found === 'error' ? (
         <Text size="sm">{t('rules.relaxations.error')}</Text>

@@ -32,15 +32,22 @@ describe('relaxationsOf', () => {
     ).toEqual(['time', 'service', 'title']);
   });
 
-  test('キーワードのないルールでは、局や曜日を外さない', () => {
+  test('キーワードのないルールには、候補を返さない', () => {
     expect(kinds({ services: ['Service:1'], timeRanges: saturdays })).toEqual([]);
-    expect(kinds({ services: ['Service:1'], timeRanges: saturdays }, 'こたつ探偵')).toEqual([
-      'title',
-    ]);
+    expect(kinds({ services: ['Service:1'], timeRanges: saturdays }, 'こたつ探偵')).toEqual([]);
   });
 
   test('作品名が今のキーワードと同じなら、候補にしない', () => {
     expect(kinds({ keywords: [keyword('こたつ探偵')] }, 'こたつ探偵')).toEqual([]);
+    expect(kinds({ keywords: [keyword('こたつ探偵')], keywordMatch: 'ANY' }, 'こたつ探偵')).toEqual(
+      [],
+    );
+    expect(
+      kinds(
+        { keywords: [{ ...keyword('こたつ探偵'), fields: ['NAME', 'DESCRIPTION'] }] },
+        'こたつ探偵',
+      ),
+    ).toEqual([]);
   });
 
   test('局を外しても、除外するサービスは残す', () => {
