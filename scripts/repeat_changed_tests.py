@@ -150,7 +150,8 @@ def go_targets(root: Path, diff: Diff, binaries: Path) -> list[Target]:
         if not binary.exists():
             print(f"{package}: no tests on this OS")
             continue
-        command = [str(binary), f"-test.run=^({'|'.join(names)})$", f"-test.timeout={RUN_TIMEOUT}s"]
+        # 多くの入力を流す重いテストは、-test.short で入力を減らす。繰り返しでは、時々失敗するかどうかだけを見る
+        command = [str(binary), f"-test.run=^({'|'.join(names)})$", "-test.short", f"-test.timeout={RUN_TIMEOUT}s"]
         targets.append(Target(f"{package}: {', '.join(names)}", command, root / "backend" / package))
     return targets
 
