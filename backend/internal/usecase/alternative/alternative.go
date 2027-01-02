@@ -118,9 +118,10 @@ func FindForRecording(
 	if reserved := rule.ReplacedProgramName(row.ReservedName, row.Name, row.NotBroadcast); reserved != nil {
 		src = &episode.Source{Name: *reserved, Description: "", Extended: "", SeriesEpisode: nil, Anime: nil}
 	}
-	// 時刻予約の録画には eventId がない。番組の eventId は 0 以上なので、どの番組にも当たらない値にする。
+	// eventId は後の放送に使い回されるので、番組が始まる前に失敗したときだけ、録画した番組を候補から外すのに使う (#2381)。
+	// 番組の eventId は 0 以上なので、使わないときは、どの番組にも当たらない値にする。時刻予約の録画には、eventId がない。
 	key := programKey{serviceID: row.ServiceID, eventID: -1}
-	if row.EventID != nil {
+	if row.EventID != nil && row.StartAt.After(now) {
 		key.eventID = *row.EventID
 	}
 

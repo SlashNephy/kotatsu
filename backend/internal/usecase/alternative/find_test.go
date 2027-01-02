@@ -326,6 +326,19 @@ func (f *fixture) record(t *testing.T, r *failedRecording) uuid.UUID {
 	return recordingID
 }
 
+// findForRecording は、録画 recordingID を録り直せる放送を返す。
+func (f *fixture) findForRecording(t *testing.T, recordingID uuid.UUID) []*alternative.Broadcast {
+	t.Helper()
+
+	defaults := func(context.Context, sqlc.DBTX) (*domain.RecordingSettings, error) {
+		return domain.DefaultRecordingSettings(), nil
+	}
+	got, err := alternative.FindForRecording(t.Context(), f.pool, defaults, recordingID, now(), false)
+	require.NoError(t, err)
+
+	return got
+}
+
 // TestFindForRecording は、失敗したか欠けた録画だけで、同じエピソードの録り直せる放送を返すことを確認する (設計書 4.4)。
 func TestFindForRecording(t *testing.T) {
 	t.Parallel()
@@ -366,12 +379,34 @@ func TestFindForRecording(t *testing.T) {
 				airing(gr2(), 501, 24*time.Hour+30*time.Minute, title), airing(bs(), 502, 72*time.Hour, "[再]"+title),
 				airing(gr1(), 503, 26*time.Hour, "霧笛の港 #5"), airing(gr3(), 506, 27*time.Hour, "砂の港 #4"),
 			}, tt.programs...)...)
-			defaults := func(context.Context, sqlc.DBTX) (*domain.RecordingSettings, error) {
-				return domain.DefaultRecordingSettings(), nil
-			}
-			got, err := alternative.FindForRecording(t.Context(), f.pool, defaults, f.record(t, &tt.recording), now(), false)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, eventIDs(got))
+			assert.Equal(t, tt.want, eventIDs(f.findForRecording(t, f.record(t, &tt.recording))))
 		})
 	}
+}
+
+// TestFindForRecordingReusedEventID は、終わった録画の eventId が、同じサービスの後の放送に使い回されても、その放送を返すことを確認する (#2381 と同じ)。
+func TestFindForRecordingReusedEventID(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, airing(gr1(), target, 24*time.Hour, title))
+	recordingID := f.record(t, &failedRecording{name: title, reserved: nil, state: "failed", eventID: new(int64(target)), described: false})
+	assert.Equal(t, []int64{target}, eventIDs(f.findForRecording(t, recordingID)))
+}
+
+// TestFindForRecordingBeforeStart は、番組が始まる前に失敗した録画では、録画した番組そのものを返さないことを確認する。
+func TestFindForRecordingBeforeStart(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, airing(gr1(), target, time.Minute, title), airing(gr2(), 501, 24*time.Hour, title))
+	recordingID := f.record(t, &failedRecording{name: title, reserved: nil, state: "failed", eventID: new(int64(target)), described: false})
+	f.exec(t, `UPDATE recordings SET start_at = $2, end_at = $3 WHERE id = $1`, recordingID, now().Add(time.Minute), now().Add(31*time.Minute))
+	assert.Equal(t, []int64{501}, eventIDs(f.findForRecording(t, recordingID)))
+}
+
+// TestFindForRecordingMissing は、消えた録画では、エラーにせず空を返すことを確認する。
+func TestFindForRecordingMissing(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, airing(gr2(), 501, 24*time.Hour, title))
+	assert.Empty(t, f.findForRecording(t, id.New()))
 }
