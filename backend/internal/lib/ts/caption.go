@@ -129,8 +129,11 @@ func (s *CaptionScanner) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Packets は、ここまでに読んだパケットの数を返す。次に読むパケットの番号 (Caption.Packet) になる。
-func (s *CaptionScanner) Packets() int64 {
+// Cut は、別の TS を続けて読む前に、途中までしか届いていないパケットを破棄し、ここまでに読んだパケットの数を返す。
+// パケットの番号 (Caption.Packet) は 1 から数えるので、この数より後の番号の字幕文が、続けて読んだ TS のものになる。
+func (s *CaptionScanner) Cut() int64 {
+	s.carryLen = 0
+
 	return s.packets
 }
 

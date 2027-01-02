@@ -3,6 +3,7 @@ package aribcaption_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -137,6 +138,42 @@ func TestTimeshiftWorkerReadsAcrossChunks(t *testing.T) {
 			next := tstest.NewStream(sid).Keyframe(200*sec).Statement(200*sec, []byte(clearScreen+hiraganaA)).Statement(204*sec, []byte(clearScreen))
 			next.Management(205*sec).Statement(206*sec, []byte(clearScreen+nihon)).Statement(208*sec, []byte(clearScreen))
 			chunkID := f.chunk(t, chunkAt{startedAgo: 5 * time.Minute, endedAgo: new(time.Duration(0)), data: next.Keyframe(210 * sec).Bytes()})
+
+			_, err := worker.RunOnce(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, f.timeshiftCues(t)[chunkID])
+		})
+	}
+}
+
+// TestTimeshiftWorkerChunkBoundary は、境目の前後のパケットの並びによらず、字幕をチャンク 1 つだけのものとし、境目の直後の字幕を失わないことを確認する。
+func TestTimeshiftWorkerChunkBoundary(t *testing.T) {
+	t.Parallel()
+
+	// previous は、字幕管理の後、字幕で終わる (最後のパケットが字幕文になる) チャンク。
+	previous := tstest.NewStream(sid).Keyframe(100*sec).Management(101*sec).Statement(102*sec, []byte(clearScreen+nihon)).Bytes()
+	// next は、始まりから 3 秒たって字幕が届くチャンク。
+	next := tstest.NewStream(sid).Keyframe(200*sec).Statement(203*sec, []byte(clearScreen+hiraganaA)).Statement(207*sec, []byte(clearScreen)).Keyframe(210 * sec).Bytes()
+	// early は、最初のパケットが字幕文で、I フレームより前に字幕が届くチャンク。チャンクは GOP の途中で区切る。
+	early := tstest.NewStream(sid).Statement(199*sec, []byte(clearScreen+hiraganaA)).Tables().Keyframe(200*sec).Statement(204*sec, []byte(clearScreen)).Keyframe(210 * sec).Bytes()
+	early = early[len(tstest.NewStream(sid).Bytes()):]
+	tests := []struct {
+		name           string
+		previous, next []byte
+		want           []aribcaption.Cue
+	}{
+		{name: "前のチャンクの最後のパケットが字幕", previous: previous, next: next, want: []aribcaption.Cue{{Start: 3 * time.Second, End: 7 * time.Second, Text: "あ"}}},
+		{name: "最初のパケットが字幕", previous: previous, next: early, want: []aribcaption.Cue{{Start: 0, End: 4 * time.Second, Text: "あ"}}},
+		{name: "前のチャンクがパケットの途中で終わる", previous: append(slices.Clone(previous), 0x47, 0x1F, 0xFF), next: early, want: []aribcaption.Cue{{Start: 0, End: 4 * time.Second, Text: "あ"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			worker := f.timeshift(t)
+			f.chunk(t, chunkAt{startedAgo: 10 * time.Minute, endedAgo: new(5 * time.Minute), data: tt.previous})
+			chunkID := f.chunk(t, chunkAt{startedAgo: 5 * time.Minute, endedAgo: new(time.Duration(0)), data: tt.next})
 
 			_, err := worker.RunOnce(t.Context())
 			require.NoError(t, err)

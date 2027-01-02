@@ -75,3 +75,33 @@ func TestTimeshiftCaptionSearch(t *testing.T) {
 
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, timeshiftCaptionSearch, map[string]any{varKeywords: []captionKeywordVar{}}, nil))
 }
+
+// TestTimeshiftCaptionSearchTruncated は、当たった番組が 100 を超えたら、新しい 100 番組だけを返し、返していない番組があることを示すことを確認する。
+func TestTimeshiftCaptionSearchTruncated(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, &graph.Options{TimeshiftDir: t.TempDir()})
+	f.syncEPG(t)
+	startedAt := f.clock.Now().Add(-101 * time.Minute)
+	chunkID := id.New()
+	exec := func(sql string, args ...any) {
+		_, err := f.pool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(`INSERT INTO timeshift_channels (service_id, retention_seconds, created_at, updated_at) VALUES ($1, 7200, $2, $2)`, timeshiftServiceKey, startedAt)
+	exec(`INSERT INTO timeshift_chunks (id, service_id, path, size, started_at, ended_at, created_at) VALUES ($1, $2, 'a', 1, $3, $4, $3)`,
+		chunkID, timeshiftServiceKey, startedAt, f.clock.Now())
+	// 1 分ずつの番組を 101 個並べ、どれにも同じ字幕を 1 つ出す。
+	exec(`INSERT INTO timeshift_programs (service_id, started_at, event_id, name, ended_at)
+		SELECT $1, $2::timestamptz + n * interval '1 minute', n + 1, '番組' || n, $2::timestamptz + (n + 1) * interval '1 minute' FROM generate_series(0, 100) n`, timeshiftServiceKey, startedAt)
+	exec(`INSERT INTO timeshift_arib_captions (chunk_id, extracted_at, cues)
+		SELECT $1, $2, jsonb_agg(jsonb_build_object('startMs', n * 60000 + 1000, 'endMs', n * 60000 + 2000, 'text', 'みかん') ORDER BY n) FROM generate_series(0, 100) n`, chunkID, f.clock.Now())
+
+	var got timeshiftCaptionSearchResult
+	variables := map[string]any{varKeywords: []captionKeywordVar{{Text: "みかん", Regexp: false, CaseSensitive: false}}}
+	require.Empty(t, f.as(t, "viewer", domain.RoleViewer).query(t, timeshiftCaptionSearch, variables, &got))
+	assert.True(t, got.TimeshiftCaptionSearch.Truncated)
+	require.Len(t, got.TimeshiftCaptionSearch.Results, 100)
+	assert.Equal(t, "番組100", got.TimeshiftCaptionSearch.Results[0].Program.Name)
+	assert.Equal(t, "番組1", got.TimeshiftCaptionSearch.Results[99].Program.Name)
+}

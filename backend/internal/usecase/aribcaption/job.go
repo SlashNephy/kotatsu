@@ -357,7 +357,7 @@ func (w *Worker) scan(ctx context.Context, s segment, lead []byte, sid uint16, r
 	if _, err := captions.Write(lead); err != nil {
 		return nil, nil, fmt.Errorf("failed to scan the lead of the segment: %w", err)
 	}
-	skipped := captions.Packets()
+	skipped := captions.Cut()
 	timing := ts.NewCueScanner(sid)
 	if err := copyWithContext(ctx, io.MultiWriter(captions, timing), file); err != nil {
 		return nil, nil, err
@@ -365,7 +365,7 @@ func (w *Worker) scan(ctx context.Context, s segment, lead []byte, sid uint16, r
 	// 字幕文のパケットの番号を、lead を読んでいない timing と同じく、s の先頭から数えた番号にする。
 	found := []ts.Caption{}
 	for _, c := range captions.Captions() {
-		if c.Packet >= skipped {
+		if c.Packet > skipped {
 			c.Packet -= skipped
 			found = append(found, c)
 		}

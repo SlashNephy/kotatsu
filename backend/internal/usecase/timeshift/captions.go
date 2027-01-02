@@ -1,6 +1,7 @@
 package timeshift
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -64,7 +65,7 @@ func SearchCaptions(ctx context.Context, db sqlc.DBTX, matcher *match.TextMatche
 			return c
 		}
 
-		return int(a.ServiceID - b.ServiceID)
+		return cmp.Compare(a.ServiceID, b.ServiceID)
 	})
 	if len(results) > CaptionResultLimit {
 		return results[:CaptionResultLimit], true, nil
