@@ -14,7 +14,7 @@ const (
 	MaxNumberDigits = 4
 	// MaxSeasonKanjiLength は、期として読む漢数字の最長。「第十二期」までを読む。
 	MaxSeasonKanjiLength = 3
-	// MaxEpisodeKanjiLength は、概要で話数として読む漢数字の最長。十と百の位取りで 999 を書く「九百九十九」の長さに合わせる。
+	// MaxEpisodeKanjiLength は、番組名と概要で話数として読む漢数字の最長。十と百の位取りで 999 を書く「九百九十九」の長さに合わせる。
 	MaxEpisodeKanjiLength = 5
 	// MinArcWordLength と MaxArcWordLength は、番組名の末尾の「…編」を編として読む語の長さ (「編」を含む文字数) の範囲。
 	// 「前編」「後編」(2 文字) から「刀鍛冶の里編」程度までを読み、作品名の一部まで取り込まない。

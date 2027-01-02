@@ -38,7 +38,7 @@ export type GraphQLErrorDetails = {
 
 // InvalidKeyword は、条件のキーワードの行の誤り (#2545)。
 export type InvalidKeyword = {
-  list: 'keywords' | 'excludeKeywords';
+  list: 'keywords' | 'excludeKeywords' | 'captionKeywords';
   index: number;
   reason: string;
 };
@@ -61,7 +61,7 @@ function invalidKeywordsOf(value: unknown): InvalidKeyword[] {
     const entry = item as { list?: unknown; index?: unknown; reason?: unknown } | null;
     const list = entry?.list;
     if (
-      (list !== 'keywords' && list !== 'excludeKeywords') ||
+      (list !== 'keywords' && list !== 'excludeKeywords' && list !== 'captionKeywords') ||
       typeof entry?.index !== 'number' ||
       typeof entry.reason !== 'string'
     ) {
