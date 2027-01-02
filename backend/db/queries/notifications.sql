@@ -9,6 +9,21 @@ ORDER BY occurred_at, id
 LIMIT @max_count
 FOR UPDATE SKIP LOCKED;
 
+-- name: UpdateNotificationEventPayload :exec
+-- 配信する前に書き添えた材料 (録れなかった番組の別の放送など) を、イベントに残す。画面内の通知と Webhook は、ここから文を作る。
+UPDATE notification_events SET payload = @payload WHERE id = @id;
+
+-- name: ListFailuresWithoutAlternative :many
+-- since 以降の録画の失敗の通知のうち、配信したときに別の放送が見つからなかったもの (#3275) を、新しい順に返す。
+-- 別の放送を探す前のバージョンが配信した通知には、alternative の項目がないので、返さない。
+SELECT * FROM notification_events
+WHERE kind = 'recording_failed' AND dispatched_at IS NOT NULL AND occurred_at >= @since AND payload->'alternative' = 'null'::jsonb
+ORDER BY occurred_at DESC, id;
+
+-- name: AttachAlternativeToFailure :execrows
+-- 後から見つかった別の放送を、録画の失敗の通知に書き添える。ほかのジョブが先に書き添えていれば、0 を返す。
+UPDATE notification_events SET payload = payload || @alternative::jsonb WHERE id = @id AND payload->'alternative' = 'null'::jsonb;
+
 -- name: MarkNotificationEventDispatched :exec
 UPDATE notification_events SET dispatched_at = @now WHERE id = @id;
 

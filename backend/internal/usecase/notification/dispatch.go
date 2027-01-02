@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 	"uuid"
@@ -24,6 +25,8 @@ const (
 	DispatchInterval = 10 * time.Second
 	// dispatchBatchSize は、1 つのトランザクションで配信するイベントの数の上限。
 	dispatchBatchSize = 100
+	// enrichStatementTimeout は、材料を探すクエリの 1 つごとの上限。遅いクエリで、通知を待たせないようにする。
+	enrichStatementTimeout = "2s"
 )
 
 // Event は、通知するイベント。
@@ -48,17 +51,34 @@ type Hook interface {
 	OnEvent(ctx context.Context, tx pgx.Tx, event *Event) error
 }
 
+// Enricher は、イベントを配信する前に、payload に文の材料を足す処理。録画や割り当てのトランザクションでは探したくない、時間のかかる材料に使う。
+type Enricher interface {
+	// Enrich は、イベントの payload に材料を足し、payload を変えたら true を返す。変えた後に失敗したら、true とエラーの両方を返す。
+	// db は読むだけに使う。書き込んでも、呼び出し元が取り消す。
+	Enrich(ctx context.Context, db sqlc.DBTX, event *Event) (bool, error)
+}
+
 // Dispatcher は、配信していないイベントを、受け取るユーザーごとの画面内の通知に配信する。
 // 複数の nekonote が同時に動いても、行のロックを飛ばすので、同じイベントを二度配信しない。
 type Dispatcher struct {
 	pool  *pgxpool.Pool
 	clock clock.Clock
 	hooks []Hook
+	// enricher は、payload に材料を足す処理。nil なら足さない。
+	enricher Enricher
+	logger   *slog.Logger
 }
 
 // NewDispatcher は Dispatcher を返す。hooks は、イベントごとに、配信するトランザクションの中で呼ぶ。
 func NewDispatcher(pool *pgxpool.Pool, clk clock.Clock, hooks ...Hook) *Dispatcher {
-	return &Dispatcher{pool: pool, clock: clk, hooks: hooks}
+	return &Dispatcher{pool: pool, clock: clk, hooks: hooks, enricher: nil, logger: slog.New(slog.DiscardHandler)}
+}
+
+// WithEnricher は、配信する前に enricher で payload に材料を足すようにする。足せなければ、logger に残して、足さずに配信する。
+func (d *Dispatcher) WithEnricher(enricher Enricher, logger *slog.Logger) *Dispatcher {
+	d.enricher, d.logger = enricher, logger
+
+	return d
 }
 
 // DispatchOnce は、配信していないイベントがなくなるまで配信し、配信したイベントの数を返す。
@@ -86,6 +106,9 @@ func (d *Dispatcher) dispatchBatch(ctx context.Context) (int, error) {
 		}
 		now := d.clock.Now()
 		for i := range events {
+			if err := d.enrich(ctx, tx, &events[i]); err != nil {
+				return err
+			}
 			if err := d.dispatchEvent(ctx, tx, &events[i], now); err != nil {
 				return err
 			}
@@ -105,6 +128,57 @@ func (d *Dispatcher) dispatchBatch(ctx context.Context) (int, error) {
 	}
 
 	return dispatched, nil
+}
+
+// enrich は、イベントの payload に材料を足し、DB にも残す。材料は、通知に要るものではないので、足せなくても、足さずに配信する。
+func (d *Dispatcher) enrich(ctx context.Context, tx pgx.Tx, row *sqlc.NotificationEvent) error {
+	if d.enricher == nil {
+		return nil
+	}
+	event, err := eventOf(row)
+	if err != nil {
+		return err
+	}
+	enriched, err := d.lookUp(ctx, tx, event)
+	if err != nil {
+		return err
+	}
+	if !enriched {
+		return nil
+	}
+	payload, err := json.Marshal(event.Payload)
+	if err != nil {
+		return fmt.Errorf("failed to encode the notification payload: %w", err)
+	}
+	if err := sqlc.New(tx).UpdateNotificationEventPayload(ctx, sqlc.UpdateNotificationEventPayloadParams{Payload: payload, ID: row.ID}); err != nil {
+		return fmt.Errorf("failed to save the notification payload: %w", err)
+	}
+	row.Payload = payload
+
+	return nil
+}
+
+// lookUp は、材料を探して event の payload に足す。payload を変えたら true を返す。探すのに失敗したら、ログに残すだけにする。
+// 探すのに失敗しても配信のトランザクションを続けられるよう、セーブポイントの中で読み、読み終えたら取り消す。クエリの上限も、そのときに元に戻る。
+// 別の接続では読まない。トランザクションの中でプールから接続を借りると、接続が足りないときに詰まるためである。
+func (d *Dispatcher) lookUp(ctx context.Context, tx pgx.Tx, event *Event) (bool, error) {
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("failed to begin a savepoint: %w", err)
+	}
+	if _, err := savepoint.Exec(ctx, "SET LOCAL statement_timeout = '"+enrichStatementTimeout+"'"); err != nil {
+		return false, fmt.Errorf("failed to limit the time of the statements: %w", err)
+	}
+	enriched, err := d.enricher.Enrich(ctx, savepoint, event)
+	if err != nil {
+		d.logger.WarnContext(ctx, "failed to enrich a notification; sending it as is",
+			slog.String("event_id", event.ID.String()), slog.String("kind", string(event.Kind)), slog.Any("error", err))
+	}
+	if err := savepoint.Rollback(ctx); err != nil {
+		return false, fmt.Errorf("failed to roll back to the savepoint: %w", err)
+	}
+
+	return enriched, nil
 }
 
 // dispatchEvent は、1 つのイベントを、受け取るユーザーの通知にし、フックを呼び、配信したことを記録する。

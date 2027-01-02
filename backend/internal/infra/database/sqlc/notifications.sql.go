@@ -13,6 +13,24 @@ import (
 	"uuid"
 )
 
+const attachAlternativeToFailure = `-- name: AttachAlternativeToFailure :execrows
+UPDATE notification_events SET payload = payload || $1::jsonb WHERE id = $2 AND payload->'alternative' = 'null'::jsonb
+`
+
+type AttachAlternativeToFailureParams struct {
+	Alternative []byte
+	ID          uuid.UUID
+}
+
+// 後から見つかった別の放送を、録画の失敗の通知に書き添える。ほかのジョブが先に書き添えていれば、0 を返す。
+func (q *Queries) AttachAlternativeToFailure(ctx context.Context, arg AttachAlternativeToFailureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, attachAlternativeToFailure, arg.Alternative, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countUnreadNotifications = `-- name: CountUnreadNotifications :one
 SELECT count(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL
 `
@@ -205,6 +223,42 @@ func (q *Queries) InsertNotifications(ctx context.Context, arg InsertNotificatio
 		arg.Now,
 	)
 	return err
+}
+
+const listFailuresWithoutAlternative = `-- name: ListFailuresWithoutAlternative :many
+SELECT id, kind, occurred_at, payload, dispatched_at, audience, by_rule FROM notification_events
+WHERE kind = 'recording_failed' AND dispatched_at IS NOT NULL AND occurred_at >= $1 AND payload->'alternative' = 'null'::jsonb
+ORDER BY occurred_at DESC, id
+`
+
+// since 以降の録画の失敗の通知のうち、配信したときに別の放送が見つからなかったもの (#3275) を、新しい順に返す。
+// 別の放送を探す前のバージョンが配信した通知には、alternative の項目がないので、返さない。
+func (q *Queries) ListFailuresWithoutAlternative(ctx context.Context, since time.Time) ([]NotificationEvent, error) {
+	rows, err := q.db.Query(ctx, listFailuresWithoutAlternative, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NotificationEvent{}
+	for rows.Next() {
+		var i NotificationEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.OccurredAt,
+			&i.Payload,
+			&i.DispatchedAt,
+			&i.Audience,
+			&i.ByRule,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listNotificationPreferences = `-- name: ListNotificationPreferences :many
@@ -436,6 +490,21 @@ UPDATE notification_events SET audience = array_remove(audience, $1::uuid) WHERE
 // 通知を受け取るユーザーの一覧から、消すユーザーを外す (#1382)。外部キーがないので、カスケードでは消えない。
 func (q *Queries) RemoveUserFromNotificationAudiences(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, removeUserFromNotificationAudiences, userID)
+	return err
+}
+
+const updateNotificationEventPayload = `-- name: UpdateNotificationEventPayload :exec
+UPDATE notification_events SET payload = $1 WHERE id = $2
+`
+
+type UpdateNotificationEventPayloadParams struct {
+	Payload []byte
+	ID      uuid.UUID
+}
+
+// 配信する前に書き添えた材料 (録れなかった番組の別の放送など) を、イベントに残す。画面内の通知と Webhook は、ここから文を作る。
+func (q *Queries) UpdateNotificationEventPayload(ctx context.Context, arg UpdateNotificationEventPayloadParams) error {
+	_, err := q.db.Exec(ctx, updateNotificationEventPayload, arg.Payload, arg.ID)
 	return err
 }
 

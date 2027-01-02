@@ -17,6 +17,7 @@ import (
 // recording_completed
 // recording_stopped // 録画中にユーザーが中止したこと。やめた本人が知っているので、ユーザーには届けず、Webhook でだけ送る。
 // recording_failed
+// rerecording_available // 失敗した録画の再放送が、後から番組表に載ったことを通知する (#3275)。失敗の通知と同じユーザーに届ける。
 // reservation_conflict
 // storage_low
 // tuner_server_unreachable

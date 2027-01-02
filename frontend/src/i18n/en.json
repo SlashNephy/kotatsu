@@ -98,6 +98,7 @@
       "RECORDING_COMPLETED": "Recording completed",
       "RECORDING_STOPPED": "Recording stopped",
       "RECORDING_FAILED": "Recording failed",
+      "RERECORDING_AVAILABLE": "Repeat of a failed recording found",
       "RESERVATION_CONFLICT": "Reservation conflict",
       "STORAGE_LOW": "Low storage space",
       "TUNER_SERVER_UNREACHABLE": "Tuner server unreachable",

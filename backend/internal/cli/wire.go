@@ -8,6 +8,7 @@ import (
 	"github.com/goforj/wire"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
+	"github.com/SlashNephy/kotatsu/internal/usecase/alternative"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
@@ -108,7 +109,7 @@ func newStreamParts(deps *Deps) *streamParts {
 }
 
 // newNotificationParts は、nekonote で通知を配信する部品を作る。inserter は、配信するときにジョブを入れる River のクライアント。
-func newNotificationParts(deps *Deps, inserter *jobs.Client) (*notificationParts, error) {
+func newNotificationParts(deps *Deps, logger *slog.Logger, inserter *jobs.Client) (*notificationParts, error) {
 	panic(wire.Build(
 		clockOf,
 		appSecretOf,
@@ -118,6 +119,10 @@ func newNotificationParts(deps *Deps, inserter *jobs.Client) (*notificationParts
 		locationOf,
 		newWebhookStore,
 		newWebPush,
+		newEnricherOptions,
+		alternative.NewEnricher,
+		alternative.NewRebroadcastNotifier,
+		alternative.NewRebroadcastWorker,
 		newDispatcher,
 		notification.NewDispatchWorker,
 		newWebhookDeliverWorker,

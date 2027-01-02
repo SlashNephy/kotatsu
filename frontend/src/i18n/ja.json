@@ -96,6 +96,7 @@
       "RECORDING_COMPLETED": "録画が終わった",
       "RECORDING_STOPPED": "録画を中止した",
       "RECORDING_FAILED": "録画に失敗した",
+      "RERECORDING_AVAILABLE": "失敗した録画の再放送が見つかった",
       "RESERVATION_CONFLICT": "予約が競合した",
       "STORAGE_LOW": "保存先の空き容量が足りない",
       "TUNER_SERVER_UNREACHABLE": "チューナーサーバーにつながらない",

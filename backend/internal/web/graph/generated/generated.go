@@ -15903,6 +15903,8 @@ enum NotificationKind {
   RECORDING_STOPPED
   "録画の失敗"
   RECORDING_FAILED
+  "失敗した録画の再放送が、後から番組表に載った (#3275)。失敗の通知と同じユーザーに届く。"
+  RERECORDING_AVAILABLE
   "新たな競合の発生"
   RESERVATION_CONFLICT
   "空き容量の不足"
@@ -89766,6 +89768,7 @@ var (
 		"RECORDING_COMPLETED":      domain.NotificationKindRecordingCompleted,
 		"RECORDING_STOPPED":        domain.NotificationKindRecordingStopped,
 		"RECORDING_FAILED":         domain.NotificationKindRecordingFailed,
+		"RERECORDING_AVAILABLE":    domain.NotificationKindRerecordingAvailable,
 		"RESERVATION_CONFLICT":     domain.NotificationKindReservationConflict,
 		"STORAGE_LOW":              domain.NotificationKindStorageLow,
 		"TUNER_SERVER_UNREACHABLE": domain.NotificationKindTunerServerUnreachable,
@@ -89782,6 +89785,7 @@ var (
 		domain.NotificationKindRecordingCompleted:     "RECORDING_COMPLETED",
 		domain.NotificationKindRecordingStopped:       "RECORDING_STOPPED",
 		domain.NotificationKindRecordingFailed:        "RECORDING_FAILED",
+		domain.NotificationKindRerecordingAvailable:   "RERECORDING_AVAILABLE",
 		domain.NotificationKindReservationConflict:    "RESERVATION_CONFLICT",
 		domain.NotificationKindStorageLow:             "STORAGE_LOW",
 		domain.NotificationKindTunerServerUnreachable: "TUNER_SERVER_UNREACHABLE",

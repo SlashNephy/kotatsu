@@ -50,17 +50,19 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 	case domain.NotificationKindRecordingStopped:
 		return withName("録画を中止しました")
 	case domain.NotificationKindRecordingFailed:
-		return withName("録画に失敗しました")
+		return withName("録画に失敗しました") + alternativeMessage(payload, location, escape, "録り直せます")
+	case domain.NotificationKindRerecordingAvailable:
+		return rerecordingMessage(name, payload, location, escape)
 	case domain.NotificationKindReservationConflict:
 		text := "チューナーが足りず、録画できない見込みの予約があります"
 		if partial, _ := payload["partial"].(bool); partial {
 			text = "前の番組の延長で、一部を録画できない見込みの予約があります"
 		}
 		if detail := conflictDetail(name, field("serviceName"), payload, location); detail != "" {
-			return fmt.Sprintf("%s。%s", text, detail)
+			text = fmt.Sprintf("%s。%s", text, detail)
 		}
 
-		return text
+		return text + alternativeMessage(payload, location, escape, "録画できます")
 	case domain.NotificationKindStorageLow:
 		if paused, _ := payload["deletionPaused"].(bool); paused {
 			return "保存先の空き容量が足りません。録画を消しても空きが増えないので、古い録画の自動削除を止めています"
@@ -111,6 +113,44 @@ func conflictDetail(name, service string, payload map[string]any, location *time
 	}
 
 	return detail
+}
+
+// alternativeMessage は、録れなかった番組の別の放送 (設計書 6.2、#3275) を「。同じエピソードを、1/4（月）00:30 NHK総合の放送で録り直せます」の形にし、文の後ろに足す。
+// action は、予約のない放送でできること。payload に別の放送がなければ、空にする。
+func alternativeMessage(payload map[string]any, location *time.Location, escape func(string) string, action string) string {
+	alternative, detail := alternativeDetail(payload, location, escape)
+	if detail == "" {
+		return ""
+	}
+	if reserved, _ := alternative["reserved"].(bool); reserved {
+		return fmt.Sprintf("。同じエピソードは、%sの放送を予約済みです", detail)
+	}
+
+	return fmt.Sprintf("。同じエピソードを、%sの放送で%s", detail, action)
+}
+
+// rerecordingMessage は、失敗した録画の再放送が番組表に載ったことを、「録画に失敗した「番組名」を、1/4（月）00:30 NHK総合の放送で録り直せます」の形にする。
+func rerecordingMessage(name string, payload map[string]any, location *time.Location, escape func(string) string) string {
+	title := "録画に失敗した番組"
+	if name != "" {
+		title = fmt.Sprintf("録画に失敗した「%s」", name)
+	}
+	if _, detail := alternativeDetail(payload, location, escape); detail != "" {
+		return fmt.Sprintf("%sを、%sの放送で録り直せます", title, detail)
+	}
+
+	return title + "を録り直せます"
+}
+
+// alternativeDetail は、payload の別の放送と、その日時とサービス名を返す。なければ、nil と空文字列を返す。
+func alternativeDetail(payload map[string]any, location *time.Location, escape func(string) string) (map[string]any, string) {
+	alternative, _ := payload["alternative"].(map[string]any)
+	service := payloadText(alternative, "serviceName")
+	if service != "" {
+		service = escape(service)
+	}
+
+	return alternative, conflictDetail("", service, alternative, location)
 }
 
 // weekdayName は、曜日の日本語の略称を返す。
